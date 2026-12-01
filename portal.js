@@ -5,6 +5,10 @@ const MAX_SIDE = 2000;
 const STATUS = {pending: 'на проверке', valid: 'принято', invalid: 'отклонено'};
 let token = read();
 let photo = null;
+let photoVersion = 0;
+let preparing = false;
+let sending = false;
+let signedIn = false;
 
 function read() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
 function save(t) { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch {} }
@@ -47,14 +51,15 @@ fetch('views.json').then(r => r.json()).then(v => {
 export function prefillPlace(name, y) {
   if (name) $('place').value = name === 'Первый этаж' ? '' : name;
   if (y != null) $('floor').value = y < 3.6 ? '1 этаж' : y < 7.6 ? '2 этаж' : '3 этаж';
-  $('send').scrollIntoView({behavior: 'smooth'});
+  $('send').scrollIntoView();
   setTimeout(() => $('desc').focus({preventScroll: true}), 500);
 }
 
 // ---------- player
 function showPlayer(me) {
   $('joinBox').hidden = !!me; $('meBox').hidden = !me;
-  $('sendBtn').disabled = !me;
+  signedIn = !!me;
+  updateSendButton();
   $('sendHint').textContent = me ? 'очки — после проверки' : 'сначала введи ник';
   if (!me) return;
   $('meName').textContent = me.name; $('mePoints').textContent = me.points; $('meCode').textContent = token;
@@ -109,16 +114,42 @@ async function prepare(file) {
   }
   throw new Error('Фото слишком большое');
 }
+function updateSendButton() {
+  $('sendBtn').disabled = !signedIn || preparing || sending;
+}
+function clearPreview() {
+  const preview = $('preview');
+  if (preview.hasAttribute('src')) URL.revokeObjectURL(preview.src);
+  preview.removeAttribute('src');
+  preview.hidden = true;
+  document.querySelector('.drop-empty').hidden = false;
+  photo = null;
+}
 async function pick(file) {
-  if (!file) return;
-  msg('sendMsg', 'обработка фото…');
+  if (!file || sending) return;
+  const version = ++photoVersion;
+  clearPreview();
+  preparing = true;
+  updateSendButton();
+  msg('sendMsg', 'Обработка фото…');
   try {
-    photo = await prepare(file);
-    const prev = $('preview'); if (prev.src) URL.revokeObjectURL(prev.src);
-    prev.src = URL.createObjectURL(photo); prev.hidden = false;
-    document.querySelector('.drop-empty').hidden = true; msg('sendMsg', '');
-  } catch (e) {
-    photo = null; msg('sendMsg', e.message.includes('большое') ? e.message : 'Не удалось открыть фото. Попробуй JPG или PNG.', 'err');
+    const processed = await prepare(file);
+    if (version !== photoVersion) return;
+    photo = processed;
+    const preview = $('preview');
+    preview.src = URL.createObjectURL(photo);
+    preview.hidden = false;
+    document.querySelector('.drop-empty').hidden = true;
+    msg('sendMsg', '');
+  } catch (error) {
+    if (version !== photoVersion) return;
+    $('photo').value = '';
+    msg('sendMsg', error.message.includes('большое') ? error.message : 'Не удалось открыть фото. Попробуй JPG или PNG.', 'err');
+  } finally {
+    if (version === photoVersion) {
+      preparing = false;
+      updateSendButton();
+    }
   }
 }
 $('photo').onchange = e => pick(e.target.files[0]);
@@ -133,20 +164,28 @@ const b64 = blob => new Promise((ok, no) => {
 
 $('uploadForm').onsubmit = async e => {
   e.preventDefault();
+  if (!signedIn || preparing || sending) return;
   const spot = $('place').value.trim(), description = $('desc').value.trim();
   if (spot.length < 2) return msg('sendMsg', 'Укажи место', 'err');
   const place = `${$('floor').value} · ${spot}`;
   if (description.length < 10) return msg('sendMsg', 'Опиши, что не так (от 10 символов)', 'err');
   if (!photo) return msg('sendMsg', 'Добавь фото', 'err');
-  $('sendBtn').disabled = true; msg('sendMsg', 'отправка…');
+  sending = true;
+  updateSendButton();
+  for (const id of ['floor', 'place', 'desc', 'photo']) $(id).disabled = true;
+  msg('sendMsg', 'Отправка…');
   try {
     await api('submissions', {body: {place, description, photo: await b64(photo)}});
     msg('sendMsg', 'Фото отправлено. Очки появятся после проверки.', 'ok');
-    $('desc').value = ''; $('photo').value = ''; photo = null;
-    $('preview').hidden = true; document.querySelector('.drop-empty').hidden = false;
+    $('desc').value = ''; $('photo').value = '';
+    clearPreview();
     refreshMe();
   } catch (err) { msg('sendMsg', err.message, 'err'); }
-  finally { $('sendBtn').disabled = !token; }
+  finally {
+    sending = false;
+    for (const id of ['floor', 'place', 'desc', 'photo']) $(id).disabled = false;
+    updateSendButton();
+  }
 };
 
 // ---------- leaderboard

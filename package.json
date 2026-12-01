@@ -2,7 +2,7 @@
   "name": "tape-02",
   "private": true,
   "scripts": {
-    "build": "esbuild app.js mod.js --bundle --minify --outdir=dist --legal-comments=eof",
+    "build": "esbuild app.js mod.js --bundle --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof",
     "start": "python server.py",
     "test:api": "node test/api.test.js"
   },

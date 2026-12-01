@@ -88,3 +88,32 @@ export function installDoors(model) {
   model.updateMatrixWorld(true);
   return doors;
 }
+
+// Keep the visible door and the raycast geometry on the same hinge throughout a swing.
+export class DoorSwings {
+  moving = new Map();
+
+  toggle(hinge) {
+    const swing = this.moving.get(hinge);
+    if (swing) {
+      swing.target = 1 - swing.target;
+      return;
+    }
+    const progress = hinge.rotation.y === 0 ? 0 : 1;
+    this.moving.set(hinge, {progress, target: 1 - progress});
+  }
+
+  update(seconds, reducedMotion) {
+    if (!this.moving.size) return false;
+    for (const [hinge, swing] of this.moving) {
+      const step = reducedMotion ? 1 : seconds / 0.35;
+      const p = swing.target ? Math.min(1, swing.progress + step) : Math.max(0, swing.progress - step);
+      swing.progress = p;
+      hinge.rotation.y = (Math.PI / 2) * p * p * (3 - 2 * p);
+      hinge.updateMatrix();
+      hinge.updateMatrixWorld(true);
+      if (p === swing.target) this.moving.delete(hinge);
+    }
+    return true;
+  }
+}
