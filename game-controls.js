@@ -1,0 +1,94 @@
+// Shared by the map walkthrough and the solo game.
+const labels = {
+  ru: {
+    help: 'Управление', settings: 'Графика', close: 'Закрыть',
+    tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
+    reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
+    quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
+    forward: 'Вперёд', left: 'Влево', back: 'Назад', right: 'Вправо',
+    jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
+    walk: 'или стрелки — ходьба', sprint: 'ускориться', space: 'Пробел',
+    door: 'открыть или закрыть дверь перед собой', plane: 'бросить бумажный самолётик',
+    flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
+    mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
+    escape: 'пауза и освобождение курсора',
+    touch: 'На телефоне двигайся стрелками, проводи пальцем по сцене для обзора и нажимай ⤒ для прыжка.',
+    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика.',
+    touchTour: 'Кнопка ✈ переключает полёт.',
+  },
+  en: {
+    help: 'Controls', settings: 'Graphics', close: 'Close',
+    tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
+    reset: '↺ Start point', resetTitle: 'Return to the starting point',
+    quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
+    forward: 'Forward', left: 'Left', back: 'Back', right: 'Right',
+    jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
+    walk: 'or arrow keys to walk', sprint: 'sprint', space: 'Space',
+    door: 'open or close the door in front of you', plane: 'throw a paper plane',
+    flight: 'toggle flight', up: 'ascend', descend: 'descend',
+    mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
+    escape: 'pause and release the cursor',
+    touch: 'On a touch screen, move with the arrows, swipe the scene to look around and tap ⤒ to jump.',
+    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw.',
+    touchTour: 'Tap ✈ to toggle flight.',
+  },
+};
+
+function strings(language) {
+  return language === 'en' ? labels.en : labels.ru;
+}
+
+export function panelTitle(language, help) {
+  const text = strings(language);
+  return help ? text.help : text.settings;
+}
+
+function shortcut(key, description) {
+  const row = document.createElement('p');
+  const symbol = document.createElement('kbd');
+  symbol.textContent = key;
+  row.append(symbol, ' ' + description);
+  return row;
+}
+
+function paragraph(value) {
+  const row = document.createElement('p');
+  row.textContent = value;
+  return row;
+}
+
+export function localizeControls(language, solo) {
+  const text = strings(language);
+  const byId = id => document.getElementById(id);
+  byId('help').textContent = text.help;
+  byId('settings').textContent = text.settings;
+  byId('close').setAttribute('aria-label', text.close);
+  byId('load-meter').setAttribute('aria-label', text.loading);
+  byId('tour').setAttribute('aria-label', solo ? text.solo : text.tour);
+  byId('reset').textContent = text.reset;
+  byId('reset').title = text.resetTitle;
+
+  for (const id of ['quality', 'fov', 'effects', 'counter']) {
+    const label = byId(id).closest('label');
+    label.firstChild.textContent = text[id] + ' ';
+  }
+  for (const option of byId('quality').options) option.textContent = text[option.value];
+  const padLabels = {
+    KeyW: text.forward, KeyA: text.left, KeyS: text.back, KeyD: text.right,
+    Space: solo ? text.jump : text.jumpOrUp, KeyC: text.down,
+  };
+  for (const key of byId('pad').querySelectorAll('[data-key]')) {
+    key.setAttribute('aria-label', padLabels[key.dataset.key]);
+  }
+  byId('padFly').setAttribute('aria-label', text.fly);
+  const special = solo ? [shortcut('G', text.plane)] : [
+    shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
+  ];
+  byId('instructions').replaceChildren(
+    shortcut('W A S D', text.walk), shortcut('Shift', text.sprint), shortcut(text.space, text.jump),
+    shortcut('E', text.door), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
+    paragraph(text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
+  );
+}

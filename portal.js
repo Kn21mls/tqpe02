@@ -9,6 +9,8 @@ let photoVersion = 0;
 let preparing = false;
 let sending = false;
 let signedIn = false;
+let playerName = null;
+export function currentPlayerName() { return playerName; }
 
 function read() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
 function save(t) { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch {} }
@@ -44,9 +46,16 @@ function tick() {
 tick(); setInterval(tick, 1000);
 
 // ---------- places suggestions
-fetch('views.json').then(r => r.json()).then(v => {
-  for (const p of v) { const o = document.createElement('option'); o.value = p.name; $('placeList').append(o); }
-}).catch(() => {});
+let placesRequest;
+function loadPlaces() {
+  placesRequest ??= fetch('views.json').then(response => response.json()).then(views => {
+    for (const view of views) {
+      const option = document.createElement('option');
+      option.value = view.name;
+      $('placeList').append(option);
+    }
+  }).catch(() => { placesRequest = null; });
+}
 
 export function prefillPlace(name, y) {
   if (name) $('place').value = name === 'Первый этаж' ? '' : name;
@@ -59,6 +68,8 @@ export function prefillPlace(name, y) {
 function showPlayer(me) {
   $('joinBox').hidden = !!me; $('meBox').hidden = !me;
   signedIn = !!me;
+  playerName = me?.name ?? null;
+  window.dispatchEvent(new Event('nis-profile-change'));
   updateSendButton();
   $('sendHint').textContent = me ? 'очки — после проверки' : 'сначала введи ник';
   if (!me) return;
@@ -201,5 +212,14 @@ async function loadBoard() {
   } catch { $('boardList').innerHTML = '<li class="muted">сервер недоступен, попробуй позже</li>'; }
 }
 
-refreshMe().then(loadBoard);
-setInterval(() => { if (!document.hidden) { loadBoard(); if (token) refreshMe(); } }, 60000);
+const initialProfile = refreshMe();
+export function openReports() {
+  loadPlaces();
+  initialProfile.then(loadBoard);
+}
+setInterval(() => {
+  if (!document.hidden && !$('home').hidden) {
+    loadBoard();
+    if (token) refreshMe();
+  }
+}, 60000);

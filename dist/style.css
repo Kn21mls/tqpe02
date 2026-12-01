@@ -347,3 +347,16 @@ kbd{font:11px var(--mono);background:#050705;border:1px solid var(--line2);paddi
 html.effects-off{scroll-behavior:auto}
 .effects-off :is(.screen-fx,.tracking),.effects-off .tape-preview::after{display:none}
 .effects-off *,.effects-off *::before,.effects-off *::after{animation:none!important;transition:none!important}
+
+#tour.live-view #viewport::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+}
