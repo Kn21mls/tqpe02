@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createSoloSession} from './solo.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
@@ -10,7 +11,8 @@ const $=id=>document.getElementById(id);
 let lighting, player;
 let renderer,camera,scene,views,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
-let doors;
+let doors, solo, savedDoors;
+let language = 'ru';
 const doorSwings = new DoorSwings();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const doorDirection=new T.Vector3();
@@ -30,7 +32,8 @@ export function configure(settings){
 }
 window.addEventListener('resize',resize);
 
-export function prepare() {
+export function prepare(options = {}) {
+  language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
   return pending;
 }
@@ -48,8 +51,8 @@ async function load(){
       const fraction = Math.min(1, e.loaded / e.total);
       $('load-meter').value = fraction;
       $('resume').textContent = fraction < 1
-        ? 'Загрузка · ' + Math.round(fraction * 100) + '%'
-        : 'Подготовка 3D-сцены…';
+        ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + Math.round(fraction * 100) + '%'
+        : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
     }),
     fetch('views.json').then(r=>r.json()),
     loadSurfaceTextures(renderer),
@@ -58,7 +61,14 @@ async function load(){
   finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);views=v;scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
 }
-function toggleDoor(){
+export function throwPlane() {
+  if (!active || paused || !solo) return;
+  camera.getWorldDirection(doorDirection);
+  solo.throwPlane(camera.position, doorDirection);
+  dirty = true;
+}
+export function useDoor(){
+  if (!active || paused) return;
   camera.getWorldDirection(doorDirection);
   const result=hit(camera.position,doorDirection,2.5);
   const hinge=doors.get(result?.object);
@@ -86,9 +96,37 @@ function spawn(){
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
   player.reset();syncPlayer();
 }
-export function enter(name) {
+// Give each game clean doors and restore the separate walkthrough on exit.
+function startSolo(options) {
+  savedDoors = {angles: new Map(), swings: new Map(doorSwings.moving)};
+  doorSwings.moving.clear();
+  for (const hinge of new Set(doors.values())) {
+    savedDoors.angles.set(hinge, hinge.rotation.y);
+    hinge.rotation.y = 0;
+    hinge.updateMatrix();
+    hinge.updateMatrixWorld(true);
+  }
+  solo = createSoloSession({scene, views, entry: selected, hit, onStatus: options.onStatus});
+}
+function stopSolo() {
+  solo?.dispose();
+  solo = null;
+  if (!savedDoors) return;
+  for (const [hinge, angle] of savedDoors.angles) {
+    hinge.rotation.y = angle;
+    hinge.updateMatrix();
+    hinge.updateMatrixWorld(true);
+  }
+  doorSwings.moving = savedDoors.swings;
+  savedDoors = null;
+}
+export function enter(name, options = {}) {
+  stopSolo();
+  language = options.language || prefs?.language || 'ru';
   selected = name;
   resize();
+  if (options.mode === 'solo') startSolo(options);
+  $('padFly').hidden = Boolean(solo);
   spawn();
   renderer.render(scene, camera);
   dirty = false;
@@ -100,6 +138,8 @@ export function enter(name) {
 }
 export function leave() {
   active = false;
+  stopSolo();
+  $('padFly').hidden = false;
   keys.clear();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -113,7 +153,7 @@ export function pause() {
   keys.clear();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
-  $('resume').textContent = 'Продолжить прогулку';
+  $('resume').textContent = solo ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
 }
 export function resume() {
@@ -130,9 +170,9 @@ $('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clie
 $('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
 $('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
-window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyE'){e.preventDefault();if(!e.repeat)toggleDoor();return;}if(e.code==='KeyF'){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
+window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyE'){e.preventDefault();if(!e.repeat)useDoor();return;}if(e.code==='KeyG'&&solo){e.preventDefault();if(!e.repeat)throwPlane();return;}if(e.code==='KeyF'&&!solo){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
 window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{if(active)pause();});
-$('padFly').onpointerdown=e=>{e.preventDefault();setFlying(!flying);};
+$('padFly').onpointerdown=e=>{e.preventDefault();if(active&&!paused&&!solo)setFlying(!flying);};
 for(const b of $('pad').querySelectorAll('[data-key]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.key);}
 function move(dx,dz){
   const p=camera.position,dist=Math.hypot(dx,dz);if(!dist)return;
@@ -181,6 +221,7 @@ function frame(time){
       if (player.update(dt, forward, right, sprint)) dirty = true;
     }
     syncPlayer();
+    if (solo?.update(dt)) dirty = true;
   }
   if(dirty){renderer.render(scene,camera);dirty=false;}frames++;if(time-last>650){$('fps').textContent=Math.round(frames*1000/(time-last))+' FPS';last=time;frames=0;}
 }

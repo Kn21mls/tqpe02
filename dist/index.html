@@ -18,14 +18,16 @@
 <div class="screen-fx" aria-hidden="true"><i class="scan"></i><i class="grain"></i><i class="roll"></i></div>
 
 <header class="osd">
-  <a class="brand" href="#top" aria-label="Школа в 3D">
-    <img class="brand-mark" src="mark.svg" alt=""><span class="rec"><b></b>REC</span><span class="cam">ШКОЛА В 3D</span>
+  <a class="brand" href="#play" aria-label="NIS Files">
+    <img class="brand-mark" src="mark.svg" alt=""><span class="rec"><b></b>REC</span><span class="cam">NIS Files</span>
   </a>
   <nav aria-label="Разделы сайта">
-    <a href="#tapes">прогулка</a>
-    <a href="#send">фото</a>
-    <a href="#board">рейтинг</a>
-    <a href="#contacts">контакты</a>
+    <a href="#play" id="nav-play">игра</a>
+    <a href="#reports" id="nav-reports">неточности карты</a>
+    <a data-report-link href="#tapes">прогулка</a>
+    <a data-report-link href="#send">фото</a>
+    <a data-report-link href="#board">рейтинг</a>
+    <a data-report-link href="#contacts">контакты</a>
   </nav>
   <div class="header-tools">
     <button id="help" class="ghost">управление</button>
@@ -34,7 +36,19 @@
   </div>
 </header>
 
-<main id="home">
+<main id="game-lobby">
+  <section class="block">
+    <h1 id="mode-title">Свободная игра</h1>
+    <p id="solo-intro">Один игрок и боты. Запускай бумажный самолётик и попробуй побить свой рекорд дальности.</p>
+    <p id="game-profile" aria-live="polite"></p>
+    <label for="game-language">Язык / Language</label>
+    <select id="game-language"><option value="ru">Русский</option><option value="en">English</option></select>
+    <p><button class="btn" id="start-solo">Начать игру</button></p>
+    <a href="#reports" id="open-reports">Неточности карты и профиль</a>
+  </section>
+</main>
+
+<main id="home" hidden>
   <section class="hero" id="top">
     <div class="viewfinder">
       <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
@@ -166,7 +180,7 @@
   <div id="viewport"></div>
   <div class="tape-preview" aria-hidden="true"><img id="tape-still" alt=""></div>
   <div class="tour-osd" aria-hidden="true"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><span class="rec"><b></b>REC</span><span class="timecode" id="tourTime">00:00:00</span></div>
-  <div class="tourbar"><button id="leave">‹ к обзору</button><b id="place-name"></b><span id="flyBadge" class="fly-badge" hidden>✈ полёт · F — выкл</span><button id="snap" title="Отправить фото этого места">◉ нашёл неточность</button><button id="reset" title="Вернуться в точку входа">↺ к началу</button></div>
+  <div class="tourbar"><button id="leave">‹ к обзору</button><b id="place-name"></b><button id="throw-plane" hidden>Самолётик (G)</button><button id="use-door" hidden>Дверь (E)</button><output id="solo-status" hidden></output><span id="flyBadge" class="fly-badge" hidden>✈ полёт · F — выкл</span><button id="snap" title="Отправить фото этого места">◉ нашёл неточность</button><button id="reset" title="Вернуться в точку входа">↺ к началу</button></div>
   <progress id="load-meter" aria-label="Загрузка модели"></progress>
   <button id="resume" class="btn">продолжить</button>
   <div id="pad" hidden><button data-key="KeyW" aria-label="Вперёд">↑</button><button data-key="KeyA" aria-label="Влево">←</button><button data-key="KeyS" aria-label="Назад">↓</button><button data-key="KeyD" aria-label="Вправо">→</button><button data-key="Space" aria-label="Прыжок / вверх" class="jump">⤒</button><button id="padFly" class="fly" aria-label="Полёт">✈</button><button id="padDown" data-key="KeyC" aria-label="Вниз" class="down" hidden>⤓</button></div>
