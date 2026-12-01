@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -6,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let lighting;
+let lighting, player;
 let renderer,camera,scene,views,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors;
@@ -38,7 +39,8 @@ async function load(){
     renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
     scene=new T.Scene();scene.background=new T.Color(0xcbd9db);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
-    scene.add(camera);configure(prefs);
+    player = createPlayerLegs();
+    scene.add(camera, player.root);configure(prefs);
   }
   const [g,v,bake]=await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('school.glb', e=>{
@@ -72,10 +74,17 @@ let vy=0,grounded=true,airTime=0;
 let flying=false;
 function setFlying(on){flying=on;vy=0;airTime=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
+function syncPlayer(){
+  player.root.visible = !flying;
+  player.root.position.copy(camera.position);
+  player.root.position.y -= eye;
+  player.root.rotation.y = yaw;
+}
 function spawn(){
   const v=views.find(p=>p.name===selected)||views[0];camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
+  player.reset();syncPlayer();
 }
 export function enter(name) {
   selected = name;
@@ -162,8 +171,16 @@ function frame(time){
     const s=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
     const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight');
     const step=(sprint?(flying?14:4.5):(flying?3.5:2.6))*dt/(Math.hypot(f,s)||1);
+    const oldX = camera.position.x, oldZ = camera.position.z;
     move((s*Math.cos(yaw)-f*Math.sin(yaw))*step,0);move(0,(-s*Math.sin(yaw)-f*Math.cos(yaw))*step);
+    const dx = camera.position.x - oldX, dz = camera.position.z - oldZ;
     if (!grounded || flying || f || s || keys.has('Space')) vertical(dt,sprint);
+    if (!flying) {
+      const forward = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
+      const right = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
+      if (player.update(dt, forward, right, sprint)) dirty = true;
+    }
+    syncPlayer();
   }
   if(dirty){renderer.render(scene,camera);dirty=false;}frames++;if(time-last>650){$('fps').textContent=Math.round(frames*1000/(time-last))+' FPS';last=time;frames=0;}
 }
