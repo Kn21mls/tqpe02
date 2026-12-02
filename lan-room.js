@@ -1,12 +1,18 @@
 export async function discoverLan() {
   // The hosted site uses its existing internet transport. The LAN launcher serves this config.
   if (location.protocol !== 'http:') return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1800);
   try {
-    const response = await fetch('/api/lan/config', {signal: AbortSignal.timeout(1800)});
+    const response = await fetch('/api/lan/config', {signal: controller.signal});
     if (!response.ok) return null;
     const config = await response.json();
     return config.protocol === 1 ? config : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
