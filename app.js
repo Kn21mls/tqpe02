@@ -1,5 +1,6 @@
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {loadSchoolMap} from './school-map.js';
+import {createRoom} from './multiplayer.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
@@ -12,7 +13,83 @@ let session = 0;
 let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
-let soloActive = false;
+let gameActive = false;
+let room, roomStatus = '', roomGuest = false;
+
+function renderRoom() {
+  const copy = gameCopy[gameLanguage];
+  $('room-status').textContent = copy[roomStatus] || '';
+  $('room-game-status').textContent = copy[roomStatus] || '';
+  $('create-room').disabled = $('join-room-submit').disabled = Boolean(room);
+  $('cancel-room').hidden = !room;
+  if (!room) $('room-invite').hidden = true;
+}
+
+function closeRoom() {
+  room?.close();
+  room = null;
+  roomStatus = '';
+  renderRoom();
+}
+
+async function startRoom(code) {
+  if (room) return;
+  roomGuest = Boolean(code);
+  roomStatus = 'room-starting';
+  let next;
+  try {
+    next = createRoom({
+      onCode(invite) {
+        if (room !== next || code) return;
+        $('room-invite-code').textContent = invite;
+        $('copy-room').textContent = gameCopy[gameLanguage].roomCopy;
+        $('room-invite').hidden = false;
+        roomStatus = 'room-waiting';
+        renderRoom();
+      },
+      onStatus(status) {
+        if (room !== next) return;
+        if (status === 'room-connected') {
+          roomStatus = status;
+          location.hash = 'multiplayer';
+        } else {
+          room = null;
+          roomStatus = status;
+          tour?.remotePose(null);
+        }
+        renderRoom();
+      },
+      onPose(pose) { if (room === next && area === 'multiplayer') tour?.remotePose(pose); },
+    });
+    room = next;
+    renderRoom();
+    const map = await loadSchoolMap();
+    if (room === next) next.start(map.version, code);
+  } catch {
+    if (next && room !== next) return;
+    closeRoom();
+    roomStatus = 'room-server';
+    renderRoom();
+  }
+}
+
+$('create-room').onclick = () => startRoom();
+$('cancel-room').onclick = closeRoom;
+$('join-room').onsubmit = event => {
+  event.preventDefault();
+  startRoom($('room-code').value.trim().toUpperCase());
+};
+$('copy-room').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('room-invite-code').textContent);
+    $('copy-room').textContent = gameCopy[gameLanguage].roomCopied;
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents($('room-invite-code'));
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }
+};
 
 function updateGameProfile() {
   const copy = gameCopy[gameLanguage];
@@ -33,12 +110,17 @@ function applyLanguage() {
   $('mode-title').textContent = copy.title;
   $('solo-intro').textContent = copy.intro;
   $('start-solo').textContent = copy.start;
+  for (const [id, key] of Object.entries({
+    'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
+    'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
+  })) $(id).textContent = copy[key];
+  renderRoom();
   $('game-language').value = gameLanguage;
   $('throw-plane').textContent = copy.plane;
   $('use-door').textContent = copy.door;
   $('leave').textContent = gameArea ? copy.leave : '‹ к обзору';
-  $('tour').setAttribute('aria-label', gameArea ? copy.title : 'Прогулка');
-  localizeControls(language, gameArea);
+  localizeControls(language, gameArea, area === 'multiplayer');
+  if (area === 'multiplayer') $('tour').setAttribute('aria-label', copy.roomTitle);
   updateGameProfile();
 }
 $('game-language').onchange = () => {
@@ -99,38 +181,41 @@ $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
 
-async function openTour(button, solo = false) {
-  soloActive = solo;
+async function openTour(button, solo = false, multiplayer = false) {
+  gameActive = solo || multiplayer;
   const copy = gameCopy[gameLanguage];
-  const options = solo ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus} : undefined;
+  const options = solo ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
+    : multiplayer ? {mode: 'multiplayer', language: gameLanguage, guest: roomGuest, sendPose: pose => room?.send(pose)}
+    : undefined;
   const current = ++session;
   entryButton = button;
-  const spawnId = solo ? undefined : button.dataset.spawn;
+  const spawnId = gameActive ? undefined : button.dataset.spawn;
   const resume = $('resume');
-  const card = solo ? entryCards[0] : entryCards.find(entry => entry.dataset.spawn === spawnId);
+  const card = gameActive ? entryCards[0] : entryCards.find(entry => entry.dataset.spawn === spawnId);
   $('tape-still').src = card.querySelector('img').src;
   $('tour').classList.remove('live-view');
   $('load-meter').removeAttribute('value');
-  $('place-name').textContent = solo ? copy.title : card.querySelector('strong').textContent;
+  $('place-name').textContent = multiplayer ? copy.roomTitle : solo ? copy.title : card.querySelector('strong').textContent;
   $('game-lobby').hidden = true;
-  $('snap').hidden = solo;
+  $('snap').hidden = gameActive;
+  $('room-game-status').hidden = !multiplayer;
   for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = true;
   $('home').hidden = true;
   $('tour').hidden = false;
   $('snap').disabled = $('reset').disabled = true;
   resume.disabled = true;
   resume.hidden = false;
-  resume.textContent = solo ? copy.loading : 'Загрузка прогулки…';
+  resume.textContent = gameActive ? copy.loading : 'Загрузка прогулки…';
   $('leave').focus();
   try {
     tour = await import('./tour.js');
     if (current !== session) return;
-    tour.configure({...prefs, language: solo ? gameLanguage : 'ru'});
-    resume.textContent = solo ? copy.model : 'Загрузка модели…';
+    tour.configure({...prefs, language: gameActive ? gameLanguage : 'ru'});
+    resume.textContent = gameActive ? copy.model : 'Загрузка модели…';
     await tour.prepare(options);
     if (current !== session) return;
     entryPlace = tour.enter(spawnId, options);
-    if (!solo) $('place-name').textContent = entryPlace;
+    if (!gameActive) $('place-name').textContent = entryPlace;
     for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = !solo;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
@@ -141,19 +226,19 @@ async function openTour(button, solo = false) {
   } catch (error) {
     if (current !== session) return;
     console.error(error);
-    resume.textContent = solo ? copy.retry : 'Не удалось открыть 3D · Повторить';
+    resume.textContent = gameActive ? copy.retry : 'Не удалось открыть 3D · Повторить';
     resume.disabled = false;
-    resume.onclick = () => openTour(button, solo);
+    resume.onclick = () => openTour(button, solo, multiplayer);
   }
 }
 function stopTour() {
   ++session;
   tour?.leave();
-  soloActive = false;
+  gameActive = false;
   $('tour').hidden = true;
 }
 function leaveTour() {
-  if (soloActive) {
+  if (gameActive) {
     location.replace('#play');
     return;
   }
@@ -168,14 +253,21 @@ function route() {
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
-  area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : 'play';
+  if (hash === '#multiplayer' && roomStatus === 'room-connected' && room) area = 'multiplayer';
+  else {
+    if (previous === 'multiplayer' || reportHashes.has(hash) || hash === '#solo') closeRoom();
+    if (hash === '#multiplayer') history.replaceState(null, '', '#play');
+    area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : 'play';
+  }
   const reports = area === 'reports';
   $('home').hidden = !reports;
   $('game-lobby').hidden = area !== 'play';
   $('nav-reports').hidden = reports;
   for (const link of document.querySelectorAll('[data-report-link]')) link.hidden = !reports;
   applyLanguage();
-  if (area === 'solo') {
+  if (area === 'multiplayer') {
+    openTour($('create-room'), false, true);
+  } else if (area === 'solo') {
     openTour($('start-solo'), true);
   } else if (reports) {
     if (previous !== 'reports') {
@@ -208,4 +300,5 @@ $('snap').onclick = () => {
   prefillPlace(place, y);
 };
 window.addEventListener('hashchange', route);
+window.addEventListener('pagehide', closeRoom);
 route();
