@@ -34,6 +34,14 @@ test('a room admits one compatible guest and protects signaling with separate ti
     assert.equal((await request('signal', {code}, host)).json.sdp, sdp);
     await request('leave', {code}, guest);
     assert.equal((await request('signal', {code}, host)).status, 409);
+    const shared = (await request('create', {version, sdp: 'relay'})).json;
+    assert.equal((await request('relay', {code: shared.code}, shared.token)).json.connected, false);
+    const peer = (await request('join', {code: shared.code, version})).json;
+    assert.equal(peer.sdp, 'relay');
+    assert.equal((await request('relay', {code: shared.code}, 'f'.repeat(48))).status, 409);
+    assert.equal((await request('relay', {code: shared.code, pose: [1, 2, 3]}, shared.token)).json.connected, true);
+    assert.deepEqual((await request('relay', {code: shared.code, pose: [4, 5, 6]}, peer.token)).json.pose, [1, 2, 3]);
+    assert.deepEqual((await request('relay', {code: shared.code}, shared.token)).json.pose, [4, 5, 6]);
   } finally {
     await db.close();
   }

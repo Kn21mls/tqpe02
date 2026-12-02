@@ -33,9 +33,27 @@ function waitForIce(connection) {
 }
 
 export function createRoom({onCode, onStatus, onPose}) {
-  const connection = new RTCPeerConnection({iceServers: [{urls: 'stun:stun.cloudflare.com:3478'}]});
+  let connection;
+  const makeConnection = () => new RTCPeerConnection({iceServers: [{urls: 'stun:stun.cloudflare.com:3478'}]});
   let code, token, channel, connectTimer, disconnectTimer;
   let closed = false;
+  let useRelay = false;
+  let pose;
+
+  async function relayLoop() {
+    useRelay = true;
+    let connected = false;
+    while (!closed) {
+      const update = await roomRequest('relay', {code, pose}, token);
+      if (closed) return;
+      if (update.connected && !connected) {
+        connected = true;
+        onStatus('room-connected');
+      }
+      if (update.pose) onPose(update.pose);
+      await delay(connected ? 1000 : 2000);
+    }
+  }
 
   function forget() {
     if (!token) return;
@@ -49,7 +67,7 @@ export function createRoom({onCode, onStatus, onPose}) {
     clearTimeout(connectTimer);
     clearTimeout(disconnectTimer);
     channel?.close();
-    connection.close();
+    connection?.close();
     forget();
   }
   function fail(error) {
@@ -79,6 +97,8 @@ export function createRoom({onCode, onStatus, onPose}) {
     };
   }
 
+  function setupDirect() {
+  connection = makeConnection();
   connection.ondatachannel = event => bind(event.channel);
   connection.onconnectionstatechange = () => {
     if (connection.connectionState === 'failed') fail('room-network');
@@ -88,14 +108,17 @@ export function createRoom({onCode, onStatus, onPose}) {
     }
   };
 
+  }
+
   function startSignalTimeout() {
     connectTimer = setTimeout(() => fail('room-network'), 25000);
   }
 
   return {
     close,
-    send(pose) {
-      if (channel?.readyState === 'open' && channel.bufferedAmount < 1024) channel.send(JSON.stringify(pose));
+    send(nextPose) {
+      if (useRelay) pose = nextPose.map(value => Math.round(value * 100) / 100);
+      if (channel?.readyState === 'open' && channel.bufferedAmount < 1024) channel.send(JSON.stringify(nextPose));
     },
     async start(version, requestedCode) {
       if (closed) return;
@@ -106,6 +129,8 @@ export function createRoom({onCode, onStatus, onPose}) {
           token = offer.token;
           if (closed) return forget();
           onCode(code);
+          if (offer.sdp === 'relay') return await relayLoop();
+          setupDirect();
           await connection.setRemoteDescription({type: 'offer', sdp: offer.sdp});
           await connection.setLocalDescription(await connection.createAnswer());
           await waitForIce(connection);
@@ -115,26 +140,12 @@ export function createRoom({onCode, onStatus, onPose}) {
           return;
         }
 
-        bind(connection.createDataChannel('pose', {ordered: false, maxRetransmits: 0}));
-        await connection.setLocalDescription(await connection.createOffer());
-        await waitForIce(connection);
-        if (closed) return;
-        const room = await roomRequest('create', {version, sdp: connection.localDescription.sdp});
+        const room = await roomRequest('create', {version, sdp: 'relay'});
         code = room.code;
         token = room.token;
         if (closed) return forget();
         onCode(code);
-        for (let i = 0; i < 85 && !closed; i++) {
-          const answer = await roomRequest('signal', {code}, token);
-          if (closed) return;
-          if (answer.sdp) {
-            startSignalTimeout();
-            await connection.setRemoteDescription({type: 'answer', sdp: answer.sdp});
-            return;
-          }
-          await delay(2000);
-        }
-        fail('room-expired');
+        await relayLoop();
       } catch (error) {
         fail(['room-unavailable', 'room-server'].includes(error.message) ? error.message : 'room-network');
       }
