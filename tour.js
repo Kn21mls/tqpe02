@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {loadSchoolMap} from './school-map.js';
 import {createSoloSession} from './solo.js';
+import {playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
@@ -9,7 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let lighting, player;
+let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, savedDoors;
@@ -73,6 +74,7 @@ function resize(){ dirty=true;
 export function configure(settings){
   prefs=settings;
   setInteriorQuality(prefs.quality);
+  updateAudio();
   if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
 }
 window.addEventListener('resize',resize);
@@ -88,6 +90,7 @@ async function load(){
     scene=new T.Scene();scene.background=new T.Color(0xcbd9db);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
+    emoteCamera = new T.PerspectiveCamera();
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
@@ -120,7 +123,57 @@ export function useDoor(){
   if (hinge) doorSwings.toggle(hinge);
 }
 function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
-const eye=1.24;
+const standingEye = 1.24;
+const crouchingEye = 0.84;
+let eye = standingEye;
+const velocity = new T.Vector2();
+const desired = new T.Vector2();
+let jumpBuffer = 0, stamina = 100, exhausted = false, strideDistance = 0;
+const emoteFocus = new T.Vector3();
+const emoteOffset = new T.Vector3();
+
+function updateAudio() {
+  setSchoolAudio(Boolean(active && !paused && prefs?.['school-audio']));
+}
+
+function playBotStep(position) {
+  const x = position.x - camera.position.x, z = position.z - camera.position.z;
+  const range = position.distanceTo(camera.position);
+  if (range > 9 || range < .01) return;
+  const pan = T.MathUtils.clamp((x * Math.cos(yaw) - z * Math.sin(yaw)) / range, -1, 1);
+  const blocked = hit(camera.position, dir.set(x, position.y + 0.2 - camera.position.y, z).normalize(), range - 0.3);
+  playStep((1 - range / 9) * (blocked ? .17 : .45), pan);
+}
+
+export function playEmote() {
+  if (!active || !solo || !grounded || paused) return;
+  const feet = emoteFocus.copy(camera.position);
+  feet.y -= eye;
+  if (solo.startEmote($('emote-choice').value, feet, yaw)) {
+    velocity.set(0, 0);
+    dirty = true;
+  }
+}
+
+function renderFrame() {
+  const dancer = solo?.dancer;
+  if (!dancer) {
+    renderer.render(scene, camera);
+    return;
+  }
+  emoteCamera.copy(camera, false);
+  emoteFocus.copy(dancer.position).y += .89;
+  emoteOffset.set(-Math.sin(dancer.rotation.y + .3), .19, -Math.cos(dancer.rotation.y + .3)).normalize();
+  const obstruction = hit(emoteFocus, emoteOffset, 2.9);
+  if (obstruction && obstruction.distance < 1.15) {
+    emoteOffset.x *= -1;
+    emoteOffset.z *= -1;
+  }
+  const nearest = hit(emoteFocus, emoteOffset, 2.9);
+  emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.16, (nearest?.distance ?? 3) - .12));
+  emoteCamera.lookAt(emoteFocus);
+  renderer.render(scene, emoteCamera);
+}
 const bodyRadius=0.175;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
 const gravity=9.8,jumpSpeed=3.7,up=new T.Vector3(0,1,0);
@@ -130,12 +183,16 @@ let flying=false;
 function setFlying(on){flying=on;vy=0;airTime=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 function syncPlayer(){
-  player.root.visible = !flying;
+  player.root.visible = !flying && !solo?.dancer;
   player.root.position.copy(camera.position);
   player.root.position.y -= eye;
   player.root.rotation.y = yaw;
 }
 function spawn(){
+  solo?.cancelEmote();
+  eye = standingEye;
+  velocity.set(0, 0);
+  jumpBuffer = strideDistance = 0;
   const v=selected;camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
@@ -173,6 +230,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
   if (options.mode === 'solo') startSolo(options);
+  stamina = 100;
+  exhausted = false;
+  $('stamina').value = stamina;
   if (options.mode === 'multiplayer') startMultiplayer(options.sendPose);
   $('padFly').hidden = Boolean(solo || multiplayer);
   spawn();
@@ -185,12 +245,15 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   active = true;
   paused = false;
   $('pad').hidden = !touch;
+  $('movement-pad').hidden = !touch || !solo;
+  updateAudio();
   prev = performance.now();
   renderer.setAnimationLoop(frame);
   return selected.name;
 }
 export function leave() {
   active = false;
+  updateAudio();
   stopSolo();
   stopMultiplayer();
   $('padFly').hidden = false;
@@ -199,12 +262,16 @@ export function leave() {
   if (document.pointerLockElement) document.exitPointerLock();
   renderer?.setAnimationLoop(null);
   $('pad').hidden = true;
+  $('movement-pad').hidden = true;
   setFlying(false);
 }
 export function pause() {
   if (!active) return;
   paused = true;
+  updateAudio();
   keys.clear();
+  velocity.set(0, 0);
+  jumpBuffer = 0;
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (solo || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
@@ -212,6 +279,8 @@ export function pause() {
 }
 export function resume() {
   paused = false;
+  if (prefs['school-audio']) unlockSchoolAudio();
+  updateAudio();
   $('resume').hidden = true;
   lock();
 }
@@ -220,14 +289,47 @@ $('reset').onclick=()=>{if(active)spawn();};
 function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
-$('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId);lock();};
+$('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId);if(prefs['school-audio'])unlockSchoolAudio();lock();};
 $('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
 $('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
-window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyE'){e.preventDefault();if(!e.repeat)useDoor();return;}if(e.code==='KeyG'&&solo){e.preventDefault();if(!e.repeat)throwPlane();return;}if(e.code==='KeyF'&&!solo&&!multiplayer){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
-window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{if(active)pause();});
-$('padFly').onpointerdown=e=>{e.preventDefault();if(active&&!paused&&!solo&&!multiplayer)setFlying(!flying);};
-for(const b of $('pad').querySelectorAll('[data-key]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.key);}
+const movementKeys = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
+]);
+function pressMovement(key) {
+  if (key === 'Space' && !keys.has(key)) jumpBuffer = .13;
+  keys.add(key);
+}
+window.addEventListener('keydown', event => {
+  if (!active || paused || $('panel').open || event.target instanceof HTMLSelectElement) return;
+  const key = event.code;
+  if (key === 'Escape') return pause();
+  if (movementKeys.has(key)) {
+    event.preventDefault();
+    pressMovement(key);
+  }
+  if (event.repeat) return;
+  if (key === 'KeyE') useDoor();
+  if (key === 'KeyG') throwPlane();
+  if (key === 'KeyB') playEmote();
+  if (key === 'KeyF' && !solo && !multiplayer) setFlying(!flying);
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('blur', () => { if (active) pause(); });
+$('padFly').onpointerdown = event => {
+  event.preventDefault();
+  if (active && !paused && !solo && !multiplayer) setFlying(!flying);
+};
+for (const button of document.querySelectorAll('#pad [data-key], #movement-pad [data-key]')) {
+  button.onpointerdown = event => {
+    event.preventDefault();
+    if (!active || paused) return;
+    button.setPointerCapture(event.pointerId);
+    pressMovement(button.dataset.key);
+  };
+  button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => keys.delete(button.dataset.key);
+}
 function move(dx,dz){
   const p=camera.position,dist=Math.hypot(dx,dz);if(!dist)return;
   if(flying){p.x+=dx;p.z+=dz;dirty=true;return;}
@@ -245,7 +347,13 @@ function vertical(dt,sprint){
     p.y+=v*(sprint?10:2.8)*dt;dirty=true;
     return;
   }
-  if(keys.has('Space')&&grounded){vy=jumpSpeed;grounded=false;airTime=0;}
+  if (jumpBuffer > 0 && grounded) {
+    vy = eye < 1.02 ? 2.7 : jumpSpeed;
+    jumpBuffer = 0;
+    grounded = false;
+    airTime = 0;
+  }
+  jumpBuffer = Math.max(0, jumpBuffer - dt);
   if(grounded){
     origin.set(p.x,p.y-eye+.32,p.z);
     if(!hit(origin,down,.88)){grounded=false;vy=0;airTime=0;}
@@ -257,26 +365,78 @@ function vertical(dt,sprint){
   if(floor){p.y=floor.point.y+eye;vy=0;grounded=true;}
   else{p.y+=dy;if(airTime>4)spawn();}
 }
-function frame(time){
-  const dt=Math.min((time-prev)/1000,.05);prev=time;
-  if(!paused){
-    if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
-    const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-    const s=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
-    const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight');
-    const step=(sprint?(flying?14:4.5):(flying?3.5:2.6))*dt/(Math.hypot(f,s)||1);
-    const oldX = camera.position.x, oldZ = camera.position.z;
-    move((s*Math.cos(yaw)-f*Math.sin(yaw))*step,0);move(0,(-s*Math.sin(yaw)-f*Math.cos(yaw))*step);
-    const dx = camera.position.x - oldX, dz = camera.position.z - oldZ;
-    if (!grounded || flying || f || s || keys.has('Space')) vertical(dt,sprint);
-    if (!flying) {
-      const forward = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
-      const right = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
-      if (player.update(dt, forward, right, sprint)) dirty = true;
+function updateMovement(dt) {
+  const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
+  const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+  const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const moving = Boolean(forward || strafe);
+  if ((moving || jumpBuffer > 0) && solo?.cancelEmote()) dirty = true;
+  const crouched = solo && (keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  if (solo) {
+    const targetEye = crouched ? crouchingEye : standingEye;
+    const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
+    const rise = nextEye - eye;
+    if (Math.abs(rise) > .001 && (rise < 0 || !hit(camera.position, up, rise + .15))) {
+      camera.position.y += rise;
+      eye = nextEye;
+      dirty = true;
     }
+  }
+  const sprint = sprintHeld && !crouched && (!solo || !exhausted);
+  const speed = flying ? (sprint ? 14 : 3.5) : crouched ? 1.55 : sprint ? 5 : 2.8;
+  const size = speed / (Math.hypot(forward, strafe) || 1);
+  desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
+  velocity.lerp(desired, 1 - Math.exp(-dt * (flying || grounded ? moving ? 19 : 24 : 5)));
+  if (!moving && velocity.lengthSq() < .001) velocity.set(0, 0);
+  const beforeX = camera.position.x, beforeZ = camera.position.z;
+  const wasGrounded = grounded;
+  move(velocity.x * dt, 0);
+  move(0, velocity.y * dt);
+  const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
+  const distance = Math.hypot(dx, dz);
+  if (!grounded || flying || distance || jumpBuffer > 0) vertical(dt, sprint);
+  if (solo) {
+    stamina = T.MathUtils.clamp(stamina + (sprint && distance > .003 ? -23 : 17) * dt, 0, 100);
+    if (stamina <= 0) exhausted = true;
+    if (stamina >= 27) exhausted = false;
+    const displayed = Math.round(stamina);
+    if ($('stamina').value !== displayed) $('stamina').value = displayed;
+  }
+  if (!flying) {
+    if (grounded && !wasGrounded) {
+      playStep(.95);
+      strideDistance = 0;
+    } else if (grounded && distance > 0) {
+      strideDistance += distance;
+      if (strideDistance >= (sprint ? .88 : .68)) {
+        playStep(crouched ? .34 : sprint ? .96 : .69);
+        strideDistance = 0;
+      }
+    }
+    const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
+    const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
+    if (player.update(dt, forwardTravel, sideTravel, sprint)) dirty = true;
+  }
+}
+
+function frame(time) {
+  const dt = Math.min((time - prev) / 1000, .05);
+  prev = time;
+  if (!paused) {
+    if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
+    updateMovement(dt);
+    if (solo?.update(dt, playBotStep)) dirty = true;
     syncPlayer();
-    if (solo?.update(dt)) dirty = true;
   }
   if (multiplayer) updateMultiplayer(time, dt);
-  if(dirty){renderer.render(scene,camera);dirty=false;}frames++;if(time-last>650){$('fps').textContent=Math.round(frames*1000/(time-last))+' FPS';last=time;frames=0;}
+  if (dirty) {
+    renderFrame();
+    dirty = false;
+  }
+  frames++;
+  if (time - last > 650) {
+    $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
+    last = time;
+    frames = 0;
+  }
 }

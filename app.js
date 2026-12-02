@@ -1,3 +1,4 @@
+import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {loadSchoolMap} from './school-map.js';
 import {createRoom} from './multiplayer.js';
@@ -5,7 +6,7 @@ import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true};
+const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
@@ -110,6 +111,12 @@ function applyLanguage() {
   $('mode-title').textContent = copy.title;
   $('solo-intro').textContent = copy.intro;
   $('start-solo').textContent = copy.start;
+  $('play-emote').textContent = copy.emote;
+  $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
+  for (const [index, option] of [...$('emote-choice').options].entries()) option.textContent = copy.emotes[index];
+  $('stamina').setAttribute('aria-label', copy.stamina);
+  $('movement-pad').children[0].textContent = copy.sprint;
+  $('movement-pad').children[1].textContent = copy.crouch;
   for (const [id, key] of Object.entries({
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
     'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
@@ -145,12 +152,13 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects']) {
+for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
   input.oninput = () => {
     prefs[id] = input.type === 'checkbox' ? input.checked : input.value;
+    if (id === 'school-audio' && input.checked) unlockSchoolAudio();
     applySettings();
     try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
   };
@@ -199,7 +207,7 @@ async function openTour(button, solo = false, multiplayer = false) {
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
   $('room-game-status').hidden = !multiplayer;
-  for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = true;
+  for (const id of ['throw-plane', 'use-door', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
   $('tour').hidden = false;
   $('snap').disabled = $('reset').disabled = true;
@@ -216,7 +224,7 @@ async function openTour(button, solo = false, multiplayer = false) {
     if (current !== session) return;
     entryPlace = tour.enter(spawnId, options);
     if (!gameActive) $('place-name').textContent = entryPlace;
-    for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = !solo;
+    for (const id of ['throw-plane', 'use-door', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -287,9 +295,16 @@ function route() {
   }
 }
 for (const button of document.querySelectorAll('[data-spawn]')) {
-  button.onclick = () => openTour(button);
+  button.onclick = () => {
+    if (prefs['school-audio']) unlockSchoolAudio();
+    openTour(button);
+  };
 }
-$('start-solo').onclick = () => { location.hash = 'solo'; };
+$('start-solo').onclick = () => {
+  if (prefs['school-audio']) unlockSchoolAudio();
+  location.hash = 'solo';
+};
+$('play-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
 $('use-door').onclick = () => tour?.useDoor();
 $('leave').onclick = leaveTour;

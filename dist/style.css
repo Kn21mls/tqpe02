@@ -360,3 +360,13 @@ html.effects-off{scroll-behavior:auto}
   background: #fff;
   pointer-events: none;
 }
+
+#emote-controls { display:inline-flex; align-items:center; gap:4px; padding:2px; }
+#emote-controls select { min-width:0; padding:6px; }
+#emote-controls button, #movement-pad button { padding:8px; touch-action:none; }
+#stamina { width:72px; height:13px; padding:0; accent-color:var(--acid); }
+#movement-pad { position:absolute; z-index:4; bottom:24px; right:18px; display:flex; gap:4px; }
+#movement-pad button { background:#050705cc; color:var(--acid); border:1px solid var(--acid); }
+@media (pointer:coarse) {
+  #tour:has(#movement-pad:not([hidden])) .tour-osd .timecode { bottom:78px; }
+}

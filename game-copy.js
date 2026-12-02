@@ -1,5 +1,7 @@
 export const gameCopy = {
   ru: {
+    stamina: 'Выносливость', emote: 'Эмоция (B)', emoteChoice: 'Выбрать эмоцию', sprint: 'Бег', crouch: 'Присесть',
+    emotes: ['Шаг на пятках', 'Боковой шаффл', 'На шарнирах', 'Помахать', 'Аплодисменты'],
     play: 'Игра', reports: 'Неточности карты', profileLink: 'Неточности карты и профиль',
     title: 'Свободная игра', intro: 'Один игрок и боты. Запускай бумажный самолётик и попробуй побить свой рекорд дальности.',
     roomTitle: 'Сетевая прогулка', roomCode: 'Код комнаты', roomJoin: 'Подключиться',
@@ -17,6 +19,8 @@ export const gameCopy = {
     last: 'Дальность', best: 'Рекорд', unit: 'м', flying: 'В полёте'
   },
   en: {
+    stamina: 'Stamina', emote: 'Emote (B)', emoteChoice: 'Choose an emote', sprint: 'Run', crouch: 'Crouch',
+    emotes: ['Heel steps', 'Side shuffle', 'Hinges', 'Wave', 'Applause'],
     play: 'Play', reports: 'Map corrections', profileLink: 'Map corrections and profile',
     title: 'Free play', intro: 'Play solo with bots. Throw a paper plane and try to beat your distance record.',
     roomTitle: 'Multiplayer walkthrough', roomCode: 'Room code', roomJoin: 'Join room',
