@@ -76,11 +76,63 @@ def export(target):
     target.write_text(json.dumps(spawns, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def export_review(target):
+    markers = {}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for obj in bpy.context.scene.objects:
+        marker_id = obj.get("nis_id")
+        if not isinstance(marker_id, str) or not (
+            marker_id in {"room.305", "entry.305.main", "screen.305.board"}
+            or marker_id.startswith("seat.305.")
+        ):
+            continue
+        if obj.type != "EMPTY" or marker_id in markers:
+            raise ValueError(f"Review anchor must be a unique Empty: {marker_id}")
+        transform = obj.evaluated_get(depsgraph).matrix_world.copy()
+        markers[marker_id] = obj, transform
+
+    def anchor(marker_id):
+        if marker_id not in markers:
+            raise ValueError(f"Missing review anchor {marker_id}")
+        _, transform = markers[marker_id]
+        return {
+            "id": marker_id,
+            "position": to_gltf(transform.translation),
+            "direction": to_gltf(transform.to_quaternion() @ Vector((0, 0, -1))),
+        }
+
+    room_id, screen_id = "room.305", "screen.305.board"
+    anchor(room_id)
+    _, room = markers[room_id]
+    # The room Empty represents a local unit cube from -1 to +1 on each axis.
+    extent = Vector(tuple(sum(abs(room[row][column]) for column in range(3)) for row in range(3)))
+    ends = [to_gltf(room.translation - extent), to_gltf(room.translation + extent)]
+    seats = [
+        {**anchor(marker_id), "pose": markers[marker_id][0].get("nis_pose")}
+        for marker_id in sorted(markers) if marker_id.startswith("seat.305.")
+    ]
+    if len(seats) < 4:
+        raise ValueError("Room 305 needs at least four seat anchors")
+    screen = anchor(screen_id)
+    screen_object, _ = markers[screen_id]
+    screen.update({"width": screen_object.get("nis_width"), "height": screen_object.get("nis_height")})
+    review = {
+        "roomId": room_id,
+        "bounds": {"min": list(map(min, zip(*ends))), "max": list(map(max, zip(*ends)))},
+        "entry": anchor("entry.305.main"),
+        "seats": seats,
+        "screen": screen,
+    }
+    target.write_text(json.dumps(review, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
 command, path = sys.argv[sys.argv.index("--") + 1:]
 target = Path(path).resolve()
 if command == "seed":
     seed(target)
 elif command == "export":
     export(target)
+elif command == "export-review":
+    export_review(target)
 else:
-    raise ValueError("Expected seed or export")
+    raise ValueError("Expected seed, export or export-review")

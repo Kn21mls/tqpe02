@@ -54,14 +54,14 @@ export async function loadMapCollision(bytes) {
   return {hit, doors};
 }
 
-export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
+export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEntry) {
   const {hit} = await loadMapCollision(bytes);
   const down = new Vector3(0, -1, 0);
   const up = new Vector3(0, 1, 0);
   const position = new Vector3();
   const floorPoint = new Vector3();
   const direction = new Vector3();
-  for (const spawn of spawns) {
+  for (const spawn of reviewEntry ? [...spawns, reviewEntry] : spawns) {
     const floor = hit(position.fromArray(spawn.position), down, 2.5);
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
     floorPoint.copy(floor.point);

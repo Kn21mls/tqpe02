@@ -1,3 +1,5 @@
+import {validateOperatorsReview} from './school-review.js';
+
 export const requiredSpawnIds = ['atrium', 'glass-gallery', 'information-centre'];
 
 export function validateSpawns(spawns) {
@@ -30,6 +32,7 @@ export function validateSchoolMap(map) {
   }
   const ids = validateSpawns(map.spawns);
   if (!ids.has(map.defaultSpawnId)) throw new Error('Missing default map spawn: ' + map.defaultSpawnId);
+  if (Object.hasOwn(map, 'operatorsReview')) validateOperatorsReview(map.operatorsReview);
   return map;
 }
 
