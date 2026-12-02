@@ -21,6 +21,7 @@ function renderRoom() {
   const copy = gameCopy[gameLanguage];
   $('room-status').textContent = copy[roomStatus] || '';
   $('room-game-status').textContent = copy[roomStatus] || '';
+  $('room-status').dataset.state = $('room-game-status').dataset.state = roomStatus;
   $('create-room').disabled = $('join-room-submit').disabled = Boolean(room);
   $('cancel-room').hidden = !room;
   if (!room) $('room-invite').hidden = true;
@@ -123,11 +124,16 @@ function applyLanguage() {
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
     'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
   })) $(id).textContent = copy[key];
+  for (const element of document.querySelectorAll('[data-copy]')) {
+    const text = copy[element.dataset.copy];
+    if (typeof text === 'string') element.textContent = text;
+  }
   renderRoom();
   $('game-language').value = gameLanguage;
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
-  $('leave').textContent = gameArea ? copy.leave : '‹ к обзору';
+  $('leave').textContent = gameArea ? copy.leave : 'К обзору';
+  document.querySelector('[data-pause="leave"]').textContent = gameArea ? copy.pauseExit : 'Вернуться к обзору';
   localizeControls(language, gameArea, area === 'multiplayer');
   if (area === 'multiplayer') $('tour').setAttribute('aria-label', copy.roomTitle);
   updateGameProfile();
@@ -138,16 +144,32 @@ $('game-language').onchange = () => {
   applyLanguage();
 };
 
+// One OSD line per value; "in flight" comes from data-flying in CSS, a bot challenge is a note line.
 function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, challenger, botDistance}) {
   const c = gameCopy[gameLanguage];
-  const parts = [c.bots + ': ' + bots, c.throws + ': ' + throws];
-  if (inFlight) parts.push(c.flying);
+  const rows = [[c.bots, bots], [c.throws, throws]];
   for (const [label, distance] of [[c.last, lastDistance], [c.best, bestDistance]]) {
-    if (distance != null) parts.push(label + ': ' + distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit);
+    if (distance != null) rows.push([label, distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   }
-  if (challenger) parts.push(c.botChallenge);
-  if (botDistance != null) parts.push(c.botThrow + ': ' + botDistance.toLocaleString(gameLanguage) + ' ' + c.unit);
-  $('solo-status').textContent = parts.join(' · ');
+  if (botDistance != null) rows.push([c.botThrow, botDistance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
+  const status = $('solo-status');
+  status.replaceChildren(...rows.map(([label, value]) => {
+    const row = document.createElement('span');
+    const name = document.createElement('i');
+    const amount = document.createElement('b');
+    name.textContent = label;
+    amount.textContent = value;
+    row.append(name, amount);
+    return row;
+  }));
+  if (challenger) {
+    const note = document.createElement('span');
+    note.className = 'readout-note';
+    note.textContent = c.botChallenge;
+    status.append(note);
+  }
+  status.dataset.flying = c.flying;
+  status.classList.toggle('in-flight', inFlight);
 }
 
 function applySettings() {
@@ -194,6 +216,9 @@ $('game-menu').onclick = () => openPanel(false, true);
 $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
+for (const button of document.querySelectorAll('[data-pause]')) {
+  button.onclick = () => button.dataset.pause === 'leave' ? leaveTour() : openPanel(button.dataset.pause === 'help');
+}
 $('panel').addEventListener('close', () => {
   if (!$('game-actions').hidden && !$('tour').hidden && $('tour').classList.contains('live-view')) {
     tour?.resume(false);
@@ -225,6 +250,8 @@ async function openTour(button, solo = false, multiplayer = false) {
   resume.disabled = true;
   resume.hidden = false;
   resume.textContent = gameActive ? copy.loading : 'Загрузка прогулки…';
+  const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
+  $('loading-tip').textContent = gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   $('leave').focus();
   try {
     tour = await import('./tour.js');
@@ -312,7 +339,7 @@ for (const button of document.querySelectorAll('[data-spawn]')) {
     openTour(button);
   };
 }
-$('start-solo').onclick = () => {
+$('start-solo').onclick = $('mode-free').onclick = () => {
   if (prefs['school-audio']) unlockSchoolAudio();
   location.hash = 'solo';
 };

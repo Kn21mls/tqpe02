@@ -2,7 +2,7 @@
   "name": "tape-02",
   "private": true,
   "scripts": {
-    "build": "esbuild app.js mod.js --bundle --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof",
+    "build": "esbuild app.js mod.js --bundle --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof && esbuild ui-kit.js --bundle --format=esm --minify --outfile=dist/ui-kit.js --legal-comments=eof",
     "start": "python server.py",
     "test:api": "node test/api.test.js",
     "check:map": "node tools/school_map.js verify"

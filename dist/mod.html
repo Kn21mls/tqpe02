@@ -4,22 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Школа в 3D · Модерация</title>
+<meta name="theme-color" content="#0b0c0a">
+<title>NIS Files · Модерация</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=Press+Start+2P&family=Rubik+Mono+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="mod.css">
 </head>
-<body>
+<body class="mod-page">
 <div class="screen-fx" aria-hidden="true"><i class="scan"></i><i class="grain"></i></div>
 <header class="osd">
-  <a class="brand" href="./"><span class="rec"><b></b>REC</span><span class="cam">ШКОЛА В 3D</span><span class="live">· МОДЕРАЦИЯ</span></a>
-  <div class="header-tools" style="margin-left:auto"><button class="ghost" id="logout" hidden>выйти</button></div>
+  <a class="brand" href="./"><img class="brand-mark" src="mark.svg" alt="" width="28" height="28"><span class="brand-name">NIS Files</span><span class="mod-tag">модерация</span></a>
+  <div class="header-tools"><button class="ghost ghost-exit" id="logout" type="button" hidden>выйти</button></div>
 </header>
-<main>
+<main class="mod">
   <section class="block mod-login" id="login" hidden>
     <form class="panel-box" id="loginForm">
+      <p class="tab">служебный вход</p>
       <h3>Вход для модераторов</h3>
       <label>Пароль<input id="password" type="password" required autocomplete="current-password"></label>
       <button class="btn">войти</button>

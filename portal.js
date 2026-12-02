@@ -44,6 +44,7 @@ function tick() {
   const d = new Date();
   $('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   $('tapeDate').textContent = `${months[d.getMonth()]} ${pad(d.getDate())} ${d.getFullYear()}`;
+  $('lobbyDate').textContent = $('tourDate').textContent = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 tick(); setInterval(tick, 1000);
 
