@@ -77,6 +77,13 @@ def flat_color(sock):
         return list(n.color_ramp.evaluate(0.5))
     if n.bl_idname == "ShaderNodeMix" and n.data_type == "RGBA":
         fac, a, b = n.inputs[0], n.inputs[6], n.inputs[7]
+        # A world-projected image on one side (e.g. ceiling tiles shown only on downward faces):
+        # glTF has no UVs for it, so use its average colour. The site draws its own grid on top.
+        linked = [s for s in (a, b) if s.is_linked]
+        if len(linked) == 1:
+            src = linked[0].links[0].from_node
+            if src.bl_idname == "ShaderNodeTexImage" and src.image and not uv_mapped(src):
+                return image_mean(src.image)
         if a.is_linked or b.is_linked:
             return None
         w = 0.08 if drives_grid(fac) else 0.5          # grids: mostly tile colour, a little grout
