@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b0c0a">
+<title>NIS Files · витрина интерфейса</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="hud.css">
+<style>
+  .kit{max-width:1320px;margin:auto;padding:0 clamp(16px,3vw,40px) 80px}
+  .kit-intro{padding:clamp(36px,6vw,72px) 0 8px}
+  .kit-intro h1{margin:12px 0 10px;font:850 clamp(56px,8vw,110px)/.85 var(--f-sign);text-transform:uppercase;color:var(--lamp);letter-spacing:.01em}
+  .kit-intro p{max-width:62ch;color:var(--paper-2);margin:0}
+  .kit-tag{font:500 12px/1 var(--f-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink);background:var(--amber);padding:5px 8px 4px;border-radius:2px;margin-left:6px}
+  .kit h2{margin-bottom:6px}
+  .kit-note{color:var(--paper-2);margin:0 0 20px;max-width:70ch}
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .swatch{border:1px solid var(--line-2);border-radius:2px;overflow:hidden;background:var(--surface)}
+  .swatch i{display:block;height:70px}
+  .swatch p{margin:0;padding:9px 10px 10px;font:500 11.5px/1.5 var(--f-mono);letter-spacing:.04em;color:var(--paper-2)}
+  .swatch b{display:block;color:var(--paper);font-weight:500}
+  .type-row{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}
+  .type-row small{font:500 11.5px/1.5 var(--f-mono);letter-spacing:.06em;color:var(--paper-2);text-transform:uppercase}
+  .demo-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px;border:1px dashed var(--line-2);border-radius:2px;margin-bottom:12px}
+  .demo-row>.label{flex-basis:100%;margin-bottom:2px}
+  .demo-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}
+  .demo-fields label{margin:0}
+  .kit dialog.inline{position:static;display:block;margin:0;max-width:460px}
+  .kit .lockers-demo{max-width:660px}
+  .kit-screen{position:relative;aspect-ratio:16/9;max-height:78vh;width:100%;overflow:hidden;border-radius:4px;background:#050605;box-shadow:0 0 0 1px var(--line-2),0 40px 80px -40px #000;isolation:isolate}
+  .kit-screen>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .kit-screen::after{content:"";position:absolute;top:50%;left:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);z-index:3}
+  .kit-screen .tour-osd .osd-rec{top:22px}
+  .kit-hud{position:absolute;inset:0;z-index:4}
+  .kit-exit{position:absolute;top:18px;left:18px;z-index:5;display:flex;align-items:center;gap:8px}
+  .scene-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+  .scene-tabs button[aria-pressed="true"]{border-color:var(--lamp);color:var(--ink);background:var(--lamp)}
+  .scene-actions{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+  .room-lobby{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.9fr);gap:18px;align-items:start}
+  .room-code-big{font:44px/1 var(--f-osd);letter-spacing:.24em;color:var(--lamp)}
+  @media (max-width:900px){.room-lobby,.type-row,.demo-fields{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="osd">
+  <a class="brand" href="./"><img class="brand-mark" src="mark.svg" alt="" width="28" height="28"><span class="brand-name">NIS Files</span><span class="kit-tag">витрина</span></a>
+  <div class="header-tools"><button class="tool" id="kit-language" type="button">EN</button></div>
+</header>
+
+<main class="kit">
+  <section class="kit-intro">
+    <p class="eyebrow">Дежурный свет · система интерфейса</p>
+    <h1>Витрина</h1>
+    <p>Все компоненты и состояния HUD на тестовых данных. Ссылок на эту страницу на сайте нет. Правила и API — в <code>docs/DESIGN.md</code>.</p>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>01</span>Цвета</h2><p class="osd-small">ночь, бумага, свет, выход</p></div>
+    <div class="swatches" id="swatches"></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>02</span>Шрифты</h2><p class="osd-small">кириллица и казахские буквы</p></div>
+    <div class="type-row"><small>Sofia Sans Extra Condensed · таблички</small><span style="font:850 54px/1 var(--f-sign);text-transform:uppercase;color:var(--lamp)">Кабинет 305 · Шығу</span></div>
+    <div class="type-row"><small>Sofia Sans · текст</small><span style="font:18px/1.5 var(--f-text)">Коридоры пустые, горит только часть ламп. Ғ Қ Ң Ө Ұ Ү Һ І</span></div>
+    <div class="type-row"><small>IBM Plex Mono · подписи</small><span style="font:500 14px/1.5 var(--f-mono);letter-spacing:.12em;text-transform:uppercase">режим 01 · 1 игрок · боты</span></div>
+    <div class="type-row"><small>VT323 · только цифры и латиница</small><span style="font:40px/1 var(--f-osd);color:var(--lamp)">● REC 00:12:47 SP ▶ PLAY</span></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>03</span>Кнопки и поля</h2><p class="osd-small">свет лампы, линия, выход</p></div>
+    <div class="demo-row">
+      <p class="label">Действия</p>
+      <button class="btn" type="button">Начать игру</button>
+      <button class="ghost" type="button">Создать комнату</button>
+      <button class="ghost ghost-exit" type="button">Отмена</button>
+      <button class="exit-sign" type="button">Выход</button>
+      <a class="wayfinder" href="#">Неточности карты</a>
+    </div>
+    <div class="demo-row" style="background:#3a3d33">
+      <p class="label" style="color:var(--lamp)">Поверх 3D</p>
+      <button class="action" data-key="G" type="button">Самолётик</button>
+      <button class="action" data-key="E" type="button">Дверь</button>
+      <button class="action action-report" type="button">нашёл неточность</button>
+      <span class="chip">✈ полёт</span>
+      <kbd>Shift</kbd><kbd>Esc</kbd>
+    </div>
+    <div class="demo-row">
+      <p class="label">Поля</p>
+      <div class="demo-fields">
+        <label>Ник<input placeholder="например: night_owl"></label>
+        <label>Этаж<select><option>2 этаж</option><option>3 этаж</option></select></label>
+        <label>Код комнаты<input id="kit-code" maxlength="10" placeholder="··········" style="font:28px/1 var(--f-osd);letter-spacing:.3em"></label>
+      </div>
+    </div>
+    <dialog class="inline" open>
+      <div class="dialog-head"><p class="menu-osd">MENU</p><h2>Графика</h2><button type="button" aria-label="Закрыть">×</button></div>
+      <div id="kit-options" style="padding:10px 18px 18px">
+        <label style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 16px;margin:0;padding:13px 10px;font:500 13.5px/1.3 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--lamp)">Качество изображения<select style="margin:0;width:auto"><option>Низкое</option><option selected>Среднее</option><option>Высокое</option><option>Ультра</option></select></label>
+      </div>
+    </dialog>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>04</span>Режимы</h2><p class="osd-small">банк шкафчиков</p></div>
+    <div class="lockers-demo">
+      <ul class="locker-bank">
+        <li><button class="locker locker--blue is-active" type="button"><span class="locker-inside" aria-hidden="true"><span class="locker-cta">Играть</span></span><span class="locker-door"><span class="locker-vents"></span><span class="locker-plate">01</span><span class="locker-label"><b>Свободная игра</b><small>1 игрок · боты</small></span><span class="locker-handle"></span><span class="locker-vents bottom"></span></span></button></li>
+        <li class="locker locker--red is-locked"><span class="locker-door"><span class="locker-vents"></span><span class="locker-plate">02</span><span class="locker-label"><b>Охота Дежурного</b><small>Один ищет · задания</small></span><span class="locker-lock"></span><span class="locker-tape">скоро</span><span class="locker-vents bottom"></span></span></li>
+        <li class="locker locker--steel is-locked"><span class="locker-door"><span class="locker-vents"></span><span class="locker-plate">03</span><span class="locker-label"><b>Школьный хаос</b><small>Команды · мини-игры</small></span><span class="locker-lock"></span><span class="locker-tape">скоро</span><span class="locker-vents bottom"></span></span></li>
+        <li class="locker locker--teal is-locked"><span class="locker-door"><span class="locker-vents"></span><span class="locker-plate">04</span><span class="locker-label"><b>Прятки</b><small>Фора · поиск</small></span><span class="locker-lock"></span><span class="locker-tape">скоро</span><span class="locker-vents bottom"></span></span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="hud-demo">
+    <div class="block-head"><h2><span>05</span>HUD режимов</h2><p class="osd-small">события nis:* на тестовых данных</p></div>
+    <p class="kit-note">Сама 3D-картинка не затемняется: только узкие непрозрачные подложки. Кнопки ниже шлют те же события, что будет слать игра.</p>
+    <div class="scene-tabs" id="scene-tabs"></div>
+    <div class="kit-screen" id="kit-screen">
+      <img src="night-gallery.webp" alt="" onerror="this.onerror=null;this.src='gallery.webp'">
+      <div class="tour-osd" aria-hidden="true">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <p class="osd-rec"><span class="rec"><b></b>REC</span><span class="timecode">00:12:47</span></p>
+      </div>
+      <div class="kit-exit"><span class="exit-sign">Выход</span></div>
+      <div class="kit-hud"></div>
+    </div>
+    <div class="scene-actions" id="scene-actions"></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>06</span>Окна</h2><p class="osd-small">согласия и подсказки</p></div>
+    <div class="demo-row">
+      <button class="ghost" type="button" id="ask-mic">Согласие на микрофон</button>
+      <button class="ghost" type="button" id="ask-voice">Согласие на голосовые эффекты</button>
+      <button class="ghost" type="button" id="ask-quality">Низкий FPS</button>
+      <span class="muted tiny" id="consent-answer"></span>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><h2><span>07</span>Комнаты</h2><p class="osd-small">список и лобби на 8 / 12 мест</p></div>
+    <div class="rooms" role="table" aria-label="Публичные комнаты">
+      <div class="rooms-head" role="row"><span>Комната</span><span>Режим</span><span>Места</span><span>Пинг</span><span></span></div>
+      <div class="room-row" role="row"><b>Третий этаж после шести</b><span class="mode">Прятки · 12 мест</span><span class="seats">7/12</span><span class="ping">48</span><button class="ghost" type="button">Войти</button></div>
+      <div class="room-row" role="row"><b>Баскетбол в атриуме</b><span class="mode">Школьный хаос · 8 мест</span><span class="seats">5/8</span><span class="ping bad">160</span><button class="ghost" type="button">Войти</button></div>
+      <div class="room-row full" role="row"><b>Дежурство 9Б</b><span class="mode">Охота Дежурного · 8 мест</span><span class="seats">8/8</span><span class="ping">35</span><button class="ghost" type="button" disabled>Полная</button></div>
+    </div>
+    <div class="block-head" style="margin-top:40px"><h2 style="font-size:30px">Лобби комнаты</h2><p class="room-code-big">A7F3C09B2E</p></div>
+    <div class="room-lobby">
+      <ol class="slots">
+        <li class="slot host" data-n="01"><b>night_owl</b><small>владелец · хост</small></li>
+        <li class="slot" data-n="02"><b>ghost_02</b><small>игрок</small><button class="kick" type="button" aria-label="Исключить">✕</button></li>
+        <li class="slot" data-n="03"><b>kz_walker</b><small>игрок · телефон</small><button class="kick" type="button" aria-label="Исключить">✕</button></li>
+        <li class="slot bot" data-n="04"><b>Бот</b><small>займёт место</small></li>
+        <li class="slot bot" data-n="05"><b>Бот</b><small>займёт место</small></li>
+        <li class="slot bot" data-n="06"><b>Бот</b><small>займёт место</small></li>
+        <li class="slot empty" data-n="07"><b>Свободно</b><small>ждём игрока</small></li>
+        <li class="slot empty" data-n="08"><b>Свободно</b><small>ждём игрока</small></li>
+      </ol>
+      <div class="mode-card">
+        <p class="mode-meta"><span>Настройки владельца</span><span class="ready">8 мест</span></p>
+        <div class="host-controls" style="grid-template-columns:1fr">
+          <label>Режим<select><option>Прятки</option><option>Охота Дежурного</option><option>Школьный хаос</option></select></label>
+          <label>Фора<select><option>30 секунд</option><option>45 секунд</option></select></label>
+          <label>Боты<select><option>Заполнять свободные места</option><option>Без ботов</option></select></label>
+        </div>
+        <button class="btn btn-start" type="button">Начать матч</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="ui-kit.js"></script>
+</body>
+</html>
