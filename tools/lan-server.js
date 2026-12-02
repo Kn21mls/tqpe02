@@ -9,6 +9,7 @@ import {gzipSync} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
 import {Vector3} from 'three';
+import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
 import {createArenaRoomRules} from '../room-arena.js';
@@ -126,7 +127,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404).end(); }
 });
 
-const sockets = new WebSocketServer({noServer: true, maxPayload: 1024, perMessageDeflate: false});
+const sockets = new WebSocketServer({noServer: true, maxPayload: roomMessageLimit, perMessageDeflate: false});
 server.on('upgrade', (req, socket, head) => {
   const url = localURL(req);
   if (!url || url.pathname !== '/api/lan/socket' || req.headers.origin !== url.origin || sockets.clients.size >= 180) {
@@ -136,7 +137,8 @@ server.on('upgrade', (req, socket, head) => {
   sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws));
 });
 sockets.on('connection', socket => {
-  let alive = true, count = 0, windowAt = Date.now();
+  let alive = true;
+  const receive = createRoomMessageHandler(hub, socket);
   const connectionTimeout = setTimeout(() => socket.close(1008, 'join timeout'), 10_000);
   socket.pulse = () => {
     if (!alive) return socket.terminate();
@@ -150,13 +152,9 @@ sockets.on('connection', socket => {
     hub.drop(socket);
   });
   socket.on('message', (data, binary) => {
-    if (Date.now() - windowAt >= 1000) { count = 0; windowAt = Date.now(); }
-    if (binary || ++count > 65) { socket.close(1008, 'message limit'); return; }
     alive = true;
-    let message;
-    try { message = JSON.parse(data.toString()); } catch { return; }
-    hub.receive(socket, message);
-    if (message?.type === 'enter') clearTimeout(connectionTimeout);
+    receive(binary ? null : data.toString());
+    if (hub.hasClient(socket)) clearTimeout(connectionTimeout);
   });
 });
 const ticks = setInterval(() => hub.tick(), snapshotInterval);

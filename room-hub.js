@@ -178,5 +178,5 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     }
   }
 
-  return {receive, drop, tick, rooms};
+  return {receive, drop, tick, rooms, hasClient: socket => clients.has(socket)};
 }
