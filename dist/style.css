@@ -494,15 +494,6 @@ body:has(#tour:not([hidden])) .osd{background:#0b0c0a;border-bottom-color:rgba(2
 #tour.live-view .pause-menu{display:flex}
 
 #fps{position:absolute;right:30px;top:80px;z-index:4;font:20px/1 var(--f-osd);background:rgba(11,12,10,.7);color:var(--lamp);padding:5px 8px 4px}
-#pad{position:absolute;left:18px;bottom:22px;z-index:4;display:grid;grid-template-columns:repeat(3,56px);gap:6px}
-#pad button{height:54px;border-radius:10px;background:rgba(11,12,10,.55);color:var(--lamp);border:1px solid rgba(244,246,234,.35);font-size:20px;touch-action:none;
-  -webkit-user-select:none;user-select:none}
-#pad button:active{background:rgba(244,246,234,.2)}
-#pad button:first-child{grid-column:2}#pad button:nth-child(2){grid-column:1}
-#pad .jump{grid-column:3;grid-row:1;background:var(--lamp);color:var(--ink);border-color:var(--lamp)}
-#pad .fly{grid-column:1;grid-row:1;font-size:18px}
-#pad .fly.on{background:var(--wall);color:#0d1a24;border-color:var(--wall)}
-#pad .down{grid-column:3;grid-row:3;background:var(--lamp);color:var(--ink)}
 
 /* ---------------------------------------------------------------- settings and controls: camcorder menu */
 dialog{width:min(460px,92vw);border:1px solid rgba(143,177,201,.35);border-radius:3px;color:var(--paper);padding:0;
@@ -629,5 +620,40 @@ html.effects-off{scroll-behavior:auto}
   .hud-dock .action{min-height:52px;padding:12px 16px;font-size:13px}
   .hud-dock .action[data-key]::before{display:none}
   #throw-plane,#use-door{min-width:132px;justify-content:center;background:rgba(11,12,10,.7);border-color:rgba(244,246,234,.45)}
-  .hud-readout{bottom:auto;top:76px;left:auto;right:16px;min-width:150px}
+
+}
+
+#game-menu { margin-inline-start:auto; }
+.game-readout { position:absolute; z-index:4; bottom:18px; left:16px; display:grid; gap:5px;
+  pointer-events:none; font:12px var(--f-mono); color:white; text-shadow:0 1px 3px #000,0 0 5px #000; }
+#stamina { width:88px; height:7px; accent-color:var(--lamp); }
+#game-actions label { display:grid; gap:10px; }
+#game-actions > button { margin-block:5px; }
+#pad { position:absolute; inset:0; z-index:5; pointer-events:none; }
+#tour:has(#resume:not([hidden])) #pad { visibility:hidden; }
+#pad button, #joystick { pointer-events:auto; touch-action:none; }
+#joystick { position:absolute; bottom:max(28px, env(safe-area-inset-bottom)); left:18px;
+  width:clamp(88px, 26vw, 116px); aspect-ratio:1; border-radius:50%; background:#090c0973;
+  border:1px solid #f4fff469; display:grid; place-items:center; }
+#joystick > span { width:40%; aspect-ratio:1; border-radius:50%; background:#e4ffe491; pointer-events:none; }
+.touch-actions { position:absolute; right:13px; bottom:max(24px, env(safe-area-inset-bottom));
+  display:grid; grid-template-columns:repeat(2,auto); justify-items:end; gap:5px; }
+#pad button { min-width:48px; min-height:45px; padding:6px 8px; border-radius:16px;
+  background:#0a0d0bc2; border:1px solid #f4fff478; color:white; font:600 12px var(--f-mono); }
+#pad button[data-key="Space"] { border-color:var(--lamp); color:var(--lamp); }
+#touch-crouch { position:absolute; left:18px; bottom:calc(max(28px, env(safe-area-inset-bottom)) + clamp(88px, 26vw, 116px) + 8px); }
+#touch-crouch[aria-pressed="true"], #padFly.on { border-color:var(--lamp); color:var(--lamp); }
+@media (pointer:coarse) {
+  .game-readout { bottom:auto; top:64px; }
+  #tour .osd-rec { top:auto; bottom:12px; right:14px; }
+  #tour .osd-rec .timecode, #tour .osd-date { display:none; }
+  .tourbar > button { min-height:44px; }
+}
+
+.game-readout > .hud-readout { position:static; min-width:0; }
+.game-readout { max-width:min(320px, calc(100vw - 32px)); }
+.tourbar #game-menu { margin-inline-start:0; }
+#pad button { -webkit-user-select:none; user-select:none; }
+@media (pointer:coarse) {
+  .game-readout { top:78px; left:12px; right:auto; }
 }

@@ -1,3 +1,4 @@
+import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {loadSchoolMap} from './school-map.js';
 import {createRoom} from './multiplayer.js';
@@ -5,7 +6,7 @@ import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true};
+const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
@@ -111,6 +112,14 @@ function applyLanguage() {
   $('mode-title').textContent = copy.title;
   $('solo-intro').textContent = copy.intro;
   $('start-solo').textContent = copy.start;
+  $('play-emote').textContent = copy.emote;
+  $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
+  for (const [index, option] of [...$('emote-choice').options].entries()) option.textContent = copy.emotes[index];
+  $('stamina').setAttribute('aria-label', copy.stamina);
+  $('touch-crouch').textContent = copy.crouch;
+  $('touch-emote').textContent = language === 'en' ? 'Emote' : 'Эмоция';
+  $('emote-label').textContent = copy.emoteChoice;
+  $('game-menu').textContent = language === 'en' ? 'Menu' : 'Меню';
   for (const [id, key] of Object.entries({
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
     'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
@@ -136,12 +145,14 @@ $('game-language').onchange = () => {
 };
 
 // One OSD line per value; the "in flight" badge comes from data-flying in CSS.
-function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance}) {
+function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, challenger, botDistance}) {
   const c = gameCopy[gameLanguage];
   const rows = [[c.bots, bots], [c.throws, throws]];
   for (const [label, distance] of [[c.last, lastDistance], [c.best, bestDistance]]) {
     if (distance != null) rows.push([label, distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   }
+  if (challenger) rows.push([c.botChallenge, '']);
+  if (botDistance != null) rows.push([c.botThrow, botDistance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   const status = $('solo-status');
   status.replaceChildren(...rows.map(([label, value]) => {
     const row = document.createElement('span');
@@ -162,12 +173,13 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects']) {
+for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
   input.oninput = () => {
     prefs[id] = input.type === 'checkbox' ? input.checked : input.value;
+    if (id === 'school-audio' && input.checked) unlockSchoolAudio();
     applySettings();
     try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
   };
@@ -187,19 +199,26 @@ if ('IntersectionObserver' in window) {
 }
 
 const entryCards = [...document.querySelectorAll('.card[data-spawn]')];
-function openPanel(help) {
+function openPanel(help, actions = false) {
   tour?.pause();
-  $('panelTitle').textContent = panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
-  $('options').hidden = help;
-  $('instructions').hidden = !help;
+  $('panelTitle').textContent = actions ? $('game-menu').textContent : panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
+  $('game-actions').hidden = !actions;
+  $('options').hidden = help || actions;
+  $('instructions').hidden = !help || actions;
   $('panel').showModal();
 }
+$('game-menu').onclick = () => openPanel(false, true);
 $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
 for (const button of document.querySelectorAll('[data-pause]')) {
   button.onclick = () => button.dataset.pause === 'leave' ? leaveTour() : openPanel(button.dataset.pause === 'help');
 }
+$('panel').addEventListener('close', () => {
+  if (!$('game-actions').hidden && !$('tour').hidden && $('tour').classList.contains('live-view')) {
+    tour?.resume(false);
+  }
+});
 
 async function openTour(button, solo = false, multiplayer = false) {
   gameActive = solo || multiplayer;
@@ -219,7 +238,7 @@ async function openTour(button, solo = false, multiplayer = false) {
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
   $('room-game-status').hidden = !multiplayer;
-  for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = true;
+  for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
   $('tour').hidden = false;
   $('snap').disabled = $('reset').disabled = true;
@@ -238,7 +257,7 @@ async function openTour(button, solo = false, multiplayer = false) {
     if (current !== session) return;
     entryPlace = tour.enter(spawnId, options);
     if (!gameActive) $('place-name').textContent = entryPlace;
-    for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = !solo;
+    for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -257,6 +276,7 @@ function stopTour() {
   ++session;
   tour?.leave();
   gameActive = false;
+  if ($('panel').open) $('panel').close();
   $('tour').hidden = true;
 }
 function leaveTour() {
@@ -309,13 +329,26 @@ function route() {
   }
 }
 for (const button of document.querySelectorAll('[data-spawn]')) {
-  button.onclick = () => openTour(button);
+  button.onclick = () => {
+    if (prefs['school-audio']) unlockSchoolAudio();
+    openTour(button);
+  };
 }
-$('start-solo').onclick = $('mode-free').onclick = () => { location.hash = 'solo'; };
+$('start-solo').onclick = $('mode-free').onclick = () => {
+  if (prefs['school-audio']) unlockSchoolAudio();
+  location.hash = 'solo';
+};
+$('play-emote').onclick = () => {
+  $('panel').close();
+  tour?.resume(false);
+  tour?.playEmote();
+};
+$('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
 $('use-door').onclick = () => tour?.useDoor();
 $('leave').onclick = leaveTour;
 $('snap').onclick = () => {
+  $('panel').close();
   const y = tour.elevation();
   const place = entryPlace;
   leaveTour();

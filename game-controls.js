@@ -5,6 +5,7 @@ const labels = {
     tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
     quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
     counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
     forward: 'Вперёд', left: 'Влево', back: 'Назад', right: 'Вправо',
     jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
@@ -13,8 +14,8 @@ const labels = {
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
     escape: 'пауза и освобождение курсора',
-    touch: 'На телефоне двигайся стрелками, проводи пальцем по сцене для обзора и нажимай ⤒ для прыжка.',
-    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика.',
+    touch: 'На телефоне двигайся левым джойстиком, а справа проводи пальцем для обзора.',
+    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика. Для бега отведи джойстик до края.',
     touchTour: 'Кнопка ✈ переключает полёт.',
   },
   en: {
@@ -22,6 +23,7 @@ const labels = {
     tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
     quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
     counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
     forward: 'Forward', left: 'Left', back: 'Back', right: 'Right',
     jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
@@ -30,8 +32,8 @@ const labels = {
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
     escape: 'pause and release the cursor',
-    touch: 'On a touch screen, move with the arrows, swipe the scene to look around and tap ⤒ to jump.',
-    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw.',
+    touch: 'On a touch screen, use the left joystick to move and swipe on the right to look around.',
+    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw. Push the joystick to its edge to run.',
     touchTour: 'Tap ✈ to toggle flight.',
   },
 };
@@ -70,9 +72,9 @@ export function localizeControls(language, solo, multiplayer) {
   byId('reset').textContent = text.reset;
   byId('reset').title = text.resetTitle;
 
-  for (const id of ['quality', 'fov', 'effects', 'counter']) {
+  for (const id of ['quality', 'fov', 'effects', 'counter', 'school-audio']) {
     const label = byId(id).closest('label');
-    label.firstChild.textContent = text[id] + ' ';
+    label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }
   for (const option of byId('quality').options) option.textContent = text[option.value];
   const padLabels = {
@@ -82,8 +84,10 @@ export function localizeControls(language, solo, multiplayer) {
   for (const key of byId('pad').querySelectorAll('[data-key]')) {
     key.setAttribute('aria-label', padLabels[key.dataset.key]);
   }
-  byId('padFly').setAttribute('aria-label', text.fly);
-  const special = multiplayer ? [] : solo ? [shortcut('G', text.plane)] : [
+  byId('padFly').textContent = text.fly;
+  byId('padDown').textContent = text.down;
+  byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
+  const special = multiplayer ? [] : solo ? [shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote)] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(

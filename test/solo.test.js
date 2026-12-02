@@ -45,6 +45,13 @@ test('solo fills the room, scores each flight once and clears the session on exi
 
   const secondGame = start();
   assert.deepEqual(updates.at(-1), initial);
+  secondGame.update(1 / 60, undefined, startPoint);
+  secondGame.throwPlane(startPoint, horizontal);
+  for (let i = 0; i < 660; i++) secondGame.update(1 / 60, undefined, startPoint);
+  assert.ok(updates.some(update => update.challenger));
+  assert.ok(updates.at(-1).botDistance > 0);
+  assert.equal(updates.at(-1).throws, 1);
+  assert.equal(updates.at(-1).lastDistance, first.lastDistance);
   secondGame.dispose();
   floor.geometry.dispose();
   floor.material.dispose();
