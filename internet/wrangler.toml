@@ -1,0 +1,18 @@
+name = "nis-files-room-prototype"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[vars]
+CLIENT_ORIGIN = "http://127.0.0.1:4691"
+MAP_ORIGIN = "http://127.0.0.1:4691"
+
+[[durable_objects.bindings]]
+name = "GAME"
+class_name = "GameAuthority"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameAuthority"]

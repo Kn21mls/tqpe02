@@ -17,7 +17,7 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, capacity = roomCapacity, now = () => performance.now()}) {
   const rooms = new Map();
   const clients = new Map();
 
@@ -38,7 +38,7 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
   function welcome(socket, room, player) {
     send(socket, {
       type: 'welcome', code: room.code, id: player.id, ticket: player.ticket, mode: room.mode,
-      max: roomCapacity,
+      max: capacity,
     });
   }
 
@@ -118,7 +118,7 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
         return;
       }
       if (!room.rules.joinAllowed(room)) return fail(socket, 'room-in-progress');
-      if (room.players.size >= roomCapacity) return fail(socket, 'room-full');
+      if (room.players.size >= capacity) return fail(socket, 'room-full');
 
       const id = randomBytes(5).toString('hex');
       const name = typeof message.name === 'string'
