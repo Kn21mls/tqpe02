@@ -14,8 +14,8 @@ const labels = {
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
     escape: 'пауза и освобождение курсора',
-    touch: 'На телефоне двигайся стрелками, проводи пальцем по сцене для обзора и нажимай ⤒ для прыжка.',
-    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика. Бег и приседание включаются, пока удерживаешь нужную кнопку.',
+    touch: 'На телефоне двигайся левым джойстиком, а справа проводи пальцем для обзора.',
+    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика. Для бега отведи джойстик до края.',
     touchTour: 'Кнопка ✈ переключает полёт.',
   },
   en: {
@@ -32,8 +32,8 @@ const labels = {
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
     escape: 'pause and release the cursor',
-    touch: 'On a touch screen, move with the arrows, swipe the scene to look around and tap ⤒ to jump.',
-    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw. Hold Run or Crouch to move in that stance.',
+    touch: 'On a touch screen, use the left joystick to move and swipe on the right to look around.',
+    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw. Push the joystick to its edge to run.',
     touchTour: 'Tap ✈ to toggle flight.',
   },
 };
@@ -84,7 +84,9 @@ export function localizeControls(language, solo, multiplayer) {
   for (const key of byId('pad').querySelectorAll('[data-key]')) {
     key.setAttribute('aria-label', padLabels[key.dataset.key]);
   }
-  byId('padFly').setAttribute('aria-label', text.fly);
+  byId('padFly').textContent = text.fly;
+  byId('padDown').textContent = text.down;
+  byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
   const special = multiplayer ? [] : solo ? [shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote)] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
