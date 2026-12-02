@@ -147,18 +147,35 @@ export function installDoors(model) {
   return doors;
 }
 
+// This is attached to the same exported map version on the server and clients.
+export function roomDoorKeys(doors) {
+  const point = new Vector3();
+  return new Map([...new Set(doors.values())].map(hinge => {
+    hinge.getWorldPosition(point);
+    return [point.toArray().map(value => Math.round(value * 100)).join(':'), hinge];
+  }));
+}
+
 // Keep the visible door and the raycast geometry on the same hinge throughout a swing.
 export class DoorSwings {
   moving = new Map();
 
   toggle(hinge) {
-    const swing = this.moving.get(hinge);
-    if (swing) {
-      swing.target = 1 - swing.target;
+    const target = this.moving.get(hinge)?.target ?? Number(hinge.rotation.y !== 0);
+    this.setOpen(hinge, !target);
+  }
+
+  setOpen(hinge, open, immediate = false) {
+    const target = Number(open);
+    if (immediate) {
+      this.moving.delete(hinge);
+      hinge.rotation.y = target * Math.PI / 2;
+      hinge.updateMatrix();
+      hinge.updateMatrixWorld(true);
       return;
     }
-    const progress = hinge.rotation.y === 0 ? 0 : 1;
-    this.moving.set(hinge, {progress, target: 1 - progress});
+    const progress = this.moving.get(hinge)?.progress ?? Number(hinge.rotation.y !== 0);
+    this.moving.set(hinge, {progress, target});
   }
 
   update(seconds, reducedMotion) {

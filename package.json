@@ -5,13 +5,16 @@
     "build": "esbuild app.js mod.js --bundle --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof && esbuild ui-kit.js --bundle --format=esm --minify --outfile=dist/ui-kit.js --legal-comments=eof",
     "start": "python server.py",
     "test:api": "node test/api.test.js",
-    "check:map": "node tools/school_map.js verify"
+    "check:map": "node tools/school_map.js verify",
+    "lan": "node tools/lan-server.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",
     "@vercel/blob": "^2.9.0",
+    "qrcode": "^1.5.4",
     "three": "0.171.0",
-    "three-mesh-bvh": "0.8.3"
+    "three-mesh-bvh": "0.8.3",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",

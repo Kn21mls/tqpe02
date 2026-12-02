@@ -28,12 +28,12 @@ function withoutTextures(bytes) {
   return Buffer.concat([header, json, bytes.subarray(20 + oldLength)]);
 }
 
-export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
+export async function loadMapCollision(bytes) {
   const packed = withoutTextures(bytes);
   const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
     packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
   );
-  installDoors(scene);
+  const doors = installDoors(scene);
   const meshes = [];
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -45,17 +45,22 @@ export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
 
   const ray = new Raycaster();
   ray.firstHitOnly = true;
-  const down = new Vector3(0, -1, 0);
-  const up = new Vector3(0, 1, 0);
-  const position = new Vector3();
-  const floorPoint = new Vector3();
-  const direction = new Vector3();
   function hit(origin, heading, distance) {
     ray.set(origin, heading);
     ray.far = distance;
     return ray.intersectObjects(meshes, false)[0];
   }
 
+  return {hit, doors};
+}
+
+export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
+  const {hit} = await loadMapCollision(bytes);
+  const down = new Vector3(0, -1, 0);
+  const up = new Vector3(0, 1, 0);
+  const position = new Vector3();
+  const floorPoint = new Vector3();
+  const direction = new Vector3();
   for (const spawn of spawns) {
     const floor = hit(position.fromArray(spawn.position), down, 2.5);
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);

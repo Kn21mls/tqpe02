@@ -3,7 +3,7 @@
 export const hudCopy = {
   ru: {
     modes: {free: 'Свободная игра', hunt: 'Охота Дежурного', chaos: 'Школьный хаос', seek: 'Прятки'},
-    phases: {wait: 'Ожидание', prep: 'Фора', search: 'Поиск', round: 'До конца', final: 'Последняя минута'},
+    phases: {wait: 'Ожидание', loading: 'Загрузка', prep: 'Фора', search: 'Поиск', round: 'До конца', final: 'Последняя минута'},
     roles: {student: 'Ученик', monitor: 'Дежурный', seeker: 'Ищущий', hider: 'Прячется', spectator: 'Зритель'},
     roleHints: {
       student: 'Выполни задания и продержись до конца таймера.',
@@ -27,7 +27,7 @@ export const hudCopy = {
   },
   en: {
     modes: {free: 'Free play', hunt: 'Hall Monitor Hunt', chaos: 'School Chaos', seek: 'Hide and Seek'},
-    phases: {wait: 'Waiting', prep: 'Head start', search: 'Search', round: 'Time left', final: 'Last minute'},
+    phases: {wait: 'Waiting', loading: 'Loading', prep: 'Head start', search: 'Search', round: 'Time left', final: 'Last minute'},
     roles: {student: 'Student', monitor: 'Hall monitor', seeker: 'Seeker', hider: 'Hiding', spectator: 'Spectator'},
     roleHints: {
       student: 'Finish the tasks and last until the timer runs out.',
