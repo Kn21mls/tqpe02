@@ -44,3 +44,57 @@ export function loadSchoolMap() {
   });
   return pending;
 }
+
+// A player can download the map while the room is still gathering. The tour
+// consumes the same request when it opens, so entering early never downloads it twice.
+let warmGeometry;
+
+export function warmSchoolGeometry(geometry) {
+  if (warmGeometry?.url === geometry.url) return;
+  cancelSchoolWarmup();
+  const controller = new AbortController();
+  const entry = {url: geometry.url, controller, fraction: 0};
+  entry.result = fetch(geometry.url, {signal: controller.signal, priority: 'low'})
+    .then(async response => {
+      if (!response.ok) return null;
+      if (!response.body) {
+        const buffer = await response.arrayBuffer();
+        return buffer.byteLength === geometry.bytes ? buffer : null;
+      }
+      const data = new Uint8Array(geometry.bytes);
+      const reader = response.body.getReader();
+      let offset = 0;
+      try {
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          if (offset + value.length > data.length) {
+            await reader.cancel();
+            return null;
+          }
+          data.set(value, offset);
+          offset += value.length;
+          entry.fraction = offset / data.length;
+          entry.onProgress?.(entry.fraction);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      return offset === data.length ? data.buffer : null;
+    }).catch(() => null);
+  warmGeometry = entry;
+}
+
+export function takeWarmSchoolGeometry(geometry, onProgress) {
+  if (warmGeometry?.url !== geometry.url) return null;
+  const entry = warmGeometry;
+  warmGeometry = null;
+  entry.onProgress = onProgress;
+  if (entry.fraction) onProgress(entry.fraction);
+  return entry.result;
+}
+
+export function cancelSchoolWarmup() {
+  warmGeometry?.controller.abort();
+  warmGeometry = null;
+}

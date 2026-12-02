@@ -1,12 +1,14 @@
 import * as T from 'three';
-import {loadSchoolMap} from './school-map.js';
+import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
+import {createRemoteStudents} from './remote-students.js';
 import {createSoloSession} from './solo.js';
 import {buildHuntArena} from './hunt-arena.js';
+import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, createMonitorScare, monitorScareDuration, prepareHallMonitor} from './hall-monitor.js';
 import {playMonitorScare, playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {createPlayerLegs} from './player-legs.js';
-import {DoorSwings,installDoors} from './doors.js';
+import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -18,12 +20,20 @@ let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=nu
 let dirty=true;
 let doors, solo, hunt, huntArena, savedDoors;
 let monitorTemplate, monitorScare;
-const usesStamina = () => Boolean(solo || hunt);
+const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
+const networkStopped = () => {
+  const match = multiplayer?.arena ? multiplayer.game : null;
+  if (!multiplayer?.arena) return false;
+  if (!match || !match.spawn || multiplayer.caught) return true;
+  if (match.phase === 'prep') return match.role === 'monitor' || match.role === 'seeker' || multiplayer.mode === 'chaos';
+  return match.phase !== 'round';
+};
 let multiplayer;
 const remoteTarget = new T.Vector3();
+const serverFeet = new T.Vector3();
 
 export function remotePose(pose) {
-  if (!multiplayer) return;
+  if (!multiplayer?.avatar) return;
   const avatar = multiplayer.avatar;
   if (pose) {
     remoteTarget.fromArray(pose);
@@ -33,7 +43,91 @@ export function remotePose(pose) {
   dirty = true;
 }
 
-function startMultiplayer(sendPose) {
+export function remoteSnapshot(snapshot, self) {
+  if (!multiplayer?.students) return;
+  const now = performance.now();
+  const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.mode === 'free' && snapshot?.game) {
+    const {open, revision} = snapshot.game;
+    if (revision !== multiplayer.doorRevision) {
+      const next = new Set(open);
+      for (const key of new Set([...next, ...multiplayer.openDoors])) {
+        const hinge = multiplayer.doorKeys.get(key);
+        if (hinge && multiplayer.openDoors.has(key) !== next.has(key)) {
+          doorSwings.setOpen(hinge, next.has(key), multiplayer.doorRevision == null);
+        }
+      }
+      multiplayer.openDoors = next;
+      multiplayer.doorRevision = revision;
+      dirty = true;
+    }
+  }
+  if (!multiplayer.arena || !snapshot?.game) return;
+  const {game} = snapshot;
+  const ownPose = snapshot.players.find(peer => peer.id === self)?.pose;
+  if (game.spawn && game.round !== multiplayer.game?.round) {
+    resetToNetworkSpawn(game.spawn);
+    multiplayer.driftSince = null;
+    multiplayer.nextReadyAt = 0;
+  }
+  if (game.phase === 'loading' && game.spawn && !ownPose && performance.now() >= multiplayer.nextReadyAt) {
+    multiplayer.command('ready', {round: game.round});
+    multiplayer.nextReadyAt = performance.now() + 500;
+  }
+  const old = multiplayer.game;
+  multiplayer.game = game;
+  if (multiplayer.panels && (game.round !== old?.round || String(game.done) !== String(old?.done))) {
+    multiplayer.panels.update(game.done);
+    dirty = true;
+  }
+  const caught = game.caught.includes(self);
+  if (caught && !multiplayer.caught && multiplayer.mode === 'hunt' && prefs.scare && !reducedMotion.matches) {
+    reportHunt({result: 'caught'});
+  }
+  multiplayer.caught = caught;
+  if (ownPose && !networkStopped()) {
+    serverFeet.fromArray(ownPose).y += eye;
+    if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
+      multiplayer.driftSince ??= performance.now();
+      if (performance.now() - multiplayer.driftSince > 420) {
+        camera.position.copy(serverFeet);
+        velocity.set(0, 0);
+        vy = airTime = jumpBuffer = 0;
+        dirty = true;
+        multiplayer.driftSince = null;
+      }
+    } else {
+      multiplayer.driftSince = null;
+    }
+  }
+  multiplayer.spectating = caught && game.phase === 'round'
+    ? snapshot.players.find(peer => peer.id !== self && peer.id !== game.hunter && peer.pose)?.id
+    : null;
+  if (touch) $('pad').hidden = networkStopped();
+}
+
+export function remoteEvent(event, self) {
+  if (!solo || multiplayer?.mode !== 'free' || event.from === self) return;
+  if (event.action === 'plane') solo.remotePlane(event.from, event.position, event.direction);
+  if (event.action === 'emote') multiplayer.students.emote(event.from, event.emote);
+  dirty = true;
+}
+
+function startMultiplayer(options, arena) {
+  const {sendPose, lan, networkMode: mode, command} = options;
+  if (lan) {
+    const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
+    multiplayer = {students: createRemoteStudents(scene, makeMonster), sendPose, lastSent: -Infinity, mode, arena, command};
+    if (mode === 'free') {
+      multiplayer.doorKeys = roomDoorKeys(doors);
+      multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
+      multiplayer.openDoors = new Set();
+    }
+    if (arena && mode !== 'seek') multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
+
+    return;
+  }
   const geometry = new T.CapsuleGeometry(0.2, 1.1, 4, 8);
   geometry.translate(0, 0.75, 0);
   const avatar = new T.Mesh(geometry, new T.MeshBasicMaterial({color: 0x929292}));
@@ -44,21 +138,37 @@ function startMultiplayer(sendPose) {
 
 function stopMultiplayer() {
   if (!multiplayer) return;
-  const {avatar} = multiplayer;
-  scene.remove(avatar);
-  avatar.geometry.dispose();
-  avatar.material.dispose();
+  const {avatar, students, panels} = multiplayer;
+  students?.dispose();
+  panels?.dispose();
+  if (avatar) {
+    scene.remove(avatar);
+    avatar.geometry.dispose();
+    avatar.material.dispose();
+  }
   multiplayer = null;
 }
 
-function updateMultiplayer(time, dt) {
-  const {avatar, lastSent, sendPose} = multiplayer;
-  if (time - lastSent >= 100) {
-    multiplayer.lastSent = time;
+function updateMultiplayer(time, dt, force = false) {
+  const {avatar, students, lastSent, sendPose} = multiplayer;
+  const interval = students ? 50 : 100;
+  const elapsed = time - lastSent;
+  if (!networkStopped() && (force || elapsed >= interval)) {
+    const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
+    multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
-    sendPose([x, y - eye, z]);
+    sendPose([x, y - eye, z], yaw);
   }
-  if (avatar.visible && avatar.position.distanceToSquared(remoteTarget) > 0.000001) {
+  if (students?.update(dt, time)) dirty = true;
+  const target = multiplayer.spectating && students?.positionOf(multiplayer.spectating);
+  if (target) {
+    serverFeet.copy(target).y += standingEye + .32;
+    if (!camera.position.equals(serverFeet)) {
+      camera.position.copy(serverFeet);
+      dirty = true;
+    }
+  }
+  if (avatar?.visible && avatar.position.distanceToSquared(remoteTarget) > 0.000001) {
     avatar.position.lerp(remoteTarget, 1 - Math.exp(-dt * 18));
     dirty = true;
   }
@@ -121,7 +231,7 @@ window.addEventListener('resize',resize);
 export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
-  if (options.mode !== 'hunt') return pending;
+  if (options.mode !== 'hunt' && !['hunt', 'seek'].includes(options.networkMode)) return pending;
   return Promise.all([pending, prepareHallMonitor()]).then(([, template]) => { monitorTemplate = template; });
 }
 async function load(){
@@ -134,15 +244,26 @@ async function load(){
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  let lastProgress = -1;
+  function updateProgress(fraction) {
+    const percent = Math.floor(fraction * 100);
+    if (percent === lastProgress) return;
+    lastProgress = percent;
+    $('load-meter').value = fraction;
+    $('resume').textContent = fraction < 1
+      ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + percent + '%'
+      : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
+  }
+  async function loadGeometry() {
+    const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
+    if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
+    return loader.loadAsync(map.geometry.url, event => {
+      if (event.total) updateProgress(Math.min(1, event.loaded / event.total));
+    });
+  }
   const [g,bake]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(map.geometry.url, e=>{
-      if (!e.total) return;
-      const fraction = Math.min(1, e.loaded / e.total);
-      $('load-meter').value = fraction;
-      $('resume').textContent = fraction < 1
-        ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + Math.round(fraction * 100) + '%'
-        : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
-    }),
+    loadGeometry(),
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);
@@ -152,21 +273,43 @@ async function load(){
 export function throwPlane() {
   if (!active || paused || !solo) return;
   camera.getWorldDirection(doorDirection);
-  solo.throwPlane(camera.position, doorDirection);
+  if (solo.throwPlane(camera.position, doorDirection) && multiplayer?.mode === 'free') {
+    updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command('plane', {direction: doorDirection.toArray(), eye});
+  }
   dirty = true;
 }
 function doorAhead() {
   camera.getWorldDirection(doorDirection);
   return doors.get(hit(camera.position, doorDirection, 2.5)?.object);
 }
+export function networkPanel() {
+  const game = multiplayer?.game;
+  if (!multiplayer?.panels || networkStopped() || game.phase !== 'round' || game.role === 'monitor') return -1;
+  return multiplayer.panels.stations.findIndex(({box}, index) => {
+    if (game.done.includes(index)) return false;
+    doorDirection.subVectors(box.position, camera.position);
+    const range = doorDirection.length();
+    return range > 0 && range < 1.75 && !hit(camera.position, doorDirection.divideScalar(range), range - .09);
+  });
+}
+
 export function useDoor() {
-  if (!active || paused || multiplayer || hunt?.finished) return;
+  if (!active || paused || hunt?.finished || networkStopped()) return;
+  if (multiplayer?.arena) {
+    const index = networkPanel();
+    if (index !== -1) multiplayer.command('panel', {index, round: multiplayer.game.round});
+    return;
+  }
+  if (multiplayer && !multiplayer.students) return;
   if (hunt?.interact(camera.position)) {
     dirty = true;
     return;
   }
   const hinge = doorAhead();
-  if (hinge) doorSwings.toggle(hinge);
+  if (!hinge) return;
+  if (multiplayer?.mode === 'free') multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
+  else doorSwings.toggle(hinge);
 }
 function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
 const standingEye = 1.52;
@@ -195,7 +338,11 @@ export function playEmote() {
   if (!active || !solo || !grounded || paused) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
-  if (solo.startEmote($('emote-choice').value, feet, yaw)) dirty = true;
+  const emote = $('emote-choice').value;
+  if (solo.startEmote(emote, feet, yaw)) {
+    if (multiplayer?.mode === 'free') multiplayer.command('emote', {emote});
+    dirty = true;
+  }
 }
 
 function endMonitorScare(showResult = false) {
@@ -277,6 +424,15 @@ function closeRoundDoors() {
     hinge.updateMatrixWorld(true);
   }
 }
+function resetToNetworkSpawn(pose) {
+  spawn();
+  camera.position.fromArray(pose).y += eye;
+  yaw = pose[3];
+  pitch = 0;
+  look();
+  syncPlayer();
+}
+
 function stopLocalMode() {
   endMonitorScare();
   hunt?.dispose();
@@ -299,15 +455,22 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   selected = map.spawns.find(spawn => spawn.id === spawnId);
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
-  if (options.mode === 'solo' || options.mode === 'hunt') closeRoundDoors();
-  if (options.mode === 'solo') {
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
+  if (options.mode === 'solo' || options.networkMode === 'free') {
     solo = createSoloSession({scene, hit, onStatus: options.onStatus});
   }
   stamina = 100;
   exhausted = false;
   $('stamina').value = stamina;
-  if (options.mode === 'multiplayer') startMultiplayer(options.sendPose);
   spawn();
+  if (options.mode === 'multiplayer') {
+    let arena;
+    if (options.networkMode && options.networkMode !== 'free') {
+      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
+      arena = huntArena;
+    }
+    startMultiplayer(options, arena);
+  }
   if (options.mode === 'hunt') {
     try {
       huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
@@ -323,7 +486,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     }
   }
   $('padFly').hidden = Boolean(usesStamina() || multiplayer);
-  if (multiplayer && options.guest) {
+  if (multiplayer && !multiplayer.arena && options.guest) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
   }
@@ -379,7 +542,7 @@ export function resume(capture = true) {
 }
 export function elevation() { return camera.position.y; }
 $('reset').onclick = () => {
-  if (!active || hunt) return;
+  if (!active || hunt || multiplayer?.arena) return;
   $('panel').close();
   spawn();
   resume(false);
@@ -454,7 +617,7 @@ function move(dx,dz){
   origin.set(p.x+dx,p.y-eye+.32,p.z+dz);
   if (grounded) {
     const floor = hit(origin, down, .88);
-    if (floor && (!hunt || hunt.contains(origin.x, origin.z, floor.point.y))) {
+    if (floor && (!(hunt || multiplayer?.arena) || (hunt ?? multiplayer.arena).contains(origin.x, origin.z, floor.point.y))) {
       p.set(origin.x, floor.point.y + eye, origin.z);
       dirty = true;
     }
@@ -462,7 +625,7 @@ function move(dx,dz){
   }
   // In the air: allow the step only above solid ground, so a jump never carries you off a gallery.
   const floor = hit(origin, down, 1.7);
-  if (floor && (!hunt || hunt.contains(origin.x, origin.z, floor.point.y))) {
+  if (floor && (!(hunt || multiplayer?.arena) || (hunt ?? multiplayer.arena).contains(origin.x, origin.z, floor.point.y))) {
     p.x = origin.x; p.z = origin.z; dirty = true;
   }
 }
@@ -548,14 +711,15 @@ function frame(time) {
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
-  if (!paused && !hunt?.finished) {
-    if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
+  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches)) dirty = true;
+  if (!paused && !hunt?.finished && !networkStopped()) {
+
     updateMovement(dt);
-    if (touch && !multiplayer && time >= nextDoorCheck) {
+    if (touch && (!multiplayer || multiplayer.students) && time >= nextDoorCheck) {
       nextDoorCheck = time + 100;
-      const task = hunt?.actionAt(camera.position);
+      const task = multiplayer?.arena ? networkPanel() !== -1 : hunt?.actionAt(camera.position);
       $('hunt-use').hidden = !task;
-      $('use-door').hidden = Boolean(task) || !doorAhead();
+      $('use-door').hidden = Boolean(multiplayer?.arena || task) || !doorAhead();
     }
     if (solo) {
       camera.updateMatrixWorld();
@@ -574,6 +738,9 @@ function frame(time) {
       dancer.rotation.y = yaw;
     }
     syncPlayer();
+  }
+  if (networkStopped() && multiplayer.caught) {
+    player.root.visible = false;
   }
   if (multiplayer) updateMultiplayer(time, dt);
   if (monitorScare) {

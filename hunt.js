@@ -1,4 +1,5 @@
-import {BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
+import {Group, Vector3} from 'three';
+import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
 
 const activationDistance = 1.75;
@@ -6,7 +7,6 @@ const catchDistance = .98;
 const patrolSpeed = 1.65;
 const chaseSpeed = 4.6;
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-const colours = [0xe2bd4e, 0xace500, 0x83d8ff];
 
 export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}) {
   const round = createHuntRound({taskCount: arena.taskNodes.length});
@@ -14,19 +14,8 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}
   monitor.root.position.copy(arena.hunterStart.position);
   actors.add(monitor.root);
 
-  const markerGeometry = new BoxGeometry(.42, .42, .22);
-  const standGeometry = new BoxGeometry(.08, .72, .08);
-  const standMaterial = new MeshBasicMaterial({color: 0x292d31});
-  const checkedMaterial = new MeshBasicMaterial({color: 0x404843});
-  const stations = arena.taskNodes.map(({position}, index) => {
-    const material = new MeshBasicMaterial({color: colours[index]});
-    const box = new Mesh(markerGeometry, material);
-    const stand = new Mesh(standGeometry, standMaterial);
-    box.position.copy(position).y += .92;
-    stand.position.copy(position).y += .35;
-    actors.add(stand, box);
-    return {box, material};
-  });
+  const panels = createHuntPanels(scene, arena.taskNodes);
+  const {stations} = panels;
   scene.add(actors);
 
   const origin = new Vector3(), target = new Vector3(), ray = new Vector3(), playerFeet = new Vector3();
@@ -111,7 +100,7 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}
     interact(position) {
       const task = nearbyStation(position, round.state);
       if (!round.complete(task)) return false;
-      stations[task].box.material = checkedMaterial;
+      panels.update(round.state.done);
       report(position);
       return true;
     },
@@ -173,10 +162,7 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}
     dispose() {
       scene.remove(actors);
       monitor.dispose();
-      markerGeometry.dispose();
-      standGeometry.dispose();
-      for (const {material} of stations) material.dispose();
-      for (const material of [standMaterial, checkedMaterial]) material.dispose();
+      panels.dispose();
     }
   };
 }

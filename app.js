@@ -1,8 +1,9 @@
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
-import {loadSchoolMap} from './school-map.js';
+import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
+import {createLanRoom, discoverLan} from './lan-room.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
@@ -11,63 +12,189 @@ const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, scare:
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
-let session = 0;
+let session = 0, schoolPrepared = false;
 let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
 let gameActive = false;
 let room, roomStatus = '', roomGuest = false;
+let lan, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
+const modeCards = {
+  free: {title: 'title', intro: 'intro', duration: 'factTimer', solo: 'solo'},
+  hunt: {title: 'modeHunt', intro: 'huntIntro', duration: 'huntDuration', solo: 'hunt'},
+  chaos: {title: 'modeChaos', intro: 'chaosIntro', seconds: 60},
+  seek: {title: 'modeSeek', intro: 'seekIntro', seconds: 90},
+};
+let selectedMode = 'free';
+let copiedUntil = 0;
+const lanReady = discoverLan().then(info => {
+  lan = info;
+  if (!lan) return;
+  for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
+  const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
+  if (code && /^[A-F0-9]{10}$/.test(code)) {
+    $('room-code').value = code;
+    if (area === 'play' && !roomStatus) {
+      roomStatus = 'room-invited';
+      requestAnimationFrame(() => {
+        if (area === 'play' && roomStatus === 'room-invited') $('join-room-submit').scrollIntoView({block: 'center', behavior: 'instant'});
+      });
+    }
+  }
+  updateModeCard();
+  $('start-solo').textContent = gameCopy[gameLanguage].startSolo;
+  renderRoom();
+});
 
 function renderRoom() {
   const copy = gameCopy[gameLanguage];
-  $('room-status').textContent = copy[roomStatus] || '';
-  $('room-game-status').textContent = copy[roomStatus] || '';
-  $('room-status').dataset.state = $('room-game-status').dataset.state = roomStatus;
-  $('create-room').disabled = $('join-room-submit').disabled = Boolean(room);
+  const networkMode = roomMode ?? selectedMode;
+  const available = lan ? lan.modes.includes(networkMode) : networkMode === 'free';
+  const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/12'
+    + (roomLatency != null ? ' · ' + roomLatency + ' ms' : '') : '';
+  $('room-title').textContent = lan ? copy.lanTitle : copy.roomTitle;
+  $('room-note').textContent = lan ? copy.lanNote : copy.roomNote;
+  $('create-room').textContent = lan ? copy.lanCreate : copy.createRoom;
+  const match = roomSnapshot?.game;
+  const coordinated = typeof match?.round === 'number';
+  const owner = roomSnapshot?.owner === roomSelf;
+  const canStart = Boolean(roomSnapshot?.players.length >= 2);
+  const lobbyStatus = coordinated && roomStatus === 'room-lan-ready' && match.phase === 'wait'
+    ? canStart ? (owner ? copy['room-lan-ready'] : copy.lanWait) : copy.lanMinimum : '';
+  const status = lobbyStatus || copy[roomStatus] || (!available ? copy.lanOnly : '');
+  const roster = roomSnapshot?.players.map(({id, name}, index) =>
+    (name || copy.guest + ' ' + (index + 1)) + (id === roomSnapshot.owner ? ' ★' : '')).join(' · ') ?? '';
+  $('room-roster').hidden = !inviteUrl || !roster;
+  if ($('room-roster').textContent !== roster) $('room-roster').textContent = roster;
+  for (const id of ['room-status','room-game-status']) {
+    const element = $(id);
+    const text = [status, details].filter(Boolean).join(' · ');
+    if (element.textContent !== text) element.textContent = text;
+    element.dataset.state = roomStatus;
+  }
+  $('create-room').disabled = Boolean(room || preparingRoom || !available);
+  $('join-room-submit').disabled = Boolean(room || preparingRoom);
   $('cancel-room').hidden = !room;
-  if (!room) $('room-invite').hidden = true;
+  $('room-invite').hidden = !room || !roomCode;
+  $('enter-lan').hidden = !inviteUrl || roomStatus !== 'room-lan-ready' ||
+    (coordinated && (!owner || !['wait', 'final'].includes(match.phase)));
+  $('enter-lan').disabled = coordinated && !canStart;
+  $('enter-lan').textContent = coordinated ? copy.lanStart : copy.lanEnter;
+  $('room-invite-link').hidden = !inviteUrl;
+  $('room-qr').hidden = !inviteUrl;
+  $('room-qr').alt = copy.lanQr;
+  $('game-invite').hidden = !inviteUrl || area !== 'multiplayer';
+  const copied = Date.now() < copiedUntil;
+  $('copy-game-invite').textContent = copied ? copy.lanCopied : copy.lanCopy;
+  $('copy-room').textContent = inviteUrl ? (copied ? copy.lanCopied : copy.lanCopy) : (copied ? copy.roomCopied : copy.roomCopy);
+}
+
+function clearRoomDetails() {
+  cancelSchoolWarmup();
+  inviteUrl = '';
+  copiedUntil = 0;
+  roomCode = '';
+  roomSnapshot = roomSelf = roomLatency = roomMode = null;
 }
 
 function closeRoom() {
   room?.close();
   room = null;
   roomStatus = '';
+  preparingRoom = false;
+  clearRoomDetails();
   renderRoom();
 }
 
+function enterLan() {
+  if (!room || roomStatus !== 'room-lan-ready') return;
+  if (prefs['school-audio']) unlockSchoolAudio();
+  if (roomMode === 'free') {
+    enterLanView();
+  } else if (roomSnapshot?.owner === roomSelf && roomSnapshot?.players.length >= 2) {
+    room.command('start');
+  }
+}
+
+function enterLanView() {
+  location.hash = 'multiplayer';
+}
+
 async function startRoom(code) {
-  if (room) return;
+  if (room || preparingRoom) return;
+  preparingRoom = true;
   roomGuest = Boolean(code);
   roomStatus = 'room-starting';
-  let next;
+  renderRoom();
+  await lanReady;
+  if (!preparingRoom) return;
+  let next, map;
+  function onCode(invite, link = '', mode) {
+    if (room !== next || (code && !link)) return;
+    roomCode = invite;
+    inviteUrl = link;
+    if (mode && mode !== roomMode) roomMode = mode;
+    if (mode && mode !== selectedMode) {
+      selectedMode = mode;
+      updateModeCard();
+    }
+    $('room-invite-code').textContent = invite;
+    if (link) {
+      for (const id of ['room-invite-link','game-invite-link']) {
+        $(id).href = link;
+        $(id).textContent = link;
+      }
+      $('room-qr').src = '/api/lan/invite/' + invite + '.svg';
+      if (!schoolPrepared) warmSchoolGeometry(map.geometry);
+    }
+    roomStatus = 'room-waiting';
+    renderRoom();
+  }
+  function onStatus(status) {
+    if (room !== next) return;
+    roomStatus = status;
+    if (status === 'room-connected') {
+      location.hash = 'multiplayer';
+    } else if (status !== 'room-reconnecting' && status !== 'room-lan-ready') {
+      if (lan && status === 'room-disconnected') roomStatus = 'room-lan-lost';
+      room = null;
+      clearRoomDetails();
+      tour?.remotePose(null);
+      tour?.remoteSnapshot(null, null);
+    }
+    renderRoom();
+  }
   try {
-    next = createRoom({
-      onCode(invite) {
-        if (room !== next || code) return;
-        $('room-invite-code').textContent = invite;
-        $('copy-room').textContent = gameCopy[gameLanguage].roomCopy;
-        $('room-invite').hidden = false;
-        roomStatus = 'room-waiting';
-        renderRoom();
-      },
-      onStatus(status) {
-        if (room !== next) return;
-        if (status === 'room-connected') {
-          roomStatus = status;
-          location.hash = 'multiplayer';
-        } else {
-          room = null;
-          roomStatus = status;
-          tour?.remotePose(null);
-        }
-        renderRoom();
-      },
-      onPose(pose) { if (room === next && area === 'multiplayer') tour?.remotePose(pose); },
+    roomMode = lan ? selectedMode : 'free';
+    next = lan ? createLanRoom(lan, {onCode, onStatus, onSnapshot(snapshot, self, latency) {
+      if (room !== next) return;
+      const lobbyChanged = !roomSnapshot
+        || roomSnapshot.owner !== snapshot.owner || roomSnapshot.mode !== snapshot.mode
+        || roomSnapshot.game?.phase !== snapshot.game?.phase || roomLatency !== latency
+        || roomSnapshot.players.length !== snapshot.players.length
+        || snapshot.players.some((player, index) => player.id !== roomSnapshot.players[index].id);
+      roomSnapshot = snapshot;
+      roomSelf = self;
+      roomLatency = latency;
+      roomMode = snapshot.mode;
+      if (area === 'multiplayer') {
+        tour?.remoteSnapshot(snapshot, self);
+        updateLanHud(snapshot, self);
+      } else if ((code && roomMode === 'free') || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
+        enterLanView();
+      }
+      if (lobbyChanged) renderRoom();
+    }, onEvent(event, self) {
+      if (room === next && area === 'multiplayer') tour?.remoteEvent(event, self);
+    }}) : createRoom({onCode, onStatus,
+      onPose(pose) { if (room === next && area === 'multiplayer') tour?.remotePose(pose); }
     });
+    preparingRoom = false;
     room = next;
     renderRoom();
-    const map = await loadSchoolMap();
-    if (room === next) next.start(map.version, code);
+    map = await loadSchoolMap();
+    const requestedMode = roomMode;
+    if (room === next) next.start(map.version, code, {mode: requestedMode, name: currentPlayerName()});
   } catch {
     if (next && room !== next) return;
     closeRoom();
@@ -78,21 +205,32 @@ async function startRoom(code) {
 
 $('create-room').onclick = () => startRoom();
 $('cancel-room').onclick = closeRoom;
+$('enter-lan').onclick = enterLan;
 $('join-room').onsubmit = event => {
   event.preventDefault();
   startRoom($('room-code').value.trim().toUpperCase());
 };
-$('copy-room').onclick = async () => {
+async function copyRoom(target) {
+  let copied = false;
   try {
-    await navigator.clipboard.writeText($('room-invite-code').textContent);
-    $('copy-room').textContent = gameCopy[gameLanguage].roomCopied;
+    await navigator.clipboard.writeText(inviteUrl || roomCode);
+    copied = true;
   } catch {
     const range = document.createRange();
-    range.selectNodeContents($('room-invite-code'));
+    range.selectNodeContents(target);
     window.getSelection().removeAllRanges();
     window.getSelection().addRange(range);
+    copied = document.execCommand('copy');
+    if (copied) window.getSelection().removeAllRanges();
   }
-};
+  if (copied) {
+    copiedUntil = Date.now() + 1600;
+    renderRoom();
+    setTimeout(renderRoom, 1600);
+  }
+}
+$('copy-room').onclick = () => copyRoom($(inviteUrl ? 'room-invite-link' : 'room-invite-code'));
+$('copy-game-invite').onclick = () => copyRoom($('game-invite-link'));
 
 function updateGameProfile() {
   const copy = gameCopy[gameLanguage];
@@ -101,23 +239,84 @@ function updateGameProfile() {
 }
 window.addEventListener('nis-profile-change', updateGameProfile);
 
-let selectedMode = 'solo';
 let huntHud;
 let huntChasing = false;
 
 function updateModeCard() {
   const copy = gameCopy[gameLanguage];
-  const huntSelected = selectedMode === 'hunt';
-  $('mode-title').textContent = huntSelected ? copy.modeHunt : copy.title;
-  $('solo-intro').textContent = huntSelected ? copy.huntIntro : copy.intro;
-  $('selected-mode-number').textContent = huntSelected ? copy.modeLabel.replace('01', '02') : copy.modeLabel;
-  $('mode-opposition').hidden = !huntSelected;
-  $('selected-mode-time').textContent = huntSelected ? copy.huntDuration : copy.factTimer;
-  for (const [id, mode] of [['mode-free', 'solo'], ['mode-hunt', 'hunt']]) {
+  const card = modeCards[selectedMode];
+  const network = lan?.modes.includes(selectedMode);
+  const count = card.solo ? (network ? '1–12' : '1') : '2–12';
+  $('mode-title').textContent = copy[card.title];
+  $('solo-intro').textContent = copy[card.intro];
+  $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
+  $('mode-opposition').hidden = selectedMode !== 'hunt';
+  $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
+  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds + ' s';
+  $('start-solo').hidden = !card.solo;
+  document.querySelector('.mode-meta .ready').hidden = !card.solo && !network;
+  for (const [mode, definition] of Object.entries(modeCards)) {
+    const button = $('mode-' + mode);
     const selected = mode === selectedMode;
-    $(id).classList.toggle('is-active', selected);
-    $(id).setAttribute('aria-pressed', String(selected));
+    button.classList.toggle('is-active', selected);
+    button.classList.toggle('is-locked', !definition.solo && !lan?.modes.includes(mode));
+    button.setAttribute('aria-pressed', String(selected));
   }
+}
+
+let previousLanHud = {};
+function updateLanHud(snapshot, self) {
+  if (!huntHud || !snapshot.game?.phase) return;
+  const {game} = snapshot;
+  const copy = gameCopy[gameLanguage];
+  const role = game.caught.includes(self) ? 'spectator' : game.role;
+  const changedRound = game.round !== previousLanHud.round;
+  if (changedRound || role !== previousLanHud.role) {
+    huntHud.setMode({mode: snapshot.mode, role});
+    if (role && snapshot.mode !== 'chaos') huntHud.showRole(role, currentPlayerName() || copy.guest);
+    if (game.team) huntHud.toast(copy.chaosTeams[game.team]);
+  }
+  if (changedRound || game.phase !== previousLanHud.phase || game.seconds !== previousLanHud.seconds) {
+    huntHud.setCountdown(game.phase === 'final' ? undefined : {
+      phase: snapshot.mode === 'seek' && game.phase === 'round' ? 'search' : game.phase,
+      seconds: game.seconds,
+    });
+    if (game.phase === 'loading') huntHud.toast(copy.lanLoading);
+  }
+  if (game.nearby !== previousLanHud.nearby) huntHud.setNearby(game.nearby);
+  const prompt = tour?.networkPanel() >= 0;
+  if (prompt !== previousLanHud.prompt) huntHud.setPrompt(prompt ? {key: 'E', action: copy.huntUse} : null);
+  if (snapshot.mode === 'hunt' && (String(game.done) !== previousLanHud.done || role !== previousLanHud.role)) {
+    huntHud.setTasks(role === 'student' ? copy.huntTaskNames.map((label, index) => ({label, done: game.done.includes(index)})) : []);
+  }
+  if (snapshot.mode === 'chaos' && (game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
+    huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
+  }
+  if (role === 'spectator') {
+    const target = snapshot.players.find(peer => peer.id !== self && peer.id !== game.hunter && peer.pose);
+    const name = target?.name || copy.guest;
+    if (name !== previousLanHud.spectating) huntHud.setSpectating(name);
+    previousLanHud.spectating = name;
+  } else if (previousLanHud.spectating) {
+    huntHud.setSpectating('');
+    previousLanHud.spectating = '';
+  }
+  const owner = snapshot.owner === self;
+  const canRematch = owner && snapshot.players.length >= 2;
+  if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch)) {
+    const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]})) : [];
+    huntHud.showResults({title: copy.lanWinners[game.winner], rows});
+    const again = huntHud.element.querySelector('.hud-results-actions button');
+    if (again) {
+      again.hidden = !owner;
+      again.disabled = !canRematch;
+      if (!owner) huntHud.toast(copy.lanRematch);
+      else if (!canRematch) huntHud.toast(copy.lanMinimum);
+    }
+  } else if (previousLanHud.phase === 'final' && game.phase !== 'final') {
+    huntHud.showResults();
+  }
+  Object.assign(previousLanHud, {...game, role, owner, canRematch, prompt, done: String(game.done)});
 }
 
 function showHuntStatus(state) {
@@ -142,6 +341,7 @@ function stopHuntHud() {
   huntHud?.destroy();
   huntHud = null;
   huntChasing = false;
+  previousLanHud = {};
 }
 
 function applyLanguage() {
@@ -155,7 +355,7 @@ function applyLanguage() {
   $('open-reports').textContent = copy.profileLink;
   updateModeCard();
   $('hunt-use').textContent = copy.huntUseShort;
-  $('start-solo').textContent = copy.start;
+  $('start-solo').textContent = lan ? copy.startSolo : copy.start;
   $('play-emote').textContent = copy.emote;
   $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
   for (const [index, option] of [...$('emote-choice').options].entries()) option.textContent = copy.emotes[index];
@@ -264,14 +464,21 @@ $('panel').addEventListener('close', () => {
 });
 
 async function openTour(button, mode) {
-  const solo = mode === 'solo';
   const multiplayer = mode === 'multiplayer';
+  const networkMode = multiplayer && lan ? roomMode : null;
+  const networkRound = networkMode && networkMode !== 'free';
+  const solo = mode === 'solo' || networkMode === 'free';
   const hunt = mode === 'hunt';
   gameActive = Boolean(mode);
   const copy = gameCopy[gameLanguage];
-  const options = solo ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
+  const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
-    : multiplayer ? {mode: 'multiplayer', language: gameLanguage, guest: roomGuest, sendPose: pose => room?.send(pose)}
+    : multiplayer ? {
+      mode: 'multiplayer', language: gameLanguage, guest: roomGuest, lan: Boolean(lan), networkMode,
+      sendPose: (pose, yaw) => room?.send(pose, yaw),
+      command: (type, data) => room?.command(type, data),
+      onStatus: showSoloStatus
+    }
     : undefined;
   const current = ++session;
   entryButton = button;
@@ -281,10 +488,10 @@ async function openTour(button, mode) {
   $('tape-still').src = card.querySelector('img').src;
   $('tour').classList.remove('live-view');
   $('load-meter').removeAttribute('value');
-  $('place-name').textContent = multiplayer ? copy.roomTitle : solo ? copy.title : hunt ? copy.modeHunt : card.querySelector('strong').textContent;
+  $('place-name').textContent = networkMode ? copy[modeCards[networkMode].title] : multiplayer ? copy.roomTitle : solo ? copy.title : hunt ? copy.modeHunt : card.querySelector('strong').textContent;
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
-  $('reset').hidden = hunt;
+  $('reset').hidden = Boolean(hunt || networkRound);
   $('room-game-status').hidden = !multiplayer;
   for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
@@ -294,7 +501,7 @@ async function openTour(button, mode) {
   resume.hidden = false;
   resume.textContent = gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
-  $('loading-tip').textContent = hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
+  $('loading-tip').textContent = networkRound ? copy[modeCards[networkMode].intro] : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   $('leave').focus();
   try {
     tour = await import('./tour.js');
@@ -302,23 +509,29 @@ async function openTour(button, mode) {
     tour.configure({...prefs, language: gameActive ? gameLanguage : 'ru'});
     resume.textContent = gameActive ? copy.model : 'Загрузка модели…';
     await tour.prepare(options);
+    schoolPrepared = true;
     if (current !== session) return;
-    if (hunt) {
+    if (hunt || networkRound) {
       stopHuntHud();
       huntHud = createHud($('tour'), {language: gameLanguage, onResults(action) {
         if (action === 'lobby') leaveTour();
+        else if (networkRound) enterLan();
         else {
           stopTour();
           openTour(button, 'hunt');
         }
       }});
-      huntHud.setMode({mode: 'hunt', role: 'student'});
+      huntHud.setMode({mode: networkMode || 'hunt', role: networkRound ? undefined : 'student'});
     }
     entryPlace = tour.enter(spawnId, options);
+    if (multiplayer && roomSnapshot) {
+      tour.remoteSnapshot(roomSnapshot, roomSelf);
+      updateLanHud(roomSnapshot, roomSelf);
+    }
     if (hunt) huntHud.showRole('student', currentPlayerName() || copy.guest);
     if (!gameActive) $('place-name').textContent = entryPlace;
     for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
-    if (hunt) $('stamina').hidden = false;
+    if (hunt || networkRound) $('stamina').hidden = false;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -358,13 +571,14 @@ function route() {
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
-  if (hash === '#multiplayer' && roomStatus === 'room-connected' && room) area = 'multiplayer';
+  if (hash === '#multiplayer' && ['room-connected','room-lan-ready','room-reconnecting'].includes(roomStatus) && room) area = 'multiplayer';
   else {
     if (previous === 'multiplayer' || reportHashes.has(hash) || hash === '#solo' || hash === '#hunt') closeRoom();
     if (hash === '#multiplayer') history.replaceState(null, '', '#play');
     area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : hash === '#hunt' ? 'hunt' : 'play';
   }
-  if (area === 'hunt' || area === 'solo') selectedMode = area;
+  if (area === 'hunt') selectedMode = 'hunt';
+  if (area === 'solo') selectedMode = 'free';
   const reports = area === 'reports';
   $('home').hidden = !reports;
   $('game-lobby').hidden = area !== 'play';
@@ -391,7 +605,7 @@ function route() {
     else document.getElementById(hash.slice(1))?.scrollIntoView();
   } else {
     window.scrollTo(0, 0);
-    if (wasTour) $('start-solo').focus();
+    if (wasTour) $('mode-' + selectedMode).focus();
   }
 }
 for (const button of document.querySelectorAll('[data-spawn]')) {
@@ -401,15 +615,20 @@ for (const button of document.querySelectorAll('[data-spawn]')) {
   };
 }
 function startSelectedMode() {
+  const solo = modeCards[selectedMode].solo;
+  if (!solo) return;
   if (prefs['school-audio']) unlockSchoolAudio();
-  location.hash = selectedMode;
+  location.hash = solo;
 }
-for (const [id, mode] of [['mode-free', 'solo'], ['mode-hunt', 'hunt']]) {
-  $(id).onclick = () => {
-    if (selectedMode === mode) return startSelectedMode();
+for (const [mode, card] of Object.entries(modeCards)) {
+  const button = $('mode-' + mode);
+  button.onclick = () => {
+    if (selectedMode === mode && card.solo && !lan) return startSelectedMode();
     selectedMode = mode;
     updateModeCard();
-    $('start-solo').focus();
+    renderRoom();
+    if (card.solo) $('start-solo').focus();
+    else if (!$('create-room').disabled) $('create-room').focus();
   };
 }
 $('start-solo').onclick = startSelectedMode;

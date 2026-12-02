@@ -680,3 +680,11 @@ html.effects-off{scroll-behavior:auto}
 
 #tour.is-monitor-scare :is(.tourbar,.tour-osd,.game-readout,.hud,#fps) { display:none; }
 #tour.live-view.is-monitor-scare #viewport::after { display:none; }
+
+#room-invite:has(#room-qr:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) auto; justify-content:stretch; }
+#room-invite:has(#room-qr:not([hidden])) :is(#room-invite-link,#enter-lan) { grid-column:1/-1; }
+#room-invite-link,#game-invite-link { overflow-wrap:anywhere; font:12px/1.4 var(--f-mono); color:var(--lamp); }
+#room-qr { width:112px; height:112px; }
+#game-invite-link { display:block; margin-bottom:8px; }
+#room-roster { grid-column:1/-1; margin:0; color:var(--paper); font:12px/1.5 var(--f-mono); overflow-wrap:anywhere; }
+.locker:not(.is-locked) :is(.locker-lock,.locker-tape) { display:none; }

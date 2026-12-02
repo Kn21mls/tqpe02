@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Vector3} from 'three';
+import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
+import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
+import {createArenaRoomRules} from '../room-arena.js';
+import {createFreeRoomRules} from '../room-free.js';
+import {cancelSchoolWarmup, takeWarmSchoolGeometry, warmSchoolGeometry} from '../school-map.js';
+
+const version = '3'.repeat(64);
+
+function setup(mode, rules) {
+  let clock = 1000;
+  const hub = createRoomHub({mapVersion: version, modes: {[mode]: rules}, now: () => clock});
+  function peer(code, ticket, custom = {}) {
+    const frames = [];
+    const socket = {
+      readyState: 1, bufferedAmount: 0,
+      send: payload => frames.push(JSON.parse(payload)),
+      close() { this.readyState = 3; }
+    };
+    const send = (type, data) => hub.receive(socket, {type, ...data});
+    send('enter', {mode, version, code, ticket, name: 'Игрок', ...custom});
+    return {
+      socket, send, frames, welcome: frames.find(frame => frame.type === 'welcome'),
+      get snapshot() { return frames.findLast(frame => frame.type === 'snapshot'); },
+      lose() { socket.close(); hub.drop(socket); },
+    };
+  }
+  return {peer, hub, tick(ms = 50) { clock += ms; hub.tick(); }};
+}
+
+function arenaContext(mode) {
+  const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
+  const arena = {
+    nodes, hunterStart: {position: new Vector3(4, 0, 0)},
+    taskNodes: [nodes[1], nodes[4], nodes[7]], contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
+  };
+  // A wall at x=2 divides the starting positions. Use the same ray contract as the map.
+  function hit(point, direction, range) {
+    if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
+    const wall = (2 - point.x) / direction.x;
+    return wall > 0 && wall < range ? {distance: wall} : null;
+  }
+  return setup(mode, createArenaRoomRules(mode, arena, hit));
+}
+
+function begin(context) {
+  const owner = context.peer();
+  const guest = context.peer(owner.welcome.code);
+  guest.send('start');
+  context.tick();
+  assert.equal(owner.snapshot.game.phase, 'wait');
+  owner.send('start');
+  context.tick();
+  assert.equal(owner.snapshot.game.phase, 'loading');
+  assert.equal(context.peer(owner.welcome.code).frames[0].error, 'room-in-progress');
+  for (const player of [owner, guest]) player.send('ready', {round: 1});
+  context.tick();
+  assert.equal(owner.snapshot.game.phase, 'prep');
+  return [owner, guest];
+}
+
+test('12 players can join, migrate lobby ownership and recover their own session', () => {
+  const context = setup('free', createFreeRoomRules(new Map()));
+  const host = context.peer();
+  const {code, ticket, id} = host.welcome;
+  const guests = Array.from({length: roomCapacity - 1}, () => context.peer(code));
+  const guest = guests[0];
+  assert.equal(context.peer(code).frames[0].error, 'room-full');
+  assert.equal(context.peer(code, undefined, {version: '4'.repeat(64)}).frames[0].error, 'room-version');
+  context.tick();
+  assert.equal(host.snapshot.players.length, roomCapacity);
+  assert.equal(JSON.stringify(guest.snapshot).includes(ticket), false);
+  host.lose();
+  context.tick();
+  assert.equal(guest.snapshot.owner, guest.welcome.id);
+  const returned = context.peer(code, ticket);
+  assert.equal(returned.welcome.id, id);
+  assert.equal(returned.welcome.mode, 'free');
+  returned.lose();
+  context.tick(reconnectGrace);
+  assert.equal(context.peer(code, ticket).frames[0].error, 'room-unavailable');
+});
+
+test('compact snapshots refresh the roster after a slow connection catches up', () => {
+  const {peer, tick} = setup('free', createFreeRoomRules(new Map()));
+  const host = peer();
+  const {code} = host.welcome;
+  const guest = peer(code, undefined, {name: 'Наблюдатель', format: compactSnapshots});
+  const read = createSnapshotReader();
+  tick();
+  const first = guest.snapshot;
+  assert.equal(first.format, compactSnapshots);
+  assert.equal(read(first).players[1].name, 'Наблюдатель');
+  host.send('pose', {pose: [1, 2, 3, 0]});
+  tick();
+  assert.equal(guest.snapshot.roster, undefined);
+  assert.deepEqual(read(guest.snapshot).players[0].pose, [1, 2, 3, 0]);
+  assert.equal(host.snapshot.players[1].name, 'Наблюдатель');
+
+  guest.socket.bufferedAmount = 8192;
+  const third = peer(code);
+  const tickBefore = guest.snapshot.tick;
+  tick();
+  assert.equal(guest.snapshot.tick, tickBefore);
+  guest.socket.bufferedAmount = 0;
+  tick();
+  assert.equal(read(guest.snapshot).players[2].id, third.welcome.id);
+  assert.equal(guest.snapshot.roster.length, 3);
+
+  guest.lose();
+  const returned = peer(code, guest.welcome.ticket, {format: compactSnapshots});
+  tick();
+  assert.equal(createSnapshotReader()(returned.snapshot).players[1].name, 'Наблюдатель');
+});
+
+test('Free Play shares doors, throws and emotes with other guests', () => {
+  const doors = new Map([[{}, {getWorldPosition: point => point.set(0, 0, 0)}]]);
+  const {peer, tick} = setup('free', createFreeRoomRules(doors));
+  const host = peer();
+  const guest = peer(host.welcome.code);
+  host.send('pose', {pose: [0, 0, 1, 0]});
+  host.send('door', {key: '0:0:0'});
+  host.send('plane', {direction: [1, 0, 0], eye: 1.52});
+  host.send('emote', {emote: 'wave'});
+  tick();
+  assert.ok(guest.snapshot.game.open.includes('0:0:0'));
+  const late = peer(host.welcome.code);
+  tick();
+  assert.deepEqual(late.snapshot.game, guest.snapshot.game);
+  assert.deepEqual(guest.frames.filter(frame => frame.type === 'event').map(frame => frame.action), ['plane', 'emote']);
+  guest.send('pose', {pose: [300, 0, 200, 0]});
+  guest.send('door', {key: '0:0:0'});
+  tick();
+  assert.deepEqual(late.snapshot.game.open, ['0:0:0']);
+});
+
+test('Hunt waits for readiness, shares objectives, advances results and rotates the monster', () => {
+  const context = arenaContext('hunt');
+  const [host, guest] = begin(context);
+  assert.equal(host.snapshot.game.role, 'monitor');
+  assert.equal(guest.snapshot.game.role, 'student');
+  host.send('panel', {round: 1, index: 0});
+  assert.equal(host.frames.at(-1).error, 'room-action');
+  context.tick(7010);
+  guest.send('panel', {round: 1, index: 0});
+  context.tick();
+  assert.deepEqual(host.snapshot.game.done, [0]);
+  context.tick(90_010);
+  assert.equal(host.snapshot.game.winner, 'monster');
+  host.send('start');
+  context.tick();
+  assert.equal(guest.snapshot.game.role, 'monitor');
+  assert.equal(host.snapshot.game.round, 2);
+});
+
+test('a slow guest keeps their slot when reconnecting during the loading phase', () => {
+  const context = arenaContext('hunt');
+  const host = context.peer();
+  const {code} = host.welcome;
+  const guest = context.peer(code);
+  host.send('start');
+  context.tick();
+  host.send('ready', {round: 1});
+  guest.lose();
+  context.tick(5000);
+  assert.equal(host.snapshot.game.phase, 'loading');
+
+  const returned = context.peer(code, guest.welcome.ticket);
+  context.tick(55_000);
+  assert.equal(returned.welcome.id, guest.welcome.id);
+  assert.equal(host.snapshot.game.phase, 'loading');
+  returned.send('ready', {round: 1});
+  context.tick();
+  assert.equal(host.snapshot.game.phase, 'prep');
+  assert.equal(returned.snapshot.game.role, 'student');
+});
+
+test('Hide and Seek keeps hiders behind the wall private and only reports their nearby count', () => {
+  const context = arenaContext('seek');
+  const [host, guest] = begin(context);
+  const guestId = guest.welcome.id;
+  assert.equal(host.snapshot.players.find(player => player.id === guestId).pose, null);
+  assert.equal(host.snapshot.game.role, 'seeker');
+  assert.equal(host.snapshot.game.nearby, null);
+  context.tick(15_010);
+  assert.equal(host.snapshot.game.nearby, 1);
+  assert.equal(host.snapshot.players.find(player => player.id === guestId).pose, null);
+  assert.equal(guest.snapshot.game.nearby, null);
+  assert.equal(guest.snapshot.game.role, 'hider');
+  context.tick(90_010);
+  assert.equal(guest.snapshot.game.phase, 'final');
+  assert.equal(guest.snapshot.game.winner, 'students');
+});
+
+test('School Chaos scores a nearby panel and enforces its shared cooldown', () => {
+  const context = arenaContext('chaos');
+  const [host, guest] = begin(context);
+  context.tick(3_010);
+  const claim = {round: 1, index: 0};
+  guest.send('panel', claim);
+  context.tick();
+  host.send('panel', claim);
+  context.tick();
+  assert.deepEqual([guest.snapshot.game.blue, guest.snapshot.game.red], [0, 1]);
+  context.tick(5_010);
+  host.send('panel', claim);
+  context.tick();
+  assert.deepEqual([guest.snapshot.game.blue, guest.snapshot.game.red], [1, 1]);
+  context.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'draw');
+});
+
+test('the tour reuses the room map download and abandons unused warmups', async t => {
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const geometry = {url: 'maps/school-test.glb', bytes: bytes.length};
+  const network = t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
+  t.after(cancelSchoolWarmup);
+
+  warmSchoolGeometry(geometry);
+  warmSchoolGeometry(geometry);
+  const progress = [];
+  const buffer = await takeWarmSchoolGeometry(geometry, value => progress.push(value));
+  assert.deepEqual(new Uint8Array(buffer), bytes);
+  assert.equal(network.mock.callCount(), 1);
+  assert.equal(progress.at(-1), 1);
+  assert.equal(takeWarmSchoolGeometry(geometry, () => {}), null);
+
+  warmSchoolGeometry(geometry);
+  const {signal} = network.mock.calls[1].arguments[1];
+  cancelSchoolWarmup();
+  assert.equal(signal.aborted, true);
+  assert.equal(takeWarmSchoolGeometry(geometry, () => {}), null);
+
+  warmSchoolGeometry({...geometry, bytes: bytes.length + 1});
+  assert.equal(await takeWarmSchoolGeometry(geometry, () => {}), null);
+});
