@@ -111,6 +111,7 @@ function updateModeCard() {
   $('mode-title').textContent = huntSelected ? copy.modeHunt : copy.title;
   $('solo-intro').textContent = huntSelected ? copy.huntIntro : copy.intro;
   $('selected-mode-number').textContent = huntSelected ? copy.modeLabel.replace('01', '02') : copy.modeLabel;
+  $('mode-opposition').hidden = !huntSelected;
   $('selected-mode-time').textContent = huntSelected ? copy.huntDuration : copy.factTimer;
   for (const [id, mode] of [['mode-free', 'solo'], ['mode-hunt', 'hunt']]) {
     const selected = mode === selectedMode;
@@ -189,13 +190,12 @@ $('game-language').onchange = () => {
 };
 
 // One OSD line per value; "in flight" comes from data-flying in CSS, a bot challenge is a note line.
-function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, challenger, botDistance}) {
+function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   const c = gameCopy[gameLanguage];
-  const rows = [[c.bots, bots], [c.throws, throws]];
+  const rows = [[c.throws, throws]];
   for (const [label, distance] of [[c.last, lastDistance], [c.best, bestDistance]]) {
     if (distance != null) rows.push([label, distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   }
-  if (botDistance != null) rows.push([c.botThrow, botDistance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   const status = $('solo-status');
   status.replaceChildren(...rows.map(([label, value]) => {
     const row = document.createElement('span');
@@ -206,12 +206,6 @@ function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, cha
     row.append(name, amount);
     return row;
   }));
-  if (challenger) {
-    const note = document.createElement('span');
-    note.className = 'readout-note';
-    note.textContent = c.botChallenge;
-    status.append(note);
-  }
   status.dataset.flying = c.flying;
   status.classList.toggle('in-flight', inFlight);
 }

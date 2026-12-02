@@ -276,7 +276,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   resize();
   if (options.mode === 'solo' || options.mode === 'hunt') closeRoundDoors();
   if (options.mode === 'solo') {
-    solo = createSoloSession({scene, views: map.spawns, entry: selected.id, hit, onStatus: options.onStatus});
+    solo = createSoloSession({scene, hit, onStatus: options.onStatus});
   }
   stamina = 100;
   exhausted = false;
@@ -522,7 +522,10 @@ function frame(time) {
       $('hunt-use').hidden = !task;
       $('use-door').hidden = Boolean(task) || !doorAhead();
     }
-    if (solo?.update(dt, playBotStep, camera.position)) dirty = true;
+    if (solo) {
+      camera.updateMatrixWorld();
+      if (solo.update(dt, camera, eye, playBotStep)) dirty = true;
+    }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw)) dirty = true;
       if (hunt.finished) {
