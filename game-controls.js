@@ -59,7 +59,7 @@ function paragraph(value) {
   return row;
 }
 
-export function localizeControls(language, solo) {
+export function localizeControls(language, solo, multiplayer) {
   const text = strings(language);
   const byId = id => document.getElementById(id);
   byId('help').textContent = text.help;
@@ -83,12 +83,12 @@ export function localizeControls(language, solo) {
     key.setAttribute('aria-label', padLabels[key.dataset.key]);
   }
   byId('padFly').setAttribute('aria-label', text.fly);
-  const special = solo ? [shortcut('G', text.plane)] : [
+  const special = multiplayer ? [] : solo ? [shortcut('G', text.plane)] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(
     shortcut('W A S D', text.walk), shortcut('Shift', text.sprint), shortcut(text.space, text.jump),
-    shortcut('E', text.door), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
-    paragraph(text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
+    ...(multiplayer ? [] : [shortcut('E', text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
+    paragraph(multiplayer ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
   );
 }

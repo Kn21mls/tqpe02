@@ -1,0 +1,72 @@
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {Raycaster, Vector3} from 'three';
+import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
+import {installDoors} from '../doors.js';
+
+// Parse the same packed geometry as the game. Materials keep their names for
+// door detection, while texture decoding is unnecessary for a raycast.
+function withoutTextures(bytes) {
+  if (bytes.toString('ascii', 0, 4) !== 'glTF' || bytes.readUInt32LE(16) !== 0x4e4f534a) {
+    throw new Error('Expected a binary glTF map');
+  }
+  const oldLength = bytes.readUInt32LE(12);
+  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + oldLength));
+  delete gltf.images;
+  delete gltf.textures;
+  delete gltf.samplers;
+  gltf.extensionsRequired = gltf.extensionsRequired?.filter(name => name !== 'EXT_texture_webp');
+  gltf.materials = gltf.materials?.map(({name, doubleSided}) => ({name, doubleSided}));
+  const content = Buffer.from(JSON.stringify(gltf));
+  const length = Math.ceil(content.length / 4) * 4;
+  const json = Buffer.alloc(length, 0x20);
+  content.copy(json);
+  const header = Buffer.from(bytes.subarray(0, 20));
+  header.writeUInt32LE(bytes.length - oldLength + length, 8);
+  header.writeUInt32LE(length, 12);
+  return Buffer.concat([header, json, bytes.subarray(20 + oldLength)]);
+}
+
+export async function checkSpawnGeometry(bytes, spawns) {
+  const packed = withoutTextures(bytes);
+  const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
+    packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
+  );
+  installDoors(scene);
+  const meshes = [];
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    mesh.geometry.boundsTree ??= computeBoundsTree.call(mesh.geometry);
+    mesh.raycast = acceleratedRaycast;
+    meshes.push(mesh);
+  });
+  scene.updateMatrixWorld(true);
+
+  const ray = new Raycaster();
+  ray.firstHitOnly = true;
+  const down = new Vector3(0, -1, 0);
+  const up = new Vector3(0, 1, 0);
+  const position = new Vector3();
+  const floorPoint = new Vector3();
+  const direction = new Vector3();
+  function hit(origin, heading, distance) {
+    ray.set(origin, heading);
+    ray.far = distance;
+    return ray.intersectObjects(meshes, false)[0];
+  }
+
+  for (const spawn of spawns) {
+    const floor = hit(position.fromArray(spawn.position), down, 2.5);
+    if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
+    floorPoint.copy(floor.point);
+    position.copy(floorPoint).y += 0.08;
+    if (hit(position, up, 1.35)) throw new Error('Low clearance at spawn: ' + spawn.id);
+    for (const height of [0.38, 1.24]) {
+      position.copy(floorPoint).y += height;
+      for (let angle = 0; angle < 8; angle++) {
+        direction.set(Math.cos(angle * Math.PI / 4), 0, Math.sin(angle * Math.PI / 4));
+        if (hit(position, direction, 0.175)) throw new Error('Spawn overlaps nearby geometry: ' + spawn.id);
+      }
+    }
+  }
+}

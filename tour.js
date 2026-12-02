@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {loadSchoolMap} from './school-map.js';
 import {createSoloSession} from './solo.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
@@ -9,9 +10,53 @@ import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let lighting, player;
-let renderer,camera,scene,views,pending,active=false,paused=false,selected,drag=null;
+let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, savedDoors;
+let multiplayer;
+const remoteTarget = new T.Vector3();
+
+export function remotePose(pose) {
+  if (!multiplayer) return;
+  const avatar = multiplayer.avatar;
+  if (pose) {
+    remoteTarget.fromArray(pose);
+    if (!avatar.visible) avatar.position.copy(remoteTarget);
+  }
+  avatar.visible = Boolean(pose);
+  dirty = true;
+}
+
+function startMultiplayer(sendPose) {
+  const geometry = new T.CapsuleGeometry(0.2, 1.1, 4, 8);
+  geometry.translate(0, 0.75, 0);
+  const avatar = new T.Mesh(geometry, new T.MeshBasicMaterial({color: 0x929292}));
+  avatar.visible = false;
+  scene.add(avatar);
+  multiplayer = {avatar, sendPose, lastSent: -Infinity};
+}
+
+function stopMultiplayer() {
+  if (!multiplayer) return;
+  const {avatar} = multiplayer;
+  scene.remove(avatar);
+  avatar.geometry.dispose();
+  avatar.material.dispose();
+  multiplayer = null;
+}
+
+function updateMultiplayer(time, dt) {
+  const {avatar, lastSent, sendPose} = multiplayer;
+  if (time - lastSent >= 100) {
+    multiplayer.lastSent = time;
+    const {x, y, z} = camera.position;
+    sendPose([x, y - eye, z]);
+  }
+  if (avatar.visible && avatar.position.distanceToSquared(remoteTarget) > 0.000001) {
+    avatar.position.lerp(remoteTarget, 1 - Math.exp(-dt * 18));
+    dirty = true;
+  }
+}
 let language = 'ru';
 const doorSwings = new DoorSwings();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -45,8 +90,9 @@ async function load(){
     player = createPlayerLegs();
     scene.add(camera, player.root);configure(prefs);
   }
-  const [g,v,bake]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('school.glb', e=>{
+  map = await loadSchoolMap();
+  const [g,bake]=await Promise.all([
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(map.geometry.url, e=>{
       if (!e.total) return;
       const fraction = Math.min(1, e.loaded / e.total);
       $('load-meter').value = fraction;
@@ -54,11 +100,10 @@ async function load(){
         ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + Math.round(fraction * 100) + '%'
         : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
     }),
-    fetch('views.json').then(r=>r.json()),
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);
-  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);views=v;scene.add(g.scene);g.scene.updateMatrixWorld(true);
+  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
 }
 export function throwPlane() {
@@ -68,7 +113,7 @@ export function throwPlane() {
   dirty = true;
 }
 export function useDoor(){
-  if (!active || paused) return;
+  if (!active || paused || multiplayer) return;
   camera.getWorldDirection(doorDirection);
   const result=hit(camera.position,doorDirection,2.5);
   const hinge=doors.get(result?.object);
@@ -91,7 +136,7 @@ function syncPlayer(){
   player.root.rotation.y = yaw;
 }
 function spawn(){
-  const v=views.find(p=>p.name===selected)||views[0];camera.position.fromArray(v.position);
+  const v=selected;camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
   player.reset();syncPlayer();
@@ -106,7 +151,7 @@ function startSolo(options) {
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
-  solo = createSoloSession({scene, views, entry: selected, hit, onStatus: options.onStatus});
+  solo = createSoloSession({scene, views: map.spawns, entry: selected.id, hit, onStatus: options.onStatus});
 }
 function stopSolo() {
   solo?.dispose();
@@ -120,14 +165,21 @@ function stopSolo() {
   doorSwings.moving = savedDoors.swings;
   savedDoors = null;
 }
-export function enter(name, options = {}) {
+export function enter(spawnId = map.defaultSpawnId, options = {}) {
   stopSolo();
+  stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
-  selected = name;
+  selected = map.spawns.find(spawn => spawn.id === spawnId);
+  if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
   if (options.mode === 'solo') startSolo(options);
-  $('padFly').hidden = Boolean(solo);
+  if (options.mode === 'multiplayer') startMultiplayer(options.sendPose);
+  $('padFly').hidden = Boolean(solo || multiplayer);
   spawn();
+  if (multiplayer && options.guest) {
+    for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
+    syncPlayer();
+  }
   renderer.render(scene, camera);
   dirty = false;
   active = true;
@@ -135,10 +187,12 @@ export function enter(name, options = {}) {
   $('pad').hidden = !touch;
   prev = performance.now();
   renderer.setAnimationLoop(frame);
+  return selected.name;
 }
 export function leave() {
   active = false;
   stopSolo();
+  stopMultiplayer();
   $('padFly').hidden = false;
   keys.clear();
   drag = null;
@@ -153,7 +207,7 @@ export function pause() {
   keys.clear();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
-  $('resume').textContent = solo ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
+  $('resume').textContent = (solo || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
 }
 export function resume() {
@@ -170,9 +224,9 @@ $('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clie
 $('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
 $('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
-window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyE'){e.preventDefault();if(!e.repeat)useDoor();return;}if(e.code==='KeyG'&&solo){e.preventDefault();if(!e.repeat)throwPlane();return;}if(e.code==='KeyF'&&!solo){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
+window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyE'){e.preventDefault();if(!e.repeat)useDoor();return;}if(e.code==='KeyG'&&solo){e.preventDefault();if(!e.repeat)throwPlane();return;}if(e.code==='KeyF'&&!solo&&!multiplayer){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
 window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{if(active)pause();});
-$('padFly').onpointerdown=e=>{e.preventDefault();if(active&&!paused&&!solo)setFlying(!flying);};
+$('padFly').onpointerdown=e=>{e.preventDefault();if(active&&!paused&&!solo&&!multiplayer)setFlying(!flying);};
 for(const b of $('pad').querySelectorAll('[data-key]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.key);}
 function move(dx,dz){
   const p=camera.position,dist=Math.hypot(dx,dz);if(!dist)return;
@@ -223,5 +277,6 @@ function frame(time){
     syncPlayer();
     if (solo?.update(dt)) dirty = true;
   }
+  if (multiplayer) updateMultiplayer(time, dt);
   if(dirty){renderer.render(scene,camera);dirty=false;}frames++;if(time-last>650){$('fps').textContent=Math.round(frames*1000/(time-last))+' FPS';last=time;frames=0;}
 }

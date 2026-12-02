@@ -1,3 +1,5 @@
+import {loadSchoolMap} from './school-map.js';
+
 // Student side: callsign, photo upload, own submissions, leaderboard, OSD clocks.
 const $ = id => document.getElementById(id);
 const KEY = 'tapeKey';
@@ -48,8 +50,8 @@ tick(); setInterval(tick, 1000);
 // ---------- places suggestions
 let placesRequest;
 function loadPlaces() {
-  placesRequest ??= fetch('views.json').then(response => response.json()).then(views => {
-    for (const view of views) {
+  placesRequest ??= loadSchoolMap().then(({spawns}) => {
+    for (const view of spawns) {
       const option = document.createElement('option');
       option.value = view.name;
       $('placeList').append(option);

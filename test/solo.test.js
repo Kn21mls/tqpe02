@@ -10,10 +10,10 @@ test('solo fills the room, scores each flight once and clears the session on exi
   scene.add(floor);
   scene.updateMatrixWorld(true);
   const ray = new Raycaster();
-  const views = [{name: 'start', position: [0, 1.24, 0]}];
+  const views = [{id: 'start', position: [0, 1.24, 0]}];
   const updates = [];
   const start = () => createSoloSession({
-    scene, views, entry: views[0].name, onStatus: status => updates.push(status),
+    scene, views, entry: views[0].id, onStatus: status => updates.push(status),
     hit(position, direction, distance) {
       ray.set(position, direction);
       ray.far = distance;

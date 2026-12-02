@@ -1,6 +1,7 @@
 // API for Vercel: same contract as server.py, storage in Postgres (Neon) + Vercel Blob.
 // Built as a factory so it can be tested against an in-memory Postgres.
 import crypto from 'node:crypto';
+import {createRoomApi} from './_rooms.js';
 
 const MAX_PHOTO = 3 * 1024 * 1024;   // Vercel functions accept ≤4.5 MB bodies
 const MAX_PENDING = 15;
@@ -42,6 +43,7 @@ function safeEqual(a, b) {
 export function createApi(deps) {
   let ready = null;
   const q = (text, params = []) => deps.query(text, params);
+  const rooms = createRoomApi(q, fail);
   const init = () => (ready ??= (async () => { for (const s of SCHEMA) await q(s); })().catch(e => { ready = null; throw e; }));
 
   const sessionKey = () => {
@@ -64,6 +66,7 @@ export function createApi(deps) {
 
   // ---- routes: each returns {status, json} or {status, stream/buffer, headers}
   async function route({method, path, query, body, headers, cookies, ip}) {
+    if (path.startsWith('rooms/')) return rooms({method, path, body, headers, ip});
     await init();
 
     if (method === 'GET' && path === 'leaderboard') {

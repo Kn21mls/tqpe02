@@ -34,7 +34,7 @@ export function createSoloSession({scene, views, entry, hit, onStatus}) {
   const bots = [];
   const probe = new Vector3(), heading = new Vector3(), next = new Vector3();
   const velocity = new Vector3(), launch = new Vector3();
-  const anchors = [...views].sort((a, b) => Number(b.name === entry) - Number(a.name === entry));
+  const anchors = [...views].sort((a, b) => Number(b.id === entry) - Number(a.id === entry));
   let throws = 0, bestDistance = null, lastDistance = null, flightTime = 0;
 
   function publish() {
