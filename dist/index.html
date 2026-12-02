@@ -192,10 +192,17 @@
   <div id="viewport"></div>
   <div class="tape-preview" aria-hidden="true"><img id="tape-still" alt=""></div>
   <div class="tour-osd" aria-hidden="true"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><span class="rec"><b></b>REC</span><span class="timecode" id="tourTime">00:00:00</span></div>
-  <div class="tourbar"><button id="leave">‹ к обзору</button><b id="place-name"></b><button id="throw-plane" hidden>Самолётик (G)</button><button id="use-door" hidden>Дверь (E)</button><output id="solo-status" hidden></output><span id="room-game-status" role="status" hidden></span><span id="flyBadge" class="fly-badge" hidden>✈ полёт · F — выкл</span><button id="snap" title="Отправить фото этого места">◉ нашёл неточность</button><button id="reset" title="Вернуться в точку входа">↺ к началу</button></div>
+  <div class="tourbar"><button id="leave">‹ к обзору</button><b id="place-name"></b><button id="throw-plane" hidden>Самолётик (G)</button><button id="use-door" hidden>Дверь (E)</button><output id="solo-status" hidden></output><span id="emote-controls" hidden>
+    <select id="emote-choice" aria-label="Эмоция">
+      <option value="heel-step">Шаг на пятках</option><option value="side-step">Боковой шаффл</option>
+      <option value="hinges">На шарнирах</option><option value="wave">Помахать</option><option value="clap">Аплодисменты</option>
+    </select><button id="play-emote">Эмоция (B)</button></span>
+    <progress id="stamina" max="100" value="100" aria-label="Выносливость" hidden></progress>
+    <span id="room-game-status" role="status" hidden></span><span id="flyBadge" class="fly-badge" hidden>✈ полёт · F — выкл</span><button id="snap" title="Отправить фото этого места">◉ нашёл неточность</button><button id="reset" title="Вернуться в точку входа">↺ к началу</button></div>
   <progress id="load-meter" aria-label="Загрузка модели"></progress>
   <button id="resume" class="btn">продолжить</button>
   <div id="pad" hidden><button data-key="KeyW" aria-label="Вперёд">↑</button><button data-key="KeyA" aria-label="Влево">←</button><button data-key="KeyS" aria-label="Назад">↓</button><button data-key="KeyD" aria-label="Вправо">→</button><button data-key="Space" aria-label="Прыжок / вверх" class="jump">⤒</button><button id="padFly" class="fly" aria-label="Полёт">✈</button><button id="padDown" data-key="KeyC" aria-label="Вниз" class="down" hidden>⤓</button></div>
+  <div id="movement-pad" hidden><button data-key="ShiftLeft">Бег</button><button data-key="ControlLeft">Присесть</button></div>
   <span id="fps" hidden></span>
 </section>
 
@@ -205,6 +212,7 @@
     <label>Качество изображения<select id="quality"><option value="low">низкое</option><option value="medium">среднее</option><option value="high">высокое</option></select></label>
     <label>Угол обзора <output id="angle"></output><input id="fov" type="range" min="50" max="95"></label>
     <label class="check">Эффекты VHS <input id="effects" type="checkbox"></label>
+    <label class="check">Звуки школы <input id="school-audio" type="checkbox"></label>
     <label class="check">Показывать FPS <input id="counter" type="checkbox"></label>
   </div>
   <div id="instructions">
