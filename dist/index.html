@@ -291,13 +291,13 @@
   <div class="tourbar">
     <button id="leave" class="exit-sign" type="button">Выход</button>
     <b id="place-name"></b>
-    <button id="game-menu" class="ghost" type="button" aria-haspopup="dialog">Меню</button>
-    <span id="room-game-status" class="chip" role="status" hidden></span>
-    <span id="flyBadge" class="fly-badge chip" hidden>✈ полёт · F — выкл</span>
+    <button id="game-menu" class="game-menu" type="button" aria-haspopup="dialog">Меню</button>
   </div>
   <div class="game-readout">
     <output id="solo-status" class="hud-readout" hidden></output>
     <progress id="stamina" max="100" value="100" aria-label="Выносливость" hidden></progress>
+    <span id="room-game-status" class="chip" role="status" hidden></span>
+    <span id="flyBadge" class="fly-badge chip" hidden>✈ полёт · F — выкл</span>
   </div>
   <div class="tour-center">
     <p class="veil-osd" aria-hidden="true"><span class="veil-play">PLAY</span><span class="veil-pause">PAUSE</span></p>
@@ -313,11 +313,11 @@
   <div id="pad" hidden>
     <div id="joystick" aria-hidden="true"><span></span></div>
     <div class="touch-actions">
-      <button id="use-door" hidden>Дверь</button><button id="throw-plane" hidden>Самолётик</button>
-      <button id="touch-emote" hidden>Эмоция</button><button data-key="Space">Прыжок</button>
-      <button id="padFly" hidden>Полёт</button><button id="padDown" data-key="KeyC" hidden>Вниз</button>
+      <button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
+      <button id="touch-emote" type="button" hidden>Эмоция</button><button data-key="Space" type="button">Прыжок</button>
+      <button id="padFly" type="button" hidden>Полёт</button><button id="padDown" data-key="KeyC" type="button" hidden>Вниз</button>
     </div>
-    <button id="touch-crouch" aria-pressed="false" hidden>Присесть</button>
+    <button id="touch-crouch" type="button" aria-pressed="false" hidden>Присесть</button>
   </div>
   <span id="fps" hidden></span>
 </section>
@@ -331,10 +331,10 @@
         <option value="heel-step">Шаг на пятках</option><option value="side-step">Боковой шаффл</option>
         <option value="hinges">На шарнирах</option><option value="wave">Помахать</option><option value="clap">Аплодисменты</option>
       </select>
-      <button id="play-emote" class="btn">Эмоция (B)</button>
+      <button id="play-emote" class="btn" type="button">Эмоция (B)</button>
     </label>
-    <button id="snap" class="btn ghost">Нашёл неточность</button>
-    <button id="reset" class="btn ghost">К началу</button>
+    <button id="snap" class="ghost" type="button">Нашёл неточность</button>
+    <button id="reset" class="ghost" type="button">К началу</button>
   </div>
   <div id="options">
     <label>Качество изображения<select id="quality"><option value="low">низкое</option><option value="medium">среднее</option><option value="high">высокое</option></select></label>

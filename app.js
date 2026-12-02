@@ -130,8 +130,8 @@ function applyLanguage() {
   }
   renderRoom();
   $('game-language').value = gameLanguage;
-  $('throw-plane').textContent = copy.plane;
-  $('use-door').textContent = copy.door;
+  $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
+  $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : 'К обзору';
   document.querySelector('[data-pause="leave"]').textContent = gameArea ? copy.pauseExit : 'Вернуться к обзору';
   localizeControls(language, gameArea, area === 'multiplayer');
@@ -144,14 +144,13 @@ $('game-language').onchange = () => {
   applyLanguage();
 };
 
-// One OSD line per value; the "in flight" badge comes from data-flying in CSS.
+// One OSD line per value; "in flight" comes from data-flying in CSS, a bot challenge is a note line.
 function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, challenger, botDistance}) {
   const c = gameCopy[gameLanguage];
   const rows = [[c.bots, bots], [c.throws, throws]];
   for (const [label, distance] of [[c.last, lastDistance], [c.best, bestDistance]]) {
     if (distance != null) rows.push([label, distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   }
-  if (challenger) rows.push([c.botChallenge, '']);
   if (botDistance != null) rows.push([c.botThrow, botDistance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit]);
   const status = $('solo-status');
   status.replaceChildren(...rows.map(([label, value]) => {
@@ -163,6 +162,12 @@ function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, cha
     row.append(name, amount);
     return row;
   }));
+  if (challenger) {
+    const note = document.createElement('span');
+    note.className = 'readout-note';
+    note.textContent = c.botChallenge;
+    status.append(note);
+  }
   status.dataset.flying = c.flying;
   status.classList.toggle('in-flight', inFlight);
 }
