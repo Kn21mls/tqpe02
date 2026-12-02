@@ -1,4 +1,5 @@
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
+import {loadSchoolMap} from './school-map.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
@@ -6,7 +7,7 @@ const $ = id => document.getElementById(id);
 const prefs = {quality: 'medium', fov: 72, counter: false, effects: true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
-let tour, entryButton;
+let tour, entryButton, entryPlace;
 let session = 0;
 let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
@@ -86,7 +87,7 @@ if ('IntersectionObserver' in window) {
     .forEach(element => reveal.observe(element));
 }
 
-const entryCards = [...document.querySelectorAll('.card[data-place]')];
+const entryCards = [...document.querySelectorAll('.card[data-spawn]')];
 function openPanel(help) {
   tour?.pause();
   $('panelTitle').textContent = panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
@@ -104,13 +105,13 @@ async function openTour(button, solo = false) {
   const options = solo ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus} : undefined;
   const current = ++session;
   entryButton = button;
-  const name = solo ? 'Атриум' : button.dataset.place;
+  const spawnId = solo ? undefined : button.dataset.spawn;
   const resume = $('resume');
-  const card = entryCards.find(entry => entry.dataset.place === name);
+  const card = solo ? entryCards[0] : entryCards.find(entry => entry.dataset.spawn === spawnId);
   $('tape-still').src = card.querySelector('img').src;
   $('tour').classList.remove('live-view');
   $('load-meter').removeAttribute('value');
-  $('place-name').textContent = solo ? copy.title : name;
+  $('place-name').textContent = solo ? copy.title : card.querySelector('strong').textContent;
   $('game-lobby').hidden = true;
   $('snap').hidden = solo;
   for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = true;
@@ -128,7 +129,8 @@ async function openTour(button, solo = false) {
     resume.textContent = solo ? copy.model : 'Загрузка модели…';
     await tour.prepare(options);
     if (current !== session) return;
-    tour.enter(name, options);
+    entryPlace = tour.enter(spawnId, options);
+    if (!solo) $('place-name').textContent = entryPlace;
     for (const id of ['throw-plane', 'use-door', 'solo-status']) $(id).hidden = !solo;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
@@ -176,7 +178,15 @@ function route() {
   if (area === 'solo') {
     openTour($('start-solo'), true);
   } else if (reports) {
-    if (previous !== 'reports') openReports();
+    if (previous !== 'reports') {
+      openReports();
+      loadSchoolMap().then(({spawns}) => {
+        for (const card of entryCards) {
+          const spawn = spawns.find(point => point.id === card.dataset.spawn);
+          card.querySelector('strong').textContent = spawn.name;
+        }
+      }).catch(() => {});
+    }
     if (hash === '#reports') window.scrollTo(0, 0);
     else document.getElementById(hash.slice(1))?.scrollIntoView();
   } else {
@@ -184,7 +194,7 @@ function route() {
     if (wasTour) $('start-solo').focus();
   }
 }
-for (const button of document.querySelectorAll('[data-place]')) {
+for (const button of document.querySelectorAll('[data-spawn]')) {
   button.onclick = () => openTour(button);
 }
 $('start-solo').onclick = () => { location.hash = 'solo'; };
@@ -193,7 +203,7 @@ $('use-door').onclick = () => tour?.useDoor();
 $('leave').onclick = leaveTour;
 $('snap').onclick = () => {
   const y = tour.elevation();
-  const place = entryButton.dataset.place;
+  const place = entryPlace;
   leaveTour();
   prefillPlace(place, y);
 };

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {loadSchoolMap} from './school-map.js';
 import {createSoloSession} from './solo.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
@@ -9,7 +10,7 @@ import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let lighting, player;
-let renderer,camera,scene,views,pending,active=false,paused=false,selected,drag=null;
+let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, savedDoors;
 let language = 'ru';
@@ -45,8 +46,9 @@ async function load(){
     player = createPlayerLegs();
     scene.add(camera, player.root);configure(prefs);
   }
-  const [g,v,bake]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('school.glb', e=>{
+  map = await loadSchoolMap();
+  const [g,bake]=await Promise.all([
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(map.geometry.url, e=>{
       if (!e.total) return;
       const fraction = Math.min(1, e.loaded / e.total);
       $('load-meter').value = fraction;
@@ -54,11 +56,10 @@ async function load(){
         ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + Math.round(fraction * 100) + '%'
         : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
     }),
-    fetch('views.json').then(r=>r.json()),
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);
-  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);views=v;scene.add(g.scene);g.scene.updateMatrixWorld(true);
+  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
 }
 export function throwPlane() {
@@ -91,7 +92,7 @@ function syncPlayer(){
   player.root.rotation.y = yaw;
 }
 function spawn(){
-  const v=views.find(p=>p.name===selected)||views[0];camera.position.fromArray(v.position);
+  const v=selected;camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
   player.reset();syncPlayer();
@@ -106,7 +107,7 @@ function startSolo(options) {
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
-  solo = createSoloSession({scene, views, entry: selected, hit, onStatus: options.onStatus});
+  solo = createSoloSession({scene, views: map.spawns, entry: selected.id, hit, onStatus: options.onStatus});
 }
 function stopSolo() {
   solo?.dispose();
@@ -120,10 +121,11 @@ function stopSolo() {
   doorSwings.moving = savedDoors.swings;
   savedDoors = null;
 }
-export function enter(name, options = {}) {
+export function enter(spawnId = map.defaultSpawnId, options = {}) {
   stopSolo();
   language = options.language || prefs?.language || 'ru';
-  selected = name;
+  selected = map.spawns.find(spawn => spawn.id === spawnId);
+  if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
   if (options.mode === 'solo') startSolo(options);
   $('padFly').hidden = Boolean(solo);
@@ -135,6 +137,7 @@ export function enter(name, options = {}) {
   $('pad').hidden = !touch;
   prev = performance.now();
   renderer.setAnimationLoop(frame);
+  return selected.name;
 }
 export function leave() {
   active = false;

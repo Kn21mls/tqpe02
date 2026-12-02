@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "coordinateSystem": "gltf-y-up-metres",
+  "geometry": {
+    "url": "maps/school-de4ab08973cf7463.glb",
+    "sha256": "de4ab08973cf74636fcda81ba71575ac3af9fd2c56c9ed44be31c94a229eebf1",
+    "bytes": 10613124
+  },
+  "defaultSpawnId": "atrium",
+  "spawns": [
+    {
+      "id": "atrium",
+      "name": "Атриум",
+      "position": [
+        72.868,
+        5.3,
+        38.568
+      ],
+      "direction": [
+        -0.79998,
+        -0.14802,
+        0.58148
+      ]
+    },
+    {
+      "id": "glass-gallery",
+      "name": "Стеклянная галерея",
+      "position": [
+        71.15,
+        5.2,
+        53.6
+      ],
+      "direction": [
+        0,
+        -0.03656,
+        0.99933
+      ]
+    },
+    {
+      "id": "lounge",
+      "name": "Зона отдыха",
+      "position": [
+        66.44363,
+        5.1,
+        31.6427
+      ],
+      "direction": [
+        -0.02562,
+        -0.03623,
+        -0.99902
+      ]
+    },
+    {
+      "id": "physics-room",
+      "name": "Кабинет физики",
+      "position": [
+        21.26218,
+        5.2,
+        31.57071
+      ],
+      "direction": [
+        -0.97264,
+        -0.04941,
+        -0.22699
+      ]
+    },
+    {
+      "id": "information-centre",
+      "name": "Информационный центр",
+      "position": [
+        72,
+        5.95,
+        79
+      ],
+      "direction": [
+        0.66354,
+        -0.04977,
+        0.74648
+      ]
+    },
+    {
+      "id": "ground-floor",
+      "name": "Первый этаж",
+      "position": [
+        71.6,
+        1.55,
+        40.8
+      ],
+      "direction": [
+        -0.73355,
+        0.00539,
+        0.67961
+      ]
+    }
+  ],
+  "version": "1798835d164a08b547459dfa9b738162e3fbf68391b19a3b296d5ae53b30b6a4"
+}

@@ -4,7 +4,8 @@
   "scripts": {
     "build": "esbuild app.js mod.js --bundle --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof",
     "start": "python server.py",
-    "test:api": "node test/api.test.js"
+    "test:api": "node test/api.test.js",
+    "check:map": "node tools/school_map.js verify"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",

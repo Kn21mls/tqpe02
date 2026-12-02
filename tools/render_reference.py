@@ -1,4 +1,4 @@
-"""Render Cycles reference frames from the site's entry points (dist/views.json).
+"""Render Cycles reference frames from the site's entry points (dist/school-map.json).
 
     blender -b models/SchoolWalk.blend -P tools/render_reference.py -- build/ref 960 540 64 [name ...]
 
@@ -19,7 +19,7 @@ out = Path(args[0]).resolve()
 width, height, samples = int(args[1]), int(args[2]), int(args[3])
 only = set(args[4:])
 out.mkdir(parents=True, exist_ok=True)
-views = json.loads((Path(__file__).resolve().parent.parent / "dist" / "views.json").read_text(encoding="utf-8"))
+views = json.loads((Path(__file__).resolve().parent.parent / "dist" / "views.json").read_text(encoding="utf-8"))["spawns"]
 
 scene = bpy.context.scene
 print("view transform:", scene.view_settings.view_transform, "look:", scene.view_settings.look,

@@ -10,12 +10,22 @@ if (-not $Blend) {
 }
 Write-Host "Scene: $Blend"
 New-Item -ItemType Directory -Force build | Out-Null
+& $B -b $Blend --python-exit-code 2 -P tools/map_anchors.py -- export build/spawns.json
+if ($LASTEXITCODE) { throw "Spawn anchor export failed" }
 & $B -b $Blend --python-exit-code 2 -P tools/export_scene.py -- build/school-raw.glb
 if ($LASTEXITCODE) { throw "Web geometry export failed" }
 # -km keeps material names (interior.js shades by name); -vp 16 = ~2 mm position steps,
 # the default 14 bits (~8 mm over the building) sinks thin decals into walls and floors (flicker).
 npx gltfpack -i build/school-raw.glb -o build/school.glb -km -vp 16 -cc -mi
 if ($LASTEXITCODE) { throw "Mesh compression failed" }
+$PackedMap = "build/school.glb"
+if (Get-Command cwebp -ErrorAction SilentlyContinue) {
+    python tools/compress_scene_textures.py build/school.glb build/school-webp.glb
+    if ($LASTEXITCODE) { throw "WebP texture encoding failed" }
+    $PackedMap = "build/school-webp.glb"
+}
+node tools/school_map.js check $PackedMap build/spawns.json
+if ($LASTEXITCODE) { throw "Packed map validation failed" }
 # Floor light and floor colours straight from Cycles (see interior.js shadeFloor / bakedAmbient).
 & $B -b $Blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/bake 32
 if ($LASTEXITCODE) { throw "Cycles floor bake failed" }
@@ -24,10 +34,6 @@ if ($LASTEXITCODE) { throw "Floor bake encoding failed" }
 & $B -b $Blend --python-exit-code 2 -P tools/bake_atrium.py -- build
 if ($LASTEXITCODE) { throw "Atrium probe bake failed" }
 Copy-Item build/atrium-probe.hdr,build/atrium-lamps.json dist -Force
-if (Get-Command cwebp -ErrorAction SilentlyContinue) {
-    python tools/compress_scene_textures.py build/school.glb dist/school.glb
-    if ($LASTEXITCODE) { throw "WebP texture encoding failed" }
-} else {
-    Copy-Item build/school.glb dist/school.glb -Force
-}
-Write-Host "dist/school.glb, floor light maps and albedo tiles updated"
+node tools/school_map.js publish $PackedMap build/spawns.json
+if ($LASTEXITCODE) { throw "Map manifest update failed" }
+Write-Host "School map, floor light maps and albedo tiles updated"
