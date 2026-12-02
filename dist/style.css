@@ -654,3 +654,24 @@ html.effects-off{scroll-behavior:auto}
   #tour .tour-osd{display:none}
   .tourbar>button{min-height:44px}
 }
+
+/* Keep the scanlines and grain from the supplied logo artwork. */
+:root { --logo-texture:url("logo-texture.png"); }
+.brand-mark {
+  flex:none;
+  display:inline-block;
+  background:var(--lamp) var(--logo-texture) center / auto 32px;
+  mask:url("mark.svg?v=lime") center / contain no-repeat;
+}
+@supports (background-clip:text) {
+  :is(.title,.brand-name,.mode-card h2) {
+    background:var(--lamp) var(--logo-texture) repeat;
+    background-clip:text;
+    color:transparent;
+    text-shadow:none;
+  }
+}
+.btn.btn-start:not(:disabled), .locker-cta {
+  background:linear-gradient(#d7ff6326,#15160f19), var(--logo-texture) repeat;
+  color:var(--ink);
+}
