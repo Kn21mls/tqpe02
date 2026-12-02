@@ -122,6 +122,28 @@ test('Hunt waits for readiness, shares objectives, advances results and rotates 
   assert.equal(host.snapshot.game.round, 2);
 });
 
+test('a slow guest keeps their slot when reconnecting during the loading phase', () => {
+  const context = arenaContext('hunt');
+  const host = context.peer();
+  const {code} = host.welcome;
+  const guest = context.peer(code);
+  host.send('start');
+  context.tick();
+  host.send('ready', {round: 1});
+  guest.lose();
+  context.tick(5000);
+  assert.equal(host.snapshot.game.phase, 'loading');
+
+  const returned = context.peer(code, guest.welcome.ticket);
+  context.tick(55_000);
+  assert.equal(returned.welcome.id, guest.welcome.id);
+  assert.equal(host.snapshot.game.phase, 'loading');
+  returned.send('ready', {round: 1});
+  context.tick();
+  assert.equal(host.snapshot.game.phase, 'prep');
+  assert.equal(returned.snapshot.game.role, 'student');
+});
+
 test('Hide and Seek keeps hiders behind the wall private and only reports their nearby count', () => {
   const context = arenaContext('seek');
   const [host, guest] = begin(context);

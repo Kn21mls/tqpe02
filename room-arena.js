@@ -3,6 +3,7 @@ import {Vector3} from 'three';
 export const panelHeight = .92;
 export const panelReach = 1.9;
 export const seekerRange = 7;
+const loadingTime = 90_000;
 
 export function createVisibility(hit) {
   const direction = new Vector3();
@@ -42,7 +43,7 @@ export function createArenaRoomRules(mode, arena, hit) {
     const previous = peers.findIndex(player => player.id === game.hunter);
     const hunter = isChaos ? null : peers[(previous + 1) % peers.length].id;
     Object.assign(game, {
-      round: game.round + 1, phase: 'loading', until: time + 45_000, hunter,
+      round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
     });
@@ -63,8 +64,8 @@ export function createArenaRoomRules(mode, arena, hit) {
   function evaluate(room, time) {
     const game = room.game;
     if (game.phase === 'loading') {
-      const loading = [...game.roster.keys()].filter(id => room.players.get(id)?.socket && !game.ready.has(id));
-      if (loading.length && time < game.until) return;
+      const loading = [...game.roster.keys()].some(id => !game.ready.has(id));
+      if (loading && time < game.until) return;
       for (const id of [...game.roster.keys()]) {
         if (!game.ready.has(id)) game.roster.delete(id);
       }

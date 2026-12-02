@@ -63,10 +63,15 @@ export function remoteSnapshot(snapshot, self) {
   }
   if (!multiplayer.arena || !snapshot?.game) return;
   const {game} = snapshot;
+  const ownPose = snapshot.players.find(peer => peer.id === self)?.pose;
   if (game.spawn && game.round !== multiplayer.game?.round) {
     resetToNetworkSpawn(game.spawn);
     multiplayer.driftSince = null;
+    multiplayer.nextReadyAt = 0;
+  }
+  if (game.phase === 'loading' && game.spawn && !ownPose && performance.now() >= multiplayer.nextReadyAt) {
     multiplayer.command('ready', {round: game.round});
+    multiplayer.nextReadyAt = performance.now() + 500;
   }
   const old = multiplayer.game;
   multiplayer.game = game;
@@ -79,7 +84,6 @@ export function remoteSnapshot(snapshot, self) {
     reportHunt({result: 'caught'});
   }
   multiplayer.caught = caught;
-  const ownPose = snapshot.players.find(peer => peer.id === self)?.pose;
   if (ownPose && !networkStopped()) {
     serverFeet.fromArray(ownPose).y += eye;
     if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
