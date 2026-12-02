@@ -7,7 +7,7 @@ import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
+const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, scare: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
@@ -216,7 +216,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
+for (const id of ['quality', 'fov', 'counter', 'effects', 'scare', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];

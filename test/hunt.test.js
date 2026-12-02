@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {BoxGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, Scene} from 'three';
+import {BoxGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, Scene} from 'three';
 import {buildHuntArena} from '../hunt-arena.js';
 import {createHuntRound} from '../hunt-round.js';
 import {createHuntSession} from '../hunt.js';
@@ -55,7 +55,10 @@ test('routes go around walls and the monitor can catch a stationary player after
   assert.ok(!arena.contains(50, 50, 0));
 
   let status;
-  const hunt = createHuntSession({scene, arena, hit, onStatus: value => { status = value; }});
+  const hunt = createHuntSession({
+    scene, arena, hit, onStatus: value => { status = value; },
+    monitor: {root: new Group(), walk() {}, dispose() {}}
+  });
   const eye = 1.52;
   const playerPosition = arena.hunterStart.position.clone();
   playerPosition.y += eye;

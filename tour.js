@@ -3,7 +3,8 @@ import {loadSchoolMap} from './school-map.js';
 import {createSoloSession} from './solo.js';
 import {buildHuntArena} from './hunt-arena.js';
 import {createHuntSession} from './hunt.js';
-import {playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {createHallMonitor, createMonitorScare, monitorScareDuration, prepareHallMonitor} from './hall-monitor.js';
+import {playMonitorScare, playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
@@ -16,6 +17,7 @@ let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, hunt, huntArena, savedDoors;
+let monitorTemplate, monitorScare;
 const usesStamina = () => Boolean(solo || hunt);
 let multiplayer;
 const remoteTarget = new T.Vector3();
@@ -119,7 +121,8 @@ window.addEventListener('resize',resize);
 export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
-  return pending;
+  if (options.mode !== 'hunt') return pending;
+  return Promise.all([pending, prepareHallMonitor()]).then(([, template]) => { monitorTemplate = template; });
 }
 async function load(){
   if(!renderer){
@@ -179,13 +182,13 @@ function updateAudio() {
   setSchoolAudio(Boolean(active && !paused && prefs?.['school-audio']));
 }
 
-function playBotStep(position) {
+function playBotStep(position, chasing = false) {
   const x = position.x - camera.position.x, z = position.z - camera.position.z;
   const range = position.distanceTo(camera.position);
   if (range > 9 || range < .01) return;
   const pan = T.MathUtils.clamp((x * Math.cos(yaw) - z * Math.sin(yaw)) / range, -1, 1);
   const blocked = hit(camera.position, dir.set(x, position.y + 0.2 - camera.position.y, z).normalize(), range - 0.3);
-  playStep((1 - range / 9) * (blocked ? .17 : .45), pan);
+  playStep((1 - range / 9) * (chasing ? (blocked ? .27 : .77) : (blocked ? .17 : .45)), pan);
 }
 
 export function playEmote() {
@@ -193,6 +196,27 @@ export function playEmote() {
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   if (solo.startEmote($('emote-choice').value, feet, yaw)) dirty = true;
+}
+
+function endMonitorScare(showResult = false) {
+  const scare = monitorScare;
+  if (!scare) return;
+  monitorScare = null;
+  scare.view.dispose();
+  $('tour').classList.remove('is-monitor-scare');
+  if (showResult) scare.onStatus?.(scare.state);
+  dirty = true;
+}
+
+function reportHunt(state, onStatus) {
+  if (state.result !== 'caught' || !prefs.scare || reducedMotion.matches) {
+    onStatus?.(state);
+    return;
+  }
+  monitorScare = {view: createMonitorScare(monitorTemplate), time: 0, state, onStatus};
+  $('tour').classList.add('is-monitor-scare');
+  playMonitorScare();
+  dirty = true;
 }
 
 function renderFrame() {
@@ -254,6 +278,7 @@ function closeRoundDoors() {
   }
 }
 function stopLocalMode() {
+  endMonitorScare();
   hunt?.dispose();
   hunt = null;
   solo?.dispose();
@@ -286,7 +311,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'hunt') {
     try {
       huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
-      hunt = createHuntSession({scene, arena: huntArena, hit, onStatus: options.onStatus, onStep: playBotStep});
+      hunt = createHuntSession({
+        scene, arena: huntArena, hit,
+        monitor: createHallMonitor(monitorTemplate),
+        onStatus: state => reportHunt(state, options.onStatus),
+        onStep: playBotStep,
+      });
     } catch (error) {
       stopLocalMode();
       throw error;
@@ -383,6 +413,11 @@ function pressMovement(key) {
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
+  if (monitorScare && event.code === 'Escape') {
+    event.preventDefault();
+    endMonitorScare(true);
+    return;
+  }
   if (!active || paused || hunt?.finished || $('panel').open || event.target instanceof HTMLSelectElement) return;
   const key = event.code;
   if (key === 'Escape') return pause();
@@ -541,6 +576,14 @@ function frame(time) {
     syncPlayer();
   }
   if (multiplayer) updateMultiplayer(time, dt);
+  if (monitorScare) {
+    monitorScare.time += clockDelta;
+    if (monitorScare.time >= monitorScareDuration) endMonitorScare(true);
+    else {
+      monitorScare.view.render(renderer, camera.aspect, monitorScare.time / monitorScareDuration);
+      return;
+    }
+  }
   if (dirty) {
     renderFrame();
     dirty = false;

@@ -677,3 +677,6 @@ html.effects-off{scroll-behavior:auto}
   background:linear-gradient(#d7ff6326,#15160f19), var(--logo-texture) repeat;
   color:var(--ink);
 }
+
+#tour.is-monitor-scare :is(.tourbar,.tour-osd,.game-readout,.hud,#fps) { display:none; }
+#tour.live-view.is-monitor-scare #viewport::after { display:none; }

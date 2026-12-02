@@ -71,3 +71,23 @@ export function playStep(strength = 1, pan = 0) {
   } else gain.connect(bus);
   source.start();
 }
+
+export function playMonitorScare() {
+  if (!enabled || context?.state !== 'running') return;
+  const sample = context.createBuffer(1, Math.floor(context.sampleRate * .48), context.sampleRate);
+  const data = sample.getChannelData(0);
+  let roughness = 0, phase = 0;
+  for (let i = 0; i < data.length; i++) {
+    const t = i / context.sampleRate;
+    roughness += ((Math.random() * 2 - 1) - roughness) * .23;
+    phase += 2 * Math.PI * (100 + 125 * Math.exp(-t * 10)) / context.sampleRate;
+    const envelope = Math.min(1, t * 65) * Math.exp(-t * 7.3);
+    data[i] = envelope * (.38 * Math.sin(phase) + .28 * Math.sin(phase * 2.11) + roughness * .71);
+  }
+  const source = context.createBufferSource();
+  source.buffer = sample;
+  const gain = context.createGain();
+  gain.gain.value = .36;
+  source.connect(gain).connect(bus);
+  source.start();
+}

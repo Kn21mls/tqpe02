@@ -1,22 +1,16 @@
 import {BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
-import {createStudentModels} from './student.js';
 import {createHuntRound} from './hunt-round.js';
 
 const activationDistance = 1.75;
 const catchDistance = .98;
 const patrolSpeed = 1.65;
-const chaseSpeed = 3.1;
+const chaseSpeed = 4.6;
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 const colours = [0xe2bd4e, 0xace500, 0x83d8ff];
 
-export function createHuntSession({scene, arena, hit, onStatus, onStep}) {
+export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}) {
   const round = createHuntRound({taskCount: arena.taskNodes.length});
   const actors = new Group();
-  const students = createStudentModels();
-  const monitor = students.create(2);
-  const darkUniform = new MeshBasicMaterial({color: 0x16191d});
-  monitor.root.traverse(mesh => { if (mesh.isMesh) mesh.material = darkUniform; });
-  monitor.root.scale.setScalar(1.21);
   monitor.root.position.copy(arena.hunterStart.position);
   actors.add(monitor.root);
 
@@ -94,11 +88,11 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep}) {
         return;
       }
       position.lerp(destination.position, step / distance);
-      monitor.walk(dt, step, angle);
+      monitor.walk(dt, step, angle, Boolean(memory));
       steps += step;
       if (steps >= (memory ? .85 : .72)) {
         steps = 0;
-        onStep?.(position);
+        onStep?.(position, Boolean(memory));
       }
     }
     if (distance <= step + .001) {
@@ -131,24 +125,31 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep}) {
         const distance = monitor.root.position.distanceTo(playerFeet);
         awareness -= clockDelta;
         if (awareness <= 0) {
-          awareness = .24;
+          awareness = .16;
           origin.copy(monitor.root.position).y += 1.46;
-          visiblePlayer = distance <= 11 && clearRay(origin, player);
-          const heardPlayer = distance <= 6 && speed >= 3.6;
+          visiblePlayer = distance <= 15 && clearRay(origin, player);
+          const heardPlayer = distance <= 8 && speed >= 3.6;
           if (visiblePlayer || heardPlayer) {
             memory = arena.nearestNode(playerFeet);
-            memoryTime = 3.2;
+            memoryTime = 5;
           }
         }
         memoryTime -= clockDelta;
         if (memoryTime <= 0) memory = null;
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
-        if (distance < 1.65 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
+        if (distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
+          destination = null;
           const step = Math.min(distance, dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);
           if (distance > .001) monitor.root.position.lerp(playerFeet, step / distance);
-          monitor.walk(dt, step, angle);
+          current = arena.nearestNode(monitor.root.position);
+          monitor.walk(dt, step, angle, true);
+          steps += step;
+          if (steps >= .86) {
+            steps = 0;
+            onStep?.(monitor.root.position, true);
+          }
           if (distance <= catchDistance) {
             origin.copy(monitor.root.position).y += 1.25;
             contact = clearRay(origin, player) ? contact + clockDelta : 0;
@@ -171,11 +172,11 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep}) {
     },
     dispose() {
       scene.remove(actors);
-      students.dispose();
+      monitor.dispose();
       markerGeometry.dispose();
       standGeometry.dispose();
       for (const {material} of stations) material.dispose();
-      for (const material of [standMaterial, checkedMaterial, darkUniform]) material.dispose();
+      for (const material of [standMaterial, checkedMaterial]) material.dispose();
     }
   };
 }

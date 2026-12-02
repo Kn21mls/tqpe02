@@ -4,7 +4,7 @@ const labels = {
     help: 'Управление', settings: 'Графика', close: 'Закрыть',
     tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
-    quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS', scare: 'Скример Дежурного',
     huntAction: 'активировать ближайший цветной щиток или открыть дверь',
     audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
     counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
@@ -23,7 +23,7 @@ const labels = {
     help: 'Controls', settings: 'Graphics', close: 'Close',
     tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
-    quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects', scare: 'Hall Monitor jump scare',
     huntAction: 'activate a nearby coloured panel or open a door',
     audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
     counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
@@ -74,7 +74,7 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('reset').textContent = text.reset;
   byId('reset').title = text.resetTitle;
 
-  for (const id of ['quality', 'fov', 'effects', 'counter', 'school-audio']) {
+  for (const id of ['quality', 'fov', 'effects', 'scare', 'counter', 'school-audio']) {
     const label = byId(id).closest('label');
     label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }
