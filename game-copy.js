@@ -1,5 +1,12 @@
 export const gameCopy = {
   ru: {
+    huntIntro: 'Активируй три цветных щитка в зоне атриума и продержись 90 секунд. На старте у тебя 7 секунд, пока Дежурный стоит на месте.',
+    huntDuration: '90 секунд', huntUse: 'Активировать щиток', huntUseShort: 'Щиток',
+    huntTaskNames: ['Жёлтый щиток', 'Лаймовый щиток', 'Голубой щиток'],
+    huntSpotted: 'Дежурный тебя заметил', huntTaskScore: 'Активировано щитков',
+    huntResults: {caught: 'Дежурный поймал тебя', survived: 'Ты продержался', unfinished: 'Время вышло'},
+    huntLoad: 'Щитки отмечены цветом. Подойди к щитку и активируй его.',
+
     botChallenge: 'Ученик пробует побить результат', botThrow: 'Бросок ученика',
     stamina: 'Выносливость', emote: 'Эмоция (B)', emoteChoice: 'Выбрать эмоцию', sprint: 'Бег', crouch: 'Присесть',
     emotes: ['Шаг на пятках', 'Боковой шаффл', 'На шарнирах', 'Помахать', 'Аплодисменты'],
@@ -46,6 +53,13 @@ export const gameCopy = {
     ],
   },
   en: {
+    huntIntro: 'Activate three coloured panels in the atrium area and survive for 90 seconds. The Hall Monitor stays put for the first 7 seconds.',
+    huntDuration: '90 seconds', huntUse: 'Activate panel', huntUseShort: 'Panel',
+    huntTaskNames: ['Yellow panel', 'Lime panel', 'Blue panel'],
+    huntSpotted: 'The Hall Monitor spotted you', huntTaskScore: 'Panels activated',
+    huntResults: {caught: 'The Hall Monitor caught you', survived: 'You survived', unfinished: 'Time ran out'},
+    huntLoad: 'Find the coloured panels. Get close to a panel and activate it.',
+
     botChallenge: 'A student is trying to beat your throw', botThrow: 'Student throw',
     stamina: 'Stamina', emote: 'Emote (B)', emoteChoice: 'Choose an emote', sprint: 'Run', crouch: 'Crouch',
     emotes: ['Heel steps', 'Side shuffle', 'Hinges', 'Wave', 'Applause'],

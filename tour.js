@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {loadSchoolMap} from './school-map.js';
 import {createSoloSession} from './solo.js';
+import {buildHuntArena} from './hunt-arena.js';
+import {createHuntSession} from './hunt.js';
 import {playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
@@ -13,7 +15,8 @@ const $=id=>document.getElementById(id);
 let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
-let doors, solo, savedDoors;
+let doors, solo, hunt, huntArena, savedDoors;
+const usesStamina = () => Boolean(solo || hunt);
 let multiplayer;
 const remoteTarget = new T.Vector3();
 
@@ -96,7 +99,7 @@ joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture 
   if (event.pointerId === stickPointer) resetStick();
 };
 $('touch-crouch').onclick = () => {
-  if (!active || paused || !solo) return;
+  if (!active || paused || !usesStamina() || hunt?.finished) return;
   touchCrouch = !touchCrouch;
   $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
 };
@@ -154,7 +157,11 @@ function doorAhead() {
   return doors.get(hit(camera.position, doorDirection, 2.5)?.object);
 }
 export function useDoor() {
-  if (!active || paused || multiplayer) return;
+  if (!active || paused || multiplayer || hunt?.finished) return;
+  if (hunt?.interact(camera.position)) {
+    dirty = true;
+    return;
+  }
   const hinge = doorAhead();
   if (hinge) doorSwings.toggle(hinge);
 }
@@ -236,7 +243,7 @@ function spawn(){
   player.reset();syncPlayer();
 }
 // Give each game clean doors and restore the separate walkthrough on exit.
-function startSolo(options) {
+function closeRoundDoors() {
   savedDoors = {angles: new Map(), swings: new Map(doorSwings.moving)};
   doorSwings.moving.clear();
   for (const hinge of new Set(doors.values())) {
@@ -245,9 +252,10 @@ function startSolo(options) {
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
-  solo = createSoloSession({scene, views: map.spawns, entry: selected.id, hit, onStatus: options.onStatus});
 }
-function stopSolo() {
+function stopLocalMode() {
+  hunt?.dispose();
+  hunt = null;
   solo?.dispose();
   solo = null;
   if (!savedDoors) return;
@@ -260,19 +268,31 @@ function stopSolo() {
   savedDoors = null;
 }
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
-  stopSolo();
+  stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
   selected = map.spawns.find(spawn => spawn.id === spawnId);
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
-  if (options.mode === 'solo') startSolo(options);
+  if (options.mode === 'solo' || options.mode === 'hunt') closeRoundDoors();
+  if (options.mode === 'solo') {
+    solo = createSoloSession({scene, views: map.spawns, entry: selected.id, hit, onStatus: options.onStatus});
+  }
   stamina = 100;
   exhausted = false;
   $('stamina').value = stamina;
   if (options.mode === 'multiplayer') startMultiplayer(options.sendPose);
-  $('padFly').hidden = Boolean(solo || multiplayer);
   spawn();
+  if (options.mode === 'hunt') {
+    try {
+      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
+      hunt = createHuntSession({scene, arena: huntArena, hit, onStatus: options.onStatus, onStep: playBotStep});
+    } catch (error) {
+      stopLocalMode();
+      throw error;
+    }
+  }
+  $('padFly').hidden = Boolean(usesStamina() || multiplayer);
   if (multiplayer && options.guest) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
@@ -282,7 +302,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   active = true;
   paused = false;
   $('pad').hidden = !touch;
-  $('touch-crouch').hidden = !solo;
+  $('touch-crouch').hidden = !usesStamina();
+  $('hunt-use').hidden = true;
   $('use-door').hidden = true;
   touchCrouch = false;
   $('touch-crouch').setAttribute('aria-pressed', 'false');
@@ -294,7 +315,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
 export function leave() {
   active = false;
   updateAudio();
-  stopSolo();
+  stopLocalMode();
   stopMultiplayer();
   $('padFly').hidden = false;
   keys.clear();
@@ -306,7 +327,7 @@ export function leave() {
   setFlying(false);
 }
 export function pause() {
-  if (!active) return;
+  if (!active || hunt?.finished) return;
   paused = true;
   updateAudio();
   keys.clear();
@@ -315,10 +336,11 @@ export function pause() {
   resetStick();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
-  $('resume').textContent = (solo || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
+  $('resume').textContent = (usesStamina() || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
 }
 export function resume(capture = true) {
+  if (hunt?.finished) return;
   paused = false;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
@@ -327,7 +349,7 @@ export function resume(capture = true) {
 }
 export function elevation() { return camera.position.y; }
 $('reset').onclick = () => {
-  if (!active) return;
+  if (!active || hunt) return;
   $('panel').close();
   spawn();
   resume(false);
@@ -336,7 +358,7 @@ function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
 $('viewport').onpointerdown = event => {
-  if (!active || paused || drag || event.button !== 0) return;
+  if (!active || paused || hunt?.finished || drag || event.button !== 0) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   event.target.setPointerCapture(event.pointerId);
   if (prefs['school-audio']) unlockSchoolAudio();
@@ -351,7 +373,7 @@ $('viewport').onpointermove = event => {
 $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
   if (drag?.id === event.pointerId) drag = null;
 };
-document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
+document.onmousemove=e=>{if(active&&!paused&&!hunt?.finished&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
 const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
@@ -361,7 +383,7 @@ function pressMovement(key) {
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
-  if (!active || paused || $('panel').open || event.target instanceof HTMLSelectElement) return;
+  if (!active || paused || hunt?.finished || $('panel').open || event.target instanceof HTMLSelectElement) return;
   const key = event.code;
   if (key === 'Escape') return pause();
   if (movementKeys.has(key)) {
@@ -372,13 +394,13 @@ window.addEventListener('keydown', event => {
   if (key === 'KeyE') useDoor();
   if (key === 'KeyG') throwPlane();
   if (key === 'KeyB') playEmote();
-  if (key === 'KeyF' && !solo && !multiplayer) setFlying(!flying);
+  if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
   event.preventDefault();
-  if (active && !paused && !solo && !multiplayer) setFlying(!flying);
+  if (active && !paused && !usesStamina() && !multiplayer) setFlying(!flying);
 };
 for (const button of document.querySelectorAll('#pad [data-key]')) {
   button.onpointerdown = event => {
@@ -395,9 +417,19 @@ function move(dx,dz){
   dir.set(dx/dist,0,dz/dist);
   for(const height of [-eye+.38,.055]){origin.copy(p);origin.y+=height;if(hit(origin,dir,dist+bodyRadius))return;}
   origin.set(p.x+dx,p.y-eye+.32,p.z+dz);
-  if(grounded){const floor=hit(origin,down,.88);if(floor){p.set(origin.x,floor.point.y+eye,origin.z);dirty=true;}return;}
+  if (grounded) {
+    const floor = hit(origin, down, .88);
+    if (floor && (!hunt || hunt.contains(origin.x, origin.z, floor.point.y))) {
+      p.set(origin.x, floor.point.y + eye, origin.z);
+      dirty = true;
+    }
+    return;
+  }
   // In the air: allow the step only above solid ground, so a jump never carries you off a gallery.
-  if(hit(origin,down,1.7)){p.x=origin.x;p.z=origin.z;dirty=true;}
+  const floor = hit(origin, down, 1.7);
+  if (floor && (!hunt || hunt.contains(origin.x, origin.z, floor.point.y))) {
+    p.x = origin.x; p.z = origin.z; dirty = true;
+  }
 }
 function vertical(dt,sprint){
   const p=camera.position;
@@ -427,10 +459,10 @@ function vertical(dt,sprint){
 function updateMovement(dt) {
   const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
-  const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (solo && stick.lengthSq() > .91);
+  const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const crouched = solo && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
-  if (solo) {
+  const crouched = usesStamina() && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  if (usesStamina()) {
     const targetEye = crouched ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
     const rise = nextEye - eye;
@@ -440,7 +472,7 @@ function updateMovement(dt) {
       dirty = true;
     }
   }
-  const sprint = sprintHeld && !crouched && (!solo || !exhausted);
+  const sprint = sprintHeld && !crouched && (!usesStamina() || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : crouched ? 1.55 : sprint ? 5 : 2.8;
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
@@ -453,7 +485,7 @@ function updateMovement(dt) {
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
   if (!grounded || flying || distance || jumpBuffer > 0) vertical(dt, sprint);
-  if (solo) {
+  if (usesStamina()) {
     stamina = T.MathUtils.clamp(stamina + (sprint && distance > .003 ? -23 : 17) * dt, 0, 100);
     if (stamina <= 0) exhausted = true;
     if (stamina >= 27) exhausted = false;
@@ -478,16 +510,26 @@ function updateMovement(dt) {
 }
 
 function frame(time) {
-  const dt = Math.min((time - prev) / 1000, .05);
+  const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
+  const dt = Math.min(clockDelta, .05);
   prev = time;
-  if (!paused) {
+  if (!paused && !hunt?.finished) {
     if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
     updateMovement(dt);
     if (touch && !multiplayer && time >= nextDoorCheck) {
       nextDoorCheck = time + 100;
-      $('use-door').hidden = !doorAhead();
+      const task = hunt?.actionAt(camera.position);
+      $('hunt-use').hidden = !task;
+      $('use-door').hidden = Boolean(task) || !doorAhead();
     }
     if (solo?.update(dt, playBotStep, camera.position)) dirty = true;
+    if (hunt) {
+      if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw)) dirty = true;
+      if (hunt.finished) {
+        $('pad').hidden = true;
+        if (document.pointerLockElement) document.exitPointerLock();
+      }
+    }
     const dancer = solo?.dancer;
     if (dancer) {
       dancer.position.copy(camera.position).y -= eye;

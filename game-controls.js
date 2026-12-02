@@ -5,6 +5,7 @@ const labels = {
     tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
     quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    huntAction: 'активировать ближайший цветной щиток или открыть дверь',
     audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
     counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
     forward: 'Вперёд', left: 'Влево', back: 'Назад', right: 'Вправо',
@@ -23,6 +24,7 @@ const labels = {
     tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
     quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    huntAction: 'activate a nearby coloured panel or open a door',
     audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
     counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
     forward: 'Forward', left: 'Left', back: 'Back', right: 'Right',
@@ -61,7 +63,7 @@ function paragraph(value) {
   return row;
 }
 
-export function localizeControls(language, solo, multiplayer) {
+export function localizeControls(language, solo, multiplayer, hunt) {
   const text = strings(language);
   const byId = id => document.getElementById(id);
   byId('help').textContent = text.help;
@@ -87,12 +89,12 @@ export function localizeControls(language, solo, multiplayer) {
   byId('padFly').textContent = text.fly;
   byId('padDown').textContent = text.down;
   byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
-  const special = multiplayer ? [] : solo ? [shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote)] : [
+  const special = multiplayer ? [] : hunt ? [shortcut('Ctrl / C', text.crouch)] : solo ? [shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote)] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(
     shortcut('W A S D', text.walk), shortcut('Shift', text.sprint), shortcut(text.space, text.jump),
-    ...(multiplayer ? [] : [shortcut('E', text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
-    paragraph(multiplayer ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
+    ...(multiplayer ? [] : [shortcut('E', hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
+    paragraph(multiplayer || hunt ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
   );
 }

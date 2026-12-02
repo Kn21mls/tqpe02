@@ -176,3 +176,15 @@
   .hud-stamina{left:16px;bottom:200px}
   .hud-voice{left:16px;bottom:240px}
 }
+
+.hud[data-mode="hunt"] .hud-results.is-on { z-index:6; pointer-events:auto; }
+.hud[data-mode="hunt"] .hud-results-panel li b { font-size:20px; }
+.hud[data-mode="hunt"] .hud-results-actions .btn { min-height:44px; }
+@media (max-width:640px) {
+  .hud[data-mode="hunt"] .hud-phase { top:58px; left:12px; transform:none; min-width:0; }
+  .hud[data-mode="hunt"] .hud-tasks { top:58px; right:12px; width:min(190px,55vw); }
+  .hud[data-mode="hunt"] .hud-prompt { top:calc(50% + 18px); max-width:calc(100% - 20px); white-space:normal; }
+}
+@media (min-width:641px) and (max-width:900px) {
+  .hud[data-mode="hunt"] .hud-phase { top:64px; }
+}

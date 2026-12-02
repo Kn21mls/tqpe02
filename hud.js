@@ -136,6 +136,14 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
       show(phase, endsAt);
       tick();
     },
+    setCountdown({phase: name, seconds = 0} = {}) {
+      clearTimeout(frame);
+      phaseKey = name || '';
+      phaseName.textContent = text.phases[phaseKey] || '';
+      timer.textContent = clock(seconds);
+      phase.classList.toggle('is-late', seconds > 0 && seconds <= 10 && phaseKey !== 'prep');
+      show(phase, phaseKey);
+    },
     setTeams({blue: b = 0, red: r = 0, round: label = ''} = {}) {
       blueScore.textContent = b;
       redScore.textContent = r;
@@ -217,7 +225,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
       if (!detail) return show(results, false);
       const panel = el('div', 'hud-results-panel');
       panel.append(el('p', 'hud-results-title', text.results),
-        el('h2', '', detail.draw ? text.draw : `${text.winners}: ${detail.winner}`));
+        el('h2', '', detail.title || (detail.draw ? text.draw : `${text.winners}: ${detail.winner}`)));
       const rows = el('ol');
       for (const row of detail.rows || []) {
         const item = el('li');

@@ -16,7 +16,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=lobby-light">
+<link rel="stylesheet" href="style.css?v=hunt">
+<link rel="stylesheet" href="hud.css?v=hunt">
 </head>
 <body>
 
@@ -64,7 +65,7 @@
     <h2 class="label" id="modes-title" data-copy="modesTitle">Режимы игры</h2>
     <ul class="locker-bank">
       <li>
-        <button class="locker locker--blue is-active" id="mode-free" type="button" aria-describedby="solo-intro">
+        <button class="locker locker--blue is-active" id="mode-free" type="button" aria-pressed="true">
           <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span></span>
           <span class="locker-door">
             <span class="locker-vents" aria-hidden="true"></span>
@@ -75,15 +76,17 @@
           </span>
         </button>
       </li>
-      <li class="locker locker--red is-locked">
-        <span class="locker-door">
-          <span class="locker-vents" aria-hidden="true"></span>
-          <span class="locker-plate" aria-hidden="true">02</span>
-          <span class="locker-label"><b data-copy="modeHunt">Охота Дежурного</b><small data-copy="modeHuntShort">Один ищет · задания</small></span>
-          <span class="locker-lock" aria-hidden="true"></span>
-          <span class="locker-tape" data-copy="soon">скоро</span>
-          <span class="locker-vents bottom" aria-hidden="true"></span>
-        </span>
+      <li>
+        <button class="locker locker--red" id="mode-hunt" type="button" aria-pressed="false">
+          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span></span>
+          <span class="locker-door">
+            <span class="locker-vents" aria-hidden="true"></span>
+            <span class="locker-plate" aria-hidden="true">02</span>
+            <span class="locker-label"><b data-copy="modeHunt">Охота Дежурного</b><small data-copy="modeHuntShort">Один ищет · задания</small></span>
+            <span class="locker-handle" aria-hidden="true"></span>
+            <span class="locker-vents bottom" aria-hidden="true"></span>
+          </span>
+        </button>
       </li>
       <li class="locker locker--steel is-locked">
         <span class="locker-door">
@@ -110,11 +113,11 @@
 
   <aside class="lobby-panel">
     <section class="mode-card" aria-labelledby="mode-title">
-      <p class="mode-meta"><span data-copy="modeLabel">Режим 01</span><span class="ready" data-copy="modeReady">доступен</span></p>
+      <p class="mode-meta"><span id="selected-mode-number">Режим 01</span><span class="ready" data-copy="modeReady">доступен</span></p>
       <h2 id="mode-title">Свободная игра</h2>
       <p id="solo-intro">Один игрок и боты. Запускай бумажный самолётик и попробуй побить свой рекорд дальности.</p>
       <ul class="facts">
-        <li data-copy="factPlayers">1 игрок</li><li data-copy="factBots">боты</li><li data-copy="factTimer">без таймера</li>
+        <li data-copy="factPlayers">1 игрок</li><li data-copy="factBots">боты</li><li id="selected-mode-time">без таймера</li>
       </ul>
       <div class="mode-row">
         <p id="game-profile" class="profile" aria-live="polite"></p>
@@ -313,7 +316,7 @@
   <div id="pad" hidden>
     <div id="joystick" aria-hidden="true"><span></span></div>
     <div class="touch-actions">
-      <button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
+      <button id="hunt-use" type="button" hidden>Задание</button><button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
       <button id="touch-emote" type="button" hidden>Эмоция</button><button data-key="Space" type="button">Прыжок</button>
       <button id="padFly" type="button" hidden>Полёт</button><button id="padDown" data-key="KeyC" type="button" hidden>Вниз</button>
     </div>

@@ -27,7 +27,7 @@ if (command === 'verify') {
   const expected = makeManifest(bytes, map.spawns, map.defaultSpawnId);
   if (expected.version !== map.version || expected.geometry.sha256 !== map.geometry.sha256
       || expected.geometry.bytes !== map.geometry.bytes) throw new Error('Map asset or manifest hash mismatch');
-  await checkSpawnGeometry(bytes, map.spawns);
+  await checkSpawnGeometry(bytes, map.spawns, map.defaultSpawnId);
   console.log('Validated map ' + map.version.slice(0, 12) + ' and ' + map.spawns.length + ' spawn points.');
 } else if ((command === 'check' || command === 'publish') && meshPath && spawnsPath) {
   const previous = await readJson(manifestPath).catch(error => {
@@ -42,7 +42,7 @@ if (command === 'verify') {
       if (!nextIds.has(spawn.id)) throw new Error('Map update removed an existing spawn ID: ' + spawn.id);
     }
   }
-  await checkSpawnGeometry(bytes, map.spawns);
+  await checkSpawnGeometry(bytes, map.spawns, map.defaultSpawnId);
   if (command === 'check') {
     console.log('Validated candidate map ' + map.version.slice(0, 12));
     process.exit(0);

@@ -2,6 +2,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {Raycaster, Vector3} from 'three';
 import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
+import {buildHuntArena} from '../hunt-arena.js';
 import {installDoors} from '../doors.js';
 
 // Parse the same packed geometry as the game. Materials keep their names for
@@ -27,7 +28,7 @@ function withoutTextures(bytes) {
   return Buffer.concat([header, json, bytes.subarray(20 + oldLength)]);
 }
 
-export async function checkSpawnGeometry(bytes, spawns) {
+export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
   const packed = withoutTextures(bytes);
   const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
     packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
@@ -59,6 +60,7 @@ export async function checkSpawnGeometry(bytes, spawns) {
     const floor = hit(position.fromArray(spawn.position), down, 2.5);
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
     floorPoint.copy(floor.point);
+    if (spawn.id === defaultSpawnId) buildHuntArena(floorPoint.clone(), hit);
     position.copy(floorPoint).y += 0.08;
     if (hit(position, up, 1.58)) throw new Error('Low clearance at spawn: ' + spawn.id);
     for (const height of [0.38, 1.52]) {

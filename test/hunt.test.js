@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {BoxGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, Scene} from 'three';
+import {buildHuntArena} from '../hunt-arena.js';
+import {createHuntRound} from '../hunt-round.js';
+import {createHuntSession} from '../hunt.js';
+
+test('the player needs all checkpoints and must last until the end of the hunt', () => {
+  const round = createHuntRound({taskCount: 3, seconds: 10, headStart: 2});
+  assert.equal(round.state.phase, 'prep');
+  round.advance(2, true);
+  assert.equal(round.state.phase, 'round');
+  assert.equal(round.complete(-1), false);
+  assert.equal(round.complete(1), true);
+  assert.equal(round.complete(1), false);
+  round.complete(0);
+  round.complete(2);
+  assert.equal(round.state.result, '');
+  round.advance(10);
+  assert.equal(round.state.result, 'survived');
+
+  const unfinished = createHuntRound({taskCount: 1});
+  unfinished.advance(97);
+  assert.equal(unfinished.state.result, 'unfinished');
+  const caught = createHuntRound({taskCount: 1, seconds: 10, headStart: 2});
+  caught.advance(2);
+  caught.advance(.5, true);
+  assert.equal(caught.state.result, 'caught');
+  assert.equal(caught.complete(0), false);
+});
+
+test('routes go around walls and the monitor can catch a stationary player after the head start', () => {
+  const scene = new Scene();
+  const surface = new MeshBasicMaterial();
+  const floor = new Mesh(new PlaneGeometry(38, 38), surface);
+  floor.rotation.x = -Math.PI / 2;
+  const wall = new Mesh(new BoxGeometry(.16, 2.8, 8), surface);
+  wall.position.set(1.95, 1.4, 0);
+  scene.add(floor, wall);
+  scene.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  const colliders = [floor, wall];
+  const hit = (position, direction, distance) => {
+    ray.set(position, direction);
+    ray.far = distance;
+    return ray.intersectObjects(colliders)[0];
+  };
+
+  const arena = buildHuntArena(new Vector3(), hit);
+  const acrossWall = arena.nearestNode(new Vector3(2.6, 0, 0));
+  const route = arena.route(arena.first, acrossWall);
+  assert.ok(route.some(node => Math.abs(node.position.z) > 4));
+  assert.equal(arena.taskNodes.length, 3);
+  assert.ok(arena.taskNodes.every(node => arena.route(arena.first, node).length >= 3));
+  assert.ok(!arena.contains(50, 50, 0));
+
+  let status;
+  const hunt = createHuntSession({scene, arena, hit, onStatus: value => { status = value; }});
+  const eye = 1.52;
+  const playerPosition = arena.hunterStart.position.clone();
+  playerPosition.y += eye;
+  const checkpoint = arena.taskNodes[0].position.clone();
+  checkpoint.y += eye;
+  assert.equal(hunt.interact(new Vector3(100, eye, 100)), false);
+  assert.equal(hunt.interact(checkpoint), true);
+  assert.equal(hunt.interact(checkpoint), false);
+  for (let i = 0; i < 130 && !hunt.finished; i++) hunt.update(.06, .06, playerPosition, eye, 0);
+  assert.equal(status.result, 'caught');
+  assert.deepEqual(status.done, [0]);
+  hunt.dispose();
+  assert.deepEqual(scene.children, colliders);
+});

@@ -1,3 +1,4 @@
+import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {loadSchoolMap} from './school-map.js';
@@ -100,6 +101,48 @@ function updateGameProfile() {
 }
 window.addEventListener('nis-profile-change', updateGameProfile);
 
+let selectedMode = 'solo';
+let huntHud;
+let huntChasing = false;
+
+function updateModeCard() {
+  const copy = gameCopy[gameLanguage];
+  const huntSelected = selectedMode === 'hunt';
+  $('mode-title').textContent = huntSelected ? copy.modeHunt : copy.title;
+  $('solo-intro').textContent = huntSelected ? copy.huntIntro : copy.intro;
+  $('selected-mode-number').textContent = huntSelected ? copy.modeLabel.replace('01', '02') : copy.modeLabel;
+  $('selected-mode-time').textContent = huntSelected ? copy.huntDuration : copy.factTimer;
+  for (const [id, mode] of [['mode-free', 'solo'], ['mode-hunt', 'hunt']]) {
+    const selected = mode === selectedMode;
+    $(id).classList.toggle('is-active', selected);
+    $(id).setAttribute('aria-pressed', String(selected));
+  }
+}
+
+function showHuntStatus(state) {
+  if (!huntHud) return;
+  const copy = gameCopy[gameLanguage];
+  huntHud.setCountdown(state.result ? undefined : state);
+  huntHud.setTasks(state.stations.map(({index, distance, arrow, done}) => ({
+    done, label: done ? copy.huntTaskNames[index] : copy.huntTaskNames[index] + ' · ' + (arrow ? arrow + ' ' : '') + distance + ' ' + copy.unit
+  })));
+  huntHud.setPrompt(state.nearTask >= 0 ? {key: 'E', action: copy.huntUse} : null);
+  if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
+  huntChasing = state.chasing;
+  if (state.result) {
+    huntHud.showResults({title: copy.huntResults[state.result], rows: [
+      {name: copy.huntTaskScore, score: state.done.length + '/' + state.stations.length}
+    ]});
+    huntHud.element.querySelector('.hud-results-actions button')?.focus();
+  }
+}
+
+function stopHuntHud() {
+  huntHud?.destroy();
+  huntHud = null;
+  huntChasing = false;
+}
+
 function applyLanguage() {
   const gameArea = area !== 'reports';
   const language = gameArea ? gameLanguage : 'ru';
@@ -109,8 +152,8 @@ function applyLanguage() {
   $('nav-play').textContent = copy.play;
   $('nav-reports').textContent = copy.reports;
   $('open-reports').textContent = copy.profileLink;
-  $('mode-title').textContent = copy.title;
-  $('solo-intro').textContent = copy.intro;
+  updateModeCard();
+  $('hunt-use').textContent = copy.huntUseShort;
   $('start-solo').textContent = copy.start;
   $('play-emote').textContent = copy.emote;
   $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
@@ -134,8 +177,9 @@ function applyLanguage() {
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : 'К обзору';
   document.querySelector('[data-pause="leave"]').textContent = gameArea ? copy.pauseExit : 'Вернуться к обзору';
-  localizeControls(language, gameArea, area === 'multiplayer');
+  localizeControls(language, gameArea, area === 'multiplayer', area === 'hunt');
   if (area === 'multiplayer') $('tour').setAttribute('aria-label', copy.roomTitle);
+  if (area === 'hunt') $('tour').setAttribute('aria-label', copy.modeHunt);
   updateGameProfile();
 }
 $('game-language').onchange = () => {
@@ -225,10 +269,14 @@ $('panel').addEventListener('close', () => {
   }
 });
 
-async function openTour(button, solo = false, multiplayer = false) {
-  gameActive = solo || multiplayer;
+async function openTour(button, mode) {
+  const solo = mode === 'solo';
+  const multiplayer = mode === 'multiplayer';
+  const hunt = mode === 'hunt';
+  gameActive = Boolean(mode);
   const copy = gameCopy[gameLanguage];
   const options = solo ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
+    : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {mode: 'multiplayer', language: gameLanguage, guest: roomGuest, sendPose: pose => room?.send(pose)}
     : undefined;
   const current = ++session;
@@ -239,9 +287,10 @@ async function openTour(button, solo = false, multiplayer = false) {
   $('tape-still').src = card.querySelector('img').src;
   $('tour').classList.remove('live-view');
   $('load-meter').removeAttribute('value');
-  $('place-name').textContent = multiplayer ? copy.roomTitle : solo ? copy.title : card.querySelector('strong').textContent;
+  $('place-name').textContent = multiplayer ? copy.roomTitle : solo ? copy.title : hunt ? copy.modeHunt : card.querySelector('strong').textContent;
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
+  $('reset').hidden = hunt;
   $('room-game-status').hidden = !multiplayer;
   for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
@@ -251,7 +300,7 @@ async function openTour(button, solo = false, multiplayer = false) {
   resume.hidden = false;
   resume.textContent = gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
-  $('loading-tip').textContent = gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
+  $('loading-tip').textContent = hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   $('leave').focus();
   try {
     tour = await import('./tour.js');
@@ -260,9 +309,22 @@ async function openTour(button, solo = false, multiplayer = false) {
     resume.textContent = gameActive ? copy.model : 'Загрузка модели…';
     await tour.prepare(options);
     if (current !== session) return;
+    if (hunt) {
+      stopHuntHud();
+      huntHud = createHud($('tour'), {language: gameLanguage, onResults(action) {
+        if (action === 'lobby') leaveTour();
+        else {
+          stopTour();
+          openTour(button, 'hunt');
+        }
+      }});
+      huntHud.setMode({mode: 'hunt', role: 'student'});
+    }
     entryPlace = tour.enter(spawnId, options);
+    if (hunt) huntHud.showRole('student', currentPlayerName() || copy.guest);
     if (!gameActive) $('place-name').textContent = entryPlace;
     for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
+    if (hunt) $('stamina').hidden = false;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -271,15 +333,17 @@ async function openTour(button, solo = false, multiplayer = false) {
     if ($('panel').open) tour.pause();
   } catch (error) {
     if (current !== session) return;
+    stopHuntHud();
     console.error(error);
     resume.textContent = gameActive ? copy.retry : 'Не удалось открыть 3D · Повторить';
     resume.disabled = false;
-    resume.onclick = () => openTour(button, solo, multiplayer);
+    resume.onclick = () => openTour(button, mode);
   }
 }
 function stopTour() {
   ++session;
   tour?.leave();
+  stopHuntHud();
   gameActive = false;
   if ($('panel').open) $('panel').close();
   $('tour').hidden = true;
@@ -302,10 +366,11 @@ function route() {
   if (wasTour) stopTour();
   if (hash === '#multiplayer' && roomStatus === 'room-connected' && room) area = 'multiplayer';
   else {
-    if (previous === 'multiplayer' || reportHashes.has(hash) || hash === '#solo') closeRoom();
+    if (previous === 'multiplayer' || reportHashes.has(hash) || hash === '#solo' || hash === '#hunt') closeRoom();
     if (hash === '#multiplayer') history.replaceState(null, '', '#play');
-    area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : 'play';
+    area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : hash === '#hunt' ? 'hunt' : 'play';
   }
+  if (area === 'hunt' || area === 'solo') selectedMode = area;
   const reports = area === 'reports';
   $('home').hidden = !reports;
   $('game-lobby').hidden = area !== 'play';
@@ -313,9 +378,11 @@ function route() {
   for (const link of document.querySelectorAll('[data-report-link]')) link.hidden = !reports;
   applyLanguage();
   if (area === 'multiplayer') {
-    openTour($('create-room'), false, true);
+    openTour($('create-room'), 'multiplayer');
   } else if (area === 'solo') {
-    openTour($('start-solo'), true);
+    openTour($('start-solo'), 'solo');
+  } else if (area === 'hunt') {
+    openTour($('start-solo'), 'hunt');
   } else if (reports) {
     if (previous !== 'reports') {
       openReports();
@@ -339,10 +406,19 @@ for (const button of document.querySelectorAll('[data-spawn]')) {
     openTour(button);
   };
 }
-$('start-solo').onclick = $('mode-free').onclick = () => {
+function startSelectedMode() {
   if (prefs['school-audio']) unlockSchoolAudio();
-  location.hash = 'solo';
-};
+  location.hash = selectedMode;
+}
+for (const [id, mode] of [['mode-free', 'solo'], ['mode-hunt', 'hunt']]) {
+  $(id).onclick = () => {
+    if (selectedMode === mode) return startSelectedMode();
+    selectedMode = mode;
+    updateModeCard();
+    $('start-solo').focus();
+  };
+}
+$('start-solo').onclick = startSelectedMode;
 $('play-emote').onclick = () => {
   $('panel').close();
   tour?.resume(false);
@@ -350,7 +426,7 @@ $('play-emote').onclick = () => {
 };
 $('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
-$('use-door').onclick = () => tour?.useDoor();
+$('use-door').onclick = $('hunt-use').onclick = () => tour?.useDoor();
 $('leave').onclick = leaveTour;
 $('snap').onclick = () => {
   $('panel').close();
