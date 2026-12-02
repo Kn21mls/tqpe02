@@ -1,10 +1,12 @@
 import {randomBytes} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
+import {compactSnapshots, createSnapshotWriter} from './room-snapshots.js';
 
 export const roomCapacity = 12;
 export const snapshotInterval = 50;
 export const reconnectGrace = 20000;
 const idleRoomTime = 120000;
+const snapshotBackpressure = 4096;
 const roomCodePattern = /^[A-F0-9]{10}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
 const roundNumber = number => Math.round(number * 1000) / 1000;
@@ -40,7 +42,7 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     });
   }
 
-  function attach(socket, room, player) {
+  function attach(socket, room, player, format) {
     if (player.socket && player.socket !== socket) {
       const replaced = player.socket;
       clients.delete(replaced);
@@ -48,7 +50,8 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     }
     player.socket = socket;
     player.disconnectedAt = null;
-    clients.set(socket, {room, player});
+    const writeSnapshot = format === compactSnapshots ? createSnapshotWriter() : null;
+    clients.set(socket, {room, player, writeSnapshot});
     room.touchedAt = now();
     welcome(socket, room, player);
   }
@@ -111,7 +114,7 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);
         if (!player) return fail(socket, 'room-unavailable');
         if (!room.owner) room.owner = player.id;
-        attach(socket, room, player);
+        attach(socket, room, player, message.format);
         return;
       }
       if (!room.rules.joinAllowed(room)) return fail(socket, 'room-in-progress');
@@ -123,7 +126,7 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
       const player = {id, name, ticket: randomBytes(24).toString('hex'), pose: null, socket, disconnectedAt: null};
       room.players.set(id, player);
       room.owner ??= id;
-      attach(socket, room, player);
+      attach(socket, room, player, message.format);
       return;
     }
     if (!entry) return fail(socket, 'room-unavailable');
@@ -158,17 +161,19 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
       }
       room.rules.tick?.(room, time);
       const snapshot = {
-        type: 'snapshot', tick: ++room.tick, owner: room.owner, mode: room.mode,
+        type: 'snapshot', tick: ++room.tick, serverTime: Math.round(time), owner: room.owner, mode: room.mode,
         players: peers.map(({id, name, pose}) => ({id, name, pose})),
         game: room.rules.snapshot(room, time),
       };
-      if (room.rules.snapshotFor) {
-        for (const peer of peers) send(peer.socket, room.rules.snapshotFor(room, peer, snapshot));
-        continue;
-      }
-      const payload = JSON.stringify(snapshot);
-      for (const {socket} of peers) {
-        if (socket.readyState === 1 && socket.bufferedAmount < 65536) socket.send(payload);
+      let sharedPayload;
+      for (const peer of peers) {
+        const {socket} = peer;
+        if (socket.readyState !== 1 || socket.bufferedAmount >= snapshotBackpressure) continue;
+        const writeSnapshot = clients.get(socket).writeSnapshot;
+        const view = room.rules.snapshotFor?.(room, peer, snapshot) ?? snapshot;
+        if (writeSnapshot) socket.send(writeSnapshot(view));
+        else if (view === snapshot) socket.send(sharedPayload ??= JSON.stringify(snapshot));
+        else socket.send(JSON.stringify(view));
       }
     }
   }

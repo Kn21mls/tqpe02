@@ -1,5 +1,6 @@
 import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3} from 'three';
 import {createStudentModels, emoteDuration} from './student.js';
+import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
 
 export function createRemoteStudents(scene, makeMonster) {
   const shells = new Group();
@@ -13,13 +14,14 @@ export function createRemoteStudents(scene, makeMonster) {
   const teams = {blue: new MeshBasicMaterial({color: 0x476db8}), red: new MeshBasicMaterial({color: 0xa24546})};
   const linen = new MeshBasicMaterial({color: 0xdedede});
   const students = new Map();
+  const playback = createSnapshotClock();
   let dancers;
   scene.add(shells);
 
   function create({id, role, team}) {
     const monster = (role === 'monitor' || role === 'seeker') && makeMonster?.();
     if (monster) {
-      const actor = {root: monster.root, monster, target: new Vector3(), facing: 0, role};
+      const actor = {root: monster.root, monster, track: createPoseTrack(), role};
       shells.add(actor.root);
       students.set(id, actor);
       return actor;
@@ -41,14 +43,16 @@ export function createRemoteStudents(scene, makeMonster) {
     });
     root.add(body, face, bib, ...legs);
     shells.add(root);
-    const actor = {root, legs, target: new Vector3(), facing: 0, phase: 0, role, team};
+    const actor = {root, legs, track: createPoseTrack(), phase: 0, role, team};
     students.set(id, actor);
     return actor;
   }
 
-  const old = new Vector3();
+  const target = new Vector3();
+  const pose = [0, 0, 0, 0];
   return {
-    sync(peers, self) {
+    sync(peers, self, serverTime, arrival) {
+      if (serverTime != null && !playback.receive(serverTime, arrival)) return false;
       const active = new Set();
       let changed = false;
       for (const peer of peers) {
@@ -62,12 +66,10 @@ export function createRemoteStudents(scene, makeMonster) {
           student = null;
         }
         student ??= create(peer);
-        student.target.fromArray(pose);
-        student.facing = pose[3] || 0;
-        if (!student.initialized || student.root.position.distanceToSquared(student.target) > 36) {
-          student.root.position.copy(student.target);
-          student.root.rotation.y = student.facing;
-          student.initialized = changed = true;
+        if (student.track.push(serverTime, pose)) {
+          student.root.position.fromArray(pose);
+          student.root.rotation.y = pose[3];
+          changed = true;
         }
       }
       for (const [id, student] of students) {
@@ -89,13 +91,19 @@ export function createRemoteStudents(scene, makeMonster) {
       actor.root.add(actor.dancer.root);
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
-    update(dt) {
+    positionOf(id) { return students.get(id)?.root.position; },
+    update(dt, now) {
+      const time = playback.at(now);
+      if (time == null) return false;
       let dirty = false;
       for (const actor of students.values()) {
-        const {root, target, facing, legs, monster} = actor;
-        old.copy(root.position);
-        const move = root.position.distanceToSquared(target) > .00001;
-        const delta = Math.atan2(Math.sin(facing - root.rotation.y), Math.cos(facing - root.rotation.y));
+        const {root, track, legs, monster} = actor;
+        track.sample(time, pose);
+        target.fromArray(pose);
+        const distance = root.position.distanceTo(target);
+        const move = distance > .0001;
+        const angle = pose[3] - root.rotation.y;
+        const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
         if (actor.emote) {
           actor.emoteTime += dt;
           actor.dancer.emote(actor.emote, actor.emoteTime);
@@ -106,16 +114,15 @@ export function createRemoteStudents(scene, makeMonster) {
           }
           dirty = true;
         }
-        if (!move && Math.abs(delta) < .002 && Math.abs(legs?.[0].rotation.x ?? 0) < .002) continue;
-        const blend = 1 - Math.exp(-dt * 19);
-        root.position.lerp(target, blend);
-        const distance = root.position.distanceTo(old);
+        if (!move && Math.abs(turn) < .002 && Math.abs(legs?.[0].rotation.x ?? 0) < .002) continue;
+        root.position.copy(target);
         if (monster) {
-          monster.walk(dt, distance, facing, distance > dt * 3.3);
+          monster.walk(dt, distance, pose[3], distance > dt * 3.3);
           dirty = true;
           continue;
         }
-        root.rotation.y += delta * blend;
+        root.rotation.y = pose[3];
+        const blend = 1 - Math.exp(-dt * 19);
         actor.phase = (actor.phase + distance * 8) % (Math.PI * 2);
         legs[0].rotation.x += ((move ? Math.sin(actor.phase) * .34 : 0) - legs[0].rotation.x) * blend;
         legs[1].rotation.x = -legs[0].rotation.x;

@@ -1,3 +1,5 @@
+import {compactSnapshots, createSnapshotReader} from './room-snapshots.js';
+
 export async function discoverLan() {
   // The hosted site uses its existing internet transport. The LAN launcher serves this config.
   if (location.protocol !== 'http:') return null;
@@ -39,11 +41,12 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
     const url = new URL('/api/lan/socket', location.origin);
     url.protocol = 'ws:';
     const next = new WebSocket(url);
+    const readSnapshot = createSnapshotReader();
     socket = next;
     openTimer = setTimeout(() => next.close(), 3500);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      send({type: 'enter', version, code, mode, ticket, name});
+      send({type: 'enter', version, code, mode, ticket, name, format: compactSnapshots});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;
@@ -74,7 +77,10 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
       if (message.type === 'pong' && Number.isFinite(message.time)) {
         latency = Math.max(0, Math.round(performance.now() - message.time));
       }
-      if (message.type === 'snapshot' && localId) onSnapshot(message, localId, latency);
+      if (message.type === 'snapshot' && localId) {
+        const snapshot = readSnapshot(message);
+        if (snapshot) onSnapshot(snapshot, localId, latency);
+      }
       if (message.type === 'event' && localId) onEvent?.(message, localId);
     };
     next.onclose = ({code: closeCode}) => {

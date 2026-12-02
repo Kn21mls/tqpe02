@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Vector3} from 'three';
+import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createFreeRoomRules} from '../room-free.js';
@@ -80,6 +81,38 @@ test('12 players can join, migrate lobby ownership and recover their own session
   returned.lose();
   context.tick(reconnectGrace);
   assert.equal(context.peer(code, ticket).frames[0].error, 'room-unavailable');
+});
+
+test('compact snapshots refresh the roster after a slow connection catches up', () => {
+  const {peer, tick} = setup('free', createFreeRoomRules(new Map()));
+  const host = peer();
+  const {code} = host.welcome;
+  const guest = peer(code, undefined, {name: 'Наблюдатель', format: compactSnapshots});
+  const read = createSnapshotReader();
+  tick();
+  const first = guest.snapshot;
+  assert.equal(first.format, compactSnapshots);
+  assert.equal(read(first).players[1].name, 'Наблюдатель');
+  host.send('pose', {pose: [1, 2, 3, 0]});
+  tick();
+  assert.equal(guest.snapshot.roster, undefined);
+  assert.deepEqual(read(guest.snapshot).players[0].pose, [1, 2, 3, 0]);
+  assert.equal(host.snapshot.players[1].name, 'Наблюдатель');
+
+  guest.socket.bufferedAmount = 8192;
+  const third = peer(code);
+  const tickBefore = guest.snapshot.tick;
+  tick();
+  assert.equal(guest.snapshot.tick, tickBefore);
+  guest.socket.bufferedAmount = 0;
+  tick();
+  assert.equal(read(guest.snapshot).players[2].id, third.welcome.id);
+  assert.equal(guest.snapshot.roster.length, 3);
+
+  guest.lose();
+  const returned = peer(code, guest.welcome.ticket, {format: compactSnapshots});
+  tick();
+  assert.equal(createSnapshotReader()(returned.snapshot).players[1].name, 'Наблюдатель');
 });
 
 test('Free Play shares doors, throws and emotes with other guests', () => {

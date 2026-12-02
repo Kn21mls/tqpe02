@@ -45,7 +45,9 @@ export function remotePose(pose) {
 
 export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
-  if (multiplayer.students.sync(snapshot?.players ?? [], self)) dirty = true;
+  const now = performance.now();
+  const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
   if (multiplayer.mode === 'free' && snapshot?.game) {
     const {open, revision} = snapshot.game;
     if (revision !== multiplayer.doorRevision) {
@@ -99,13 +101,9 @@ export function remoteSnapshot(snapshot, self) {
       multiplayer.driftSince = null;
     }
   }
-  if (caught && game.phase === 'round') {
-    const target = snapshot.players.find(peer => peer.id !== self && peer.id !== game.hunter && peer.pose);
-    if (target) {
-      camera.position.fromArray(target.pose).y += standingEye + .32;
-      dirty = true;
-    }
-  }
+  multiplayer.spectating = caught && game.phase === 'round'
+    ? snapshot.players.find(peer => peer.id !== self && peer.id !== game.hunter && peer.pose)?.id
+    : null;
   if (touch) $('pad').hidden = networkStopped();
 }
 
@@ -153,12 +151,23 @@ function stopMultiplayer() {
 
 function updateMultiplayer(time, dt, force = false) {
   const {avatar, students, lastSent, sendPose} = multiplayer;
-  if (!networkStopped() && (force || time - lastSent >= (students ? 50 : 100))) {
-    multiplayer.lastSent = time;
+  const interval = students ? 50 : 100;
+  const elapsed = time - lastSent;
+  if (!networkStopped() && (force || elapsed >= interval)) {
+    const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
+    multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
     sendPose([x, y - eye, z], yaw);
   }
-  if (students?.update(dt)) dirty = true;
+  if (students?.update(dt, time)) dirty = true;
+  const target = multiplayer.spectating && students?.positionOf(multiplayer.spectating);
+  if (target) {
+    serverFeet.copy(target).y += standingEye + .32;
+    if (!camera.position.equals(serverFeet)) {
+      camera.position.copy(serverFeet);
+      dirty = true;
+    }
+  }
   if (avatar?.visible && avatar.position.distanceToSquared(remoteTarget) > 0.000001) {
     avatar.position.lerp(remoteTarget, 1 - Math.exp(-dt * 18));
     dirty = true;
