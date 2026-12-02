@@ -22,17 +22,22 @@ function setup() {
   harmonic.start();
 
   steps = Array.from({length: 5}, (_, variant) => {
-    const sample = context.createBuffer(1, Math.floor(context.sampleRate * 0.22), context.sampleRate);
+    const sample = context.createBuffer(1, Math.floor(context.sampleRate * 0.13), context.sampleRate);
     const buffer = sample.getChannelData(0);
-    let low = 0;
+    const pitch = 0.91 + variant * 0.045;
+    function impact(t) {
+      if (t < 0) return 0;
+      const attack = Math.min(1, t * 1450);
+      const body = 0.48 * Math.sin(t * 2 * Math.PI * 133 * pitch) * Math.exp(-t * 112);
+      const tap = 0.31 * Math.sin(t * 2 * Math.PI * 422 * pitch) * Math.exp(-t * 165);
+      const edge = 0.22 * Math.sin(t * 2 * Math.PI * 1130 * pitch) * Math.exp(-t * 620);
+      return attack * (body + tap + edge);
+    }
     for (let i = 0; i < buffer.length; i++) {
       const t = i / context.sampleRate;
-      const noise = Math.random() * 2 - 1;
-      low += (noise - low) * 0.20;
-      const attack = Math.min(1, t * 350);
-      const heel = Math.sin(t * Math.PI * (156 + variant * 7)) * Math.exp(-t * 55);
-      const sole = Math.exp(-Math.abs(t - 0.061) * 32);
-      buffer[i] = attack * (heel * 0.52 + low * (Math.exp(-t * 30) + sole * 0.44));
+      // Heel and sole land separately, with two quiet corridor reflections.
+      buffer[i] = impact(t) + 0.39 * impact(t - 0.022 - variant * 0.001)
+        + 0.065 * impact(t - 0.041) + 0.032 * impact(t - 0.067);
     }
     return sample;
   });
