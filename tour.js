@@ -149,10 +149,7 @@ export function playEmote() {
   if (!active || !solo || !grounded || paused) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
-  if (solo.startEmote($('emote-choice').value, feet, yaw)) {
-    velocity.set(0, 0);
-    dirty = true;
-  }
+  if (solo.startEmote($('emote-choice').value, feet, yaw)) dirty = true;
 }
 
 function renderFrame() {
@@ -162,15 +159,19 @@ function renderFrame() {
     return;
   }
   emoteCamera.copy(camera, false);
-  emoteFocus.copy(dancer.position).y += .89;
-  emoteOffset.set(-Math.sin(dancer.rotation.y + .3), .19, -Math.cos(dancer.rotation.y + .3)).normalize();
-  const obstruction = hit(emoteFocus, emoteOffset, 2.9);
-  if (obstruction && obstruction.distance < 1.15) {
-    emoteOffset.x *= -1;
-    emoteOffset.z *= -1;
-  }
-  const nearest = hit(emoteFocus, emoteOffset, 2.9);
-  emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.16, (nearest?.distance ?? 3) - .12));
+  emoteFocus.copy(dancer.position).y += 1.13;
+  const cameraPitch = T.MathUtils.clamp(pitch, -.45, .35);
+  const distance = 2.8;
+  const horizontal = Math.cos(cameraPitch) * distance;
+  emoteOffset.set(
+    Math.sin(yaw) * horizontal + Math.cos(yaw) * .42,
+    .50 - Math.sin(cameraPitch) * distance,
+    Math.cos(yaw) * horizontal - Math.sin(yaw) * .42
+  );
+  const reach = emoteOffset.length();
+  emoteOffset.divideScalar(reach);
+  const nearest = hit(emoteFocus, emoteOffset, reach);
+  emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.08, (nearest?.distance ?? reach) - .14));
   emoteCamera.lookAt(emoteFocus);
   renderer.render(scene, emoteCamera);
 }
@@ -370,7 +371,6 @@ function updateMovement(dt) {
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const moving = Boolean(forward || strafe);
-  if ((moving || jumpBuffer > 0) && solo?.cancelEmote()) dirty = true;
   const crouched = solo && (keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (solo) {
     const targetEye = crouched ? crouchingEye : standingEye;
@@ -426,6 +426,11 @@ function frame(time) {
     if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
     updateMovement(dt);
     if (solo?.update(dt, playBotStep)) dirty = true;
+    const dancer = solo?.dancer;
+    if (dancer) {
+      dancer.position.copy(camera.position).y -= eye;
+      dancer.rotation.y = yaw;
+    }
     syncPlayer();
   }
   if (multiplayer) updateMultiplayer(time, dt);
