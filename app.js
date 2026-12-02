@@ -115,16 +115,18 @@ function applyLanguage() {
   $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
   for (const [index, option] of [...$('emote-choice').options].entries()) option.textContent = copy.emotes[index];
   $('stamina').setAttribute('aria-label', copy.stamina);
-  $('movement-pad').children[0].textContent = copy.sprint;
-  $('movement-pad').children[1].textContent = copy.crouch;
+  $('touch-crouch').textContent = copy.crouch;
+  $('touch-emote').textContent = language === 'en' ? 'Emote' : 'Эмоция';
+  $('emote-label').textContent = copy.emoteChoice;
+  $('game-menu').textContent = language === 'en' ? 'Menu' : 'Меню';
   for (const [id, key] of Object.entries({
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
     'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
   })) $(id).textContent = copy[key];
   renderRoom();
   $('game-language').value = gameLanguage;
-  $('throw-plane').textContent = copy.plane;
-  $('use-door').textContent = copy.door;
+  $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
+  $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : '‹ к обзору';
   localizeControls(language, gameArea, area === 'multiplayer');
   if (area === 'multiplayer') $('tour').setAttribute('aria-label', copy.roomTitle);
@@ -178,16 +180,23 @@ if ('IntersectionObserver' in window) {
 }
 
 const entryCards = [...document.querySelectorAll('.card[data-spawn]')];
-function openPanel(help) {
+function openPanel(help, actions = false) {
   tour?.pause();
-  $('panelTitle').textContent = panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
-  $('options').hidden = help;
-  $('instructions').hidden = !help;
+  $('panelTitle').textContent = actions ? $('game-menu').textContent : panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
+  $('game-actions').hidden = !actions;
+  $('options').hidden = help || actions;
+  $('instructions').hidden = !help || actions;
   $('panel').showModal();
 }
+$('game-menu').onclick = () => openPanel(false, true);
 $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
+$('panel').addEventListener('close', () => {
+  if (!$('game-actions').hidden && !$('tour').hidden && $('tour').classList.contains('live-view')) {
+    tour?.resume(false);
+  }
+});
 
 async function openTour(button, solo = false, multiplayer = false) {
   gameActive = solo || multiplayer;
@@ -207,7 +216,7 @@ async function openTour(button, solo = false, multiplayer = false) {
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
   $('room-game-status').hidden = !multiplayer;
-  for (const id of ['throw-plane', 'use-door', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
+  for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
   $('tour').hidden = false;
   $('snap').disabled = $('reset').disabled = true;
@@ -224,7 +233,7 @@ async function openTour(button, solo = false, multiplayer = false) {
     if (current !== session) return;
     entryPlace = tour.enter(spawnId, options);
     if (!gameActive) $('place-name').textContent = entryPlace;
-    for (const id of ['throw-plane', 'use-door', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
+    for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -243,6 +252,7 @@ function stopTour() {
   ++session;
   tour?.leave();
   gameActive = false;
+  if ($('panel').open) $('panel').close();
   $('tour').hidden = true;
 }
 function leaveTour() {
@@ -304,11 +314,17 @@ $('start-solo').onclick = () => {
   if (prefs['school-audio']) unlockSchoolAudio();
   location.hash = 'solo';
 };
-$('play-emote').onclick = () => tour?.playEmote();
+$('play-emote').onclick = () => {
+  $('panel').close();
+  tour?.resume(false);
+  tour?.playEmote();
+};
+$('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
 $('use-door').onclick = () => tour?.useDoor();
 $('leave').onclick = leaveTour;
 $('snap').onclick = () => {
+  $('panel').close();
   const y = tour.elevation();
   const place = entryPlace;
   leaveTour();

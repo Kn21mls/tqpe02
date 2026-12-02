@@ -66,6 +66,40 @@ let yaw=0,pitch=0,prev=0,frames=0,last=0;
 const keys=new Set(),meshes=[],ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3(),down=new T.Vector3(0,-1,0);
 ray.firstHitOnly=true;
 const touch=matchMedia('(pointer:coarse)').matches;
+const stick = new T.Vector2();
+const joystick = $('joystick');
+let stickPointer = null;
+let touchCrouch = false;
+let nextDoorCheck = 0;
+
+function resetStick() {
+  stickPointer = null;
+  stick.set(0, 0);
+  joystick.firstElementChild.style.transform = '';
+}
+function moveStick(event) {
+  if (event.pointerId !== stickPointer) return;
+  const {left, top, width, height} = joystick.getBoundingClientRect();
+  const radius = width * .36;
+  stick.set((event.clientX - left - width / 2) / radius, (event.clientY - top - height / 2) / radius);
+  if (stick.lengthSq() > 1) stick.normalize();
+  joystick.firstElementChild.style.transform = 'translate(' + stick.x * radius + 'px,' + stick.y * radius + 'px)';
+}
+joystick.onpointerdown = event => {
+  if (!active || paused || stickPointer !== null) return;
+  joystick.setPointerCapture(event.pointerId);
+  stickPointer = event.pointerId;
+  moveStick(event);
+};
+joystick.onpointermove = moveStick;
+joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture = event => {
+  if (event.pointerId === stickPointer) resetStick();
+};
+$('touch-crouch').onclick = () => {
+  if (!active || paused || !solo) return;
+  touchCrouch = !touchCrouch;
+  $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
+};
 let prefs;
 function resize(){ dirty=true;
   const v=$('viewport');if(!renderer||!v.clientWidth)return;
@@ -115,11 +149,13 @@ export function throwPlane() {
   solo.throwPlane(camera.position, doorDirection);
   dirty = true;
 }
-export function useDoor(){
-  if (!active || paused || multiplayer) return;
+function doorAhead() {
   camera.getWorldDirection(doorDirection);
-  const result=hit(camera.position,doorDirection,2.5);
-  const hinge=doors.get(result?.object);
+  return doors.get(hit(camera.position, doorDirection, 2.5)?.object);
+}
+export function useDoor() {
+  if (!active || paused || multiplayer) return;
+  const hinge = doorAhead();
   if (hinge) doorSwings.toggle(hinge);
 }
 function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
@@ -246,7 +282,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   active = true;
   paused = false;
   $('pad').hidden = !touch;
-  $('movement-pad').hidden = !touch || !solo;
+  $('touch-crouch').hidden = !solo;
+  $('use-door').hidden = true;
+  touchCrouch = false;
+  $('touch-crouch').setAttribute('aria-pressed', 'false');
   updateAudio();
   prev = performance.now();
   renderer.setAnimationLoop(frame);
@@ -263,7 +302,7 @@ export function leave() {
   if (document.pointerLockElement) document.exitPointerLock();
   renderer?.setAnimationLoop(null);
   $('pad').hidden = true;
-  $('movement-pad').hidden = true;
+  resetStick();
   setFlying(false);
 }
 export function pause() {
@@ -273,26 +312,45 @@ export function pause() {
   keys.clear();
   velocity.set(0, 0);
   jumpBuffer = 0;
+  resetStick();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (solo || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
 }
-export function resume() {
+export function resume(capture = true) {
   paused = false;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
   $('resume').hidden = true;
-  lock();
+  if (capture) lock();
 }
 export function elevation() { return camera.position.y; }
-$('reset').onclick=()=>{if(active)spawn();};
+$('reset').onclick = () => {
+  if (!active) return;
+  $('panel').close();
+  spawn();
+  resume(false);
+};
 function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
-$('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId);if(prefs['school-audio'])unlockSchoolAudio();lock();};
-$('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
-$('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
+$('viewport').onpointerdown = event => {
+  if (!active || paused || drag || event.button !== 0) return;
+  drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+  event.target.setPointerCapture(event.pointerId);
+  if (prefs['school-audio']) unlockSchoolAudio();
+  if (event.pointerType !== 'touch') lock();
+};
+$('viewport').onpointermove = event => {
+  if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
+  rotate(event.clientX - drag.x, event.clientY - drag.y);
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+};
+$('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
+  if (drag?.id === event.pointerId) drag = null;
+};
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
 const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
@@ -322,7 +380,7 @@ $('padFly').onpointerdown = event => {
   event.preventDefault();
   if (active && !paused && !solo && !multiplayer) setFlying(!flying);
 };
-for (const button of document.querySelectorAll('#pad [data-key], #movement-pad [data-key]')) {
+for (const button of document.querySelectorAll('#pad [data-key]')) {
   button.onpointerdown = event => {
     event.preventDefault();
     if (!active || paused) return;
@@ -367,11 +425,11 @@ function vertical(dt,sprint){
   else{p.y+=dy;if(airTime>4)spawn();}
 }
 function updateMovement(dt) {
-  const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
-  const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
-  const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
+  const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
+  const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (solo && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const crouched = solo && (keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const crouched = solo && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (solo) {
     const targetEye = crouched ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
@@ -384,7 +442,7 @@ function updateMovement(dt) {
   }
   const sprint = sprintHeld && !crouched && (!solo || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : crouched ? 1.55 : sprint ? 5 : 2.8;
-  const size = speed / (Math.hypot(forward, strafe) || 1);
+  const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
   velocity.lerp(desired, 1 - Math.exp(-dt * (flying || grounded ? moving ? 19 : 24 : 5)));
   if (!moving && velocity.lengthSq() < .001) velocity.set(0, 0);
@@ -425,6 +483,10 @@ function frame(time) {
   if (!paused) {
     if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
     updateMovement(dt);
+    if (touch && !multiplayer && time >= nextDoorCheck) {
+      nextDoorCheck = time + 100;
+      $('use-door').hidden = !doorAhead();
+    }
     if (solo?.update(dt, playBotStep)) dirty = true;
     const dancer = solo?.dancer;
     if (dancer) {

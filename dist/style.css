@@ -266,13 +266,6 @@ body:has(#tour:not([hidden])) :is(.screen-fx,.osd nav){display:none}
 #snap{margin-left:auto;color:var(--acid);border-color:var(--acid)}
 #resume{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4}
 #fps{position:absolute;right:18px;bottom:80px;z-index:4;font:9px var(--pix);background:#050705;color:var(--acid);padding:6px 8px}
-#pad{position:absolute;bottom:24px;left:18px;display:grid;grid-template-columns:repeat(3,48px);gap:4px;z-index:4}
-#pad button{height:46px;background:#050705cc;color:var(--acid);border:1px solid var(--acid);touch-action:none}
-#pad button:first-child{grid-column:2}#pad button:nth-child(2){grid-column:1}
-#pad .jump{grid-column:3;grid-row:1;background:var(--acid);color:var(--acid-ink);font-size:20px}
-#pad .fly{grid-column:1;grid-row:1;font-size:18px}
-#pad .fly.on{background:var(--cyan);color:#001318;border-color:var(--cyan)}
-#pad .down{grid-column:3;grid-row:3;background:var(--acid);color:var(--acid-ink);font-size:20px}
 .fly-badge{color:var(--cyan)!important;border-color:var(--cyan)!important}
 .place-row{display:grid;grid-template-columns:150px 1fr;gap:12px}
 @media (max-width:640px){.place-row{grid-template-columns:1fr;gap:0}}
@@ -361,12 +354,28 @@ html.effects-off{scroll-behavior:auto}
   pointer-events: none;
 }
 
-#emote-controls { display:inline-flex; align-items:center; gap:4px; padding:2px; }
-#emote-controls select { min-width:0; padding:6px; }
-#emote-controls button, #movement-pad button { padding:8px; touch-action:none; }
-#stamina { width:72px; height:13px; padding:0; accent-color:var(--acid); }
-#movement-pad { position:absolute; z-index:4; bottom:24px; right:18px; display:flex; gap:4px; }
-#movement-pad button { background:#050705cc; color:var(--acid); border:1px solid var(--acid); }
+#game-menu { margin-inline-start:auto; }
+.game-readout { position:absolute; z-index:4; bottom:18px; left:16px; display:grid; gap:5px;
+  pointer-events:none; font:12px var(--mono); color:white; text-shadow:0 1px 3px #000,0 0 5px #000; }
+#stamina { width:88px; height:7px; accent-color:var(--acid); }
+#game-actions label { display:grid; gap:10px; }
+#game-actions > button { margin-block:5px; }
+#pad { position:absolute; inset:0; z-index:5; pointer-events:none; }
+#tour:has(#resume:not([hidden])) #pad { visibility:hidden; }
+#pad button, #joystick { pointer-events:auto; touch-action:none; }
+#joystick { position:absolute; bottom:max(28px, env(safe-area-inset-bottom)); left:18px;
+  width:clamp(88px, 26vw, 116px); aspect-ratio:1; border-radius:50%; background:#090c0973;
+  border:1px solid #f4fff469; display:grid; place-items:center; }
+#joystick > span { width:40%; aspect-ratio:1; border-radius:50%; background:#e4ffe491; pointer-events:none; }
+.touch-actions { position:absolute; right:13px; bottom:max(24px, env(safe-area-inset-bottom));
+  display:grid; grid-template-columns:repeat(2,auto); justify-items:end; gap:5px; }
+#pad button { min-width:48px; min-height:45px; padding:6px 8px; border-radius:16px;
+  background:#0a0d0bc2; border:1px solid #f4fff478; color:white; font:600 12px var(--mono); }
+#pad button[data-key="Space"] { border-color:var(--acid); color:var(--acid); }
+#touch-crouch { position:absolute; left:18px; bottom:calc(max(28px, env(safe-area-inset-bottom)) + clamp(88px, 26vw, 116px) + 8px); }
+#touch-crouch[aria-pressed="true"], #padFly.on { border-color:var(--acid); color:var(--acid); }
 @media (pointer:coarse) {
-  #tour:has(#movement-pad:not([hidden])) .tour-osd .timecode { bottom:78px; }
+  .game-readout { bottom:auto; top:64px; }
+  #tour .tour-osd { display:none; }
+  .tourbar > button { min-height:44px; }
 }
