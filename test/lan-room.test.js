@@ -4,6 +4,7 @@ import {Vector3} from 'three';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createFreeRoomRules} from '../room-free.js';
+import {cancelSchoolWarmup, takeWarmSchoolGeometry, warmSchoolGeometry} from '../school-map.js';
 
 const version = '3'.repeat(64);
 
@@ -154,4 +155,29 @@ test('School Chaos scores a nearby panel and enforces its shared cooldown', () =
   assert.deepEqual([guest.snapshot.game.blue, guest.snapshot.game.red], [1, 1]);
   context.tick(60_000);
   assert.equal(host.snapshot.game.winner, 'draw');
+});
+
+test('the tour reuses the room map download and abandons unused warmups', async t => {
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const geometry = {url: 'maps/school-test.glb', bytes: bytes.length};
+  const network = t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
+  t.after(cancelSchoolWarmup);
+
+  warmSchoolGeometry(geometry);
+  warmSchoolGeometry(geometry);
+  const progress = [];
+  const buffer = await takeWarmSchoolGeometry(geometry, value => progress.push(value));
+  assert.deepEqual(new Uint8Array(buffer), bytes);
+  assert.equal(network.mock.callCount(), 1);
+  assert.equal(progress.at(-1), 1);
+  assert.equal(takeWarmSchoolGeometry(geometry, () => {}), null);
+
+  warmSchoolGeometry(geometry);
+  const {signal} = network.mock.calls[1].arguments[1];
+  cancelSchoolWarmup();
+  assert.equal(signal.aborted, true);
+  assert.equal(takeWarmSchoolGeometry(geometry, () => {}), null);
+
+  warmSchoolGeometry({...geometry, bytes: bytes.length + 1});
+  assert.equal(await takeWarmSchoolGeometry(geometry, () => {}), null);
 });

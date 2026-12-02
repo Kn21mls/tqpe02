@@ -1,5 +1,6 @@
 export const gameCopy = {
   ru: {
+    'room-invited': 'Код из приглашения уже введён. Нажми «Подключиться».',
     lanOnly: 'Режим доступен при запуске по общему Wi-Fi.',
     lanMinimum: 'Для раунда нужно минимум два игрока.', lanStart: 'Запустить раунд',
     lanWait: 'Ведущий запускает раунд, когда все соберутся.', lanLoading: 'Игроки загружают школу…',
@@ -71,6 +72,7 @@ export const gameCopy = {
     ],
   },
   en: {
+    'room-invited': 'The invite code is filled in. Tap Join room.',
     lanOnly: 'This mode is available when playing on the same Wi-Fi.',
     lanMinimum: 'At least two players are needed for a round.', lanStart: 'Start round',
     lanWait: 'The room owner starts once everyone is here.', lanLoading: 'Players are loading the school…',

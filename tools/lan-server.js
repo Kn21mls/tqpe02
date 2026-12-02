@@ -5,6 +5,7 @@ import {networkInterfaces} from 'node:os';
 import {extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
+import {gzipSync} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
 import {Vector3} from 'three';
@@ -16,7 +17,13 @@ import {loadMapCollision} from './check_map_geometry.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
 const map = JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8'));
-const {hit, doors} = await loadMapCollision(await readFile(resolve(dist, map.geometry.url)));
+const geometryPath = resolve(dist, map.geometry.url);
+const {hit, doors, compressedMap} = await prepareMap();
+
+async function prepareMap() {
+  const bytes = await readFile(geometryPath);
+  return {...await loadMapCollision(bytes), compressedMap: gzipSync(bytes, {level: 2})};
+}
 const start = new Vector3().fromArray(map.spawns.find(spawn => spawn.id === map.defaultSpawnId).position);
 const floor = hit(start, new Vector3(0, -1, 0), 2.5);
 if (!floor) throw new Error('The map spawn has no floor');
@@ -54,6 +61,13 @@ function localURL(req) {
   } catch { return null; }
 }
 
+function acceptsGzip(header) {
+  return String(header ?? '').split(',').some(encoding => {
+    const [name, ...parameters] = encoding.toLowerCase().trim().split(';');
+    return name.trim() === 'gzip' && !parameters.some(part => /^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(part));
+  });
+}
+
 function joinURL(url) {
   const base = new URL('/', url);
   if (preferred && ['localhost', '127.0.0.1'].includes(base.hostname)) base.hostname = preferred.address;
@@ -87,15 +101,24 @@ const server = createServer(async (req, res) => {
     if (!file.startsWith(dist + sep)) { res.writeHead(404).end(); return; }
     const details = await stat(file);
     if (!details.isFile()) { res.writeHead(404).end(); return; }
-    const etag = '"' + details.size.toString(16) + '-' + Math.floor(details.mtimeMs).toString(16) + '"';
+    const schoolGeometry = file === geometryPath;
+    const gzip = schoolGeometry && acceptsGzip(req.headers['accept-encoding']);
+    const variant = gzip ? '-gzip' : '';
+    const etag = '"' + details.size.toString(16) + '-' + Math.floor(details.mtimeMs).toString(16) + variant + '"';
     const headers = {
       'Content-Type': types[extname(file)] ?? 'application/octet-stream',
       'Cache-Control': file.startsWith(dist + '/maps/') ? 'public,max-age=86400,immutable' : 'no-cache',
       'ETag': etag,
     };
+    if (schoolGeometry) {
+      headers.Vary = 'Accept-Encoding';
+      headers['X-File-Size'] = details.size;
+    }
+    if (gzip) headers['Content-Encoding'] = 'gzip';
     if (req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
-    res.writeHead(200, {...headers, 'Content-Length': details.size});
+    res.writeHead(200, {...headers, 'Content-Length': gzip ? compressedMap.length : details.size});
     if (req.method === 'HEAD') return res.end();
+    if (gzip) return res.end(compressedMap);
     const stream = createReadStream(file);
     stream.on('error', () => res.destroy());
     res.on('close', () => stream.destroy());

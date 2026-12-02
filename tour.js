@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {loadSchoolMap} from './school-map.js';
+import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createSoloSession} from './solo.js';
 import {buildHuntArena} from './hunt-arena.js';
@@ -231,15 +231,26 @@ async function load(){
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  let lastProgress = -1;
+  function updateProgress(fraction) {
+    const percent = Math.floor(fraction * 100);
+    if (percent === lastProgress) return;
+    lastProgress = percent;
+    $('load-meter').value = fraction;
+    $('resume').textContent = fraction < 1
+      ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + percent + '%'
+      : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
+  }
+  async function loadGeometry() {
+    const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
+    if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
+    return loader.loadAsync(map.geometry.url, event => {
+      if (event.total) updateProgress(Math.min(1, event.loaded / event.total));
+    });
+  }
   const [g,bake]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(map.geometry.url, e=>{
-      if (!e.total) return;
-      const fraction = Math.min(1, e.loaded / e.total);
-      $('load-meter').value = fraction;
-      $('resume').textContent = fraction < 1
-        ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + Math.round(fraction * 100) + '%'
-        : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
-    }),
+    loadGeometry(),
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);

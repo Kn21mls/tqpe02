@@ -1,7 +1,7 @@
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
-import {loadSchoolMap} from './school-map.js';
+import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
 import {createLanRoom, discoverLan} from './lan-room.js';
 import {gameCopy} from './game-copy.js';
@@ -12,7 +12,7 @@ const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, scare:
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
-let session = 0;
+let session = 0, schoolPrepared = false;
 let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
@@ -32,7 +32,15 @@ const lanReady = discoverLan().then(info => {
   if (!lan) return;
   for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
-  if (code && /^[A-F0-9]{10}$/.test(code)) $('room-code').value = code;
+  if (code && /^[A-F0-9]{10}$/.test(code)) {
+    $('room-code').value = code;
+    if (area === 'play' && !roomStatus) {
+      roomStatus = 'room-invited';
+      requestAnimationFrame(() => {
+        if (area === 'play' && roomStatus === 'room-invited') $('join-room-submit').scrollIntoView({block: 'center', behavior: 'instant'});
+      });
+    }
+  }
   updateModeCard();
   $('start-solo').textContent = gameCopy[gameLanguage].startSolo;
   renderRoom();
@@ -82,6 +90,7 @@ function renderRoom() {
 }
 
 function clearRoomDetails() {
+  cancelSchoolWarmup();
   inviteUrl = '';
   copiedUntil = 0;
   roomCode = '';
@@ -119,7 +128,7 @@ async function startRoom(code) {
   renderRoom();
   await lanReady;
   if (!preparingRoom) return;
-  let next;
+  let next, map;
   function onCode(invite, link = '', mode) {
     if (room !== next || (code && !link)) return;
     roomCode = invite;
@@ -136,6 +145,7 @@ async function startRoom(code) {
         $(id).textContent = link;
       }
       $('room-qr').src = '/api/lan/invite/' + invite + '.svg';
+      if (!schoolPrepared) warmSchoolGeometry(map.geometry);
     }
     roomStatus = 'room-waiting';
     renderRoom();
@@ -158,6 +168,11 @@ async function startRoom(code) {
     roomMode = lan ? selectedMode : 'free';
     next = lan ? createLanRoom(lan, {onCode, onStatus, onSnapshot(snapshot, self, latency) {
       if (room !== next) return;
+      const lobbyChanged = !roomSnapshot
+        || roomSnapshot.owner !== snapshot.owner || roomSnapshot.mode !== snapshot.mode
+        || roomSnapshot.game?.phase !== snapshot.game?.phase || roomLatency !== latency
+        || roomSnapshot.players.length !== snapshot.players.length
+        || snapshot.players.some((player, index) => player.id !== roomSnapshot.players[index].id);
       roomSnapshot = snapshot;
       roomSelf = self;
       roomLatency = latency;
@@ -168,7 +183,7 @@ async function startRoom(code) {
       } else if ((code && roomMode === 'free') || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
         enterLanView();
       }
-      renderRoom();
+      if (lobbyChanged) renderRoom();
     }, onEvent(event, self) {
       if (room === next && area === 'multiplayer') tour?.remoteEvent(event, self);
     }}) : createRoom({onCode, onStatus,
@@ -177,7 +192,7 @@ async function startRoom(code) {
     preparingRoom = false;
     room = next;
     renderRoom();
-    const map = await loadSchoolMap();
+    map = await loadSchoolMap();
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {mode: requestedMode, name: currentPlayerName()});
   } catch {
@@ -494,6 +509,7 @@ async function openTour(button, mode) {
     tour.configure({...prefs, language: gameActive ? gameLanguage : 'ru'});
     resume.textContent = gameActive ? copy.model : 'Загрузка модели…';
     await tour.prepare(options);
+    schoolPrepared = true;
     if (current !== session) return;
     if (hunt || networkRound) {
       stopHuntHud();
