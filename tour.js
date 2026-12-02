@@ -159,8 +159,8 @@ export function useDoor() {
   if (hinge) doorSwings.toggle(hinge);
 }
 function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
-const standingEye = 1.24;
-const crouchingEye = 0.84;
+const standingEye = 1.52;
+const crouchingEye = 0.92;
 let eye = standingEye;
 const velocity = new T.Vector2();
 const desired = new T.Vector2();
@@ -407,7 +407,7 @@ function vertical(dt,sprint){
     return;
   }
   if (jumpBuffer > 0 && grounded) {
-    vy = eye < 1.02 ? 2.7 : jumpSpeed;
+    vy = eye < 1.18 ? 2.7 : jumpSpeed;
     jumpBuffer = 0;
     grounded = false;
     airTime = 0;
@@ -487,7 +487,7 @@ function frame(time) {
       nextDoorCheck = time + 100;
       $('use-door').hidden = !doorAhead();
     }
-    if (solo?.update(dt, playBotStep)) dirty = true;
+    if (solo?.update(dt, playBotStep, camera.position)) dirty = true;
     const dancer = solo?.dancer;
     if (dancer) {
       dancer.position.copy(camera.position).y -= eye;

@@ -125,6 +125,11 @@ export function createStudentModels() {
           shoulder.rotation.z = side * .43;
           elbow.rotation.x = Math.sin(tick + side) < 0 ? -.3 : -1.3;
         }
+      } else if (emote === 'plane-toss') {
+        const release = MathUtils.smoothstep(elapsed, .02, .30);
+        arms[1].shoulder.rotation.set(-.68 - release * 1.12, 0, .21);
+        arms[1].elbow.rotation.x = -1.6 + release * 1.47;
+        body.rotation.y = .22 - .36 * release;
       } else if (emote === 'wave') {
         arms[1].shoulder.rotation.set(-2.45, .15, .48);
         arms[1].elbow.rotation.set(-.35, 0, .5 * Math.sin(t * 2.4));
@@ -135,17 +140,27 @@ export function createStudentModels() {
         }
       }
     }
-    let phase = 0;
+    let phase = 0, stride = 0, headTurn = 0;
     return {
       root,
       walk(dt, distance, angle) {
-        const target = MathUtils.clamp(distance / Math.max(dt, .001) / 2, 0, .8);
+        const target = MathUtils.clamp(distance / Math.max(dt, .001) / 1.3, 0, .8);
+        stride = Math.abs(stride - target) < .01 ? target : MathUtils.damp(stride, target, 12, dt);
         phase = (phase + distance * 10) % (Math.PI * 2);
         const delta = Math.atan2(Math.sin(angle - root.rotation.y), Math.cos(angle - root.rotation.y));
         root.rotation.y += delta * (1 - Math.exp(-dt * 13));
-        pose(phase, target);
+        pose(phase, stride);
       },
       emote(id, time) { pose(0, 0, id, time); },
+      lookAt(point, dt) {
+        const dx = point.x - root.position.x, dz = point.z - root.position.z;
+        const angle = Math.atan2(-dx, -dz) - root.rotation.y;
+        const turn = MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -.85, .85);
+        headTurn = MathUtils.damp(headTurn, turn, 7, dt);
+        face.rotation.y = headTurn;
+        const incline = Math.atan2(point.y - root.position.y - 1.42, Math.hypot(dx, dz));
+        face.rotation.x = MathUtils.clamp(incline, -.35, .35);
+      },
     };
   }
   return {

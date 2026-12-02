@@ -138,13 +138,15 @@ $('game-language').onchange = () => {
   applyLanguage();
 };
 
-function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance}) {
+function showSoloStatus({bots, throws, inFlight, lastDistance, bestDistance, challenger, botDistance}) {
   const c = gameCopy[gameLanguage];
   const parts = [c.bots + ': ' + bots, c.throws + ': ' + throws];
   if (inFlight) parts.push(c.flying);
   for (const [label, distance] of [[c.last, lastDistance], [c.best, bestDistance]]) {
     if (distance != null) parts.push(label + ': ' + distance.toLocaleString(gameLanguage, {maximumFractionDigits: 1}) + ' ' + c.unit);
   }
+  if (challenger) parts.push(c.botChallenge);
+  if (botDistance != null) parts.push(c.botThrow + ': ' + botDistance.toLocaleString(gameLanguage) + ' ' + c.unit);
   $('solo-status').textContent = parts.join(' · ');
 }
 

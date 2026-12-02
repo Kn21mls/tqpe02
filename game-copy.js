@@ -1,5 +1,6 @@
 export const gameCopy = {
   ru: {
+    botChallenge: 'Ученик пробует побить результат', botThrow: 'Бросок ученика',
     stamina: 'Выносливость', emote: 'Эмоция (B)', emoteChoice: 'Выбрать эмоцию', sprint: 'Бег', crouch: 'Присесть',
     emotes: ['Шаг на пятках', 'Боковой шаффл', 'На шарнирах', 'Помахать', 'Аплодисменты'],
     play: 'Игра', reports: 'Неточности карты', profileLink: 'Неточности карты и профиль',
@@ -19,6 +20,7 @@ export const gameCopy = {
     last: 'Дальность', best: 'Рекорд', unit: 'м', flying: 'В полёте'
   },
   en: {
+    botChallenge: 'A student is trying to beat your throw', botThrow: 'Student throw',
     stamina: 'Stamina', emote: 'Emote (B)', emoteChoice: 'Choose an emote', sprint: 'Run', crouch: 'Crouch',
     emotes: ['Heel steps', 'Side shuffle', 'Hinges', 'Wave', 'Applause'],
     play: 'Play', reports: 'Map corrections', profileLink: 'Map corrections and profile',

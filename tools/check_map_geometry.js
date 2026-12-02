@@ -60,8 +60,8 @@ export async function checkSpawnGeometry(bytes, spawns) {
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
     floorPoint.copy(floor.point);
     position.copy(floorPoint).y += 0.08;
-    if (hit(position, up, 1.35)) throw new Error('Low clearance at spawn: ' + spawn.id);
-    for (const height of [0.38, 1.24]) {
+    if (hit(position, up, 1.58)) throw new Error('Low clearance at spawn: ' + spawn.id);
+    for (const height of [0.38, 1.52]) {
       position.copy(floorPoint).y += height;
       for (let angle = 0; angle < 8; angle++) {
         direction.set(Math.cos(angle * Math.PI / 4), 0, Math.sin(angle * Math.PI / 4));
