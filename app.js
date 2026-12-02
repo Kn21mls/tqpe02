@@ -4,11 +4,12 @@ import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
 import {createLanRoom, discoverLan} from './lan-room.js';
+import {gameModes as modeCards, lanModeAvailable} from './game-modes.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, scare: true, 'school-audio': true};
+const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
@@ -19,12 +20,6 @@ let area = 'play';
 let gameActive = false;
 let room, roomStatus = '', roomGuest = false;
 let lan, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
-const modeCards = {
-  free: {title: 'title', intro: 'intro', duration: 'factTimer', solo: 'solo'},
-  hunt: {title: 'modeHunt', intro: 'huntIntro', duration: 'huntDuration', solo: 'hunt'},
-  chaos: {title: 'modeChaos', intro: 'chaosIntro', seconds: 60},
-  seek: {title: 'modeSeek', intro: 'seekIntro', seconds: 90},
-};
 let selectedMode = 'free';
 let copiedUntil = 0;
 const lanReady = discoverLan().then(info => {
@@ -46,10 +41,16 @@ const lanReady = discoverLan().then(info => {
   renderRoom();
 });
 
+function roomAvailabilityHint(copy, mode) {
+  if (mode === 'free') return copy.freeSoloOnly;
+  if (mode === 'operators') return copy.operatorsUnavailable;
+  return copy.lanOnly;
+}
+
 function renderRoom() {
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
-  const available = lan ? lan.modes.includes(networkMode) : networkMode === 'free';
+  const available = lan ? lanModeAvailable(networkMode, lan.modes) : networkMode === 'free';
   const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/12'
     + (roomLatency != null ? ' · ' + roomLatency + ' ms' : '') : '';
   $('room-title').textContent = lan ? copy.lanTitle : copy.roomTitle;
@@ -61,7 +62,7 @@ function renderRoom() {
   const canStart = Boolean(roomSnapshot?.players.length >= 2);
   const lobbyStatus = coordinated && roomStatus === 'room-lan-ready' && match.phase === 'wait'
     ? canStart ? (owner ? copy['room-lan-ready'] : copy.lanWait) : copy.lanMinimum : '';
-  const status = lobbyStatus || copy[roomStatus] || (!available ? copy.lanOnly : '');
+  const status = lobbyStatus || copy[roomStatus] || (!available ? roomAvailabilityHint(copy, networkMode) : '');
   const roster = roomSnapshot?.players.map(({id, name}, index) =>
     (name || copy.guest + ' ' + (index + 1)) + (id === roomSnapshot.owner ? ' ★' : '')).join(' · ') ?? '';
   $('room-roster').hidden = !inviteUrl || !roster;
@@ -128,11 +129,23 @@ async function startRoom(code) {
   renderRoom();
   await lanReady;
   if (!preparingRoom) return;
+  if (!code && lan && !lanModeAvailable(selectedMode, lan.modes)) {
+    preparingRoom = false;
+    roomStatus = '';
+    renderRoom();
+    return;
+  }
   let next, map;
   function onCode(invite, link = '', mode) {
     if (room !== next || (code && !link)) return;
     roomCode = invite;
     inviteUrl = link;
+    if (link && !lanModeAvailable(mode, lan?.modes)) {
+      closeRoom();
+      roomStatus = 'room-mode';
+      renderRoom();
+      return;
+    }
     if (mode && mode !== roomMode) roomMode = mode;
     if (mode && mode !== selectedMode) {
       selectedMode = mode;
@@ -245,21 +258,21 @@ let huntChasing = false;
 function updateModeCard() {
   const copy = gameCopy[gameLanguage];
   const card = modeCards[selectedMode];
-  const network = lan?.modes.includes(selectedMode);
-  const count = card.solo ? (network ? '1–12' : '1') : '2–12';
+  const network = lanModeAvailable(selectedMode, lan?.modes);
+  const count = card.solo && !network ? '1' : (card.solo ? 1 : card.minPlayers) + '–' + card.maxPlayers;
   $('mode-title').textContent = copy[card.title];
   $('solo-intro').textContent = copy[card.intro];
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
-  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds + ' s';
+  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
   document.querySelector('.mode-meta .ready').hidden = !card.solo && !network;
   for (const [mode, definition] of Object.entries(modeCards)) {
     const button = $('mode-' + mode);
     const selected = mode === selectedMode;
     button.classList.toggle('is-active', selected);
-    button.classList.toggle('is-locked', !definition.solo && !lan?.modes.includes(mode));
+    button.classList.toggle('is-locked', !definition.solo && !lanModeAvailable(mode, lan?.modes));
     button.setAttribute('aria-pressed', String(selected));
   }
 }
@@ -416,7 +429,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects', 'scare', 'school-audio']) {
+for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];

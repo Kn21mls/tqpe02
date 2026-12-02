@@ -70,6 +70,7 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
           invite.searchParams.set('room', code);
           onCode(code, invite.href, mode);
         }
+        if (closed) return;
         onStatus('room-lan-ready');
         clearInterval(pingTimer);
         pingTimer = setInterval(() => send({type: 'ping', time: performance.now()}), 1800);

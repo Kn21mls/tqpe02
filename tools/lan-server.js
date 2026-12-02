@@ -10,7 +10,7 @@ import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
 import {Vector3} from 'three';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
-import {createFreeRoomRules} from '../room-free.js';
+import {gameModes} from '../game-modes.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildHuntArena} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
@@ -18,7 +18,7 @@ import {loadMapCollision} from './check_map_geometry.js';
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
 const map = JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8'));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, doors, compressedMap} = await prepareMap();
+const {hit, compressedMap} = await prepareMap();
 
 async function prepareMap() {
   const bytes = await readFile(geometryPath);
@@ -28,12 +28,12 @@ const start = new Vector3().fromArray(map.spawns.find(spawn => spawn.id === map.
 const floor = hit(start, new Vector3(0, -1, 0), 2.5);
 if (!floor) throw new Error('The map spawn has no floor');
 const arena = buildHuntArena(floor.point, hit);
-const modes = {
-  free: createFreeRoomRules(doors),
+const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit),
   chaos: createArenaRoomRules('chaos', arena, hit),
   seek: createArenaRoomRules('seek', arena, hit),
 };
+const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.lan));
 const modeIds = Object.keys(modes);
 const hub = createRoomHub({mapVersion: map.version, modes});
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);

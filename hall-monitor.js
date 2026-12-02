@@ -1,4 +1,4 @@
-import {AmbientLight, Color, DirectionalLight, Group, PerspectiveCamera, Scene, Vector3, MathUtils} from 'three';
+import {Group, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 
@@ -50,45 +50,8 @@ export function createHallMonitor(template) {
         bend('shin.' + side, Math.max(0, sign * swing) * .61);
       }
     },
-    lunging(progress) {
-      const reach = MathUtils.smoothstep(progress, 0, .45);
-      model.position.z = -.07 * reach;
-      bend('chest', -.07 - .18 * reach);
-      bend('head', -.10 - .19 * reach);
-      bend('upper_arm.L', -.22 * reach);
-      bend('upper_arm.R', -.22 * reach);
-    },
     dispose() {
       for (const skeleton of skeletons) skeleton.dispose();
     }
-  };
-}
-
-export const monitorScareDuration = .8;
-
-export function createMonitorScare(template) {
-  const scene = new Scene();
-  scene.background = new Color(0x090a0b);
-  const model = createHallMonitor(template);
-  // Frame the front of the creature with controllable light independent of the school map.
-  model.root.rotation.y = Math.PI;
-  scene.add(model.root, new AmbientLight(0xb6cbd5, 1.1));
-  const key = new DirectionalLight(0xd4e5e9, 2.6);
-  key.position.set(-1.5, 3, 2.5);
-  const rim = new DirectionalLight(0xd9704c, 1.6);
-  rim.position.set(2, 1, -2);
-  scene.add(key, rim);
-  const camera = new PerspectiveCamera(58, 1, .05, 10);
-  return {
-    render(renderer, aspect, progress) {
-      const surge = MathUtils.smoothstep(progress, .04, .52);
-      model.lunging(surge);
-      camera.aspect = aspect;
-      camera.updateProjectionMatrix();
-      camera.position.set(.085 * (1 - surge), 1.58 + surge * .13, 2.26 - surge * 1.02);
-      camera.lookAt(0, 1.43 + surge * .19, .40);
-      renderer.render(scene, camera);
-    },
-    dispose: () => model.dispose(),
   };
 }

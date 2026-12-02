@@ -1,5 +1,9 @@
 export const gameCopy = {
   ru: {
+    modeOperators: 'Операторы', modeOperatorsShort: 'Съёмка · просмотр',
+    operatorsIntro: 'Сними кадры с командой и посмотри запись в кабинете 305. Режим в разработке.',
+    operatorsUnavailable: '«Операторы» пока недоступны.',
+    freeSoloOnly: 'Свободная игра запускается в одиночку. Для комнаты по Wi-Fi выбери другой режим.',
     'room-invited': 'Код из приглашения уже введён. Нажми «Подключиться».',
     lanOnly: 'Режим доступен при запуске по общему Wi-Fi.',
     lanMinimum: 'Для раунда нужно минимум два игрока.', lanStart: 'Запустить раунд',
@@ -72,6 +76,10 @@ export const gameCopy = {
     ],
   },
   en: {
+    modeOperators: 'Operators', modeOperatorsShort: 'Film · watch',
+    operatorsIntro: 'Film with your crew and watch the footage in room 305. This mode is in development.',
+    operatorsUnavailable: 'Operators is unavailable for now.',
+    freeSoloOnly: 'Free Play is solo. Choose another mode to host a Wi-Fi room.',
     'room-invited': 'The invite code is filled in. Tap Join room.',
     lanOnly: 'This mode is available when playing on the same Wi-Fi.',
     lanMinimum: 'At least two players are needed for a round.', lanStart: 'Start round',
