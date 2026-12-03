@@ -12,6 +12,7 @@ import {Vector3} from 'three';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
+import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildHuntArena} from '../hunt-arena.js';
@@ -92,7 +93,14 @@ const server = createServer(async (req, res) => {
       ? {kind: 'online', socketURL: devRoomSocket}
       : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+  }
+  if (url.pathname === '/api/lan/rooms') {
+    const mode = url.searchParams.get('mode');
+    const rooms = [...hub.rooms.values()].filter(room => room.public && (!mode || room.mode === mode))
+      .map(listableRoom).filter(Boolean).sort((a, b) => b.players - a.players);
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+    return res.end(JSON.stringify({rooms}));
   }
   if (url.pathname === '/api/lan/config') {
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});

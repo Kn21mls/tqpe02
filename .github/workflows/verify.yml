@@ -29,6 +29,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run build:arena
+      - run: git diff --exit-code -- internet/assets/pin.json
+      - run: node tools/check_arena_collision.js
       - name: Verify local Workers authority
         run: |
           set -euo pipefail

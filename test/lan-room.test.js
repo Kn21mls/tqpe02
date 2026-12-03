@@ -355,3 +355,34 @@ test('the tour reuses the room map download and abandons unused warmups', async 
   warmSchoolGeometry({...geometry, bytes: bytes.length + 1});
   assert.equal(await takeWarmSchoolGeometry(geometry, () => {}), null);
 });
+
+test('a replacement authority restores players, map pin, active round and scores within grace', () => {
+  const original = arenaContext('chaos');
+  const [host, guest] = begin(original);
+  original.tick(3001);
+  assert.equal(host.snapshot.game.phase, 'round');
+  const room = original.hub.rooms.get(host.welcome.code);
+  room.game.blue = 4;
+  room.game.red = 2;
+  const checkpoint = original.hub.checkpoint(room.code);
+  assert.equal(checkpoint.players.some(player => 'socket' in player), false);
+  const restored = arenaContext('chaos');
+  restored.tick(checkpoint.savedAt - 1000 + 500);
+  assert.equal(restored.hub.restore({...checkpoint, version: '0'.repeat(64)}), false);
+  assert.equal(restored.hub.restore(checkpoint), true);
+  const returned = restored.peer(room.code, guest.welcome.ticket);
+  assert.equal(returned.welcome.id, guest.welcome.id);
+  const owner = restored.peer(room.code, host.welcome.ticket);
+  restored.tick();
+  assert.equal(owner.snapshot.game.phase, 'round');
+  assert.equal(owner.snapshot.game.team, 'blue');
+  assert.equal(returned.snapshot.game.team, 'red');
+  assert.equal(returned.snapshot.game.blue, 4);
+  assert.equal(owner.snapshot.game.red, 2);
+  assert.equal(owner.snapshot.owner, guest.welcome.id);
+  assert.ok(owner.snapshot.tick > checkpoint.tick);
+
+  const expired = arenaContext('chaos');
+  expired.tick(checkpoint.savedAt - 1000 + reconnectGrace);
+  assert.equal(expired.hub.restore(checkpoint), false);
+});

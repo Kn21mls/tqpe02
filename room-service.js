@@ -18,15 +18,26 @@ export function readRoomService(data, pageOrigin) {
     } else if (!secure && !(loopback(page.hostname) && loopback(socket.hostname))) {
       return null;
     }
-    return {kind: data.kind, modes: data.modes, base: lobby.origin, socketURL: socket.href,
+    let listingURL;
+    if (data.listingURL) {
+      const listing = new URL(socket);
+      listing.protocol = secure ? 'https:' : 'http:';
+      const url = new URL(data.listingURL, listing.origin);
+      if (url.origin !== listing.origin || url.username || url.password || url.search || url.hash) return null;
+      listingURL = url.href;
+    }
+    return {listingURL, kind: data.kind, modes: data.modes, base: lobby.origin, socketURL: socket.href,
       localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;
   }
 }
 
-export function roomSocketURL(service, code) {
+export function roomSocketURL(service, code, options) {
   const socket = new URL(service.socketURL);
-  if (code && service.kind === 'online') socket.searchParams.set('room', code);
+  if (service.kind === 'online') {
+    if (code) socket.searchParams.set('room', code);
+    else if (options?.public) socket.searchParams.set('visibility', 'public');
+  }
   return socket;
 }

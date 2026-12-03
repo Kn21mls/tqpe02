@@ -32,13 +32,21 @@ try {
     page.on('websocket', socket => connections.push(new URL(socket.url()).origin));
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(60_000);
-    await page.addInitScript(() => {
+    await page.addInitScript(skipDraws => {
       localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false, 'school-audio': false}));
-    });
+      if (!skipDraws) return;
+      for (const Context of [WebGLRenderingContext, WebGL2RenderingContext]) {
+        for (const method of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+          if (Context.prototype[method]) Context.prototype[method] = () => {};
+        }
+      }
+    }, process.env.NIS_SMOKE_SKIP_DRAWS === '1');
   }
 
   await host.goto(new URL('/#play', site).href);
   await host.locator('#mode-hunt').click();
+  await host.locator('#room-capacity').selectOption('8');
+  await host.locator('#room-public').check();
   await host.locator('#create-room').click();
   const invite = host.locator('#room-invite-link');
   await invite.waitFor();
@@ -49,11 +57,21 @@ try {
 
   const qr = host.locator('#room-qr[src]');
   await qr.waitFor();
+  await qr.waitFor();
   await qr.evaluate(image => image.decode());
   const png = PNG.sync.read(await qr.screenshot());
   const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.equal(decoded?.data, href, 'The rendered QR must decode to the exact advertised invite');
   console.log('The host created a Hunt room. Its QR, displayed code and invite link agree.');
+
+  // Discover the public room, then check the other two invitations independently.
+  await guest.goto(new URL('/#play', href).href);
+  await guest.locator('#mode-hunt').tap();
+  await guest.locator('#show-rooms').tap();
+  await guest.getByRole('button', {name: code + ' · 1/8', exact: true}).waitFor();
+  await guest.locator('#quick-room').tap();
+  await guest.locator('#room-invite-link').waitFor();
+  await guest.locator('#cancel-room').tap();
 
   // First join by typing a code, without visiting an invite URL.
   await guest.goto(new URL('/#play', href).href);

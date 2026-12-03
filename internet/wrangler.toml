@@ -7,7 +7,11 @@ preview_urls = false
 
 [vars]
 CLIENT_ORIGIN = "http://127.0.0.1:4691"
-MAP_ORIGIN = "http://127.0.0.1:4691"
+
+[assets]
+directory = "./assets"
+binding = "ARENA_ASSETS"
+run_worker_first = true
 
 [[durable_objects.bindings]]
 name = "GAME"

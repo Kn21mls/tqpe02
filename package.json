@@ -6,7 +6,8 @@
     "start": "python server.py",
     "test:api": "node test/api.test.js",
     "check:map": "node tools/school_map.js verify",
-    "lan": "node tools/lan-server.js"
+    "lan": "node tools/lan-server.js",
+    "build:arena": "node tools/export_arena_collision.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",

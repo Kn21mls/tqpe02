@@ -20,7 +20,7 @@ let area = 'play';
 let gameActive = false;
 let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
-let selectedMode = 'free';
+let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0;
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
@@ -61,7 +61,7 @@ function renderRoom() {
   $('create-room').textContent = roomService ? copy.lanCreate : copy.roomCreate;
   const match = roomSnapshot?.game;
   const coordinated = typeof match?.round === 'number';
-  const owner = roomSnapshot?.owner === roomSelf;
+  const owner = Boolean(roomSelf && roomSnapshot?.owner === roomSelf);
   const canStart = Boolean(roomSnapshot?.players.length >= 2);
   const lobbyStatus = coordinated && roomStatus === 'room-lan-ready' && match.phase === 'wait'
     ? canStart ? (owner ? copy['room-lan-ready'] : copy.lanWait) : copy.lanMinimum : '';
@@ -76,11 +76,16 @@ function renderRoom() {
     if (element.textContent !== text) element.textContent = text;
     element.dataset.state = roomStatus;
   }
+  const canDiscover = Boolean(roomService?.listingURL && !room && !preparingRoom &&
+    roomModeAvailable(selectedMode, roomService.modes));
+  $('room-options').hidden = !canDiscover;
+  $('room-discovery').hidden = !canDiscover;
+  $('room-list-status').textContent = copy[discoveryStatus] ?? '';
   $('create-room').disabled = Boolean(room || preparingRoom || !available);
   $('join-room-submit').disabled = Boolean(room || preparingRoom);
   $('cancel-room').hidden = !room;
   $('room-invite').hidden = !room || !roomCode;
-  $('enter-lan').hidden = !inviteUrl || roomStatus !== 'room-lan-ready' ||
+  $('enter-lan').hidden = !inviteUrl || !roomSnapshot || roomStatus !== 'room-lan-ready' ||
     (coordinated && (!owner || !['wait', 'final'].includes(match.phase)));
   $('enter-lan').disabled = coordinated && !canStart;
   $('enter-lan').textContent = coordinated ? copy.lanStart : copy.lanEnter;
@@ -128,6 +133,7 @@ function enterLanView() {
 
 async function startRoom(code) {
   if (room || preparingRoom) return;
+  resetDiscovery();
   preparingRoom = true;
   roomGuest = Boolean(code);
   roomStatus = 'room-starting';
@@ -218,7 +224,10 @@ async function startRoom(code) {
     renderRoom();
     map = await loadSchoolMap();
     const requestedMode = roomMode;
-    if (room === next) next.start(map.version, code, {mode: requestedMode, name: currentPlayerName()});
+    if (room === next) next.start(map.version, code, {
+      mode: requestedMode, name: currentPlayerName(), capacity: Number($('room-capacity').value),
+      public: $('room-public').checked,
+    });
   } catch {
     if (next && room !== next) return;
     closeRoom();
@@ -227,6 +236,59 @@ async function startRoom(code) {
   }
 }
 
+function resetDiscovery() {
+  discoveryRequest?.abort();
+  discoveryRequest = null;
+  discoveryStatus = '';
+  $('room-list').replaceChildren();
+}
+
+async function findRooms(quick) {
+  if (!roomService?.listingURL || room || preparingRoom) return;
+  resetDiscovery();
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 8000);
+  discoveryRequest = request;
+  discoveryStatus = 'roomListLoading';
+  renderRoom();
+  try {
+    const url = new URL(roomService.listingURL);
+    url.searchParams.set('mode', selectedMode);
+    const response = await fetch(url, {signal: request.signal, cache: 'no-store'});
+    if (!response.ok) throw new Error('Room list unavailable');
+    const {rooms} = await response.json();
+    if (discoveryRequest !== request) return;
+    const found = rooms.filter(item => /^[A-F0-9]{10}$/.test(item.code) && item.mode === selectedMode &&
+      Number.isInteger(item.players) && item.players > 0 && [8, 12].includes(item.capacity) &&
+      item.players < item.capacity);
+    if (quick && found.length) {
+      startRoom(found[0].code);
+      return;
+    }
+    for (const item of found) {
+      const row = document.createElement('li');
+      const join = document.createElement('button');
+      join.type = 'button';
+      join.className = 'ghost';
+      join.textContent = item.code + ' · ' + item.players + '/' + item.capacity;
+      join.onclick = () => startRoom(item.code);
+      row.append(join);
+      $('room-list').append(row);
+    }
+    discoveryStatus = found.length ? '' : 'roomListEmpty';
+  } catch {
+    if (discoveryRequest === request) discoveryStatus = 'room-server';
+  } finally {
+    clearTimeout(timeout);
+    if (discoveryRequest === request) {
+      discoveryRequest = null;
+      renderRoom();
+    }
+  }
+}
+
+$('show-rooms').onclick = () => findRooms(false);
+$('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
 $('cancel-room').onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
@@ -648,6 +710,7 @@ for (const [mode, card] of Object.entries(modeCards)) {
   const button = $('mode-' + mode);
   button.onclick = () => {
     if (selectedMode === mode && card.solo && !roomService) return startSelectedMode();
+    if (selectedMode !== mode) resetDiscovery();
     selectedMode = mode;
     updateModeCard();
     renderRoom();

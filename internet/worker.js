@@ -1,13 +1,29 @@
 import {DurableObject} from 'cloudflare:workers';
-import {Buffer} from 'node:buffer';
 import {createHash, randomBytes} from 'node:crypto';
-import {Vector3} from 'three';
-import {buildHuntArena} from '../hunt-arena.js';
+import {readArenaCollision} from '../arena-collision.js';
+import pin from './assets/pin.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
-import {validateSchoolMap} from '../school-map.js';
-import {loadMapCollision} from '../tools/check_map_geometry.js';
+import {listableRoom} from '../room-directory.js';
+
+let schoolCollision;
+async function loadSchoolCollision(assets) {
+  schoolCollision ??= (async () => {
+    const response = await assets.fetch('https://assets.local/arena.bin.gz');
+    if (!response.ok || !response.body) throw new Error('Arena collision asset is unavailable');
+    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+    const bytes = await new Response(stream).arrayBuffer();
+    if (bytes.byteLength !== pin.bytes || createHash('sha256').update(new Uint8Array(bytes)).digest('hex') !== pin.sha256) {
+      throw new Error('Arena collision does not match its pin');
+    }
+    return readArenaCollision(bytes, pin.version);
+  })().catch(error => {
+    schoolCollision = null;
+    throw error;
+  });
+  return schoolCollision;
+}
 
 function reject(status) {
   return new Response(null, {status});
@@ -26,16 +42,17 @@ const maxRooms = 12;
 const maxCreationsPerMinute = 24;
 const directory = env => env.DIRECTORY.getByName('rooms');
 
-// The index contains only opaque codes and expiry times. It never handles game frames.
+// Only explicitly published invitations appear in this bounded index.
 export class RoomDirectory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS public_rooms(code TEXT PRIMARY KEY REFERENCES rooms(code) ON DELETE CASCADE)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS creations(minute INTEGER PRIMARY KEY, total INTEGER NOT NULL)');
   }
 
-  reserve() {
+  reserve(published) {
     const now = Date.now();
     const minute = Math.floor(now / 60_000);
     return this.ctx.storage.transactionSync(() => {
@@ -45,6 +62,7 @@ export class RoomDirectory extends DurableObject {
           this.sql.exec('SELECT COALESCE(SUM(total), 0) AS total FROM creations').one().total >= maxCreationsPerMinute) return null;
       const code = randomBytes(5).toString('hex').toUpperCase();
       if (!this.sql.exec('INSERT OR IGNORE INTO rooms(code, expires) VALUES (?, ?)', code, now + leaseMs).rowsWritten) return null;
+      if (published) this.sql.exec('INSERT INTO public_rooms(code) VALUES (?)', code);
       this.sql.exec('INSERT INTO creations(minute, total) VALUES (?, 1) ON CONFLICT(minute) DO UPDATE SET total = total + 1', minute);
       return code;
     });
@@ -52,6 +70,11 @@ export class RoomDirectory extends DurableObject {
 
   exists(code) {
     return this.sql.exec('SELECT 1 FROM rooms WHERE code = ? AND expires > ?', code, Date.now()).toArray().length > 0;
+  }
+
+  publicCodes() {
+    return this.sql.exec('SELECT code FROM public_rooms JOIN rooms USING (code) WHERE expires > ?', Date.now())
+      .toArray().map(row => row.code);
   }
 
   renew(code) {
@@ -66,13 +89,29 @@ export class RoomDirectory extends DurableObject {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/rooms') {
+      if (request.method !== 'GET') return reject(405);
+      const origin = request.headers.get('Origin') ?? url.origin;
+      if (origin !== env.CLIENT_ORIGIN) return reject(403);
+      const mode = url.searchParams.get('mode');
+      const capacity = url.searchParams.get('capacity');
+      const codes = await directory(env).publicCodes();
+      // The live authority knows about reservations, starts and restarts. A stale lease cannot advertise a dead match.
+      const results = await Promise.allSettled(codes.map(code => env.GAME.getByName(code).listing(code)));
+      const rooms = results.flatMap(result => {
+        const r = result.status === 'fulfilled' && result.value;
+        return r && (!mode || r.mode === mode) && (!capacity || String(r.capacity) === capacity) ? [r] : [];
+      });
+      rooms.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
+      return Response.json({rooms}, {headers: {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'}});
+    }
     if (url.pathname !== '/socket') return reject(404);
     if (request.headers.get('Origin') !== env.CLIENT_ORIGIN) return reject(403);
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return reject(426);
     let code = url.searchParams.get('room');
     const create = code === null;
     if (create) {
-      code = await directory(env).reserve();
+      code = await directory(env).reserve(url.searchParams.get('visibility') === 'public');
       if (!code) return roomError('room-capacity');
     } else if (!/^[A-F0-9]{10}$/.test(code) || !await directory(env).exists(code)) {
       return roomError('room-unavailable');
@@ -89,35 +128,47 @@ export class GameAuthority extends DurableObject {
   #connections = 0;
   #timer;
   #nextRenewal = 0;
+  #lastCheckpoint = 0;
+  #checkpointPending;
 
-  async #loadSchool(fixedRoomCode) {
-    const manifestUrl = new URL('/school-map.json', this.env.MAP_ORIGIN);
-    const manifestResponse = await fetch(manifestUrl);
-    if (!manifestResponse.ok) throw new Error('Map manifest unavailable');
-    const map = validateSchoolMap(await manifestResponse.json());
-    const geometry = await fetch(new URL(map.geometry.url, manifestUrl));
-    if (!geometry.ok) throw new Error('Map geometry unavailable');
-    const bytes = Buffer.from(await geometry.arrayBuffer());
-    if (bytes.length !== map.geometry.bytes || createHash('sha256').update(bytes).digest('hex') !== map.geometry.sha256) {
-      throw new Error('Map geometry does not match manifest');
-    }
-    const {hit} = await loadMapCollision(bytes);
-    const start = new Vector3().fromArray(map.spawns.find(spawn => spawn.id === map.defaultSpawnId).position);
-    const floor = hit(start, new Vector3(0, -1, 0), 2.5);
-    if (!floor) throw new Error('The map spawn has no floor');
-    const arena = buildHuntArena(floor.point, hit);
-    return createRoomHub({
-      mapVersion: map.version,
-      fixedRoomCode,
+  async listing(code) {
+    const hub = await this.#hubPromise;
+    return listableRoom(hub?.rooms.get(code));
+  }
+
+  async #loadSchool(code) {
+    // Each authority has its own rules and state. The verified geometry is
+    // immutable and can be shared by rooms within an isolate.
+    const {arena, hit} = await loadSchoolCollision(this.env.ARENA_ASSETS);
+    const hub = createRoomHub({
+      now: Date.now,
+      mapVersion: pin.version,
+      fixedRoomCode: code,
       modes: Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit)])),
     });
+    hub.restore(await this.ctx.storage.get('checkpoint'));
+    return hub;
+  }
+
+  #save(hub, code, force = false) {
+    const now = Date.now();
+    if (this.#checkpointPending || (!force && now - this.#lastCheckpoint < 2000)) return;
+    this.#lastCheckpoint = now;
+    const state = hub.checkpoint(code);
+    this.#checkpointPending = (state ? this.ctx.storage.put('checkpoint', state) : this.ctx.storage.delete('checkpoint'))
+      .catch(error => console.error('Unable to save room checkpoint', error))
+      .finally(() => {
+        this.#checkpointPending = null;
+        if (state && !hub.rooms.has(code)) this.#save(hub, code, true);
+      });
+    this.ctx.waitUntil(this.#checkpointPending);
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     const code = url.searchParams.get('room');
     const create = url.pathname === '/create';
-    if (!create && !this.#hubPromise) return roomError('room-unavailable');
+
     // Keep a few admissions available for reconnecting players even in a full lobby.
     if (this.#connections >= roomCapacity + 4) return roomError('room-capacity');
     this.#connections++;
@@ -133,6 +184,12 @@ export class GameAuthority extends DurableObject {
       if (create) await directory(this.env).release(code);
       console.error('Game authority could not initialize', error);
       return roomError('room-server');
+    }
+
+    if (!create && !hub.rooms.has(code)) {
+      this.#connections--;
+      await directory(this.env).release(code);
+      return roomError('room-unavailable');
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -162,6 +219,7 @@ export class GameAuthority extends DurableObject {
       if (--this.#connections === 0) {
         clearInterval(this.#timer);
         this.#timer = null;
+        this.#save(hub, code, true);
         if (!hub.rooms.get(code)?.players.size) this.ctx.waitUntil(directory(this.env).release(code));
       }
     };
@@ -171,8 +229,12 @@ export class GameAuthority extends DurableObject {
     });
     server.addEventListener('error', release);
     server.addEventListener('message', event => {
+      const admitted = hub.hasClient(socket);
       receive(event.data);
-      if (hub.hasClient(socket)) clearTimeout(timeout);
+      if (!admitted && hub.hasClient(socket)) {
+        clearTimeout(timeout);
+        this.#save(hub, code, true);
+      }
     });
     server.accept();
     if (!this.#timer) {
@@ -180,6 +242,7 @@ export class GameAuthority extends DurableObject {
       hub.tick();
       this.#timer = setInterval(() => {
         hub.tick();
+        if (hub.rooms.has(code)) this.#save(hub, code);
         if (Date.now() >= this.#nextRenewal && hub.rooms.get(code)?.players.size) {
           this.#nextRenewal = Date.now() + leaseMs / 2;
           this.ctx.waitUntil(directory(this.env).renew(code));

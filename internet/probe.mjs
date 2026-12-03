@@ -18,9 +18,10 @@ async function until(predicate, description, timeout = 5000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
-async function enter({code, ticket, mode = 'hunt', clientVersion = version, expectedError} = {}) {
+async function enter({code, ticket, mode = 'hunt', published, capacity, clientVersion = version, expectedError} = {}) {
   const address = new URL(url);
   if (code) address.searchParams.set('room', code);
+  if (published) address.searchParams.set('visibility', 'public');
   const peer = {socket: new WebSocket(address, {origin, handshakeTimeout: 30_000})};
   sockets.push(peer.socket);
   peer.socket.on('message', bytes => {
@@ -30,17 +31,27 @@ async function enter({code, ticket, mode = 'hunt', clientVersion = version, expe
     if (packet.type === 'error') peer.error = packet.error;
   });
   await once(peer.socket, 'open');
-  send(peer, {type: 'enter', mode, version: clientVersion, code, ticket});
+  send(peer, {type: 'enter', mode, version: clientVersion, code, ticket, capacity});
   await until(() => peer.welcome || peer.error, 'admission');
   if (expectedError) {
     assert.equal(peer.error, expectedError);
     peer.socket.close();
   } else {
     assert.equal(peer.error, undefined);
-    assert.equal(peer.welcome.max, roomCapacity);
+    assert.equal(peer.welcome.max, capacity ?? roomCapacity);
     if (code) assert.equal(peer.welcome.code, code);
   }
   return peer;
+}
+
+async function listing(params = {}) {
+  const address = new URL('/rooms', url);
+  address.protocol = address.protocol === 'wss:' ? 'https:' : 'http:';
+  address.search = new URLSearchParams(params);
+  const response = await fetch(address, {headers: {Origin: origin}});
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('access-control-allow-origin'), origin);
+  return (await response.json()).rooms;
 }
 
 async function start(peers) {
@@ -57,14 +68,19 @@ try {
   const host = await enter();
   const coldJoin = Math.round(performance.now() - started);
   const {code} = host.welcome;
-  const [seek, chaos] = await Promise.all([enter({mode: 'seek'}), enter({mode: 'chaos'})]);
+  const [seek, chaos] = await Promise.all([enter({mode: 'seek', published: true}), enter({mode: 'chaos', published: true, capacity: 8})]);
   assert.equal(new Set([code, seek.welcome.code, chaos.welcome.code]).size, 3);
+  assert.deepEqual(await listing({mode: 'chaos', capacity: 8}), [
+    {code: chaos.welcome.code, mode: 'chaos', players: 1, capacity: 8},
+  ]);
+  assert.equal((await listing()).some(room => room.code === code), false);
   await enter({code, clientVersion: '0'.repeat(64), expectedError: 'room-version'});
 
   const guests = await Promise.all(Array.from({length: roomCapacity - 1}, () => enter({code})));
   await enter({code, expectedError: 'room-full'});
-  const [hider, teammate] = await Promise.all([enter({code: seek.welcome.code}), enter({code: chaos.welcome.code})]);
+  const [hider, teammate] = await Promise.all([enter({code: seek.welcome.code}), enter({code: chaos.welcome.code, capacity: 8})]);
   await Promise.all([start([host, ...guests]), start([seek, hider]), start([chaos, teammate])]);
+  assert.deepEqual(await listing(), []);
   assert.equal(hider.snapshot.game.role, 'hider');
   assert.equal(seek.snapshot.players.find(player => player.id === hider.welcome.id).pose, null);
   assert.equal(teammate.snapshot.game.team, 'red');
@@ -93,7 +109,7 @@ try {
   }));
   await enter({code: seek.welcome.code, expectedError: 'room-unavailable'});
   assert.equal(chaos.snapshot.players.length, 2);
-  console.log('Local workerd: three independent matches (Hunt 12, Seek 2, Chaos 2), version/full errors, owner handoff, role recovery and expired invitation. Cold Hunt join: ' + coldJoin + ' ms.');
+  console.log('Local workerd: three independent matches (Hunt 12, Seek 2, Chaos 2), public discovery, 8-slot option and private invites, version/full errors, owner handoff, role recovery and expired invitation. Cold Hunt join: ' + coldJoin + ' ms.');
 } finally {
   for (const socket of sockets) {
     if (socket.readyState === WebSocket.OPEN) socket.send('{"type":"leave"}');
