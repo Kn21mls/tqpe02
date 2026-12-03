@@ -45,4 +45,9 @@ if ($LASTEXITCODE) { throw "Atrium probe bake failed" }
 Copy-Item build/atrium-probe.hdr,build/atrium-lamps.json dist -Force
 node tools/school_map.js publish $PackedMap build/spawns.json @ReviewArgs
 if ($LASTEXITCODE) { throw "Map manifest update failed" }
-Write-Host "School map, floor light maps and albedo tiles updated"
+# The online rooms (Cloudflare Worker) pin the map version: a new map without a new pin
+# answers every room with "room-version", and CI fails on internet/assets/pin.json.
+npm run build:arena
+if ($LASTEXITCODE) { throw "Arena collision pin failed" }
+Write-Host "School map, floor light maps, albedo tiles and arena pin updated"
+Write-Host "Commit internet/assets/pin.json, then redeploy the Worker: npx --yes wrangler@4.170.0 deploy --config internet/wrangler.production.toml"
