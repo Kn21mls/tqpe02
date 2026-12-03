@@ -1,6 +1,6 @@
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-import {Raycaster, Vector3} from 'three';
+import {Mesh, Raycaster, Vector3} from 'three';
 import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
 import {buildHuntArena} from '../hunt-arena.js';
 import {installDoors} from '../doors.js';
@@ -34,14 +34,26 @@ export async function loadMapCollision(bytes) {
     packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
   );
   const doors = installDoors(scene);
+  scene.updateMatrixWorld(true);
   const meshes = [];
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     mesh.geometry.boundsTree ??= computeBoundsTree.call(mesh.geometry);
-    mesh.raycast = acceleratedRaycast;
-    meshes.push(mesh);
+    // The browser raycasts every glTF instance at its world transform. The
+    // offline checker needs the same static parts for raycasts and export.
+    if (mesh.isInstancedMesh) {
+      for (let i = 0; i < mesh.count; i++) {
+        const part = new Mesh(mesh.geometry, mesh.material);
+        mesh.getMatrixAt(i, part.matrixWorld);
+        part.matrixWorld.premultiply(mesh.matrixWorld);
+        part.raycast = acceleratedRaycast;
+        meshes.push(part);
+      }
+    } else {
+      mesh.raycast = acceleratedRaycast;
+      meshes.push(mesh);
+    }
   });
-  scene.updateMatrixWorld(true);
 
   const ray = new Raycaster();
   ray.firstHitOnly = true;
@@ -51,17 +63,17 @@ export async function loadMapCollision(bytes) {
     return ray.intersectObjects(meshes, false)[0];
   }
 
-  return {hit, doors};
+  return {hit, doors, meshes};
 }
 
-export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId) {
+export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEntry) {
   const {hit} = await loadMapCollision(bytes);
   const down = new Vector3(0, -1, 0);
   const up = new Vector3(0, 1, 0);
   const position = new Vector3();
   const floorPoint = new Vector3();
   const direction = new Vector3();
-  for (const spawn of spawns) {
+  for (const spawn of reviewEntry ? [...spawns, reviewEntry] : spawns) {
     const floor = hit(position.fromArray(spawn.position), down, 2.5);
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
     floorPoint.copy(floor.point);

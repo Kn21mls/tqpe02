@@ -27,7 +27,11 @@ function setup(mode, rules) {
       lose() { socket.close(); hub.drop(socket); },
     };
   }
-  return {peer, hub, tick(ms = 50) { clock += ms; hub.tick(); }};
+  return {
+    peer, hub,
+    advance(ms) { clock += ms; },
+    tick(ms = 50) { clock += ms; hub.tick(); },
+  };
 }
 
 function arenaContext(mode) {
@@ -81,6 +85,121 @@ test('12 players can join, migrate lobby ownership and recover their own session
   returned.lose();
   context.tick(reconnectGrace);
   assert.equal(context.peer(code, ticket).frames[0].error, 'room-unavailable');
+});
+
+test('expired reconnect slots and empty rooms are released even between ticks', () => {
+  const context = arenaContext('hunt');
+  const host = context.peer();
+  const {code, ticket} = host.welcome;
+  const guest = context.peer(code);
+
+  host.lose();
+  context.advance(reconnectGrace);
+  assert.equal(context.peer(code, ticket).frames[0].error, 'room-unavailable');
+  const replacement = context.peer(code);
+  assert.ok(replacement.welcome);
+  guest.send('leave');
+  replacement.send('leave');
+  assert.equal(context.hub.rooms.has(code), false);
+
+  const empty = context.peer();
+  empty.lose();
+  context.advance(reconnectGrace);
+  assert.equal(context.peer(empty.welcome.code).frames[0].error, 'room-unavailable');
+  assert.equal(context.hub.rooms.size, 0);
+});
+
+test('a replacement socket keeps the same slot and late close cannot displace it', () => {
+  const context = arenaContext('hunt');
+  const host = context.peer();
+  const guest = context.peer(host.welcome.code);
+  const replacement = context.peer(host.welcome.code, host.welcome.ticket);
+  context.hub.drop(host.socket);
+  context.tick();
+  assert.equal(context.hub.hasClient(replacement.socket), true);
+  assert.equal(replacement.welcome.ownerEpoch, host.welcome.ownerEpoch);
+  assert.equal(guest.snapshot.owner, replacement.welcome.id);
+  assert.equal(guest.snapshot.players.length, 2);
+  replacement.send('start');
+  context.tick();
+  assert.equal(guest.snapshot.game.phase, 'loading');
+});
+
+test('ownership transfers across loading, an active round and results without replaying a start', () => {
+  const context = arenaContext('chaos');
+  const host = context.peer(undefined, undefined, {ownerEpoch: true});
+  const code = host.welcome.code;
+  const guest = context.peer(code, undefined, {ownerEpoch: true});
+  const command = peer => ({ownerEpoch: peer.snapshot.ownerEpoch, round: peer.snapshot.game.round});
+  context.tick();
+  const oldStart = command(host);
+  host.send('start', oldStart);
+  host.send('ready', {round: 1});
+  host.lose();
+  context.tick();
+  const successorEpoch = guest.snapshot.ownerEpoch;
+  assert.equal(guest.snapshot.owner, guest.welcome.id);
+  assert.equal(successorEpoch, oldStart.ownerEpoch + 1);
+  assert.equal(guest.snapshot.game.phase, 'loading');
+
+  context.advance(5000);
+  const returned = context.peer(code, host.welcome.ticket, {ownerEpoch: true});
+  assert.equal(returned.welcome.ownerEpoch, successorEpoch);
+  guest.send('ready', {round: 1});
+  context.tick();
+  context.tick(3010);
+  guest.send('panel', {round: 1, index: 0});
+  context.tick();
+  const beforeLoss = returned.snapshot;
+  assert.equal(beforeLoss.game.red, 1);
+  const guestPose = guest.snapshot.players.find(peer => peer.id === guest.welcome.id).pose;
+  guest.lose();
+  context.tick(15000);
+  assert.equal(returned.snapshot.owner, returned.welcome.id);
+  assert.equal(returned.snapshot.ownerEpoch, successorEpoch + 1);
+  assert.equal(returned.snapshot.game.phase, 'round');
+  assert.equal(returned.snapshot.game.seconds, beforeLoss.game.seconds - 15);
+
+  const runner = context.peer(code, guest.welcome.ticket, {ownerEpoch: true});
+  context.tick();
+  assert.equal(runner.snapshot.game.team, 'red');
+  assert.equal(runner.snapshot.game.red, 1);
+  assert.deepEqual(runner.snapshot.players.find(peer => peer.id === runner.welcome.id).pose, guestPose);
+  context.tick(60000);
+  assert.equal(runner.snapshot.game.winner, 'red');
+  returned.send('start', oldStart);
+  assert.equal(returned.frames.at(-1).error, 'room-action');
+  returned.send('start', {...command(returned), ownerEpoch: oldStart.ownerEpoch});
+  assert.equal(returned.frames.at(-1).error, 'room-action');
+  returned.send('start', {...command(returned), round: 0});
+  assert.equal(returned.frames.at(-1).error, 'room-action');
+
+  returned.send('leave');
+  const late = context.peer(code);
+  context.tick();
+  assert.equal(runner.snapshot.owner, runner.welcome.id);
+  assert.equal(runner.snapshot.ownerEpoch, successorEpoch + 2);
+  assert.equal(runner.snapshot.game.winner, 'red');
+  runner.send('start', command(runner));
+  context.tick();
+  assert.equal(late.snapshot.game.phase, 'loading');
+  assert.equal(late.snapshot.game.round, 2);
+});
+
+test('losing the last opponent abandons the round without awarding a capture', () => {
+  for (const mode of ['hunt', 'seek', 'chaos']) {
+    const context = arenaContext(mode);
+    const [host, guest] = begin(context);
+    context.tick(15_100);
+    assert.equal(host.snapshot.game.phase, 'round');
+    guest.lose();
+    context.tick(reconnectGrace - 1);
+    assert.equal(host.snapshot.game.phase, 'round');
+    context.tick(1);
+    assert.equal(host.snapshot.game.phase, 'final');
+    assert.equal(host.snapshot.game.winner, 'abandoned');
+    assert.deepEqual(host.snapshot.game.caught, []);
+  }
 });
 
 test('compact snapshots refresh the roster after a slow connection catches up', () => {
@@ -235,4 +354,35 @@ test('the tour reuses the room map download and abandons unused warmups', async 
 
   warmSchoolGeometry({...geometry, bytes: bytes.length + 1});
   assert.equal(await takeWarmSchoolGeometry(geometry, () => {}), null);
+});
+
+test('a replacement authority restores players, map pin, active round and scores within grace', () => {
+  const original = arenaContext('chaos');
+  const [host, guest] = begin(original);
+  original.tick(3001);
+  assert.equal(host.snapshot.game.phase, 'round');
+  const room = original.hub.rooms.get(host.welcome.code);
+  room.game.blue = 4;
+  room.game.red = 2;
+  const checkpoint = original.hub.checkpoint(room.code);
+  assert.equal(checkpoint.players.some(player => 'socket' in player), false);
+  const restored = arenaContext('chaos');
+  restored.tick(checkpoint.savedAt - 1000 + 500);
+  assert.equal(restored.hub.restore({...checkpoint, version: '0'.repeat(64)}), false);
+  assert.equal(restored.hub.restore(checkpoint), true);
+  const returned = restored.peer(room.code, guest.welcome.ticket);
+  assert.equal(returned.welcome.id, guest.welcome.id);
+  const owner = restored.peer(room.code, host.welcome.ticket);
+  restored.tick();
+  assert.equal(owner.snapshot.game.phase, 'round');
+  assert.equal(owner.snapshot.game.team, 'blue');
+  assert.equal(returned.snapshot.game.team, 'red');
+  assert.equal(returned.snapshot.game.blue, 4);
+  assert.equal(owner.snapshot.game.red, 2);
+  assert.equal(owner.snapshot.owner, guest.welcome.id);
+  assert.ok(owner.snapshot.tick > checkpoint.tick);
+
+  const expired = arenaContext('chaos');
+  expired.tick(checkpoint.savedAt - 1000 + reconnectGrace);
+  assert.equal(expired.hub.restore(checkpoint), false);
 });

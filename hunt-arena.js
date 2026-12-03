@@ -7,6 +7,20 @@ const up = new Vector3(0, 1, 0);
 const neighbours = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const cellKey = (x, z) => x + ',' + z;
 
+export function createArenaBoundary(start, cells) {
+  return (x, z, y) => {
+    const gridX = (x - start.x) / tile, gridZ = (z - start.z) / tile;
+    for (let i = Math.floor(gridX); i <= Math.ceil(gridX); i++) {
+      for (let j = Math.floor(gridZ); j <= Math.ceil(gridZ); j++) {
+        const node = cells.get(cellKey(i, j));
+        if (node && Math.abs(node.position.y - y) <= .54 &&
+          Math.hypot(x - node.position.x, z - node.position.z) < tile * .82) return true;
+      }
+    }
+    return false;
+  };
+}
+
 export function buildHuntArena(start, hit) {
   const cells = new Map();
   const checked = new Map();
@@ -84,17 +98,7 @@ export function buildHuntArena(start, hit) {
     throw new Error('Hunt map has no connected route for three checkpoints');
   }
 
-  function contains(x, z, y) {
-    const gridX = (x - start.x) / tile, gridZ = (z - start.z) / tile;
-    for (let i = Math.floor(gridX); i <= Math.ceil(gridX); i++) {
-      for (let j = Math.floor(gridZ); j <= Math.ceil(gridZ); j++) {
-        const node = cells.get(cellKey(i, j));
-        if (node && Math.abs(node.position.y - y) <= .54 &&
-          Math.hypot(x - node.position.x, z - node.position.z) < tile * .82) return true;
-      }
-    }
-    return false;
-  }
+  const contains = createArenaBoundary(start, cells);
 
   function nearestNode(position) {
     let nearest = first, smallest = Infinity;

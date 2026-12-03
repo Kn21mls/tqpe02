@@ -1,0 +1,51 @@
+name: Verify NIS Files
+on:
+  pull_request:
+  push:
+    branches: [main, 'feature/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:map
+      - run: node --test test/*.test.js
+      - run: npm run build
+      - run: git diff --exit-code -- dist
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:arena
+      - run: git diff --exit-code -- internet/assets/pin.json
+      - run: node tools/check_arena_collision.js
+      - name: Verify local Workers authority
+        run: |
+          set -euo pipefail
+          NIS_LAN_PORT=4691 node tools/lan-server.js > "$RUNNER_TEMP/nis-site.log" 2>&1 &
+          site_pid=$!
+          npx --yes wrangler@4.170.0 dev --local --config internet/wrangler.toml --ip 127.0.0.1 --port 4692 --persist-to "$RUNNER_TEMP/nis-worker" > "$RUNNER_TEMP/nis-worker.log" 2>&1 &
+          worker_pid=$!
+          trap 'kill "$site_pid" "$worker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:4691/api/lan/config >/dev/null 2>&1 && curl -sS http://127.0.0.1:4692/ >/dev/null 2>&1; then
+              node internet/probe.mjs
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/nis-site.log" "$RUNNER_TEMP/nis-worker.log"
+          exit 1

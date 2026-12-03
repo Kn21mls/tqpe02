@@ -3,3 +3,7 @@ data/
 __pycache__/
 .claude/
 build/
+
+internet/.wrangler/
+internet/assets/*.bin
+internet/assets/*.bin.gz

@@ -5,8 +5,8 @@ import {createSoloSession} from './solo.js';
 import {buildHuntArena} from './hunt-arena.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
-import {createHallMonitor, createMonitorScare, monitorScareDuration, prepareHallMonitor} from './hall-monitor.js';
-import {playMonitorScare, playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
+import {playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
@@ -19,7 +19,7 @@ let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, hunt, huntArena, savedDoors;
-let monitorTemplate, monitorScare;
+let monitorTemplate;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
 const networkStopped = () => {
   const match = multiplayer?.arena ? multiplayer.game : null;
@@ -82,9 +82,6 @@ export function remoteSnapshot(snapshot, self) {
     dirty = true;
   }
   const caught = game.caught.includes(self);
-  if (caught && !multiplayer.caught && multiplayer.mode === 'hunt' && prefs.scare && !reducedMotion.matches) {
-    reportHunt({result: 'caught'});
-  }
   multiplayer.caught = caught;
   if (ownPose && !networkStopped()) {
     serverFeet.fromArray(ownPose).y += eye;
@@ -345,27 +342,6 @@ export function playEmote() {
   }
 }
 
-function endMonitorScare(showResult = false) {
-  const scare = monitorScare;
-  if (!scare) return;
-  monitorScare = null;
-  scare.view.dispose();
-  $('tour').classList.remove('is-monitor-scare');
-  if (showResult) scare.onStatus?.(scare.state);
-  dirty = true;
-}
-
-function reportHunt(state, onStatus) {
-  if (state.result !== 'caught' || !prefs.scare || reducedMotion.matches) {
-    onStatus?.(state);
-    return;
-  }
-  monitorScare = {view: createMonitorScare(monitorTemplate), time: 0, state, onStatus};
-  $('tour').classList.add('is-monitor-scare');
-  playMonitorScare();
-  dirty = true;
-}
-
 function renderFrame() {
   const dancer = solo?.dancer;
   if (!dancer) {
@@ -434,7 +410,6 @@ function resetToNetworkSpawn(pose) {
 }
 
 function stopLocalMode() {
-  endMonitorScare();
   hunt?.dispose();
   hunt = null;
   solo?.dispose();
@@ -477,7 +452,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       hunt = createHuntSession({
         scene, arena: huntArena, hit,
         monitor: createHallMonitor(monitorTemplate),
-        onStatus: state => reportHunt(state, options.onStatus),
+        onStatus: options.onStatus,
         onStep: playBotStep,
       });
     } catch (error) {
@@ -576,11 +551,6 @@ function pressMovement(key) {
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
-  if (monitorScare && event.code === 'Escape') {
-    event.preventDefault();
-    endMonitorScare(true);
-    return;
-  }
   if (!active || paused || hunt?.finished || $('panel').open || event.target instanceof HTMLSelectElement) return;
   const key = event.code;
   if (key === 'Escape') return pause();
@@ -743,14 +713,6 @@ function frame(time) {
     player.root.visible = false;
   }
   if (multiplayer) updateMultiplayer(time, dt);
-  if (monitorScare) {
-    monitorScare.time += clockDelta;
-    if (monitorScare.time >= monitorScareDuration) endMonitorScare(true);
-    else {
-      monitorScare.view.render(renderer, camera.aspect, monitorScare.time / monitorScareDuration);
-      return;
-    }
-  }
   if (dirty) {
     renderFrame();
     dirty = false;

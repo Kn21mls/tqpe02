@@ -1,0 +1,7 @@
+{
+  "protocol": 1,
+  "kind": "online",
+  "socketURL": "wss://nis-files-rooms.nis-files-game.workers.dev/socket",
+  "listingURL": "/rooms",
+  "modes": ["hunt", "chaos", "seek"]
+}

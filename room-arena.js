@@ -105,7 +105,16 @@ export function createArenaRoomRules(mode, arena, hit) {
   return {
     create: () => ({phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set()}),
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
-    removed({game}, player) { game.roster.delete(player.id); },
+    removed({game}, player) {
+      if (!game.roster.delete(player.id)) return;
+      game.ready.delete(player.id);
+      game.caught.delete(player.id);
+      if (!['loading', 'prep', 'round'].includes(game.phase)) return;
+      const opponentsRemain = isChaos
+        ? new Set([...game.roster.values()].map(record => record.team)).size === 2
+        : game.roster.has(game.hunter) && [...game.roster.keys()].some(id => id !== game.hunter && !game.caught.has(id));
+      if (!opponentsRemain) finish(game, 'abandoned');
+    },
     tick: evaluate,
     acceptPose({game}, player, pose, time) {
       if (!game.ready.has(player.id) || game.caught.has(player.id) || !['prep', 'round'].includes(game.phase)) return false;

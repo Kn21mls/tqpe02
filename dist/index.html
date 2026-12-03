@@ -114,6 +114,19 @@
           </span>
         </button>
       </li>
+      <li>
+        <button class="locker locker--teal is-locked" id="mode-operators" type="button" aria-pressed="false">
+          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span></span>
+          <span class="locker-door">
+            <span class="locker-vents" aria-hidden="true"></span>
+            <span class="locker-plate" aria-hidden="true">05</span>
+            <span class="locker-label"><b data-copy="modeOperators">Операторы</b><small data-copy="modeOperatorsShort">Съёмка · просмотр</small></span>
+            <span class="locker-lock" aria-hidden="true"></span>
+            <span class="locker-tape" data-copy="soon">скоро</span>
+            <span class="locker-vents bottom" aria-hidden="true"></span>
+          </span>
+        </button>
+      </li>
     </ul>
   </section>
 
@@ -140,6 +153,17 @@
       <div class="room-actions">
         <button class="ghost" id="create-room" type="button">Создать комнату на двоих</button>
         <button class="ghost ghost-exit" id="cancel-room" type="button" hidden>Отмена</button>
+      </div>
+      <div id="room-options" hidden>
+        <label><input type="checkbox" id="room-public"> <span data-copy="roomPublic">Показывать комнату в списке</span></label>
+        <label for="room-capacity" data-copy="roomSeats">Мест</label>
+        <select id="room-capacity"><option value="12">12</option><option value="8">8</option></select>
+      </div>
+      <div id="room-discovery" hidden>
+        <button class="ghost" type="button" id="show-rooms" data-copy="roomShow">Найти комнаты</button>
+        <button class="ghost" type="button" id="quick-room" data-copy="roomQuick">Быстрый вход</button>
+        <ul id="room-list"></ul>
+        <p id="room-list-status" role="status"></p>
       </div>
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
@@ -358,7 +382,6 @@
     <label>Качество изображения<select id="quality"><option value="low">низкое</option><option value="medium">среднее</option><option value="high">высокое</option></select></label>
     <label class="range">Угол обзора <output id="angle"></output><input id="fov" type="range" min="50" max="95"></label>
     <label class="check">Эффекты VHS <input id="effects" type="checkbox"></label>
-    <label class="check">Скример Дежурного <input id="scare" type="checkbox"></label>
     <label class="check">Звуки школы <input id="school-audio" type="checkbox"></label>
     <label class="check">Показывать FPS <input id="counter" type="checkbox"></label>
   </div>

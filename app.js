@@ -3,12 +3,13 @@ import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
-import {createLanRoom, discoverLan} from './lan-room.js';
+import {createServerRoom, discoverRoomService} from './lan-room.js';
+import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, scare: true, 'school-audio': true};
+const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 
 let tour, entryButton, entryPlace;
@@ -18,19 +19,13 @@ try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } c
 let area = 'play';
 let gameActive = false;
 let room, roomStatus = '', roomGuest = false;
-let lan, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
-const modeCards = {
-  free: {title: 'title', intro: 'intro', duration: 'factTimer', solo: 'solo'},
-  hunt: {title: 'modeHunt', intro: 'huntIntro', duration: 'huntDuration', solo: 'hunt'},
-  chaos: {title: 'modeChaos', intro: 'chaosIntro', seconds: 60},
-  seek: {title: 'modeSeek', intro: 'seekIntro', seconds: 90},
-};
-let selectedMode = 'free';
+let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
+let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0;
-const lanReady = discoverLan().then(info => {
-  lan = info;
-  if (!lan) return;
-  for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
+const serviceReady = discoverRoomService().then(info => {
+  roomService = info;
+  if (!roomService) return;
+  if (location.protocol === 'http:') for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (code && /^[A-F0-9]{10}$/.test(code)) {
     $('room-code').value = code;
@@ -46,22 +41,31 @@ const lanReady = discoverLan().then(info => {
   renderRoom();
 });
 
+function roomAvailabilityHint(copy, mode) {
+  if (mode === 'free') return copy.freeSoloOnly;
+  if (mode === 'operators') return copy.operatorsUnavailable;
+  return roomService ? copy['room-mode'] : copy.lanOnly;
+}
+
 function renderRoom() {
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
-  const available = lan ? lan.modes.includes(networkMode) : networkMode === 'free';
-  const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/12'
+  const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free';
+  const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/' + roomMax
     + (roomLatency != null ? ' · ' + roomLatency + ' ms' : '') : '';
-  $('room-title').textContent = lan ? copy.lanTitle : copy.roomTitle;
-  $('room-note').textContent = lan ? copy.lanNote : copy.roomNote;
-  $('create-room').textContent = lan ? copy.lanCreate : copy.createRoom;
+  const online = roomService?.kind === 'online';
+  $('room-title').textContent = online ? (roomService.localPreview ? copy.localRoomTitle : copy.onlineRoomTitle)
+    : roomService ? copy.lanTitle : copy.roomTitle;
+  $('room-note').textContent = online ? (roomService.localPreview ? copy.localRoomNote : copy.onlineRoomNote)
+    : roomService ? copy.lanNote : copy.roomNote;
+  $('create-room').textContent = roomService ? copy.lanCreate : copy.roomCreate;
   const match = roomSnapshot?.game;
   const coordinated = typeof match?.round === 'number';
-  const owner = roomSnapshot?.owner === roomSelf;
+  const owner = Boolean(roomSelf && roomSnapshot?.owner === roomSelf);
   const canStart = Boolean(roomSnapshot?.players.length >= 2);
   const lobbyStatus = coordinated && roomStatus === 'room-lan-ready' && match.phase === 'wait'
     ? canStart ? (owner ? copy['room-lan-ready'] : copy.lanWait) : copy.lanMinimum : '';
-  const status = lobbyStatus || copy[roomStatus] || (!available ? copy.lanOnly : '');
+  const status = lobbyStatus || copy[roomStatus] || (!available ? roomAvailabilityHint(copy, networkMode) : '');
   const roster = roomSnapshot?.players.map(({id, name}, index) =>
     (name || copy.guest + ' ' + (index + 1)) + (id === roomSnapshot.owner ? ' ★' : '')).join(' · ') ?? '';
   $('room-roster').hidden = !inviteUrl || !roster;
@@ -72,16 +76,21 @@ function renderRoom() {
     if (element.textContent !== text) element.textContent = text;
     element.dataset.state = roomStatus;
   }
+  const canDiscover = Boolean(roomService?.listingURL && !room && !preparingRoom &&
+    roomModeAvailable(selectedMode, roomService.modes));
+  $('room-options').hidden = !canDiscover;
+  $('room-discovery').hidden = !canDiscover;
+  $('room-list-status').textContent = copy[discoveryStatus] ?? '';
   $('create-room').disabled = Boolean(room || preparingRoom || !available);
   $('join-room-submit').disabled = Boolean(room || preparingRoom);
   $('cancel-room').hidden = !room;
   $('room-invite').hidden = !room || !roomCode;
-  $('enter-lan').hidden = !inviteUrl || roomStatus !== 'room-lan-ready' ||
+  $('enter-lan').hidden = !inviteUrl || !roomSnapshot || roomStatus !== 'room-lan-ready' ||
     (coordinated && (!owner || !['wait', 'final'].includes(match.phase)));
   $('enter-lan').disabled = coordinated && !canStart;
   $('enter-lan').textContent = coordinated ? copy.lanStart : copy.lanEnter;
   $('room-invite-link').hidden = !inviteUrl;
-  $('room-qr').hidden = !inviteUrl;
+  $('room-qr').hidden = !inviteUrl || !$('room-qr').hasAttribute('src');
   $('room-qr').alt = copy.lanQr;
   $('game-invite').hidden = !inviteUrl || area !== 'multiplayer';
   const copied = Date.now() < copiedUntil;
@@ -94,6 +103,8 @@ function clearRoomDetails() {
   inviteUrl = '';
   copiedUntil = 0;
   roomCode = '';
+  roomMax = null;
+  $('room-qr').removeAttribute('src');
   roomSnapshot = roomSelf = roomLatency = roomMode = null;
 }
 
@@ -122,17 +133,31 @@ function enterLanView() {
 
 async function startRoom(code) {
   if (room || preparingRoom) return;
+  resetDiscovery();
   preparingRoom = true;
   roomGuest = Boolean(code);
   roomStatus = 'room-starting';
   renderRoom();
-  await lanReady;
+  await serviceReady;
   if (!preparingRoom) return;
+  if (!code && roomService && !roomModeAvailable(selectedMode, roomService.modes)) {
+    preparingRoom = false;
+    roomStatus = '';
+    renderRoom();
+    return;
+  }
   let next, map;
-  function onCode(invite, link = '', mode) {
+  function onCode(invite, link = '', mode, capacity) {
     if (room !== next || (code && !link)) return;
     roomCode = invite;
     inviteUrl = link;
+    roomMax = capacity;
+    if (link && !roomModeAvailable(mode, roomService?.modes)) {
+      closeRoom();
+      roomStatus = 'room-mode';
+      renderRoom();
+      return;
+    }
     if (mode && mode !== roomMode) roomMode = mode;
     if (mode && mode !== selectedMode) {
       selectedMode = mode;
@@ -144,7 +169,12 @@ async function startRoom(code) {
         $(id).href = link;
         $(id).textContent = link;
       }
-      $('room-qr').src = '/api/lan/invite/' + invite + '.svg';
+      // The browser encodes the very same invite the player can copy, regardless of transport.
+      import('./room-qr.js').then(({inviteImage}) => inviteImage(link)).then(src => {
+        if (room !== next || inviteUrl !== link) return;
+        $('room-qr').src = src;
+        $('room-qr').hidden = false;
+      }).catch(() => { /* The link and manual code are always available. */ });
       if (!schoolPrepared) warmSchoolGeometry(map.geometry);
     }
     roomStatus = 'room-waiting';
@@ -156,7 +186,7 @@ async function startRoom(code) {
     if (status === 'room-connected') {
       location.hash = 'multiplayer';
     } else if (status !== 'room-reconnecting' && status !== 'room-lan-ready') {
-      if (lan && status === 'room-disconnected') roomStatus = 'room-lan-lost';
+      if (roomService && status === 'room-disconnected') roomStatus = 'room-lan-lost';
       room = null;
       clearRoomDetails();
       tour?.remotePose(null);
@@ -165,8 +195,8 @@ async function startRoom(code) {
     renderRoom();
   }
   try {
-    roomMode = lan ? selectedMode : 'free';
-    next = lan ? createLanRoom(lan, {onCode, onStatus, onSnapshot(snapshot, self, latency) {
+    roomMode = roomService ? selectedMode : 'free';
+    next = roomService ? createServerRoom(roomService, {onCode, onStatus, onSnapshot(snapshot, self, latency) {
       if (room !== next) return;
       const lobbyChanged = !roomSnapshot
         || roomSnapshot.owner !== snapshot.owner || roomSnapshot.mode !== snapshot.mode
@@ -194,7 +224,10 @@ async function startRoom(code) {
     renderRoom();
     map = await loadSchoolMap();
     const requestedMode = roomMode;
-    if (room === next) next.start(map.version, code, {mode: requestedMode, name: currentPlayerName()});
+    if (room === next) next.start(map.version, code, {
+      mode: requestedMode, name: currentPlayerName(), capacity: Number($('room-capacity').value),
+      public: $('room-public').checked,
+    });
   } catch {
     if (next && room !== next) return;
     closeRoom();
@@ -203,6 +236,59 @@ async function startRoom(code) {
   }
 }
 
+function resetDiscovery() {
+  discoveryRequest?.abort();
+  discoveryRequest = null;
+  discoveryStatus = '';
+  $('room-list').replaceChildren();
+}
+
+async function findRooms(quick) {
+  if (!roomService?.listingURL || room || preparingRoom) return;
+  resetDiscovery();
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 8000);
+  discoveryRequest = request;
+  discoveryStatus = 'roomListLoading';
+  renderRoom();
+  try {
+    const url = new URL(roomService.listingURL);
+    url.searchParams.set('mode', selectedMode);
+    const response = await fetch(url, {signal: request.signal, cache: 'no-store'});
+    if (!response.ok) throw new Error('Room list unavailable');
+    const {rooms} = await response.json();
+    if (discoveryRequest !== request) return;
+    const found = rooms.filter(item => /^[A-F0-9]{10}$/.test(item.code) && item.mode === selectedMode &&
+      Number.isInteger(item.players) && item.players > 0 && [8, 12].includes(item.capacity) &&
+      item.players < item.capacity);
+    if (quick && found.length) {
+      startRoom(found[0].code);
+      return;
+    }
+    for (const item of found) {
+      const row = document.createElement('li');
+      const join = document.createElement('button');
+      join.type = 'button';
+      join.className = 'ghost';
+      join.textContent = item.code + ' · ' + item.players + '/' + item.capacity;
+      join.onclick = () => startRoom(item.code);
+      row.append(join);
+      $('room-list').append(row);
+    }
+    discoveryStatus = found.length ? '' : 'roomListEmpty';
+  } catch {
+    if (discoveryRequest === request) discoveryStatus = 'room-server';
+  } finally {
+    clearTimeout(timeout);
+    if (discoveryRequest === request) {
+      discoveryRequest = null;
+      renderRoom();
+    }
+  }
+}
+
+$('show-rooms').onclick = () => findRooms(false);
+$('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
 $('cancel-room').onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
@@ -245,21 +331,21 @@ let huntChasing = false;
 function updateModeCard() {
   const copy = gameCopy[gameLanguage];
   const card = modeCards[selectedMode];
-  const network = lan?.modes.includes(selectedMode);
-  const count = card.solo ? (network ? '1–12' : '1') : '2–12';
+  const network = roomModeAvailable(selectedMode, roomService?.modes);
+  const count = card.solo && !network ? '1' : (card.solo ? 1 : card.minPlayers) + '–' + card.maxPlayers;
   $('mode-title').textContent = copy[card.title];
   $('solo-intro').textContent = copy[card.intro];
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
-  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds + ' s';
+  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
   document.querySelector('.mode-meta .ready').hidden = !card.solo && !network;
   for (const [mode, definition] of Object.entries(modeCards)) {
     const button = $('mode-' + mode);
     const selected = mode === selectedMode;
     button.classList.toggle('is-active', selected);
-    button.classList.toggle('is-locked', !definition.solo && !lan?.modes.includes(mode));
+    button.classList.toggle('is-locked', !definition.solo && !roomModeAvailable(mode, roomService?.modes));
     button.setAttribute('aria-pressed', String(selected));
   }
 }
@@ -355,7 +441,7 @@ function applyLanguage() {
   $('open-reports').textContent = copy.profileLink;
   updateModeCard();
   $('hunt-use').textContent = copy.huntUseShort;
-  $('start-solo').textContent = lan ? copy.startSolo : copy.start;
+  $('start-solo').textContent = roomService ? copy.startSolo : copy.start;
   $('play-emote').textContent = copy.emote;
   $('emote-choice').setAttribute('aria-label', copy.emoteChoice);
   for (const [index, option] of [...$('emote-choice').options].entries()) option.textContent = copy.emotes[index];
@@ -416,7 +502,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects', 'scare', 'school-audio']) {
+for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
@@ -465,7 +551,7 @@ $('panel').addEventListener('close', () => {
 
 async function openTour(button, mode) {
   const multiplayer = mode === 'multiplayer';
-  const networkMode = multiplayer && lan ? roomMode : null;
+  const networkMode = multiplayer && roomService ? roomMode : null;
   const networkRound = networkMode && networkMode !== 'free';
   const solo = mode === 'solo' || networkMode === 'free';
   const hunt = mode === 'hunt';
@@ -474,7 +560,7 @@ async function openTour(button, mode) {
   const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
-      mode: 'multiplayer', language: gameLanguage, guest: roomGuest, lan: Boolean(lan), networkMode,
+      mode: 'multiplayer', language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
       sendPose: (pose, yaw) => room?.send(pose, yaw),
       command: (type, data) => room?.command(type, data),
       onStatus: showSoloStatus
@@ -623,7 +709,8 @@ function startSelectedMode() {
 for (const [mode, card] of Object.entries(modeCards)) {
   const button = $('mode-' + mode);
   button.onclick = () => {
-    if (selectedMode === mode && card.solo && !lan) return startSelectedMode();
+    if (selectedMode === mode && card.solo && !roomService) return startSelectedMode();
+    if (selectedMode !== mode) resetDiscovery();
     selectedMode = mode;
     updateModeCard();
     renderRoom();

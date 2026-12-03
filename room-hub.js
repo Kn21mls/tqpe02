@@ -1,14 +1,13 @@
-import {randomBytes} from 'node:crypto';
-import {performance} from 'node:perf_hooks';
 import {compactSnapshots, createSnapshotWriter} from './room-snapshots.js';
 
 export const roomCapacity = 12;
 export const snapshotInterval = 50;
 export const reconnectGrace = 20000;
-const idleRoomTime = 120000;
 const snapshotBackpressure = 4096;
 const roomCodePattern = /^[A-F0-9]{10}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
+const randomHex = length => Array.from(crypto.getRandomValues(new Uint8Array(length)),
+  byte => byte.toString(16).padStart(2, '0')).join('');
 const roundNumber = number => Math.round(number * 1000) / 1000;
 
 function safePose(value) {
@@ -17,7 +16,10 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
+  if (fixedRoomCode != null && (typeof fixedRoomCode !== 'string' || !roomCodePattern.test(fixedRoomCode))) {
+    throw new TypeError('Invalid fixed room code');
+  }
   const rooms = new Map();
   const clients = new Map();
 
@@ -35,36 +37,67 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     return [...room.players.values()].filter(player => player.socket);
   }
 
+  function setOwner(room, id) {
+    if (room.owner === id) return;
+    room.owner = id;
+    room.ownerEpoch++;
+  }
+
+  function removePlayer(room, player) {
+    room.players.delete(player.id);
+    room.nextLobbySnapshot = 0;
+    room.rules.removed?.(room, player);
+    if (!room.players.size) rooms.delete(room.code);
+  }
+
+  function expireSlots(room, time) {
+    for (const player of room.players.values()) {
+      if (!player.socket && time - player.disconnectedAt >= reconnectGrace) removePlayer(room, player);
+    }
+  }
+
   function welcome(socket, room, player) {
     send(socket, {
       type: 'welcome', code: room.code, id: player.id, ticket: player.ticket, mode: room.mode,
-      max: roomCapacity,
+      max: room.capacity, ownerEpoch: room.ownerEpoch,
     });
   }
 
-  function attach(socket, room, player, format) {
+  function attach(socket, room, player, options) {
     if (player.socket && player.socket !== socket) {
       const replaced = player.socket;
       clients.delete(replaced);
       replaced.close(4001, 'replaced');
     }
     player.socket = socket;
+    room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
-    const writeSnapshot = format === compactSnapshots ? createSnapshotWriter() : null;
-    clients.set(socket, {room, player, writeSnapshot});
-    room.touchedAt = now();
+    const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
+    clients.set(socket, {room, player, writeSnapshot, requiresEpoch: options.ownerEpoch === true});
     welcome(socket, room, player);
   }
 
-  function newRoom(mode) {
-    let code;
-    do code = randomBytes(5).toString('hex').toUpperCase(); while (rooms.has(code));
+  function newRoom(mode, options, restored) {
+    let code = restored?.code ?? fixedRoomCode;
+    if (!code) {
+      do code = randomHex(5).toUpperCase(); while (rooms.has(code));
+    }
     const rules = modes[mode];
-    const room = {code, mode, rules, touchedAt: now(), owner: null, tick: 0, players: new Map()};
+    const limit = options.capacity === 8 ? Math.min(8, capacity) : capacity;
+    const room = {code, mode, rules, capacity: limit, public: options.public === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
     room.broadcast = payload => {
       for (const {socket} of connected(room)) send(socket, payload);
     };
-    room.game = rules.create(room);
+    room.game = restored?.game ?? rules.create(room);
+    if (restored) {
+      room.tick = restored.tick;
+      room.ownerEpoch = restored.ownerEpoch + 1;
+      for (const record of restored.players) {
+        room.players.set(record.id, {...record, socket: null, disconnectedAt: record.disconnectedAt ?? restored.savedAt});
+      }
+      expireSlots(room, now());
+      if (!room.players.size) return null;
+    }
     rooms.set(code, room);
     return room;
   }
@@ -76,17 +109,14 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     clients.delete(socket);
     if (player.socket !== socket) return;
     player.socket = null;
+    room.nextLobbySnapshot = 0;
     player.disconnectedAt = now();
-    room.touchedAt = now();
-    if (voluntary) {
-      room.players.delete(player.id);
-      room.rules.removed?.(room, player);
-    }
-    if (room.owner === player.id) room.owner = connected(room)[0]?.id ?? null;
+    if (voluntary) removePlayer(room, player);
+    if (room.owner === player.id) setOwner(room, connected(room)[0]?.id ?? null);
   }
 
   function receive(socket, message) {
-    if (!message || typeof message !== 'object') return;
+    if (socket.readyState !== 1 || !message || typeof message !== 'object') return;
     const type = message.type;
     if (type === 'leave') {
       drop(socket, true);
@@ -107,26 +137,35 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
       if (!hasCode && (typeof message.mode !== 'string' || !Object.hasOwn(modes, message.mode))) {
         return fail(socket, 'room-mode');
       }
-      if (!hasCode && rooms.size >= 12) return fail(socket, 'room-capacity');
-      const room = hasCode ? rooms.get(message.code) : newRoom(message.mode);
+      // The last transport can sleep when everyone disconnects. Enforce the
+      // actual grace deadline on admission even if no tick ran in the interim.
+      if (hasCode) {
+        const target = rooms.get(message.code);
+        if (target) expireSlots(target, now());
+      } else if (rooms.size >= 12) {
+        for (const candidate of rooms.values()) expireSlots(candidate, now());
+        if (rooms.size >= 12) return fail(socket, 'room-capacity');
+      }
+      if (!hasCode && fixedRoomCode && rooms.has(fixedRoomCode)) return fail(socket, 'room-unavailable');
+      const room = hasCode ? rooms.get(message.code) : newRoom(message.mode, message);
       if (!room) return fail(socket, 'room-unavailable');
       if (hasCode && message.ticket) {
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);
         if (!player) return fail(socket, 'room-unavailable');
-        if (!room.owner) room.owner = player.id;
-        attach(socket, room, player, message.format);
+        if (!room.owner) setOwner(room, player.id);
+        attach(socket, room, player, message);
         return;
       }
       if (!room.rules.joinAllowed(room)) return fail(socket, 'room-in-progress');
-      if (room.players.size >= roomCapacity) return fail(socket, 'room-full');
+      if (room.players.size >= room.capacity) return fail(socket, 'room-full');
 
-      const id = randomBytes(5).toString('hex');
+      const id = randomHex(5);
       const name = typeof message.name === 'string'
         ? message.name.trim().replace(/[^\p{L}\p{N}_. -]/gu, '').slice(0, 24) : '';
-      const player = {id, name, ticket: randomBytes(24).toString('hex'), pose: null, socket, disconnectedAt: null};
+      const player = {id, name, ticket: randomHex(24), pose: null, socket, disconnectedAt: null};
       room.players.set(id, player);
-      room.owner ??= id;
-      attach(socket, room, player, message.format);
+      if (!room.owner) setOwner(room, id);
+      attach(socket, room, player, message);
       return;
     }
     if (!entry) return fail(socket, 'room-unavailable');
@@ -141,27 +180,30 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
       }
       return;
     }
+    if (type === 'start' && entry.requiresEpoch &&
+        (message.ownerEpoch !== room.ownerEpoch || message.round !== room.game.round)) {
+      return fail(socket, 'room-action');
+    }
     const allowed = room.rules.command?.(room, player, message, now());
     if (allowed === false) fail(socket, 'room-action');
+    else if (type === 'start') room.nextLobbySnapshot = 0;
   }
 
   function tick() {
     const time = now();
     for (const room of rooms.values()) {
-      for (const player of room.players.values()) {
-        if (!player.socket && time - player.disconnectedAt >= reconnectGrace) {
-          room.players.delete(player.id);
-          room.rules.removed?.(room, player);
-        }
-      }
+      expireSlots(room, time);
       const peers = connected(room);
-      if (!peers.length) {
-        if (time - room.touchedAt >= idleRoomTime) rooms.delete(room.code);
-        continue;
-      }
+      if (!peers.length) continue;
+      const previousPhase = room.game.phase;
       room.rules.tick?.(room, time);
+      const phase = room.game.phase;
+      if (phase === 'wait' || phase === 'final') {
+        if (phase === previousPhase && time < (room.nextLobbySnapshot ?? 0)) continue;
+        room.nextLobbySnapshot = time + 500;
+      }
       const snapshot = {
-        type: 'snapshot', tick: ++room.tick, serverTime: Math.round(time), owner: room.owner, mode: room.mode,
+        type: 'snapshot', tick: ++room.tick, serverTime: Math.round(time), owner: room.owner, ownerEpoch: room.ownerEpoch, mode: room.mode,
         players: peers.map(({id, name, pose}) => ({id, name, pose})),
         game: room.rules.snapshot(room, time),
       };
@@ -178,5 +220,22 @@ export function createRoomHub({mapVersion, modes, now = () => performance.now()}
     }
   }
 
-  return {receive, drop, tick, rooms};
+  function checkpoint(code) {
+    const room = rooms.get(code);
+    if (!room) return null;
+    return structuredClone({
+      version: mapVersion, code, mode: room.mode, capacity: room.capacity, public: room.public,
+      savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch, game: room.game,
+      players: [...room.players.values()].map(({socket, ...player}) => player),
+    });
+  }
+
+  function restore(saved) {
+    if (!saved || saved.version !== mapVersion || !roomCodePattern.test(saved.code) ||
+        !Object.hasOwn(modes, saved.mode) || (fixedRoomCode && saved.code !== fixedRoomCode) ||
+        rooms.has(saved.code)) return false;
+    return Boolean(newRoom(saved.mode, saved, structuredClone(saved)));
+  }
+
+  return {receive, drop, tick, rooms, checkpoint, restore, hasClient: socket => clients.has(socket)};
 }

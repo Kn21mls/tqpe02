@@ -9,8 +9,11 @@ import {gzipSync} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
 import {Vector3} from 'three';
+import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
-import {createFreeRoomRules} from '../room-free.js';
+import {gameModes} from '../game-modes.js';
+import {listableRoom} from '../room-directory.js';
+import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildHuntArena} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
@@ -18,7 +21,7 @@ import {loadMapCollision} from './check_map_geometry.js';
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
 const map = JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8'));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, doors, compressedMap} = await prepareMap();
+const {hit, compressedMap} = await prepareMap();
 
 async function prepareMap() {
   const bytes = await readFile(geometryPath);
@@ -28,17 +31,22 @@ const start = new Vector3().fromArray(map.spawns.find(spawn => spawn.id === map.
 const floor = hit(start, new Vector3(0, -1, 0), 2.5);
 if (!floor) throw new Error('The map spawn has no floor');
 const arena = buildHuntArena(floor.point, hit);
-const modes = {
-  free: createFreeRoomRules(doors),
+const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit),
   chaos: createArenaRoomRules('chaos', arena, hit),
   seek: createArenaRoomRules('seek', arena, hit),
 };
+const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = Object.keys(modes);
 const hub = createRoomHub({mapVersion: map.version, modes});
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
+}
+const devRoomSocket = process.env.NIS_DEV_ROOM_SOCKET_URL;
+if (devRoomSocket) {
+  const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
+  if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
 const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
@@ -80,6 +88,20 @@ const server = createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!url) { res.writeHead(400).end(); return; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
+  if (url.pathname === '/room-service.json') {
+    const config = devRoomSocket
+      ? {kind: 'online', socketURL: devRoomSocket}
+      : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+  }
+  if (url.pathname === '/api/lan/rooms') {
+    const mode = url.searchParams.get('mode');
+    const rooms = [...hub.rooms.values()].filter(room => room.public && (!mode || room.mode === mode))
+      .map(listableRoom).filter(Boolean).sort((a, b) => b.players - a.players);
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+    return res.end(JSON.stringify({rooms}));
+  }
   if (url.pathname === '/api/lan/config') {
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, base: joinURL(url).origin, modes: modeIds}));
@@ -126,7 +148,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404).end(); }
 });
 
-const sockets = new WebSocketServer({noServer: true, maxPayload: 1024, perMessageDeflate: false});
+const sockets = new WebSocketServer({noServer: true, maxPayload: roomMessageLimit, perMessageDeflate: false});
 server.on('upgrade', (req, socket, head) => {
   const url = localURL(req);
   if (!url || url.pathname !== '/api/lan/socket' || req.headers.origin !== url.origin || sockets.clients.size >= 180) {
@@ -136,7 +158,8 @@ server.on('upgrade', (req, socket, head) => {
   sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws));
 });
 sockets.on('connection', socket => {
-  let alive = true, count = 0, windowAt = Date.now();
+  let alive = true;
+  const receive = createRoomMessageHandler(hub, socket);
   const connectionTimeout = setTimeout(() => socket.close(1008, 'join timeout'), 10_000);
   socket.pulse = () => {
     if (!alive) return socket.terminate();
@@ -150,23 +173,20 @@ sockets.on('connection', socket => {
     hub.drop(socket);
   });
   socket.on('message', (data, binary) => {
-    if (Date.now() - windowAt >= 1000) { count = 0; windowAt = Date.now(); }
-    if (binary || ++count > 65) { socket.close(1008, 'message limit'); return; }
     alive = true;
-    let message;
-    try { message = JSON.parse(data.toString()); } catch { return; }
-    hub.receive(socket, message);
-    if (message?.type === 'enter') clearTimeout(connectionTimeout);
+    receive(binary ? null : data.toString());
+    if (hub.hasClient(socket)) clearTimeout(connectionTimeout);
   });
 });
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
 server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, '0.0.0.0', () => {
+server.listen(httpPort, devRoomSocket ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const link = 'http://' + (preferred?.address || '127.0.0.1') + ':' + port + '/';
-  console.log('NIS Files · общий Wi-Fi · ' + link);
-  for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  const hostname = devRoomSocket ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const link = 'http://' + hostname + ':' + port + '/';
+  console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
+  if (!devRoomSocket) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (process.argv.includes('--open')) {
     const command = process.platform === 'darwin' ? ['open', link] : process.platform === 'win32'
       ? ['cmd.exe', '/d', '/c', 'start', '', link] : ['xdg-open', link];

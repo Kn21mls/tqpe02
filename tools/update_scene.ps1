@@ -1,7 +1,7 @@
 # Put the newest school .blend on the site: export -> gltfpack -> Cycles floor bake -> atrium probe.
 #   powershell -ExecutionPolicy Bypass -File tools\update_scene.ps1 [-Blend ..\NIS_3D_plan\NIS_v09.blend]
 # Without -Blend the newest NIS_v*.blend in ..\NIS_3D_plan is used.
-param([string]$Blend = "")
+param([string]$Blend = "", [switch]$OperatorsReview)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $B = "C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe"
@@ -12,6 +12,13 @@ Write-Host "Scene: $Blend"
 New-Item -ItemType Directory -Force build | Out-Null
 & $B -b $Blend --python-exit-code 2 -P tools/map_anchors.py -- export build/spawns.json
 if ($LASTEXITCODE) { throw "Spawn anchor export failed" }
+$ReviewArgs = @()
+if ($OperatorsReview) {
+    $ReviewPath = "build/operators-review.json"
+    & $B -b $Blend --python-exit-code 2 -P tools/map_anchors.py -- export-review $ReviewPath
+    if ($LASTEXITCODE) { throw "Operators review anchor export failed" }
+    $ReviewArgs += $ReviewPath
+}
 & $B -b $Blend --python-exit-code 2 -P tools/export_scene.py -- build/school-raw.glb
 if ($LASTEXITCODE) { throw "Web geometry export failed" }
 # -km keeps material names (interior.js shades by name); -vp 16 = ~2 mm position steps,
@@ -24,7 +31,7 @@ if (Get-Command cwebp -ErrorAction SilentlyContinue) {
     if ($LASTEXITCODE) { throw "WebP texture encoding failed" }
     $PackedMap = "build/school-webp.glb"
 }
-node tools/school_map.js check $PackedMap build/spawns.json
+node tools/school_map.js check $PackedMap build/spawns.json @ReviewArgs
 if ($LASTEXITCODE) { throw "Packed map validation failed" }
 # Floor light and floor colours straight from Cycles (see interior.js shadeFloor / bakedAmbient).
 & $B -b $Blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/bake 32
@@ -34,6 +41,6 @@ if ($LASTEXITCODE) { throw "Floor bake encoding failed" }
 & $B -b $Blend --python-exit-code 2 -P tools/bake_atrium.py -- build
 if ($LASTEXITCODE) { throw "Atrium probe bake failed" }
 Copy-Item build/atrium-probe.hdr,build/atrium-lamps.json dist -Force
-node tools/school_map.js publish $PackedMap build/spawns.json
+node tools/school_map.js publish $PackedMap build/spawns.json @ReviewArgs
 if ($LASTEXITCODE) { throw "Map manifest update failed" }
 Write-Host "School map, floor light maps and albedo tiles updated"
