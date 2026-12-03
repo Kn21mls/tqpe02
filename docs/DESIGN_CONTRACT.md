@@ -9,6 +9,7 @@
 | Загрузка и выход | tour, viewport, load-meter, resume, leave. Экран результатов и загрузки не блокирует навигацию при ошибке. |
 | HUD | hud.js экспортирует фабрику HUD, которую вызывает игровой экран. Разметку и CSS можно менять при сохранении данных обработчиков и интерактивности. |
 | Контроль | game-controls.js, game-copy.js, hud-copy.js. Touch сохраняет pointer capture на джойстике, отдельную область осмотра и контекстные действия. |
+| Охота | hunt-use работает удержанием (pointerdown/up): крышка щитка у ученика, «Прислушаться» у Дежурного, смена камеры у пойманного. hunt-ability — Q: «Рывок» Дежурного или подсветка Дежурного пойманным. В лобби room-first-caught-row/room-first-caught видны только для Охоты. hud.setTasks(items, needed) показывает норму щитков, а не длину списка. Метки сквозь стены рисует hunt-markers.js. |
 | Отчёты | Маршрут #reports обслуживает portal.js. Вход, формы и существующие пользовательские данные отделены от игрового цикла. |
 
 Текущие события window CustomEvent имеют префикс nis:. Полезные состояния модулей: modeChanged получает mode и role, interactAvailable — key и action, staminaChanged — value, proximityCount — count, timer — phase и endsAt, tasks — items, score — blue/red/round, role — role/name. Для точных полей voice, chat, spectate и results используется текущий адаптер hud.js. Эмиттеры не получают доступ к скрытым позициям, результатам вне текущей комнаты или истории чужих аккаунтов.

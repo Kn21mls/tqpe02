@@ -1,4 +1,10 @@
-export function createHuntRound({taskCount, seconds = 90, headStart = 7}) {
+import {huntRules} from './hunt-rules.js';
+
+// Solo round: the head start, then the round clock. Meeting the panel quota ends the round at once
+// («Свет включён»); running out of time or being caught gives it to the Hall Monitor.
+export function createHuntRound({
+  taskCount, quota = taskCount, seconds = huntRules.roundSeconds, headStart = huntRules.prepSeconds
+}) {
   const done = new Set();
   let time = headStart + seconds;
   let result = '';
@@ -8,12 +14,14 @@ export function createHuntRound({taskCount, seconds = 90, headStart = 7}) {
         phase: result ? 'finished' : time > seconds ? 'prep' : 'round',
         seconds: Math.ceil(time > seconds ? time - seconds : time),
         done: [...done],
+        quota,
         result
       };
     },
     complete(task) {
-      if (result || !Number.isInteger(task) || task < 0 || task >= taskCount || done.has(task)) return false;
+      if (result || time > seconds || !Number.isInteger(task) || task < 0 || task >= taskCount || done.has(task)) return false;
       done.add(task);
+      if (done.size >= quota) result = 'survived';
       return true;
     },
     advance(delta, caught = false) {
@@ -24,7 +32,7 @@ export function createHuntRound({taskCount, seconds = 90, headStart = 7}) {
         return;
       }
       time = Math.max(0, time - Math.max(0, delta));
-      if (time === 0) result = done.size === taskCount ? 'survived' : 'unfinished';
+      if (time === 0) result = 'unfinished';
     }
   };
 }

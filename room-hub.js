@@ -71,6 +71,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     }
     player.socket = socket;
     player.panelRepair = options.panelRepair === true;
+    player.huntLid = options.huntLid === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
@@ -85,7 +86,8 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     }
     const rules = modes[mode];
     const limit = options.capacity === 8 ? Math.min(8, capacity) : capacity;
-    const room = {code, mode, rules, capacity: limit, public: options.public === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
+    const room = {code, mode, rules, capacity: limit, public: options.public === true,
+      firstCaughtLeads: options.firstCaughtLeads === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
     room.broadcast = payload => {
       for (const {socket} of connected(room)) send(socket, payload);
     };
@@ -225,7 +227,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     const room = rooms.get(code);
     if (!room) return null;
     return structuredClone({
-      version: mapVersion, code, mode: room.mode, capacity: room.capacity, public: room.public,
+      version: mapVersion, code, mode: room.mode, capacity: room.capacity, public: room.public, firstCaughtLeads: room.firstCaughtLeads,
       savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch, game: room.game,
       players: [...room.players.values()].map(({socket, ...player}) => player),
     });

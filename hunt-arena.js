@@ -87,14 +87,16 @@ export function buildHuntArena(start, hit) {
   const hunterStart = nodes.at(-1);
   const taskNodes = [];
   // Spread the checkpoints around the arena, away from the player and hunter spawn.
-  for (const targetDepth of [4, 7, 10]) {
+  // The first three keep their old depths; five more let larger rooms get up to eight panels
+  // (rules in hunt-rules.js). A crowded map may offer fewer, but never fewer than three.
+  for (const targetDepth of [4, 7, 10, 5, 8, 11, 6, 9]) {
     const candidates = nodes.filter(node => depth.get(node) >= 3 &&
       node.position.distanceToSquared(hunterStart.position) >= 16 &&
       taskNodes.every(task => node.position.distanceToSquared(task.position) >= 16)
     ).sort((a, b) => Math.abs(depth.get(a) - targetDepth) - Math.abs(depth.get(b) - targetDepth));
     if (candidates[0]) taskNodes.push(candidates[0]);
   }
-  if (depth.get(hunterStart) < 7 || taskNodes.length !== 3) {
+  if (depth.get(hunterStart) < 7 || taskNodes.length < 3) {
     throw new Error('Hunt map has no connected route for three checkpoints');
   }
 

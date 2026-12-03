@@ -79,6 +79,7 @@ function renderRoom() {
   const canDiscover = Boolean(roomService?.listingURL && !room && !preparingRoom &&
     roomModeAvailable(selectedMode, roomService.modes));
   $('room-options').hidden = !canDiscover;
+  $('room-first-caught-row').hidden = selectedMode !== 'hunt';
   $('room-discovery').hidden = !canDiscover;
   $('room-list-status').textContent = copy[discoveryStatus] ?? '';
   $('create-room').disabled = Boolean(room || preparingRoom || !available);
@@ -227,6 +228,7 @@ async function startRoom(code) {
     if (room === next) next.start(map.version, code, {
       mode: requestedMode, name: currentPlayerName(), capacity: Number($('room-capacity').value),
       public: $('room-public').checked,
+      firstCaughtLeads: requestedMode === 'hunt' && $('room-first-caught').checked,
     });
   } catch {
     if (next && room !== next) return;
@@ -370,17 +372,25 @@ function updateLanHud(snapshot, self) {
     if (game.phase === 'loading') huntHud.toast(copy.lanLoading);
   }
   if (game.nearby !== previousLanHud.nearby) huntHud.setNearby(game.nearby);
-  const prompt = tour?.networkPanel() >= 0;
-  if (prompt !== previousLanHud.prompt) huntHud.setPrompt(prompt ? {key: 'E', action: copy.huntUse} : null);
-  if (snapshot.mode === 'hunt' && (String(game.done) !== previousLanHud.done || role !== previousLanHud.role)) {
-    huntHud.setTasks(role === 'student' ? copy.huntTaskNames.map((label, index) => ({label, done: game.done.includes(index)})) : []);
+  const promptDetail = lanPrompt(snapshot, game, role, copy);
+  const prompt = promptDetail ? promptDetail.key + promptDetail.action : '';
+  if (prompt !== previousLanHud.prompt) huntHud.setPrompt(promptDetail);
+  if (snapshot.mode === 'hunt' && (String(game.done) !== previousLanHud.done || role !== previousLanHud.role ||
+      game.panels !== previousLanHud.panels || game.quota !== previousLanHud.quota)) {
+    huntHud.setTasks(role === 'student' ? Array.from({length: game.panels ?? 3},
+      (_, index) => ({label: taskName(copy, index), done: game.done.includes(index)})) : [], game.quota);
+  }
+  if (snapshot.mode === 'hunt' && role !== previousLanHud.role) {
+    $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
+    $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
   if (snapshot.mode === 'chaos' && (game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
   }
   if (role === 'spectator') {
-    const target = snapshot.players.find(peer => peer.id !== self && peer.id !== game.hunter && peer.pose);
-    const name = target?.name || copy.guest;
+    const view = tour?.spectatingView() ?? '';
+    const name = view.startsWith('cam:') ? copy.huntCamera.replace('{n}', Number(view.slice(4)) + 1)
+      : snapshot.players.find(peer => peer.id === view)?.name || copy.guest;
     if (name !== previousLanHud.spectating) huntHud.setSpectating(name);
     previousLanHud.spectating = name;
   } else if (previousLanHud.spectating) {
@@ -390,7 +400,8 @@ function updateLanHud(snapshot, self) {
   const owner = snapshot.owner === self;
   const canRematch = owner && snapshot.players.length >= 2;
   if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch)) {
-    const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]})) : [];
+    const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
+      : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
     huntHud.showResults({title: copy.lanWinners[game.winner], rows});
     const again = huntHud.element.querySelector('.hud-results-actions button');
     if (again) {
@@ -405,19 +416,37 @@ function updateLanHud(snapshot, self) {
   Object.assign(previousLanHud, {...game, role, owner, canRematch, prompt, done: String(game.done)});
 }
 
+const taskName = (copy, index) => copy.huntTask.replace('{n}', index + 1);
+
+// Opening a panel lid: hold E, the prompt counts down.
+function lidPrompt(copy) {
+  const action = tour?.huntAction();
+  return action?.kind === 'lid' ? {key: 'E', action: copy.huntLid + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds} : null;
+}
+
+// One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
+function lanPrompt(snapshot, game, role, copy) {
+  if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: 'E', action: copy.chaosUse} : null;
+  if (game.phase !== 'round') return null;
+  const wait = seconds => seconds ? ' ' + seconds + ' ' + copy.huntSeconds : '';
+  if (role === 'spectator') return {key: 'E · Q', action: copy.huntNextView + ' · ' + copy.huntMark + wait(game.mark)};
+  if (role === 'monitor') return {key: 'Q · E', action: copy.huntRush + wait(game.rush) + ' · ' + copy.huntListen + wait(game.listen)};
+  return lidPrompt(copy) ?? (tour?.networkPanel() >= 0 ? {key: 'E', action: copy.huntUse} : null);
+}
+
 function showHuntStatus(state) {
   if (!huntHud) return;
   const copy = gameCopy[gameLanguage];
   huntHud.setCountdown(state.result ? undefined : state);
   huntHud.setTasks(state.stations.map(({index, distance, arrow, done}) => ({
-    done, label: done ? copy.huntTaskNames[index] : copy.huntTaskNames[index] + ' · ' + (arrow ? arrow + ' ' : '') + distance + ' ' + copy.unit
-  })));
-  huntHud.setPrompt(state.nearTask >= 0 ? {key: 'E', action: copy.huntUse} : null);
+    done, label: done ? taskName(copy, index) : taskName(copy, index) + ' · ' + (arrow ? arrow + ' ' : '') + distance + ' ' + copy.unit
+  })), state.quota);
+  huntHud.setPrompt(lidPrompt(copy) ?? (state.nearTask >= 0 ? {key: 'E', action: copy.huntUse} : null));
   if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
   huntChasing = state.chasing;
   if (state.result) {
     huntHud.showResults({title: copy.huntResults[state.result], rows: [
-      {name: copy.huntTaskScore, score: state.done.length + '/' + state.stations.length}
+      {name: copy.huntTaskScore, score: state.done.length + '/' + state.quota}
     ]});
     huntHud.element.querySelector('.hud-results-actions button')?.focus();
   }
@@ -726,7 +755,16 @@ $('play-emote').onclick = () => {
 };
 $('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
-$('use-door').onclick = $('hunt-use').onclick = () => tour?.useDoor();
+$('use-door').onclick = () => tour?.useDoor();
+// Panels and «Прислушаться» need E held, so the touch button acts while it is pressed.
+$('hunt-use').onpointerdown = event => {
+  event.preventDefault();
+  $('hunt-use').setPointerCapture(event.pointerId);
+  tour?.holdUse(true);
+  tour?.useDoor();
+};
+$('hunt-use').onpointerup = $('hunt-use').onpointercancel = $('hunt-use').onlostpointercapture = () => tour?.holdUse(false);
+$('hunt-ability').onclick = () => tour?.huntAbility();
 $('leave').onclick = leaveTour;
 $('snap').onclick = () => {
   $('panel').close();
