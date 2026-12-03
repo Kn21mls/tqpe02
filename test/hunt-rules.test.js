@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Vector3} from 'three';
+import {createRoomHub} from '../room-hub.js';
+import {createArenaRoomRules} from '../room-arena.js';
+import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
+
+const version = '4'.repeat(64);
+
+// Same flat test arena as lan-room.test.js: nodes along z, panels at z 1.3 / 5.2 / 9.1,
+// the monitor starts at x=4 behind a wall at x=2.
+function huntRoom() {
+  let clock = 1000;
+  const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
+  const arena = {
+    nodes, hunterStart: {position: new Vector3(4, 0, 0)},
+    taskNodes: [nodes[1], nodes[4], nodes[7]], contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
+  };
+  function hit(point, direction, range) {
+    if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
+    const wall = (2 - point.x) / direction.x;
+    return wall > 0 && wall < range ? {distance: wall} : null;
+  }
+  const hub = createRoomHub({mapVersion: version, modes: {hunt: createArenaRoomRules('hunt', arena, hit)}, now: () => clock});
+  function peer(code, custom = {}) {
+    const frames = [];
+    const socket = {readyState: 1, bufferedAmount: 0, send: payload => frames.push(JSON.parse(payload)), close() { this.readyState = 3; }};
+    const send = (type, data) => hub.receive(socket, {type, round: 1, ...data});
+    hub.receive(socket, {type: 'enter', mode: 'hunt', version, code, name: 'Игрок', ...custom});
+    return {
+      send, frames, welcome: frames.find(frame => frame.type === 'welcome'),
+      get snapshot() { return frames.findLast(frame => frame.type === 'snapshot'); },
+      get error() { return frames.at(-1)?.error; },
+    };
+  }
+  const context = {
+    hub, peer,
+    tick(ms = 50) { clock += ms; hub.tick(); },
+    // Owner hunts in the first round; everybody gets ready and the prep runs out.
+    start(players) {
+      players[0].send('start');
+      context.tick();
+      for (const player of players) player.send('ready');
+      context.tick();
+      context.tick(huntRules.prepSeconds * 1000 + 10);
+      assert.equal(players[0].snapshot.game.phase, 'round');
+    },
+    room: code => hub.rooms.get(code),
+  };
+  return context;
+}
+
+// Walk a student along z in steps the server accepts (1.3 m every 300 ms).
+function walk(context, student, fromZ, toZ, x = 0) {
+  for (let z = fromZ; Math.abs(z - toZ) > .01;) {
+    z += Math.sign(toZ - z) * Math.min(1.3, Math.abs(toZ - z));
+    context.tick(300);
+    student.send('pose', {pose: [x, 0, Math.round(z * 1000) / 1000, 0]});
+  }
+  context.tick();
+}
+
+test('panel count, quota and the quota after students leave follow the design doc', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 7, 11, 20].map(n => panelCount(n)), [3, 4, 4, 5, 5, 6, 8, 8]);
+  assert.equal(panelCount(11, 5), 5);
+  assert.equal(panelQuota(3, 1), 3);
+  assert.equal(panelQuota(4, 3), 4);
+  assert.equal(panelQuota(5, 4), 4);
+  assert.equal(quotaFor(4, 4, 4, 5), 4);
+  assert.equal(quotaFor(4, 4, 3, 5), 3);
+  assert.equal(quotaFor(4, 5, 2, 5), 3);
+  assert.equal(quotaFor(3, 2, 1, 4), 3);
+});
+
+test('meeting the quota wins for the students at once', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  assert.equal(owner.snapshot.game.panels, 3);
+  assert.equal(owner.snapshot.game.quota, 3);
+  student.send('panel', {index: 0});
+  walk(context, student, 1.3, 5.2);
+  student.send('panel', {index: 1});
+  walk(context, student, 5.2, 9.1);
+  assert.equal(student.snapshot.game.phase, 'round');
+  student.send('panel', {index: 2});
+  context.tick();
+  assert.equal(student.snapshot.game.phase, 'final');
+  assert.equal(student.snapshot.game.winner, 'students');
+});
+
+test('a crowded room keeps the map limit and lets four students skip one panel', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const others = Array.from({length: 4}, () => context.peer(owner.welcome.code));
+  context.start([owner, ...others]);
+  assert.equal(owner.snapshot.game.panels, 3);
+  assert.equal(owner.snapshot.game.quota, 2);
+});
+
+test('the lid stays open two seconds before the switches count, and a wrong order sparks for the monitor', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code, {huntLid: true});
+  context.start([owner, student]);
+  student.send('panel', {index: 0});
+  assert.equal(student.error, 'room-action');
+  student.send('lid', {index: 1});
+  assert.equal(student.error, 'room-action');
+  student.send('lid', {index: 0});
+  context.tick(1000);
+  student.send('panel', {index: 0});
+  assert.equal(student.error, 'room-action');
+  student.send('spark', {index: 0});
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.sparks, [0]);
+  context.tick(huntRules.sparkMark * 1000 + 50);
+  assert.deepEqual(owner.snapshot.game.sparks, []);
+  student.send('panel', {index: 0});
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.done, [0]);
+});
+
+test('the monitor walks at 3.6 m/s and only «Рывок» lets it move faster, then cools down', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  const pose = () => owner.snapshot.players.find(player => player.id === owner.welcome.id).pose;
+  owner.send('pose', {pose: [4, 0, .1, 0]});
+  context.tick(300);
+  owner.send('pose', {pose: [4, 0, 1.7, 0]});
+  context.tick();
+  assert.deepEqual(pose(), [4, 0, .1, 0]);
+  owner.send('rush');
+  context.tick(250);
+  owner.send('pose', {pose: [4, 0, 1.7, 0]});
+  context.tick();
+  assert.deepEqual(pose(), [4, 0, 1.7, 0]);
+  assert.equal(owner.snapshot.game.rush, huntRules.rushCooldown);
+  owner.send('rush');
+  assert.equal(owner.error, 'room-action');
+});
+
+test('«Прислушаться» shows the monitor recent runners within 15 m, and nobody else', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  walk(context, student, 1.3, 3.9);
+  owner.send('listen');
+  context.tick();
+  assert.equal(owner.snapshot.game.heard.length, 1);
+  assert.equal(student.snapshot.game.heard, undefined);
+  owner.send('listen');
+  assert.equal(owner.error, 'room-action');
+  context.tick(huntRules.listenReveal * 1000 + 50);
+  assert.equal(owner.snapshot.game.heard, undefined);
+});
+
+test('a caught student can light up the monitor for the living every 20 s (D-003)', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const caught = context.peer(owner.welcome.code);
+  const living = context.peer(owner.welcome.code);
+  context.start([owner, caught, living]);
+  caught.send('mark');
+  assert.equal(caught.error, 'room-action');
+  context.room(owner.welcome.code).game.caught.add(caught.welcome.id);
+  caught.send('mark');
+  context.tick();
+  const monitorPose = living.snapshot.players.find(player => player.id === owner.welcome.id).pose;
+  assert.deepEqual(living.snapshot.game.marked, monitorPose);
+  assert.equal(owner.snapshot.game.marked, undefined);
+  assert.equal(caught.snapshot.game.mark, huntRules.markCooldown);
+  caught.send('mark');
+  assert.equal(caught.error, 'room-action');
+  context.tick(huntRules.markSeconds * 1000 + 50);
+  assert.equal(living.snapshot.game.marked, undefined);
+});
+
+test('with «Первый пойманный водит» the first caught student hunts next instead of the queue', () => {
+  for (const firstCaughtLeads of [false, true]) {
+    const context = huntRoom();
+    const owner = context.peer(undefined, {firstCaughtLeads});
+    const second = context.peer(owner.welcome.code);
+    const third = context.peer(owner.welcome.code);
+    context.start([owner, second, third]);
+    context.room(owner.welcome.code).game.firstCaught = third.welcome.id;
+    context.tick(huntRules.roundSeconds * 1000 + 50);
+    assert.equal(owner.snapshot.game.winner, 'monster');
+    owner.send('start', {round: 1});
+    context.tick();
+    const next = firstCaughtLeads ? third : second;
+    assert.equal(next.snapshot.game.role, 'monitor');
+  }
+});

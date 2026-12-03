@@ -262,11 +262,12 @@ test('Hunt waits for readiness, shares objectives, advances results and rotates 
   assert.equal(guest.snapshot.game.role, 'student');
   host.send('panel', {round: 1, index: 0});
   assert.equal(host.frames.at(-1).error, 'room-action');
-  context.tick(7010);
+  context.tick(10_010);
   guest.send('panel', {round: 1, index: 0});
   context.tick();
   assert.deepEqual(host.snapshot.game.done, [0]);
-  context.tick(90_010);
+  assert.equal(host.snapshot.game.quota, 3);
+  context.tick(180_010);
   assert.equal(host.snapshot.game.winner, 'monster');
   host.send('start');
   context.tick();
@@ -281,7 +282,7 @@ test('Hunt requires the complete switch sequence from the updated client', () =>
   host.send('start');
   for (const peer of [host, guest]) peer.send('ready', {round: 1});
   context.tick();
-  context.tick(7010);
+  context.tick(10_010);
   guest.send('panel', {round: 1, index: 0, switches: [1, 2, 3]});
   assert.equal(guest.frames.at(-1).error, 'room-action');
   context.tick(250);

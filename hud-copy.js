@@ -6,8 +6,8 @@ export const hudCopy = {
     phases: {wait: 'Ожидание', loading: 'Загрузка', prep: 'Фора', search: 'Поиск', round: 'До конца', final: 'Последняя минута'},
     roles: {student: 'Ученик', monitor: 'Дежурный', seeker: 'Ищущий', hider: 'Прячется', spectator: 'Зритель'},
     roleHints: {
-      student: 'Выполни задания и продержись до конца таймера.',
-      monitor: 'Найди учеников до конца таймера.',
+      student: 'Почини нужные щитки, пока не вышло время. Держи E у щитка.',
+      monitor: 'Не дай включить свет: лови учеников. Q — рывок, держи E — прислушаться.',
       seeker: 'Найди всех. Число внизу — сколько людей рядом.',
       hider: 'Спрячься, пока идёт фора.',
       spectator: 'Ты наблюдаешь за теми, кто ещё в игре.',
@@ -30,8 +30,8 @@ export const hudCopy = {
     phases: {wait: 'Waiting', loading: 'Loading', prep: 'Head start', search: 'Search', round: 'Time left', final: 'Last minute'},
     roles: {student: 'Student', monitor: 'Hall monitor', seeker: 'Seeker', hider: 'Hiding', spectator: 'Spectator'},
     roleHints: {
-      student: 'Finish the tasks and last until the timer runs out.',
-      monitor: 'Find the students before the timer runs out.',
+      student: 'Repair the panels you need before time runs out. Hold E at a panel.',
+      monitor: 'Keep the lights off: catch the students. Q — dash, hold E — listen.',
       seeker: 'Find everyone. The number below shows how many people are near you.',
       hider: 'Hide while the head start lasts.',
       spectator: 'You are watching the players still in the game.',

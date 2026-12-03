@@ -149,8 +149,9 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
       redScore.textContent = r;
       round.textContent = label;
     },
-    setTasks(items = []) {
-      tasksCount.textContent = `${items.filter(item => item.done).length}/${items.length}`;
+    // needed: how many must be done (the Hunt quota can be one less than the list).
+    setTasks(items = [], needed = items.length) {
+      tasksCount.textContent = `${items.filter(item => item.done).length}/${needed}`;
       taskList.replaceChildren(...items.map(item => el('li', item.done ? 'done' : '', item.label)));
       show(tasks, items.length);
     },

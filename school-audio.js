@@ -71,3 +71,34 @@ export function playStep(strength = 1, pan = 0) {
   } else gain.connect(bus);
   source.start();
 }
+
+// A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
+let sparkSample;
+export function playSpark(strength = 1, pan = 0) {
+  if (!enabled || context?.state !== 'running') return;
+  if (!sparkSample) {
+    sparkSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.42), context.sampleRate);
+    const buffer = sparkSample.getChannelData(0);
+    let level = 0;
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / context.sampleRate;
+      if (Math.random() < 0.0016) level = 0.5 + Math.random() * 0.5;
+      level *= 0.9985;
+      buffer[i] = (Math.random() * 2 - 1) * level * Math.exp(-t * 5.5);
+    }
+  }
+  const source = context.createBufferSource();
+  source.buffer = sparkSample;
+  const filter = context.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.value = 1800;
+  const gain = context.createGain();
+  gain.gain.value = strength * 0.22;
+  source.connect(filter).connect(gain);
+  if (context.createStereoPanner) {
+    const panner = context.createStereoPanner();
+    panner.pan.value = pan;
+    gain.connect(panner).connect(bus);
+  } else gain.connect(bus);
+  source.start();
+}

@@ -158,6 +158,7 @@
         <label><input type="checkbox" id="room-public"> <span data-copy="roomPublic">Показывать комнату в списке</span></label>
         <label for="room-capacity" data-copy="roomSeats">Мест</label>
         <select id="room-capacity"><option value="12">12</option><option value="8">8</option></select>
+        <label id="room-first-caught-row" hidden><input type="checkbox" id="room-first-caught"> <span data-copy="roomFirstCaught">Первый пойманный водит</span></label>
       </div>
       <div id="room-discovery" hidden>
         <button class="ghost" type="button" id="show-rooms" data-copy="roomShow">Найти комнаты</button>
@@ -353,7 +354,7 @@
   <div id="pad" hidden>
     <div id="joystick" aria-hidden="true"><span></span></div>
     <div class="touch-actions">
-      <button id="hunt-use" type="button" hidden>Задание</button><button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
+      <button id="hunt-use" type="button" hidden>Задание</button><button id="hunt-ability" type="button" hidden>Рывок</button><button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
       <button id="touch-emote" type="button" hidden>Эмоция</button><button data-key="Space" type="button">Прыжок</button>
       <button id="padFly" type="button" hidden>Полёт</button><button id="padDown" data-key="KeyC" type="button" hidden>Вниз</button>
     </div>

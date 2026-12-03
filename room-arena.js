@@ -1,10 +1,12 @@
 import {Vector3} from 'three';
 import {isRepairComplete} from './panel-repair.js';
+import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
 
 export const panelHeight = .92;
-export const panelReach = 1.9;
+export const panelReach = huntRules.reach;
 export const seekerRange = 7;
 const loadingTime = 90_000;
+const seconds = value => value * 1000;
 
 export function createVisibility(hit) {
   const direction = new Vector3();
@@ -17,9 +19,9 @@ export function createVisibility(hit) {
 }
 
 export function createArenaRoomRules(mode, arena, hit) {
-  const isChaos = mode === 'chaos', isSeek = mode === 'seek';
-  const roundTime = isChaos ? 60_000 : 90_000;
-  const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : 7_000;
+  const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
+  const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
+  const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const visible = createVisibility(hit);
   const from = new Vector3(), to = new Vector3(), floorProbe = new Vector3();
   const down = new Vector3(0, -1, 0);
@@ -37,16 +39,57 @@ export function createArenaRoomRules(mode, arena, hit) {
     return target;
   }
 
+  function students(game) {
+    return [...game.roster.keys()].filter(id => id !== game.hunter);
+  }
+
+  function currentQuota(game) {
+    return quotaFor(game.quota, game.startStudents, students(game).length, game.panels);
+  }
+
+  // A student can work a panel when it is in play, not done, within reach and in sight.
+  function atPanel(game, player, panel) {
+    if (!Number.isInteger(panel) || !stations[panel] || panel >= (game.panels ?? 3) || !player.pose) return false;
+    const near = playerPoint(from, player, 1.18);
+    return near.distanceToSquared(stations[panel]) < panelReach ** 2 && visible(near, stations[panel]);
+  }
+
+  function heardStudents(room, hunter, time) {
+    const {game} = room;
+    playerPoint(from, hunter, 0);
+    const points = [];
+    for (const id of students(game)) {
+      const player = room.players.get(id);
+      if (!player || game.caught.has(id) || !player.noisePos) continue;
+      if (time - (player.noiseAt ?? -Infinity) > seconds(huntRules.listenLookback)) continue;
+      to.fromArray(player.noisePos);
+      if (from.distanceToSquared(to) <= huntRules.listenRadius ** 2) points.push(player.noisePos.slice(0, 3));
+    }
+    return points;
+  }
+
+  function makeNoise(player, position, time) {
+    player.noiseAt = time;
+    player.noisePos = position;
+  }
+
   function begin(room, time) {
     const game = room.game;
     const peers = [...room.players.values()].filter(player => player.socket);
     if (peers.length < 2) return false;
     const previous = peers.findIndex(player => player.id === game.hunter);
-    const hunter = isChaos ? null : peers[(previous + 1) % peers.length].id;
+    let hunter = isChaos ? null : peers[(previous + 1) % peers.length].id;
+    // Room option «Первый пойманный водит»: the first student caught last round hunts next.
+    if (isHunt && room.firstCaughtLeads && peers.some(player => player.id === game.firstCaught)) hunter = game.firstCaught;
+    const studentCount = peers.length - (hunter ? 1 : 0);
+    // Chaos keeps its three panels; the Hunt scales them with the number of students.
+    const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
+      panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
+      firstCaught: null, sparks: [], markUntil: 0, heard: null,
     });
     peers.forEach((player, index) => {
       const monster = player.id === hunter;
@@ -58,6 +101,8 @@ export function createArenaRoomRules(mode, arena, hit) {
       });
       player.pose = null;
       player.poseAt = time;
+      Object.assign(player, {lid: null, rushUntil: 0, nextRushAt: 0, nextListenAt: 0, nextMarkAt: 0, nextSparkAt: 0,
+        noiseAt: -Infinity, noisePos: null});
     });
     return true;
   }
@@ -88,19 +133,76 @@ export function createArenaRoomRules(mode, arena, hit) {
       if (time >= game.until) finish(game, game.blue === game.red ? 'draw' : game.blue > game.red ? 'blue' : 'red');
       return;
     }
-    if (time >= game.until) return finish(game, isSeek || game.done.size === stations.length ? 'students' : 'monster');
+    if (isHunt) {
+      game.sparks = (game.sparks ?? []).filter(spark => spark.until > time);
+      // «Свет включён»: the quota wins at once, the clock only decides an unfinished round.
+      if (game.done.size >= currentQuota(game)) return finish(game, 'students');
+      if (time >= game.until) return finish(game, 'monster');
+    } else if (time >= game.until) return finish(game, 'students');
 
-    const targets = [...game.roster.keys()].filter(id => id !== game.hunter && !game.caught.has(id));
+    const targets = students(game).filter(id => !game.caught.has(id));
     if (hunter?.socket && hunter.pose) {
       playerPoint(from, hunter, 1.1);
       for (const id of targets) {
         const target = room.players.get(id);
-        if (target?.socket && target.pose && from.distanceToSquared(playerPoint(to, target, 1.1)) < 1.07 ** 2 && visible(from, to)) {
+        if (target?.socket && target.pose && from.distanceToSquared(playerPoint(to, target, 1.1)) < huntRules.catchDistance ** 2 && visible(from, to)) {
           game.caught.add(id);
+          game.firstCaught ??= id;
+          if (target.lid) target.lid = null;
         }
       }
     }
     if (targets.every(id => game.caught.has(id))) finish(game, 'monster');
+  }
+
+  function speedLimit(game, player, time) {
+    if (!isHunt || player.id !== game.hunter) return 6.8;
+    // The Hall Monitor walks at one steady pace; «Рывок» briefly lifts it. 15 % slack for jitter.
+    const rushing = (player.rushUntil ?? 0) + 300 > time;
+    return (rushing ? huntRules.rushSpeed : huntRules.hunterSpeed) * 1.15;
+  }
+
+  function huntCommand(room, player, message, time) {
+    const {game} = room;
+    const type = message.type;
+    const caught = game.caught.has(player.id);
+    const isHunter = player.id === game.hunter;
+    if (type === 'mark') {
+      // D-003: a caught student lights up the Hall Monitor for the living.
+      if (!caught || (player.nextMarkAt ?? 0) > time) return false;
+      player.nextMarkAt = time + seconds(huntRules.markCooldown);
+      game.markUntil = time + seconds(huntRules.markSeconds);
+      return true;
+    }
+    if (caught || !player.pose) return false;
+    if (type === 'rush') {
+      if (!isHunter || (player.nextRushAt ?? 0) > time) return false;
+      player.rushUntil = time + seconds(huntRules.rushSeconds);
+      player.nextRushAt = time + seconds(huntRules.rushCooldown);
+      return true;
+    }
+    if (type === 'listen') {
+      if (!isHunter || (player.nextListenAt ?? 0) > time) return false;
+      player.nextListenAt = time + seconds(huntRules.listenCooldown);
+      game.heard = {until: time + seconds(huntRules.listenReveal), points: heardStudents(room, player, time)};
+      return true;
+    }
+    if (isHunter) return false;
+    const panel = message.index;
+    if (type === 'lid') {
+      if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
+      player.lid = {index: panel, since: time};
+      makeNoise(player, stations[panel].toArray(), time);
+      return true;
+    }
+    if (type === 'spark') {
+      if (player.lid?.index !== panel || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
+      player.nextSparkAt = time + 600;
+      game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
+      makeNoise(player, stations[panel].toArray(), time);
+      return true;
+    }
+    return null;
   }
 
   return {
@@ -124,8 +226,13 @@ export function createArenaRoomRules(mode, arena, hit) {
       if (!floor || !arena.contains(pose[0], pose[2], floor.point.y)) return false;
       from.fromArray(player.pose);
       to.fromArray(pose);
-      const limit = .27 + 6.8 * Math.min(.35, (time - player.poseAt) / 1000);
+      const elapsed = Math.min(.35, (time - player.poseAt) / 1000);
+      const limit = .27 + speedLimit(game, player, time) * elapsed;
       if (from.distanceToSquared(to) > limit ** 2) return false;
+      // Running is loud: «Прислушаться» can pick it up for a few seconds.
+      if (isHunt && player.id !== game.hunter && elapsed > 0 && Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
+        makeNoise(player, pose.slice(0, 3), time);
+      }
       from.y += .7;
       to.y += .7;
       return visible(from, to);
@@ -144,21 +251,35 @@ export function createArenaRoomRules(mode, arena, hit) {
         }
         return true;
       }
-      if (message.type !== 'panel' || isSeek || game.phase !== 'round' || !player.pose ||
+      if (game.phase !== 'round') return false;
+      if (isHunt) {
+        const handled = huntCommand(room, player, message, time);
+        if (handled !== null) return handled;
+      }
+      if (message.type !== 'panel' || isSeek || !player.pose ||
           game.caught.has(player.id) || player.id === game.hunter || (player.nextActionAt ?? 0) > time) return false;
       player.nextActionAt = time + 240;
       const panel = message.index;
-      if (!Number.isInteger(panel) || !stations[panel]) return false;
-      const near = playerPoint(from, player, 1.18);
-      if (near.distanceToSquared(stations[panel]) >= panelReach ** 2 || !visible(near, stations[panel])) return false;
+      if (!atPanel(game, player, panel)) return false;
       if (isChaos) {
         if (game.panelUntil[panel] > time) return false;
         game[record.team]++;
         game.panelUntil[panel] = time + 5_000;
-      } else {
-        if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
-        game.done.add(panel);
+        return true;
       }
+      if (game.done.has(panel)) return false;
+      if (player.huntLid) {
+        // Two steps: the lid has to stay open long enough, faster with a second student at the panel.
+        if (player.lid?.index !== panel) return false;
+        const together = students(game).some(id => {
+          const other = room.players.get(id);
+          return id !== player.id && other?.socket && !game.caught.has(id) && atPanel(game, other, panel);
+        });
+        if (time - player.lid.since < seconds(lidSecondsFor(together)) - 150) return false;
+      }
+      if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
+      game.done.add(panel);
+      player.lid = null;
       return true;
     },
     snapshot({game}, time) {
@@ -167,9 +288,16 @@ export function createArenaRoomRules(mode, arena, hit) {
         seconds: game.until && ['loading', 'prep', 'round'].includes(game.phase) ? Math.max(0, Math.ceil((game.until - time) / 1000)) : 0,
         done: isChaos ? game.panelUntil?.flatMap((until, index) => until > time ? [index] : []) ?? [] : [...(game.done ?? [])],
         blue: game.blue ?? 0, red: game.red ?? 0, caught: [...game.caught],
+        ...(!isSeek && game.roster?.size ? {panels: game.panels ?? 3} : {}),
+        ...(isHunt && game.roster?.size ? {
+          quota: currentQuota(game),
+          sparks: (game.sparks ?? []).filter(spark => spark.until > time).map(spark => spark.index),
+        } : {}),
       };
     },
-    snapshotFor({game}, self, snapshot) {
+    snapshotFor(room, self, snapshot) {
+      const {game} = room;
+      const time = snapshot.serverTime;
       const record = game.roster.get(self.id);
       const seeker = isSeek && self.id === game.hunter;
       const looking = seeker && self.pose && game.phase === 'round';
@@ -186,7 +314,20 @@ export function createArenaRoomRules(mode, arena, hit) {
         }
         return {...peer, pose, role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
-      return {...snapshot, players, game: {...snapshot.game, ...record, nearby: looking ? nearby : null}};
+      const extra = {};
+      if (isHunt && record && game.phase === 'round') {
+        const left = until => Math.max(0, Math.ceil(((until ?? 0) - time) / 1000));
+        if (self.id === game.hunter) {
+          extra.rush = left(self.nextRushAt);
+          extra.listen = left(self.nextListenAt);
+          if (game.heard?.until > time) extra.heard = game.heard.points;
+        } else if (game.caught.has(self.id)) {
+          extra.mark = left(self.nextMarkAt);
+        } else if (game.markUntil > time) {
+          extra.marked = room.players.get(game.hunter)?.pose ?? null;
+        }
+      }
+      return {...snapshot, players, game: {...snapshot.game, ...record, nearby: looking ? nearby : null, ...extra}};
     }
   };
 }
