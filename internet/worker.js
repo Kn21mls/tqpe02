@@ -41,6 +41,7 @@ const leaseMs = 120_000;
 const maxRooms = 12;
 const maxCreationsPerMinute = 24;
 const directory = env => env.DIRECTORY.getByName('rooms');
+const allowsOrigin = (env, origin) => env.CLIENT_ORIGIN.split(',').some(value => value.trim() === origin);
 
 // Only explicitly published invitations appear in this bounded index.
 export class RoomDirectory extends DurableObject {
@@ -92,7 +93,7 @@ export default {
     if (url.pathname === '/rooms') {
       if (request.method !== 'GET') return reject(405);
       const origin = request.headers.get('Origin') ?? url.origin;
-      if (origin !== env.CLIENT_ORIGIN) return reject(403);
+      if (!allowsOrigin(env, origin)) return reject(403);
       const mode = url.searchParams.get('mode');
       const capacity = url.searchParams.get('capacity');
       const codes = await directory(env).publicCodes();
@@ -106,7 +107,7 @@ export default {
       return Response.json({rooms}, {headers: {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'}});
     }
     if (url.pathname !== '/socket') return reject(404);
-    if (request.headers.get('Origin') !== env.CLIENT_ORIGIN) return reject(403);
+    if (!allowsOrigin(env, request.headers.get('Origin'))) return reject(403);
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return reject(426);
     let code = url.searchParams.get('room');
     const create = code === null;
@@ -130,6 +131,17 @@ export class GameAuthority extends DurableObject {
   #nextRenewal = 0;
   #lastCheckpoint = 0;
   #checkpointPending;
+
+  async alarm() {
+    const pinned = await this.ctx.storage.get('checkpoint');
+    if (!pinned) return;
+    if (this.#connections > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + leaseMs);
+      return;
+    }
+    await this.ctx.storage.delete('checkpoint');
+    await directory(this.env).release(pinned.code);
+  }
 
   async listing(code) {
     const hub = await this.#hubPromise;
@@ -245,7 +257,10 @@ export class GameAuthority extends DurableObject {
         if (hub.rooms.has(code)) this.#save(hub, code);
         if (Date.now() >= this.#nextRenewal && hub.rooms.get(code)?.players.size) {
           this.#nextRenewal = Date.now() + leaseMs / 2;
-          this.ctx.waitUntil(directory(this.env).renew(code));
+          this.ctx.waitUntil(Promise.all([
+            directory(this.env).renew(code),
+            this.ctx.storage.setAlarm(Date.now() + leaseMs),
+          ]));
         }
       }, snapshotInterval);
     }
