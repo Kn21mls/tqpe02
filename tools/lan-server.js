@@ -12,6 +12,7 @@ import {Vector3} from 'three';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
+import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildHuntArena} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
@@ -34,12 +35,17 @@ const rules = {
   chaos: createArenaRoomRules('chaos', arena, hit),
   seek: createArenaRoomRules('seek', arena, hit),
 };
-const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.lan));
+const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = Object.keys(modes);
 const hub = createRoomHub({mapVersion: map.version, modes});
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
+}
+const devRoomSocket = process.env.NIS_DEV_ROOM_SOCKET_URL;
+if (devRoomSocket) {
+  const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
+  if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
 const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
@@ -81,6 +87,13 @@ const server = createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!url) { res.writeHead(400).end(); return; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
+  if (url.pathname === '/room-service.json') {
+    const config = devRoomSocket
+      ? {kind: 'online', socketURL: devRoomSocket}
+      : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, ...config}));
+  }
   if (url.pathname === '/api/lan/config') {
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, base: joinURL(url).origin, modes: modeIds}));
@@ -160,11 +173,12 @@ sockets.on('connection', socket => {
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
 server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, '0.0.0.0', () => {
+server.listen(httpPort, devRoomSocket ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const link = 'http://' + (preferred?.address || '127.0.0.1') + ':' + port + '/';
-  console.log('NIS Files · общий Wi-Fi · ' + link);
-  for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  const hostname = devRoomSocket ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const link = 'http://' + hostname + ':' + port + '/';
+  console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
+  if (!devRoomSocket) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (process.argv.includes('--open')) {
     const command = process.platform === 'darwin' ? ['open', link] : process.platform === 'win32'
       ? ['cmd.exe', '/d', '/c', 'start', '', link] : ['xdg-open', link];

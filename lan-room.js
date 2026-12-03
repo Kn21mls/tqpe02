@@ -1,15 +1,15 @@
 import {compactSnapshots, createSnapshotReader} from './room-snapshots.js';
 
-export async function discoverLan() {
-  // The hosted site uses its existing internet transport. The LAN launcher serves this config.
-  if (location.protocol !== 'http:') return null;
+import {readRoomService, roomSocketURL} from './room-service.js';
+
+export async function discoverRoomService() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1800);
   try {
-    const response = await fetch('/api/lan/config', {signal: controller.signal});
+    const response = await fetch('/room-service.json', {signal: controller.signal, cache: 'no-store'});
     if (!response.ok) return null;
     const config = await response.json();
-    return config.protocol === 1 ? config : null;
+    return readRoomService(config, location.origin);
   } catch {
     return null;
   } finally {
@@ -17,10 +17,10 @@ export async function discoverLan() {
   }
 }
 
-export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
+export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
   let socket, closed = false, ticket, code, mode, version, name;
   let deadline = 0, retryTimer, openTimer, pingTimer;
-  let localId, welcome = false, latency = null;
+  let localId, ownerEpoch, round, welcome = false, latency = null;
 
   function send(message) {
     if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 8192) socket.send(JSON.stringify(message));
@@ -38,15 +38,13 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
 
   function connect() {
     if (closed) return;
-    const url = new URL('/api/lan/socket', location.origin);
-    url.protocol = 'ws:';
-    const next = new WebSocket(url);
+    const next = new WebSocket(roomSocketURL(config, code));
     const readSnapshot = createSnapshotReader();
     socket = next;
-    openTimer = setTimeout(() => next.close(), 3500);
+    openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      send({type: 'enter', version, code, mode, ticket, name, format: compactSnapshots});
+      send({type: 'enter', version, code, mode, ticket, name, format: compactSnapshots, ownerEpoch: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;
@@ -68,7 +66,7 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
         if (!returning) {
           const invite = new URL('/', config.base);
           invite.searchParams.set('room', code);
-          onCode(code, invite.href, mode);
+          onCode(code, invite.href, mode, message.max);
         }
         if (closed) return;
         onStatus('room-lan-ready');
@@ -80,7 +78,11 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
       }
       if (message.type === 'snapshot' && localId) {
         const snapshot = readSnapshot(message);
-        if (snapshot) onSnapshot(snapshot, localId, latency);
+        if (snapshot) {
+          ownerEpoch = snapshot.ownerEpoch;
+          round = snapshot.game?.round;
+          onSnapshot(snapshot, localId, latency);
+        }
       }
       if (message.type === 'event' && localId) onEvent?.(message, localId);
     };
@@ -104,7 +106,9 @@ export function createLanRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
       connect();
     },
     send(pose, yaw) { send({type: 'pose', pose: [...pose, Math.atan2(Math.sin(yaw), Math.cos(yaw))]}); },
-    command(type, data) { send({type, ...data}); },
+    command(type, data) {
+      send(type === 'start' ? {type, ownerEpoch, round} : {type, ...data});
+    },
     close() {
       if (welcome) send({type: 'leave'});
       stop();
