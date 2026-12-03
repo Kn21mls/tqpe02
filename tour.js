@@ -2,7 +2,9 @@ import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createSoloSession} from './solo.js';
+import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildHuntArena} from './hunt-arena.js';
+import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
@@ -18,8 +20,9 @@ const $=id=>document.getElementById(id);
 let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
-let doors, solo, hunt, huntArena, savedDoors;
+let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate;
+let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
 const networkStopped = () => {
   const match = multiplayer?.arena ? multiplayer.game : null;
@@ -82,6 +85,7 @@ export function remoteSnapshot(snapshot, self) {
     dirty = true;
   }
   const caught = game.caught.includes(self);
+  if (repairPanel.open && (caught || game.phase !== 'round' || game.round !== repairRound || game.done.includes(repairTask))) repairPanel.close();
   multiplayer.caught = caught;
   if (ownPose && !networkStopped()) {
     serverFeet.fromArray(ownPose).y += eye;
@@ -135,6 +139,7 @@ function startMultiplayer(options, arena) {
 
 function stopMultiplayer() {
   if (!multiplayer) return;
+  repairPanel.close();
   const {avatar, students, panels} = multiplayer;
   students?.dispose();
   panels?.dispose();
@@ -264,7 +269,7 @@ async function load(){
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);
-  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene);scene.add(g.scene);g.scene.updateMatrixWorld(true);
+  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene, {extended: true});scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
 }
 export function throwPlane() {
@@ -291,16 +296,60 @@ export function networkPanel() {
   });
 }
 
+function startRepair(task, round = null) {
+  const panel = $('repair-panel');
+  if (panel.open) return;
+  repairTask = task;
+  repairRound = round;
+  repairSequence = panelSequence(round === null ? Math.floor(Math.random() * 6) : round + task);
+  repairProgress = 0;
+  $('repair-code').textContent = repairSequence.join(' · ');
+  $('repair-progress').textContent = '0 / 3';
+  const english = language === 'en';
+  $('repair-title').textContent = english ? 'Repair the panel' : 'Почини щиток';
+  $('repair-hint').textContent = english ? 'Press the switches in the shown order.' : 'Нажми переключатели в указанном порядке.';
+  $('repair-close').textContent = english ? 'Close' : 'Закрыть';
+  keys.clear();
+  velocity.set(0, 0);
+  resetStick();
+  panel.showModal();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+const repairPanel = $('repair-panel');
+for (const button of repairPanel.querySelectorAll('[data-switch]')) {
+  button.onclick = () => {
+    const target = repairRound === null ? hunt?.taskAt(camera.position) : networkPanel();
+    if (target !== repairTask) return repairPanel.close();
+    if (Number(button.dataset.switch) === repairSequence[repairProgress]) repairProgress++;
+    else repairProgress = 0;
+    $('repair-progress').textContent = repairProgress + ' / 3';
+    if (repairProgress === repairSequence.length) {
+      if (repairRound === null) hunt.repair(camera.position, repairTask);
+      else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairSequence});
+      repairPanel.close();
+      dirty = true;
+    }
+  };
+}
+repairPanel.addEventListener('keydown', event => {
+  if (!event.repeat && /^[1-3]$/.test(event.key)) repairPanel.querySelector('[data-switch="' + event.key + '"]').click();
+});
+
 export function useDoor() {
   if (!active || paused || hunt?.finished || networkStopped()) return;
   if (multiplayer?.arena) {
     const index = networkPanel();
-    if (index !== -1) multiplayer.command('panel', {index, round: multiplayer.game.round});
+    if (index !== -1) {
+      if (multiplayer.mode === 'hunt') startRepair(index, multiplayer.game.round);
+      else multiplayer.command('panel', {index, round: multiplayer.game.round});
+    }
     return;
   }
   if (multiplayer && !multiplayer.students) return;
-  if (hunt?.interact(camera.position)) {
-    dirty = true;
+  const task = hunt?.taskAt(camera.position) ?? -1;
+  if (task >= 0) {
+    startRepair(task);
     return;
   }
   const hinge = doorAhead();
@@ -410,6 +459,7 @@ function resetToNetworkSpawn(pose) {
 }
 
 function stopLocalMode() {
+  $('repair-panel').close();
   hunt?.dispose();
   hunt = null;
   solo?.dispose();
@@ -450,7 +500,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     try {
       huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
       hunt = createHuntSession({
-        scene, arena: huntArena, hit,
+        scene, arena: huntArena, layout: pickSchoolPanels(schoolPanelSites ??= findSchoolPanelSites(map.spawns, hit)), hit,
         monitor: createHallMonitor(monitorTemplate),
         onStatus: options.onStatus,
         onStep: playBotStep,
@@ -523,7 +573,7 @@ $('reset').onclick = () => {
   resume(false);
 };
 function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active)pause();});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
 $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || drag || event.button !== 0) return;
@@ -551,7 +601,7 @@ function pressMovement(key) {
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
-  if (!active || paused || hunt?.finished || $('panel').open || event.target instanceof HTMLSelectElement) return;
+  if (!active || paused || hunt?.finished || $('panel').open || $('repair-panel').open || event.target instanceof HTMLSelectElement) return;
   const key = event.code;
   if (key === 'Escape') return pause();
   if (movementKeys.has(key)) {
@@ -587,7 +637,7 @@ function move(dx,dz){
   origin.set(p.x+dx,p.y-eye+.32,p.z+dz);
   if (grounded) {
     const floor = hit(origin, down, .88);
-    if (floor && (!(hunt || multiplayer?.arena) || (hunt ?? multiplayer.arena).contains(origin.x, origin.z, floor.point.y))) {
+    if (floor && (!multiplayer?.arena || multiplayer.arena.contains(origin.x, origin.z, floor.point.y))) {
       p.set(origin.x, floor.point.y + eye, origin.z);
       dirty = true;
     }
@@ -595,7 +645,7 @@ function move(dx,dz){
   }
   // In the air: allow the step only above solid ground, so a jump never carries you off a gallery.
   const floor = hit(origin, down, 1.7);
-  if (floor && (!(hunt || multiplayer?.arena) || (hunt ?? multiplayer.arena).contains(origin.x, origin.z, floor.point.y))) {
+  if (floor && (!multiplayer?.arena || multiplayer.arena.contains(origin.x, origin.z, floor.point.y))) {
     p.x = origin.x; p.z = origin.z; dirty = true;
   }
 }
@@ -625,6 +675,7 @@ function vertical(dt,sprint){
   else{p.y+=dy;if(airTime>4)spawn();}
 }
 function updateMovement(dt) {
+  if ($('repair-panel').open) return;
   const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
@@ -698,6 +749,7 @@ function frame(time) {
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw)) dirty = true;
       if (hunt.finished) {
+        repairPanel.close();
         $('pad').hidden = true;
         if (document.pointerLockElement) document.exitPointerLock();
       }

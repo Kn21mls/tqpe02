@@ -64,9 +64,13 @@ test('routes go around walls and the monitor can catch a stationary player after
   playerPosition.y += eye;
   const checkpoint = arena.taskNodes[0].position.clone();
   checkpoint.y += eye;
-  assert.equal(hunt.interact(new Vector3(100, eye, 100)), false);
-  assert.equal(hunt.interact(checkpoint), true);
-  assert.equal(hunt.interact(checkpoint), false);
+  assert.equal(hunt.taskAt(checkpoint), -1);
+  for (let i = 0; i < 120; i++) hunt.update(.06, .06, checkpoint, eye, 0);
+  assert.equal(hunt.taskAt(new Vector3(100, eye, 100)), -1);
+  assert.equal(hunt.taskAt(checkpoint), 0);
+  assert.equal(hunt.repair(checkpoint, 1), false);
+  assert.equal(hunt.repair(checkpoint, 0), true);
+  assert.equal(hunt.repair(checkpoint, 0), false);
   for (let i = 0; i < 130 && !hunt.finished; i++) hunt.update(.06, .06, playerPosition, eye, 0);
   assert.equal(status.result, 'caught');
   assert.deepEqual(status.done, [0]);

@@ -362,6 +362,19 @@
   <span id="fps" hidden></span>
 </section>
 
+<dialog id="repair-panel" aria-labelledby="repair-title">
+  <h2 id="repair-title">Почини щиток</h2>
+  <p id="repair-hint"></p>
+  <p><strong id="repair-code"></strong></p>
+  <p id="repair-progress" role="status"></p>
+  <div>
+    <button class="btn" type="button" data-switch="1">1</button>
+    <button class="btn" type="button" data-switch="2">2</button>
+    <button class="btn" type="button" data-switch="3">3</button>
+  </div>
+  <form method="dialog"><button id="repair-close" class="ghost">Закрыть</button></form>
+</dialog>
+
 <dialog id="panel" aria-labelledby="panelTitle">
   <div class="dialog-head"><p class="menu-osd" aria-hidden="true">MENU</p><h2 id="panelTitle"></h2><button id="close" type="button" aria-label="Закрыть">×</button></div>
   <div id="game-actions" hidden>

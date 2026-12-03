@@ -1,4 +1,5 @@
 import {Vector3} from 'three';
+import {isRepairComplete} from './panel-repair.js';
 
 export const panelHeight = .92;
 export const panelReach = 1.9;
@@ -155,6 +156,7 @@ export function createArenaRoomRules(mode, arena, hit) {
         game[record.team]++;
         game.panelUntil[panel] = time + 5_000;
       } else {
+        if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
         game.done.add(panel);
       }
       return true;

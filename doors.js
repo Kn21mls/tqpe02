@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Group, Vector3 } from 'three';
+import { Box3, BufferGeometry, Group, Matrix4, Vector3 } from 'three';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
@@ -54,21 +54,28 @@ function horizontalPanelBounds(part) {
   return {axis, normal, bounds};
 }
 
-export function installDoors(model) {
+export function installDoors(model, {extended = false} = {}) {
+  const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name));
+  const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle');
   model.updateMatrixWorld(true);
   const sources = [];
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
-        ['door_oak', 'door_glass', 'stainless'].includes(mesh.material.name)) sources.push(mesh);
+        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || mesh.material.name === 'door_glass')) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
   const doors = new Map();
   const leaves = [];
   for (const part of parts) {
-    if (part.mesh.material.name !== 'door_oak') continue;
+    if (!isLeaf(part.mesh.material.name)) continue;
     const height = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).getSize(new Vector3()).y;
     // NIS_v09 leaf panels are 2.05 m tall. The surrounding frames are taller.
-    if (Math.abs(height - 2.05) > 0.02) continue;
+    const world = horizontalPanelBounds(part);
+    const width = world.bounds.max.x - world.bounds.min.x;
+    const depth = world.bounds.max.z - world.bounds.min.z;
+    const oak = part.mesh.material.name === 'door_oak';
+    if (oak ? Math.abs(height - 2.05) > .02
+      : height < 1.8 || height > 2.26 || width < .53 || width > 1.8 || depth > .28) continue;
     const [a, b] = part.points.reduce(([left, right], point) =>
       [point.x < left.x ? point : left, point.x > right.x ? point : right],
     [part.points[0], part.points[0]]);
@@ -78,7 +85,7 @@ export function installDoors(model) {
     const hinge = new Group();
     part.mesh.add(hinge);
     hinge.position.copy(pivot);
-    leaves.push({ part, hinge, world: horizontalPanelBounds(part) });
+    leaves.push({ part, hinge, world });
   }
   const projected = new Vector3();
   const attachments = [];
@@ -87,17 +94,17 @@ export function installDoors(model) {
       (part.mesh.material.name === 'door_glass' &&
         panel.mesh.matrixWorld.equals(part.mesh.matrixWorld) &&
         panel.bounds.clone().expandByScalar(2).containsBox(part.bounds)));
-    if (part.mesh.material.name === 'stainless') {
+    if (isHandle(part.mesh.material.name)) {
       const bounds = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld);
       const {x, y, z} = bounds.getSize(new Vector3());
-      if (Math.max(x, z) > 0.23 || y > 0.13) continue;
+      if (Math.max(x, z) > (extended ? .29 : .23) || y > (extended ? .22 : .13)) continue;
       const center = bounds.getCenter(new Vector3());
-      let bestDistance = 0.2;
+      let bestDistance = extended ? .17 : .2;
       for (const candidate of leaves) {
-        if (!candidate.part.mesh.matrixWorld.equals(part.mesh.matrixWorld)) continue;
+        if (!extended && !candidate.part.mesh.matrixWorld.equals(part.mesh.matrixWorld)) continue;
         const {axis, normal, bounds} = candidate.world;
         const height = center.y - bounds.min.y;
-        if (height < 0.86 || height > 1.12) continue;
+        if (height < (extended ? .78 : .86) || height > (extended ? 1.23 : 1.12)) continue;
         projected.set(center.dot(axis), center.y, center.dot(normal));
         // Compare to the panel's real horizontal axes; diagonal doors have heavily
         // overlapping world-aligned boxes, especially across double leaves.
@@ -112,7 +119,7 @@ export function installDoors(model) {
   }
 
   for (const leaf of leaves) {
-    const handle = attachments.find(entry => entry.leaf === leaf && entry.part.mesh.material.name === 'stainless');
+    const handle = attachments.find(entry => entry.leaf === leaf && isHandle(entry.part.mesh.material.name));
     if (!handle) continue;
     const {axis, normal, bounds} = leaf.world;
     const handleAlong = handle.part.bounds.getCenter(projected).applyMatrix4(handle.part.mesh.matrixWorld).dot(axis);
@@ -123,11 +130,17 @@ export function installDoors(model) {
     leaf.hinge.position.copy(leaf.part.mesh.worldToLocal(worldPivot));
   }
 
+  const transform = new Matrix4();
   for (const {part, leaf} of attachments) {
     const mesh = part.mesh.clone(false);
     mesh.position.copy(leaf.hinge.position).negate();
     mesh.quaternion.identity();
     mesh.scale.setScalar(1);
+    if (extended) {
+      leaf.hinge.updateWorldMatrix(true, false);
+      transform.copy(leaf.hinge.matrixWorld).invert().multiply(part.mesh.matrixWorld);
+      transform.decompose(mesh.position, mesh.quaternion, mesh.scale);
+    }
     mesh.geometry = new BufferGeometry();
     for (const [name, attribute] of Object.entries(part.mesh.geometry.attributes)) {
       mesh.geometry.setAttribute(name, attribute);

@@ -8,13 +8,14 @@ const patrolSpeed = 1.65;
 const chaseSpeed = 4.6;
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}) {
-  const round = createHuntRound({taskCount: arena.taskNodes.length});
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor}) {
+  const tasks = layout?.length === 3 ? layout : arena.taskNodes;
+  const round = createHuntRound({taskCount: tasks.length});
   const actors = new Group();
   monitor.root.position.copy(arena.hunterStart.position);
   actors.add(monitor.root);
 
-  const panels = createHuntPanels(scene, arena.taskNodes);
+  const panels = createHuntPanels(scene, tasks);
   const {stations} = panels;
   scene.add(actors);
 
@@ -41,13 +42,13 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}
 
   function report(position) {
     const state = round.state;
-    const nearTask = state.result ? -1 : nearbyStation(position, state);
+    const nearTask = state.phase === 'round' ? nearbyStation(position, state) : -1;
     const from = arena.nearestNode(position);
     const stationStatus = stations.map(({box}, index) => {
       const done = state.done.includes(index);
       let arrow = '';
       if (!done && index !== nearTask && !state.result) {
-        const next = arena.route(from, arena.taskNodes[index])[0]?.position ?? box.position;
+        const next = tasks[index].mounted ? box.position : arena.route(from, tasks[index])[0]?.position ?? box.position;
         const bearing = Math.atan2(next.x - position.x, position.z - next.z) + facing;
         const sector = Math.round(bearing / (Math.PI / 4)) % arrows.length;
         arrow = arrows[(sector + arrows.length) % arrows.length];
@@ -95,10 +96,13 @@ export function createHuntSession({scene, arena, hit, onStatus, onStep, monitor}
     get finished() { return Boolean(round.state.result); },
     actionAt(position) {
       const state = round.state;
-      return !state.result && nearbyStation(position, state) !== -1;
+      return state.phase === 'round' && nearbyStation(position, state) !== -1;
     },
-    interact(position) {
-      const task = nearbyStation(position, round.state);
+    taskAt(position) {
+      return round.state.phase === 'round' ? nearbyStation(position, round.state) : -1;
+    },
+    repair(position, task) {
+      if (round.state.phase !== 'round' || task !== nearbyStation(position, round.state)) return false;
       if (!round.complete(task)) return false;
       panels.update(round.state.done);
       report(position);

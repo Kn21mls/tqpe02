@@ -70,6 +70,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       replaced.close(4001, 'replaced');
     }
     player.socket = socket;
+    player.panelRepair = options.panelRepair === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;

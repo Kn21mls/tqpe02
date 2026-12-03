@@ -28,12 +28,12 @@ function withoutTextures(bytes) {
   return Buffer.concat([header, json, bytes.subarray(20 + oldLength)]);
 }
 
-export async function loadMapCollision(bytes) {
+export async function loadMapCollision(bytes, doorOptions) {
   const packed = withoutTextures(bytes);
   const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
     packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
   );
-  const doors = installDoors(scene);
+  const doors = installDoors(scene, doorOptions);
   scene.updateMatrixWorld(true);
   const meshes = [];
   scene.traverse(mesh => {
