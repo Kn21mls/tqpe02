@@ -47,7 +47,7 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true});
+      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true, panelRepair: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;

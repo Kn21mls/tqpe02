@@ -274,6 +274,23 @@ test('Hunt waits for readiness, shares objectives, advances results and rotates 
   assert.equal(host.snapshot.game.round, 2);
 });
 
+test('Hunt requires the complete switch sequence from the updated client', () => {
+  const context = arenaContext('hunt');
+  const host = context.peer();
+  const guest = context.peer(host.welcome.code, undefined, {panelRepair: true});
+  host.send('start');
+  for (const peer of [host, guest]) peer.send('ready', {round: 1});
+  context.tick();
+  context.tick(7010);
+  guest.send('panel', {round: 1, index: 0, switches: [1, 2, 3]});
+  assert.equal(guest.frames.at(-1).error, 'room-action');
+  context.tick(250);
+  assert.deepEqual(host.snapshot.game.done, []);
+  guest.send('panel', {round: 1, index: 0, switches: [1, 3, 2]});
+  context.tick();
+  assert.deepEqual(host.snapshot.game.done, [0]);
+});
+
 test('a slow guest keeps their slot when reconnecting during the loading phase', () => {
   const context = arenaContext('hunt');
   const host = context.peer();
