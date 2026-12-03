@@ -572,7 +572,16 @@ $('reset').onclick = () => {
   spawn();
   resume(false);
 };
-function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
+// Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
+// (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
+function lock(){
+  if(touch||document.pointerLockElement)return;
+  const el=renderer.domElement;
+  try{
+    const request=el.requestPointerLock?.({unadjustedMovement:true});
+    request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
+  }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
+}
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
 $('viewport').onpointerdown = event => {
@@ -591,7 +600,17 @@ $('viewport').onpointermove = event => {
 $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
   if (drag?.id === event.pointerId) drag = null;
 };
-document.onmousemove=e=>{if(active&&!paused&&!hunt?.finished&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
+// A real flick builds up over several events; a lone jump of hundreds of pixels right after slow motion
+// is the browser's pointer-lock glitch, so it is dropped instead of turning the view.
+let lastMouseStep=0;
+document.onmousemove=e=>{
+  if(!active||paused||hunt?.finished||!document.pointerLockElement)return;
+  const step=Math.hypot(e.movementX,e.movementY);
+  const spike=step>200&&step>lastMouseStep*8+40;
+  lastMouseStep=spike?lastMouseStep:step;
+  if(!spike)rotate(e.movementX,e.movementY);
+};
+document.addEventListener('pointerlockchange',()=>{lastMouseStep=0;});
 const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
