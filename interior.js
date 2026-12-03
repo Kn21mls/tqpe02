@@ -99,8 +99,8 @@ function shadeFloor(material, bake, gain) {
 
 // Walls, ceilings and furniture take their ambient light from the same Cycles bake: the
 // radiance baked on the floor of that part of the building (floor 1 below 3.3 m, floor 2
-// above), scaled by which way the surface faces. This replaces the uniform hemisphere/IBL
-// fill, so bright daylit rooms stay bright and the atrium is not over-lit, as in the render.
+// above), scaled by which way the surface faces. Keep some real-time fill: a
+// floor shadow or missing projection coverage does not make the wall above it black.
 function bakedAmbient(material, bake, gain) {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
@@ -113,7 +113,11 @@ function bakedAmbient(material, bake, gain) {
     shader.uniforms.ambientMax = {value: bake.max};
     shader.uniforms.ambientGain = gain;
     shader.vertexShader = 'varying vec3 bakeWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
-      bakeWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
+      vec4 bakePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        bakePosition = instanceMatrix * bakePosition;
+      #endif
+      bakeWorld = (modelMatrix * bakePosition).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 bakeWorld;\nuniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;\n'
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
@@ -129,8 +133,12 @@ function bakedAmbient(material, bake, gain) {
         if (area.a > .5) {
           vec3 worldNormal = normalize((vec4(normal, 0.) * viewMatrix).xyz);
           float facing = .84 + .16 * worldNormal.y;
-          reflectedLight.indirectDiffuse = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
-          reflectedLight.directDiffuse *= .5;
+          vec3 floorBounce = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
+          // Blend the coverage edge and preserve the real-time fill where the floor bake is dark.
+          float coverage = smoothstep(.5, .9, area.a);
+          vec3 fill = reflectedLight.indirectDiffuse;
+          reflectedLight.indirectDiffuse = mix(fill, max(floorBounce, fill * .65), coverage);
+          reflectedLight.directDiffuse *= mix(1., .75, coverage);
         }
       }`);
   };

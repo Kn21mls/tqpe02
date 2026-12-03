@@ -3854,7 +3854,11 @@ uniform sampler2D floorLight1;uniform sampler2D floorLight2;uniform sampler2D fl
         reflectedLight.indirectDiffuse = diffuseColor.rgb * radiance * bakeGain;
       }`)}}function gM(s,e,t){let n=s.onBeforeCompile,i=s.customProgramCacheKey;s.customProgramCacheKey=()=>i.call(s)+"-baked-ambient",s.onBeforeCompile=(r,o)=>{n.call(s,r,o),r.uniforms.ambientLight1={value:e.light1},r.uniforms.ambientLight2={value:e.light2},r.uniforms.ambientLight3={value:e.light3},r.uniforms.ambientMax={value:e.max},r.uniforms.ambientGain=t,r.vertexShader=`varying vec3 bakeWorld;
 `+r.vertexShader.replace("#include <project_vertex>",`
-      bakeWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
+      vec4 bakePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        bakePosition = instanceMatrix * bakePosition;
+      #endif
+      bakeWorld = (modelMatrix * bakePosition).xyz;
       #include <project_vertex>`),r.fragmentShader=`varying vec3 bakeWorld;
 uniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;
 `+r.fragmentShader.replace("#include <lights_fragment_end>",`
@@ -3870,8 +3874,12 @@ uniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2
         if (area.a > .5) {
           vec3 worldNormal = normalize((vec4(normal, 0.) * viewMatrix).xyz);
           float facing = .84 + .16 * worldNormal.y;
-          reflectedLight.indirectDiffuse = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
-          reflectedLight.directDiffuse *= .5;
+          vec3 floorBounce = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
+          // Blend the coverage edge and preserve the real-time fill where the floor bake is dark.
+          float coverage = smoothstep(.5, .9, area.a);
+          vec3 fill = reflectedLight.indirectDiffuse;
+          reflectedLight.indirectDiffuse = mix(fill, max(floorBounce, fill * .65), coverage);
+          reflectedLight.directDiffuse *= mix(1., .75, coverage);
         }
       }`)}}function bM(s,e){s.customProgramCacheKey=()=>"granite-grain",s.onBeforeCompile=t=>{t.uniforms.stoneGrain={value:e},t.vertexShader=`varying vec3 surfaceWorld;
 `+t.vertexShader,t.vertexShader=t.vertexShader.replace("#include <project_vertex>",`
