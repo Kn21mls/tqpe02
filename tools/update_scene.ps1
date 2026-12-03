@@ -1,7 +1,8 @@
 # Put the newest school .blend on the site: export -> gltfpack -> Cycles floor bake -> atrium probe.
-#   powershell -ExecutionPolicy Bypass -File tools\update_scene.ps1 [-Blend ..\NIS_3D_plan\NIS_v09.blend]
+#   powershell -ExecutionPolicy Bypass -File tools\update_scene.ps1 [-Blend ..\NIS_3D_plan\NIS_v09.blend] [-OperatorsReview] [-FloorSamples 192] [-ProbeSamples 64]
+# 32 floor samples left denoiser blotches and coloured firefly streaks on the floor light maps.
 # Without -Blend the newest NIS_v*.blend in ..\NIS_3D_plan is used.
-param([string]$Blend = "", [switch]$OperatorsReview)
+param([string]$Blend = "", [switch]$OperatorsReview, [int]$FloorSamples = 192, [int]$ProbeSamples = 64)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $B = "C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe"
@@ -21,9 +22,10 @@ if ($OperatorsReview) {
 }
 & $B -b $Blend --python-exit-code 2 -P tools/export_scene.py -- build/school-raw.glb
 if ($LASTEXITCODE) { throw "Web geometry export failed" }
-# -km keeps material names (interior.js shades by name); -vp 16 = ~2 mm position steps,
-# the default 14 bits (~8 mm over the building) sinks thin decals into walls and floors (flicker).
-npx gltfpack -i build/school-raw.glb -o build/school.glb -km -vp 16 -cc -mi
+# -km keeps material names (interior.js shades by name). Positions stay float (-vpf): since the campus ground
+# (410 m) is in the scene, 16-bit steps are ~6 mm and gltfpack reported 33 % position error; integer steps that
+# coarse sink thin decals into walls and floors (flicker). Float positions cost about 6 % in file size.
+npx gltfpack -i build/school-raw.glb -o build/school.glb -km -vpf -cc -mi
 if ($LASTEXITCODE) { throw "Mesh compression failed" }
 $PackedMap = "build/school.glb"
 if (Get-Command cwebp -ErrorAction SilentlyContinue) {
@@ -34,11 +36,11 @@ if (Get-Command cwebp -ErrorAction SilentlyContinue) {
 node tools/school_map.js check $PackedMap build/spawns.json @ReviewArgs
 if ($LASTEXITCODE) { throw "Packed map validation failed" }
 # Floor light and floor colours straight from Cycles (see interior.js shadeFloor / bakedAmbient).
-& $B -b $Blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/bake 32
+& $B -b $Blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/bake $FloorSamples
 if ($LASTEXITCODE) { throw "Cycles floor bake failed" }
 python tools/finish_floor_cycles.py build/bake dist
 if ($LASTEXITCODE) { throw "Floor bake encoding failed" }
-& $B -b $Blend --python-exit-code 2 -P tools/bake_atrium.py -- build
+& $B -b $Blend --python-exit-code 2 -P tools/bake_atrium.py -- build $ProbeSamples
 if ($LASTEXITCODE) { throw "Atrium probe bake failed" }
 Copy-Item build/atrium-probe.hdr,build/atrium-lamps.json dist -Force
 node tools/school_map.js publish $PackedMap build/spawns.json @ReviewArgs

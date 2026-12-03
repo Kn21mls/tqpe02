@@ -1,6 +1,6 @@
 """Bake the atrium reflection probe (atrium-probe.hdr) and chandelier lamp points in Cycles.
 Floor light comes from tools/bake_floor_cycles.py.
-    blender -b models/SchoolWalk.blend -P tools/bake_atrium.py -- dist
+    blender -b models/SchoolWalk.blend -P tools/bake_atrium.py -- dist [samples]
 """
 from pathlib import Path
 import json
@@ -9,7 +9,9 @@ import sys
 import bpy
 import numpy as np
 
-dest = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+args = sys.argv[sys.argv.index("--") + 1:]
+dest = Path(args[0]).resolve()
+samples = int(args[1]) if len(args) > 1 else 18
 # The emissive cores are capped cylinders. One point per upper cap drives a single halo draw.
 cores = bpy.data.objects["Chandelier_Cores"]
 centres = []
@@ -22,7 +24,7 @@ if not centres:
 (dest / "atrium-lamps.json").write_text(json.dumps(centres, separators=(",", ":")), encoding="ascii")
 scene = bpy.context.scene
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 18
+scene.cycles.samples = samples
 scene.cycles.max_bounces = 5
 scene.cycles.use_denoising = True
 scene.render.resolution_percentage = 100

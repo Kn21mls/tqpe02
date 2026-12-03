@@ -37,6 +37,7 @@ scene.render.engine = "CYCLES"
 scene.cycles.samples = samples
 scene.cycles.use_denoising = True
 scene.cycles.max_bounces = 6
+scene.cycles.sample_clamp_indirect = 10.0   # single bright glossy paths left coloured streaks in the light maps
 scene.render.use_compositing = False
 scene.render.film_transparent = True
 dg = bpy.context.evaluated_depsgraph_get()
