@@ -84,7 +84,7 @@ jobs:
       - if: steps.credentials.outputs.configured == 'true'
         run: |
           npm run build:arena
-          git diff --exit-code -- internet/assets/pin.json
+          git diff --exit-code -- internet/assets/pin.json dist/school-arena.json
       - name: Wait for the matching Vercel release
         if: steps.credentials.outputs.configured == 'true'
         id: release
