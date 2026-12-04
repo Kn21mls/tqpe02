@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "esbuild app.js mod.js --bundle --external:./room-qr.js --splitting --format=esm --chunk-names=\"chunks/[name]\" --minify --outdir=dist --legal-comments=eof && esbuild ui-kit.js room-qr.js --bundle --format=esm --minify --outdir=dist --legal-comments=eof",
-    "start": "python server.py",
+    "start": "python3 server.py",
     "test:api": "node test/api.test.js",
     "check:map": "node tools/school_map.js verify",
     "lan": "node tools/lan-server.js",
@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
+    "@playwright/test": "^1.65.2",
     "esbuild": "0.28.2",
     "gltfpack": "^0.25.0"
   },
