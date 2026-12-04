@@ -77,7 +77,10 @@ export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEn
     const floor = hit(position.fromArray(spawn.position), down, 2.5);
     if (!floor) throw new Error('No floor within 2.5 m below spawn: ' + spawn.id);
     floorPoint.copy(floor.point);
-    if (spawn.id === defaultSpawnId) buildHuntArena(floorPoint.clone(), hit);
+    // The default spawn must open onto walkable floor (the full arena is checked by build:arena).
+    if (spawn.id === defaultSpawnId && buildHuntArena(floorPoint.clone(), hit, {walkOnly: true, maxNodes: 300}).nodes.length < 300) {
+      throw new Error('Default spawn is boxed in: ' + spawn.id);
+    }
     position.copy(floorPoint).y += 0.08;
     if (hit(position, up, 1.58)) throw new Error('Low clearance at spawn: ' + spawn.id);
     for (const height of [0.38, 1.52]) {

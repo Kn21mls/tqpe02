@@ -1,15 +1,15 @@
 import * as T from 'three';
-import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
+import {loadSchoolArenaData, loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createSoloSession} from './solo.js';
-import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
-import {buildHuntArena} from './hunt-arena.js';
+import {pickPanelSites, unpackArena} from './hunt-arena.js';
+import {createArenaWalls} from './arena-walls.js';
 import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {playSpark, playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
-import {huntRules, lidSecondsFor} from './hunt-rules.js';
+import {huntRules, lidSecondsFor, panelCount} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
@@ -23,7 +23,8 @@ const $=id=>document.getElementById(id);
 let lighting, player, emoteCamera;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
-let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+// schoolArena: the open part of the school for every mode (walls close off the rest).
+let doors, solo, hunt, schoolArena, savedDoors;
 let monitorTemplate;
 let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null;
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
@@ -87,6 +88,14 @@ export function remoteSnapshot(snapshot, self) {
   multiplayer.game = game;
   multiplayer.players = snapshot.players;
   multiplayer.self = self;
+  // The room picks the round's panel sites; hang the panels there.
+  if (multiplayer.mode !== 'seek' && game.sites && String(game.sites) !== String(old?.sites)) {
+    multiplayer.panels?.dispose();
+    multiplayer.panels = createHuntPanels(scene, game.sites.map(index => multiplayer.arena.sites[index]).filter(Boolean));
+    multiplayer.panels.setCount(game.panels ?? 3);
+    multiplayer.panels.update(game.done);
+    dirty = true;
+  }
   if (multiplayer.panels && game.panels !== old?.panels) {
     multiplayer.panels.setCount(game.panels ?? 3);
     dirty = true;
@@ -209,8 +218,6 @@ function startMultiplayer(options, arena) {
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
       multiplayer.openDoors = new Set();
     }
-    if (arena && mode !== 'seek') multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
-
     return;
   }
   const geometry = new T.CapsuleGeometry(0.2, 1.1, 4, 8);
@@ -364,13 +371,22 @@ async function load(){
       if (event.total) updateProgress(Math.min(1, event.loaded / event.total));
     });
   }
-  const [g,bake]=await Promise.all([
+  const [g,bake,,arenaData]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
     lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
+    loadSchoolArenaData(map),
   ]);
   finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene, {extended: true});scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
+  // Partitions in front of the unfinished parts: seen and solid in every mode.
+  schoolArena = unpackArena(arenaData, hit);
+  const walls = createArenaWalls(schoolArena.walls, schoolArena.tile);
+  computeBoundsTree.call(walls.geometry);
+  scene.add(walls);
+  walls.updateMatrixWorld(true);
+  walls.matrixAutoUpdate = false;
+  meshes.push(walls);
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -552,6 +568,7 @@ export function useDoor() {
     startLid(task);
     return;
   }
+  if (hunt) return;   // the round keeps every door open
   const hinge = doorAhead();
   if (!hinge) return;
   if (multiplayer?.mode === 'free') multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
@@ -641,16 +658,33 @@ function spawn(){
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
   player.reset();syncPlayer();
 }
-// Give each game clean doors and restore the separate walkthrough on exit.
-function closeRoundDoors() {
+// Give each game clean doors and restore the separate walkthrough on exit. Arena games and the
+// solo Hunt keep every door open (the arena was walked that way); free play starts them closed.
+function setRoundDoors(angle) {
   savedDoors = {angles: new Map(), swings: new Map(doorSwings.moving)};
   doorSwings.moving.clear();
   for (const hinge of new Set(doors.values())) {
     savedDoors.angles.set(hinge, hinge.rotation.y);
-    hinge.rotation.y = 0;
+    hinge.rotation.y = angle;
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
+}
+// The cell `depth` steps of walking from `from` (the farthest one if the walk is shorter), on the
+// second floor or above when one is that far.
+function startFarFrom(arena, from, depth) {
+  const steps = new Map([[from, 0]]), queue = [from];
+  for (const node of queue) {
+    for (const next of node.links) {
+      if (!steps.has(next)) {
+        steps.set(next, steps.get(node) + 1);
+        queue.push(next);
+      }
+    }
+  }
+  const upstairs = queue.filter(node => node.position.y >= 3.3);
+  return (upstairs.length ? upstairs : queue)
+    .reduce((best, node) => Math.abs(steps.get(node) - depth) < Math.abs(steps.get(best) - depth) ? node : best);
 }
 function resetToNetworkSpawn(pose) {
   spawn();
@@ -685,7 +719,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   selected = map.spawns.find(spawn => spawn.id === spawnId);
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
+  const arenaGame = options.mode === 'hunt' || (options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free');
+  if (arenaGame) setRoundDoors(Math.PI / 2);
+  else if (options.mode === 'solo' || options.lan) setRoundDoors(0);
   if (options.mode === 'solo' || options.networkMode === 'free') {
     solo = createSoloSession({scene, hit, onStatus: options.onStatus});
   }
@@ -694,24 +730,22 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   if (options.mode === 'multiplayer') {
-    let arena;
-    if (options.networkMode && options.networkMode !== 'free') {
-      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
-      arena = huntArena;
-    }
-    startMultiplayer(options, arena);
+    startMultiplayer(options, options.networkMode && options.networkMode !== 'free' ? schoolArena : undefined);
   }
   if (options.mode === 'hunt') {
     try {
-      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
       // A player's first solo round gets three extra seconds of head start.
       let firstRound = false;
       try {
         firstRound = !localStorage.getItem('nis-hunt-played');
         localStorage.setItem('nis-hunt-played', '1');
       } catch {}
+      const sites = schoolArena.sites;
+      const layout = pickPanelSites(sites, panelCount(1, sites.length)).map(index => sites[index]);
+      // The monitor starts about 45 m of walking away from the player, upstairs when it can.
+      const hunterStart = startFarFrom(schoolArena, schoolArena.nearestNode(feet()), 70);
       hunt = createHuntSession({
-        scene, arena: huntArena, layout: pickSchoolPanels(schoolPanelSites ??= findSchoolPanelSites(map.spawns, hit)), hit,
+        scene, arena: {...schoolArena, hunterStart}, layout, hit,
         monitor: createHallMonitor(monitorTemplate),
         onStatus: options.onStatus,
         onStep: playBotStep,
@@ -984,7 +1018,7 @@ function frame(time) {
       const task = multiplayer?.arena ? networkPanel() !== -1 || (multiplayer.mode === 'hunt' && multiplayer.game?.role === 'monitor')
         : hunt?.actionAt(camera.position);
       $('hunt-use').hidden = !task;
-      $('use-door').hidden = Boolean(multiplayer?.arena || task) || !doorAhead();
+      $('use-door').hidden = Boolean(multiplayer?.arena || hunt || task) || !doorAhead();
     }
     if (solo) {
       camera.updateMatrixWorld();

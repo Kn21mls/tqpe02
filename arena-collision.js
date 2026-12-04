@@ -1,6 +1,6 @@
 import {BufferAttribute, BufferGeometry, FrontSide, Ray, Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
-import {createArenaBoundary} from './hunt-arena.js';
+import {unpackArena} from './hunt-arena.js';
 
 // Bundled by Wrangler as static binary data. Offsets below refer to little-endian
 // 32-bit words: magic, format, padded JSON bytes, position count, index count, BVH bytes.
@@ -13,21 +13,13 @@ export function readArenaCollision(bytes, mapVersion) {
   const positionsAt = headerBytes + jsonBytes;
   const indicesAt = positionsAt + positionCount * 4;
   const treeAt = indicesAt + indexCount * 4;
-  if (magic !== arenaMagic || format !== 1 || jsonBytes % 4 || positionCount % 3 || !positionCount ||
+  if (magic !== arenaMagic || format !== 2 || jsonBytes % 4 || positionCount % 3 || !positionCount ||
       indexCount % 3 || !indexCount || !treeBytes || treeBytes % 32 || treeAt + treeBytes !== bytes.byteLength) {
     throw new Error('Invalid arena collision sections');
   }
   const info = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, headerBytes, jsonBytes)));
   if (info.version !== mapVersion || !/^[0-9a-f]{64}$/.test(mapVersion)) throw new Error('Arena and map versions differ');
-  const node = ([x, z, px, py, pz]) => ({x, z, position: new Vector3(px, py, pz)});
-  const nodes = info.nodes.map(node);
-  const cells = new Map(nodes.map(item => [item.x + ',' + item.z, item]));
   const origin = new Vector3().fromArray(info.origin);
-  const arena = {
-    nodes, hunterStart: nodes[info.hunter], taskNodes: info.tasks.map(index => nodes[index]),
-    contains: createArenaBoundary(origin, cells),
-  };
-
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(bytes, positionsAt, positionCount), 3));
   const tree = MeshBVH.deserialize({
@@ -41,5 +33,5 @@ export function readArenaCollision(bytes, mapVersion) {
     if (result) result.point.add(origin);
     return result;
   }
-  return {arena, hit};
+  return {arena: unpackArena(info, hit), hit};
 }

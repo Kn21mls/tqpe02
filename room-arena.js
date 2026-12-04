@@ -1,8 +1,8 @@
 import {Vector3} from 'three';
 import {isRepairComplete} from './panel-repair.js';
 import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
+import {pickPanelSites} from './hunt-arena.js';
 
-export const panelHeight = .92;
 export const panelReach = huntRules.reach;
 export const seekerRange = 7;
 const loadingTime = 90_000;
@@ -18,15 +18,18 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit) {
+// arena: the baked school arena (hunt-arena.js) — cells, spawn cells, the monitor's start and the
+// panel sites on the walls; each round uses a few sites close to each other.
+export function createArenaRoomRules(mode, arena, hit, {random = Math.random} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const visible = createVisibility(hit);
   const from = new Vector3(), to = new Vector3(), floorProbe = new Vector3();
   const down = new Vector3(0, -1, 0);
-  const starts = arena.nodes.slice(0, 12);
-  const stations = arena.taskNodes.map(node => node.position.clone().add(new Vector3(0, panelHeight, 0)));
+  const starts = arena.starts?.length ? arena.starts : arena.nodes.slice(0, 12);
+  const sites = arena.sites;
+  const stationsOf = game => (game.sites ?? []).map(index => sites[index].position);
 
   function finish(game, winner) {
     game.phase = 'final';
@@ -49,9 +52,10 @@ export function createArenaRoomRules(mode, arena, hit) {
 
   // A student can work a panel when it is in play, not done, within reach and in sight.
   function atPanel(game, player, panel) {
-    if (!Number.isInteger(panel) || !stations[panel] || panel >= (game.panels ?? 3) || !player.pose) return false;
+    const station = stationsOf(game)[panel];
+    if (!Number.isInteger(panel) || !station || panel >= (game.panels ?? 3) || !player.pose) return false;
     const near = playerPoint(from, player, 1.18);
-    return near.distanceToSquared(stations[panel]) < panelReach ** 2 && visible(near, stations[panel]);
+    return near.distanceToSquared(station) < panelReach ** 2 && visible(near, station);
   }
 
   function heardStudents(room, hunter, time) {
@@ -83,10 +87,12 @@ export function createArenaRoomRules(mode, arena, hit) {
     if (isHunt && room.firstCaughtLeads && peers.some(player => player.id === game.firstCaught)) hunter = game.firstCaught;
     const studentCount = peers.length - (hunter ? 1 : 0);
     // Chaos keeps its three panels; the Hunt scales them with the number of students.
-    const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
+    const panels = isSeek ? 0 : isHunt ? panelCount(studentCount, sites.length) : Math.min(3, sites.length);
+    // Chaos fights over the panels around the atrium; the Hunt's sit together somewhere in the open school.
+    const chosen = pickPanelSites(sites, panels, random, isChaos ? {anchor: arena.first?.position ?? sites[0].position, radius: 25} : {});
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
-      winner: null, ready: new Set(), caught: new Set(), done: new Set(),
+      winner: null, ready: new Set(), caught: new Set(), done: new Set(), sites: chosen,
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
@@ -192,14 +198,14 @@ export function createArenaRoomRules(mode, arena, hit) {
     if (type === 'lid') {
       if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
       player.lid = {index: panel, since: time};
-      makeNoise(player, stations[panel].toArray(), time);
+      makeNoise(player, stationsOf(game)[panel].toArray(), time);
       return true;
     }
     if (type === 'spark') {
       if (player.lid?.index !== panel || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
       player.nextSparkAt = time + 600;
       game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
-      makeNoise(player, stations[panel].toArray(), time);
+      makeNoise(player, stationsOf(game)[panel].toArray(), time);
       return true;
     }
     return null;
@@ -288,7 +294,7 @@ export function createArenaRoomRules(mode, arena, hit) {
         seconds: game.until && ['loading', 'prep', 'round'].includes(game.phase) ? Math.max(0, Math.ceil((game.until - time) / 1000)) : 0,
         done: isChaos ? game.panelUntil?.flatMap((until, index) => until > time ? [index] : []) ?? [] : [...(game.done ?? [])],
         blue: game.blue ?? 0, red: game.red ?? 0, caught: [...game.caught],
-        ...(!isSeek && game.roster?.size ? {panels: game.panels ?? 3} : {}),
+        ...(!isSeek && game.roster?.size ? {panels: game.panels ?? 3, sites: game.sites ?? []} : {}),
         ...(isHunt && game.roster?.size ? {
           quota: currentQuota(game),
           sparks: (game.sparks ?? []).filter(spark => spark.until > time).map(spark => spark.index),

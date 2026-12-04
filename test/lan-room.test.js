@@ -37,8 +37,9 @@ function setup(mode, rules) {
 function arenaContext(mode) {
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
-    nodes, hunterStart: {position: new Vector3(4, 0, 0)},
-    taskNodes: [nodes[1], nodes[4], nodes[7]], contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
+    nodes, first: nodes[0], starts: nodes, hunterStart: {position: new Vector3(4, 0, 0)},
+    sites: [1, 4, 7].map(i => ({position: new Vector3(0, .92, i * 1.3), yaw: 0, mounted: true})),
+    contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
   };
   // A wall at x=2 divides the starting positions. Use the same ray contract as the map.
   function hit(point, direction, range) {
