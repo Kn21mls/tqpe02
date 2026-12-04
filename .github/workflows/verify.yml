@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:arena
-      - run: git diff --exit-code -- internet/assets/pin.json
+      - run: git diff --exit-code -- internet/assets/pin.json dist/school-arena.json
       - run: node tools/check_arena_collision.js
       - name: Verify local Workers authority
         run: |

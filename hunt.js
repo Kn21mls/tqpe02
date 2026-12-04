@@ -39,6 +39,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   const facingVector = new Vector3();
   const patrol = [...tasks.map(task => arena.nearestNode(task.position)), arena.first, arena.hunterStart];
   let current = arena.hunterStart, destination = null, patrolIndex = 0, steps = 0;
+  // The route to the current aim, reused cell by cell: the open school has thousands of cells.
+  let path = [], pathAim = null;
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
@@ -124,7 +126,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   function moveHunter(dt) {
     if (!destination) {
       const aim = nextGoal();
-      destination = arena.route(current, aim)[0] ?? null;
+      if (aim !== pathAim || !path.length || !current.links?.includes(path[0])) {
+        path = arena.route(current, aim);
+        pathAim = aim;
+      }
+      destination = path.shift() ?? null;
       if (!destination) {
         if (goal && current === goal) goal = null;
         return;
@@ -141,6 +147,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       target.copy(destination.position).y += .82;
       if (!clearRay(origin, target)) {
         destination = null;
+        pathAim = null;
         return;
       }
       position.lerp(destination.position, step / distance);

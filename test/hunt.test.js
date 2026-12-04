@@ -34,7 +34,7 @@ test('the solo round ends at once when the panel quota is met', () => {
 
 test('routes go around walls and the monitor can catch a stationary player after the head start', () => {
   const scene = new Scene();
-  const surface = new MeshBasicMaterial();
+  const surface = new MeshBasicMaterial({name: 'wall_int'});
   const floor = new Mesh(new PlaneGeometry(38, 38), surface);
   floor.rotation.x = -Math.PI / 2;
   const wall = new Mesh(new BoxGeometry(.16, 2.8, 8), surface);
@@ -49,12 +49,13 @@ test('routes go around walls and the monitor can catch a stationary player after
     return ray.intersectObjects(colliders)[0];
   };
 
-  const arena = buildHuntArena(new Vector3(), hit);
+  const arena = buildHuntArena(new Vector3(), hit, {siteSpacing: 2});
   const acrossWall = arena.nearestNode(new Vector3(2.6, 0, 0));
   const route = arena.route(arena.first, acrossWall);
   assert.ok(route.some(node => Math.abs(node.position.z) > 4));
-  assert.ok(arena.taskNodes.length >= 3 && arena.taskNodes.length <= 8);
-  assert.ok(arena.taskNodes.every(node => arena.route(arena.first, node).length >= 3));
+  // Panels hang on the wall, next to a reachable cell.
+  assert.ok(arena.sites.length >= 3 && arena.sites.every(site => site.mounted && Math.abs(Math.abs(site.position.x) - 1.95) < .2));
+  assert.ok(arena.sites.every(site => site.node === arena.first || arena.route(arena.first, site.node).length > 0));
   assert.ok(!arena.contains(50, 50, 0));
 
   let status;
@@ -65,7 +66,7 @@ test('routes go around walls and the monitor can catch a stationary player after
   const eye = 1.52;
   const playerPosition = arena.hunterStart.position.clone();
   playerPosition.y += eye;
-  const checkpoint = arena.taskNodes[0].position.clone();
+  const checkpoint = arena.sites[0].node.position.clone();
   checkpoint.y += eye;
   assert.equal(hunt.taskAt(checkpoint), -1);
   for (let i = 0; i < 175; i++) hunt.update(.06, .06, checkpoint, eye, 0);
