@@ -44,7 +44,7 @@ export function reflectCeilingPanels(material, atlas, glass) {
       }
       float grazing = pow(1. - abs(dot(incidence, reflectNormal)), 3.);
       ${glass ? 'diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);' : ''}
-      outgoingLight += vec3(1., .97, .93) * panel * ${glass ? '(0.35 + grazing * .24)' : '(0.027 + grazing * .13)'};
+      outgoingLight += vec3(1., .97, .93) * panel * ${glass ? '(0.22 + grazing * .2)' : '(0.027 + grazing * .13)'};
       #include <opaque_fragment>`);
   };
 }
@@ -93,7 +93,7 @@ export function createNightOutput(renderer) {
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>
-        gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * .023 * effect, 0., 1.);
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * .016 * effect, 0., 1.);
       }`,
   });
   const screen = new T.Scene();

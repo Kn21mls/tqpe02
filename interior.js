@@ -1,15 +1,15 @@
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 
-const nightExposure = 0.77;
-const bakedExposure = { value: 0.21 };
+const nightExposure = 0.86;
+const bakedExposure = { value: 0.22 };
 
 export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
   renderer.toneMappingExposure = nightExposure;
   scene.background = new T.Color(0x080706);
   // A trace of neutral bounce covers surfaces outside the baked floor coverage.
-  scene.add(new T.HemisphereLight(0xeee7da, 0x615248, 0.125));
+  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, 0.17));
 }
 
 function shadeFloor(material, bake, gain) {
@@ -28,7 +28,11 @@ function shadeFloor(material, bake, gain) {
     }
     shader.vertexShader = 'varying vec3 surfaceWorld;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      surfaceWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
+      vec4 surfacePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        surfacePosition = instanceMatrix * surfacePosition;
+      #endif
+      surfaceWorld = (modelMatrix * surfacePosition).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 surfaceWorld;\nuniform sampler2D floorLight1;uniform sampler2D floorLight2;uniform sampler2D floorLight3;uniform float irradianceMax;uniform float bakeGain;\n'
       + (albedo ? 'uniform sampler2D albedoMap;uniform float albedoTile;\n' : '') + shader.fragmentShader;
@@ -47,10 +51,13 @@ function shadeFloor(material, bake, gain) {
       #include <lights_fragment_end>
       vec2 bakeUv = (surfaceWorld.xz - vec2(4.,0.)) / vec2(128.,96.);
       vec4 bakedFloor = surfaceWorld.y < 2.1 ? texture2D(floorLight1, bakeUv) : surfaceWorld.y < 7.3 ? texture2D(floorLight2, bakeUv) : texture2D(floorLight3, bakeUv);
-      if (bakedFloor.a > .5) {
+      if (all(greaterThan(bakeUv, vec2(0.))) && all(lessThan(bakeUv, vec2(1.)))) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
-        reflectedLight.directDiffuse = vec3(0.);
-        reflectedLight.indirectDiffuse = diffuseColor.rgb * radiance * bakeGain;
+        // Lift the toe of the bake while compressing isolated hotspots near fixtures.
+        radiance = radiance / (1. + radiance * .18);
+        vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
+        float coverage = smoothstep(.25, .88, bakedFloor.a);
+        reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
   };
 }
@@ -81,24 +88,32 @@ function bakedAmbient(material, bake, gain) {
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
       #include <lights_fragment_end>
       {
-        vec2 ambientUv = (bakeWorld.xz - vec2(4.,0.)) / vec2(128.,96.);
-        vec4 area = bakeWorld.y < 3.3 ? texture2D(ambientLight1, ambientUv) : texture2D(ambientLight2, ambientUv);
-        if (bakeWorld.y >= 7.4) {
-          // Floor 3 exists only over the maths wing; elsewhere tall rooms (atrium, info centre) keep floor 2's light.
-          vec4 upper = texture2D(ambientLight3, ambientUv);
-          if (upper.a > .5) area = upper;
+        vec3 worldNormal = inverseTransformDirection(normal, viewMatrix);
+        // Sample just in front of a vertical face so its footprint does not fall
+        // behind a cabinet or wall, outside the floor receiver.
+        vec2 uv = (bakeWorld.xz + worldNormal.xz * .24 - vec2(4.,0.)) / vec2(128.,96.);
+        vec4 area = vec4(0.);
+        if (all(greaterThan(uv, vec2(0.))) && all(lessThan(uv, vec2(1.)))) {
+          area = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv) : texture2D(ambientLight2, uv);
+          if (bakeWorld.y >= 7.4) {
+            // Tall rooms use the second floor where there is no third-floor receiver.
+            vec4 upper = texture2D(ambientLight3, uv);
+            if (upper.a > .25) area = upper;
+          }
         }
-        if (area.a > .5) {
-          vec3 worldNormal = normalize((vec4(normal, 0.) * viewMatrix).xyz);
-          float facing = .57 + .30 * worldNormal.y;
-          vec3 neutralBounce = mix(vec3(dot(area.rgb * area.rgb, vec3(.2126,.7152,.0722))), area.rgb * area.rgb, .63);
-          vec3 floorBounce = diffuseColor.rgb * neutralBounce * ambientMax * ambientGain * facing;
-          // Blend the coverage edge and preserve the real-time fill where the floor bake is dark.
-          float coverage = smoothstep(.5, .9, area.a);
-          vec3 fill = reflectedLight.indirectDiffuse;
-          reflectedLight.indirectDiffuse = mix(fill, max(floorBounce, fill * .65), coverage);
-          reflectedLight.directDiffuse *= mix(1., .75, coverage);
-        }
+        vec3 energy = area.rgb * area.rgb * ambientMax;
+        float luminance = dot(energy, vec3(.2126,.7152,.0722));
+        vec3 warmBounce = mix(vec3(luminance), energy, .57);
+        vec3 bounce = warmBounce / (1. + .28 * luminance) * ambientGain;
+        float facing = .66 + .22 * worldNormal.y;
+        float coverage = smoothstep(.15, .88, area.a);
+        vec3 ambient = vec3(.038, .036, .033) + bounce * facing * coverage;
+        reflectedLight.indirectDiffuse = max(reflectedLight.indirectDiffuse, material.diffuseColor * ambient);
+        // Metal has little or no diffuse contribution. Return dark reflected room light
+        // using the same local bake, with a small neutral minimum for unbaked surfaces.
+        vec3 reflectedRoom = vec3(.059, .056, .052) + bounce * coverage * .67;
+        float faceReflection = .64 + .36 * max(worldNormal.y, 0.);
+        reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
   };
 }
@@ -189,7 +204,11 @@ export function finishSurfaces(model, renderer, bake) {
   stone.generateMipmaps = true;
   stone.needsUpdate = true;
   const materials = new Set();
-  model.traverse(object => { if (object.isMesh) materials.add(object.material); });
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    const surfaces = Array.isArray(object.material) ? object.material : [object.material];
+    for (const surface of surfaces) materials.add(surface);
+  });
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -205,35 +224,40 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoat = .08;
       material.clearcoatRoughness = .1;
     }
-    if (material.name === 'granite') { stoneGrain(material, stone); material.roughness = .42; }
+    if (material.name === 'granite') {
+      stoneGrain(material, stone);
+      material.roughness = .45;
+    }
     if (material.name === 'drop_glass') {
       material.opacity = .53;
       material.emissiveIntensity = .34;
       material.depthWrite = false;
     }
     if (material.name === 'drop_light') material.emissiveIntensity = 3.6;
-    if (material.name === 'plenum') material.color.setRGB(.007, .006, .005);
+    if (material.name === 'plenum') material.color.setRGB(.024, .020, .016);
     if (material.name === 'grid_bronze') {
       material.color.setRGB(.29,.17,.065);
-      material.metalness = .30;
+      material.metalness = .31;
+      material.roughness = .53;
+      material.emissiveIntensity *= .42;
     }
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(tactile|portrait|frame_gold|values_panel|ornament|grid_bronze|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
     }
     if (/^(steel|steel_legs|stainless|aluminium|window_frame)$/.test(material.name)) {
-      material.metalness = 0.79;
+      material.metalness = Math.min(material.metalness, 0.72);
       material.roughness = 0.30;
     }
     if (/^(rail_glass|door_glass|glass)$/.test(material.name)) {
       material.roughness = 0.15;
       if (material.name === 'glass') {
-        material.color.setRGB(.08, .073, .065);
-        material.opacity = Math.max(material.opacity, .32);
+        material.color.setRGB(.19, .179, .164);
+        material.opacity = Math.max(material.opacity, .23);
       }
       reflectCeilingPanels(material, bake.panelAtlas, true);
     }
