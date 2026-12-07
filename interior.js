@@ -118,6 +118,27 @@ function bakedAmbient(material, bake, gain) {
   };
 }
 
+// The atrium hangs over a void. Flooring coverage would project the outline
+// of the mezzanine onto this ceiling, so use the soft bounce from its chandelier.
+function shadeAtriumCanopy(material) {
+  material.customProgramCacheKey = () => 'atrium-canopy-bounce';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 canopyWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 canopyPosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        canopyPosition = instanceMatrix * canopyPosition;
+      #endif
+      canopyWorld = (modelMatrix * canopyPosition).xyz;
+      #include <project_vertex>`);
+    shader.fragmentShader = 'varying vec3 canopyWorld;\n' + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      vec3 toChandelier = canopyWorld - vec3(70.86, 5.2, 44.76);
+      float bounce = 1. / (1. + dot(toChandelier, toChandelier) * .034);
+      vec3 ceilingLight = vec3(.126, .116, .105) + bounce * vec3(.28, .245, .20);
+      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight;`);
+  };
+}
+
 // Granite columns: fine mineral grain around the flat colour, as subtle as in the render.
 function stoneGrain(material, stone) {
   material.customProgramCacheKey = () => 'granite-grain';
@@ -234,17 +255,21 @@ export function finishSurfaces(model, renderer, bake) {
       material.depthWrite = false;
     }
     if (material.name === 'drop_light') material.emissiveIntensity = 3.6;
-    if (material.name === 'plenum') material.color.setRGB(.024, .020, .016);
-    if (material.name === 'grid_bronze') {
-      material.color.setRGB(.29,.17,.065);
-      material.metalness = .31;
-      material.roughness = .53;
-      material.emissiveIntensity *= .42;
+    // Keep the atrium canopy matte. A near-black cavity behind the bronze slats
+    // produced a high-contrast dotted pattern as the gaps narrowed in perspective.
+    const atriumCanopy = material.name === 'grid_bronze' || material.name === 'plenum';
+    if (atriumCanopy) {
+      const slats = material.name === 'grid_bronze';
+      material.color.setRGB(...(slats ? [.15, .112, .080] : [.132, .100, .074]));
+      material.metalness = 0;
+      material.roughness = .78;
+      material.emissiveIntensity = 0;
+      shadeAtriumCanopy(material);
     }
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(tactile|portrait|frame_gold|values_panel|ornament|grid_bronze|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
@@ -270,7 +295,7 @@ export function finishSurfaces(model, renderer, bake) {
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
-    if (!floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
     if (/^(floor_|room_|stair$)/.test(material.name)) reflectCeilingPanels(material, bake.panelAtlas, false);
     if (material.emissive) {
       if (/^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(material.name)) {
