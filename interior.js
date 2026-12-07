@@ -1,59 +1,17 @@
 import * as T from 'three';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { reflectCeilingPanels } from './night-output.js';
 
-const showFloorReflections = { value: true };
-let lampHalos;
-export function setInteriorQuality(quality) {
-  showFloorReflections.value = quality !== 'low';
-  if (lampHalos) lampHalos.visible = showFloorReflections.value;
-}
+const nightExposure = 0.77;
+const bakedExposure = { value: 0.21 };
 
-export async function lightInterior(renderer, scene) {
-  const [panorama, lamps] = await Promise.all([
-    new RGBELoader().loadAsync('atrium-probe.hdr'),
-    new T.FileLoader().setResponseType('json').loadAsync('atrium-lamps.json')
-  ]);
-  const generator = new T.PMREMGenerator(renderer);
-  const reflections = generator.fromEquirectangular(panorama);
-  scene.environment = reflections.texture;
-  scene.environmentIntensity = 0.5;   // reflections only; diffuse fill comes from the bake
-  generator.dispose();
-  panorama.dispose();
+export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = 0.84;
-  scene.add(new T.HemisphereLight(0xe4efff, 0xa79885, 0.32));
-  const daylight = new T.DirectionalLight(0xfff3df, 0.40);
-  daylight.position.set(-22, 32, 17);
-  scene.add(daylight);
-  const chandelier = new T.PointLight(0xffc78c, 70, 13, 2);
-  chandelier.position.set(70.86, 5.2, 44.76);
-  scene.add(chandelier);
-  const dots = new T.BufferGeometry();
-  dots.setAttribute('position', new T.Float32BufferAttribute(lamps, 3));
-  const halo = new T.PointsMaterial({
-    color: 0xffb66e, size: .28, transparent: true, opacity: .28,
-    blending: T.AdditiveBlending, depthWrite: false, toneMapped: false
-  });
-  halo.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
-      vec2 offset = gl_PointCoord * 2. - 1.;
-      diffuseColor.a *= pow(max(1. - dot(offset,offset), 0.), 3.);
-    `);
-  };
-  const glow = new T.Points(dots, halo);
-  lampHalos = glow;
-  glow.visible = showFloorReflections.value;
-  glow.renderOrder = 1;
-  scene.add(glow);
+  renderer.toneMappingExposure = nightExposure;
+  scene.background = new T.Color(0x080706);
+  // A trace of neutral bounce covers surfaces outside the baked floor coverage.
+  scene.add(new T.HemisphereLight(0xeee7da, 0x615248, 0.125));
 }
 
-// Scene exposure of models/SchoolWalk.blend (AgX, -1.15 EV). Baked floor radiance is in
-// Cycles' linear units; this maps it to the site's tone-mapping exposure.
-const BLENDER_EXPOSURE = 2 ** -1.15;
-
-// Floors use what Cycles computed: baked albedo tiles (terrazzo, linoleum, tiles) times the
-// baked radiance of an albedo-1 floor (tools/bake_floor_cycles.py). Real-time lights only
-// add the weak coat reflection on top, so floors keep the render's brightness and shadows.
 function shadeFloor(material, bake, gain) {
   const albedo = bake.albedo[material.name];
   const grout = !albedo && /^(floor_f1|granite)$/.test(material.name);
@@ -132,8 +90,9 @@ function bakedAmbient(material, bake, gain) {
         }
         if (area.a > .5) {
           vec3 worldNormal = normalize((vec4(normal, 0.) * viewMatrix).xyz);
-          float facing = .84 + .16 * worldNormal.y;
-          vec3 floorBounce = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
+          float facing = .57 + .30 * worldNormal.y;
+          vec3 neutralBounce = mix(vec3(dot(area.rgb * area.rgb, vec3(.2126,.7152,.0722))), area.rgb * area.rgb, .63);
+          vec3 floorBounce = diffuseColor.rgb * neutralBounce * ambientMax * ambientGain * facing;
           // Blend the coverage edge and preserve the real-time fill where the floor bake is dark.
           float coverage = smoothstep(.5, .9, area.a);
           vec3 fill = reflectedLight.indirectDiffuse;
@@ -203,12 +162,18 @@ export async function loadSurfaceTextures(renderer) {
     map.needsUpdate = true;
     return [name, {map, tile}];
   })));
-  const [[light1, light2, light3], meta, entries] = await Promise.all([lights, metadata, tiles]);
-  return {light1, light2, light3, max: meta.max, albedo: Object.fromEntries(entries)};
+  const panels = loader.loadAsync('night-panels.png');
+  const [[light1, light2, light3], meta, entries, panelAtlas] = await Promise.all([lights, metadata, tiles, panels]);
+  panelAtlas.flipY = false;
+  panelAtlas.colorSpace = T.NoColorSpace;
+  panelAtlas.minFilter = T.LinearFilter;
+  panelAtlas.generateMipmaps = false;
+  panelAtlas.needsUpdate = true;
+  return {light1, light2, light3, max: meta.max, panelAtlas, albedo: Object.fromEntries(entries)};
 }
 
 export function finishSurfaces(model, renderer, bake) {
-  const gain = {value: BLENDER_EXPOSURE / renderer.toneMappingExposure};
+  const gain = bakedExposure;
   // Mineral grain for the granite columns, kept subtle like the render.
   const size = 128, pixels = new Uint8Array(size * size);
   let seed = 7321;
@@ -243,19 +208,19 @@ export function finishSurfaces(model, renderer, bake) {
     if (material.name === 'granite') { stoneGrain(material, stone); material.roughness = .42; }
     if (material.name === 'drop_glass') {
       material.opacity = .53;
-      material.emissiveIntensity = 1.8;
+      material.emissiveIntensity = .34;
       material.depthWrite = false;
     }
-    if (material.name === 'drop_light') material.emissiveIntensity = 19;
+    if (material.name === 'drop_light') material.emissiveIntensity = 3.6;
     if (material.name === 'plenum') material.color.setRGB(.007, .006, .005);
     if (material.name === 'grid_bronze') {
       material.color.setRGB(.29,.17,.065);
-      material.metalness = .93;
+      material.metalness = .30;
     }
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
@@ -265,20 +230,34 @@ export function finishSurfaces(model, renderer, bake) {
       material.roughness = 0.30;
     }
     if (/^(rail_glass|door_glass|glass)$/.test(material.name)) {
-      material.roughness = 0.10;
-      material.envMapIntensity = 0.9;
+      material.roughness = 0.15;
+      if (material.name === 'glass') {
+        material.color.setRGB(.08, .073, .065);
+        material.opacity = Math.max(material.opacity, .32);
+      }
+      reflectCeilingPanels(material, bake.panelAtlas, true);
     }
-    // Broad fabric highlights and tighter varnish reflections remain distinct under daylight.
+    // Broad fabric highlights and tighter varnish reflections.
     if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(material.name)) material.roughness = 0.94;
     if (/^leather_/.test(material.name)) material.roughness = 0.56;
     if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak)$/.test(material.name)) material.roughness = 0.43;
-    // Foliage and lacquered surfaces: matte like in the render, not lit by the atrium probe.
-    if (/^(leaf_|plant_)/.test(material.name)) { material.roughness = .78; material.envMapIntensity = .25; }
+    // Foliage and lacquered surfaces: matte under neutral bounce.
+    if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
     if (!floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    if (/^(floor_|room_|stair$)/.test(material.name)) reflectCeilingPanels(material, bake.panelAtlas, false);
+    if (material.emissive) {
+      if (/^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(material.name)) {
+        material.emissive.set(0xfff9f1);
+        material.emissiveIntensity = material.name.endsWith("off") ? 2.7 : 2.25;
+      } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
+        material.emissiveIntensity *= .025;
+      } else if (/^(led_rim|values_panel)/.test(material.name)) {
+        material.emissiveIntensity *= .24;
+      }
+    }
     material.needsUpdate = true;
   }
 }
-

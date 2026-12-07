@@ -1,8 +1,8 @@
-# Put the newest school .blend on the site: export -> gltfpack -> Cycles floor bake -> atrium probe.
-#   powershell -ExecutionPolicy Bypass -File tools\update_scene.ps1 [-Blend ..\NIS_3D_plan\NIS_v09.blend] [-OperatorsReview] [-FloorSamples 192] [-ProbeSamples 64]
+# Put the newest school .blend on the site: export -> gltfpack -> night Cycles floor bake -> ceiling reflections.
+#   powershell -ExecutionPolicy Bypass -File tools\update_scene.ps1 [-Blend ..\NIS_3D_plan\NIS_v09.blend] [-OperatorsReview] [-FloorSamples 192]
 # 32 floor samples left denoiser blotches and coloured firefly streaks on the floor light maps.
 # Without -Blend the newest NIS_v*.blend in ..\NIS_3D_plan is used.
-param([string]$Blend = "", [switch]$OperatorsReview, [int]$FloorSamples = 192, [int]$ProbeSamples = 64)
+param([string]$Blend = "", [switch]$OperatorsReview, [int]$FloorSamples = 192)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $B = "C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe"
@@ -40,9 +40,8 @@ if ($LASTEXITCODE) { throw "Packed map validation failed" }
 if ($LASTEXITCODE) { throw "Cycles floor bake failed" }
 python tools/finish_floor_cycles.py build/bake dist
 if ($LASTEXITCODE) { throw "Floor bake encoding failed" }
-& $B -b $Blend --python-exit-code 2 -P tools/bake_atrium.py -- build $ProbeSamples
-if ($LASTEXITCODE) { throw "Atrium probe bake failed" }
-Copy-Item build/atrium-probe.hdr,build/atrium-lamps.json dist -Force
+python tools/encode_night_panels.py build/bake dist
+if ($LASTEXITCODE) { throw "Ceiling reflection atlas encoding failed" }
 node tools/school_map.js publish $PackedMap build/spawns.json @ReviewArgs
 if ($LASTEXITCODE) { throw "Map manifest update failed" }
 # The online rooms (Cloudflare Worker) pin the map version: a new map without a new pin
