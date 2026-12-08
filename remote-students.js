@@ -1,8 +1,10 @@
 import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3} from 'three';
 import {createStudentModels, emoteDuration} from './student.js';
 import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
+import {createStudentActor} from './student-model.js';
 
-export function createRemoteStudents(scene, makeMonster) {
+// `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
+export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const shells = new Group();
   const jacket = new CapsuleGeometry(.19, .38, 3, 7);
   const head = new SphereGeometry(.13, 10, 7);
@@ -27,6 +29,15 @@ export function createRemoteStudents(scene, makeMonster) {
       return actor;
     }
     const seed = parseInt(id.slice(0, 2), 16) || 0;
+    if (studentModel) {
+      const model = createStudentActor(studentModel, {seed, team});
+      const root = new Group();
+      root.add(model.root);
+      shells.add(root);
+      const actor = {root, model, track: createPoseTrack(), role, team, speed: 0};
+      students.set(id, actor);
+      return actor;
+    }
     const root = new Group();
     const body = new Mesh(jacket, teams[team] ?? shades[seed % shades.length]);
     const face = new Mesh(head, faces[seed % faces.length]);
@@ -63,6 +74,7 @@ export function createRemoteStudents(scene, makeMonster) {
         if (student && (student.role !== role || student.team !== team)) {
           shells.remove(student.root);
           student.monster?.dispose();
+          student.model?.dispose();
           student = null;
         }
         student ??= create(peer);
@@ -77,6 +89,7 @@ export function createRemoteStudents(scene, makeMonster) {
         shells.remove(student.root);
         students.delete(id);
         student.monster?.dispose();
+        student.model?.dispose();
         changed = true;
       }
       return changed;
@@ -84,6 +97,11 @@ export function createRemoteStudents(scene, makeMonster) {
     emote(id, emote) {
       const actor = students.get(id);
       if (!actor || actor.monster) return;
+      if (actor.model) {
+        actor.emote = emote;
+        actor.emoteTime = 0;
+        return;
+      }
       dancers ??= createStudentModels();
       actor.dancer ??= dancers.create(parseInt(id.slice(0, 2), 16));
       actor.emote = emote;
@@ -101,6 +119,23 @@ export function createRemoteStudents(scene, makeMonster) {
         track.sample(time, pose);
         target.fromArray(pose);
         const distance = root.position.distanceTo(target);
+        if (actor.model) {
+          // Motion comes from how far the sampled pose moved: speed picks walk or run, a fast
+          // vertical change reads as a jump.
+          const step = Math.max(dt, .001);
+          actor.speed += (distance / step - actor.speed) * Math.min(1, dt * 9);
+          const rise = Math.abs(target.y - root.position.y) / step;
+          const angle = pose[3] - root.rotation.y;
+          root.position.copy(target);
+          root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * 16);
+          if (actor.emote) {
+            actor.emoteTime += dt;
+            if (actor.emoteTime > emoteDuration) actor.emote = null;
+          }
+          actor.model.update(dt, {speed: actor.speed < .08 ? 0 : actor.speed, air: rise > 1.6, emote: actor.emote});
+          dirty = true;
+          continue;
+        }
         const move = distance > .0001;
         const angle = pose[3] - root.rotation.y;
         const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -133,7 +168,7 @@ export function createRemoteStudents(scene, makeMonster) {
     dispose() {
       scene.remove(shells);
       dancers?.dispose();
-      for (const {monster} of students.values()) monster?.dispose();
+      for (const {monster, model} of students.values()) { monster?.dispose(); model?.dispose(); }
       for (const geometry of [jacket, head, leg, shirt]) geometry.dispose();
       for (const surface of [...shades, ...faces, ...Object.values(teams), shoes, linen]) surface.dispose();
     }

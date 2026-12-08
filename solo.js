@@ -1,14 +1,16 @@
 import {DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
 import {createStudentModels, emoteDuration, emoteIds} from './student.js';
+import {createStudentActor} from './student-model.js';
 import {createUnknownStudent} from './unknown-student.js';
 import {paperPlaneGeometry} from './school-items.js';
 
 const forward = new Vector3(0, 0, -1);
 
-export function createSoloSession({scene, hit, onStatus}) {
+export function createSoloSession({scene, hit, onStatus, studentModel = null}) {
   const actors = new Group();
   const models = createStudentModels();
-  const dancer = models.create();
+  // The emote dancer uses the skinned student when it has loaded, the procedural rig otherwise.
+  const dancer = studentModel ? createStudentActor(studentModel, {seed: 0}) : models.create();
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);

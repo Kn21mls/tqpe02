@@ -17,6 +17,7 @@ import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createBodyGraph} from './body-graph.js';
+import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -26,7 +27,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let player, emoteCamera;
+let player, emoteCamera, studentModel = null;
 let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
@@ -210,7 +211,7 @@ function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
     const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
-    multiplayer = {students: createRemoteStudents(scene, makeMonster), sendPose, lastSent: -Infinity, mode, arena, command};
+    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command};
     if (mode === 'free') {
       multiplayer.doorKeys = roomDoorKeys(doors);
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
@@ -386,6 +387,8 @@ async function load(){
   const [g,bake]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
+    // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
+    prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
   ]);
   finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene, {extended: true});scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
@@ -965,7 +968,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.networkMode === 'free') {
     try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     solo = createSoloSession({
-      scene, hit,
+      scene, hit, studentModel,
       onStatus: status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
