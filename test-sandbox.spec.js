@@ -19,7 +19,9 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   await page.waitForFunction(() => window.__nisDebug?.()?.bodies > 0, null, {timeout: 120000});
   const stats = await page.evaluate(() => window.__nisDebug());
   expect(stats.bodies).toBeGreaterThan(0);
-  expect(stats.bodies).toBeLessThanOrEqual(24);
+  expect(stats.furniture).toBeLessThanOrEqual(160);
+  expect(stats.awake + stats.sleeping + stats.frozen).toBe(stats.bodies);
+  expect(stats.cells).toBeGreaterThan(0);
   expect(stats.cover).toBeGreaterThan(0);
 
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
@@ -59,7 +61,7 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
     await page.waitForFunction(() => !window.__nisDebug().hidden && window.nisScene().camera.near === .1);
   }
   const after = await page.evaluate(() => window.__nisDebug());
-  expect(after.bodies).toBeLessThanOrEqual(24);
+  expect(after.furniture).toBeLessThanOrEqual(160);
   expect(errors).toEqual([]);
 });
 

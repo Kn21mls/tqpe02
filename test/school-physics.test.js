@@ -169,3 +169,67 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
   }
   assert.deepEqual(scene.children, [floor, desk]);
 });
+
+test('furniture far from the spawn becomes physical on arrival, keeps its place after unloading, and unmoved pieces return to the map', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const room = new MeshBasicMaterial();
+  const deskMaterial = new MeshBasicMaterial();
+  deskMaterial.name = 'desk_laminate';
+  const floor = new Mesh(new BoxGeometry(260, .2, 30), room);
+  floor.position.set(100, -.1, 0);
+  const near = new Mesh(new BoxGeometry(1.4, .75, .7), deskMaterial);
+  near.position.set(80, .375, -1.3);
+  const quiet = new Mesh(new BoxGeometry(1.4, .75, .7), deskMaterial);
+  quiet.position.set(140, .375, -1.3);
+  scene.add(floor, near, quiet);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, near, quiet];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  const placeAt = x => {
+    camera.position.set(x, 1.62, 0);
+    camera.lookAt(x, .375, -1.3);
+    camera.updateMatrixWorld(true);
+  };
+  placeAt(0);
+  const hit = (position, direction, distance) => {
+    ray.set(position, direction);
+    ray.far = distance;
+    return ray.intersectObjects(meshes, false)[0];
+  };
+  const sandbox = createSchoolPhysics({scene, meshes, doors: new Map(), camera, hit});
+  const live = () => meshes.filter(mesh => mesh.material === deskMaterial && mesh !== near && mesh !== quiet);
+  const run = frames => { for (let i = 0; i < frames; i++) sandbox.update(1 / 60, 1.62, true); };
+  try {
+    assert.equal(live().length, 0, 'a desk 80 m away is still part of the map');
+    placeAt(80);
+    run(40);
+    assert.equal(live().length, 1, 'the desk becomes a rigid prop when the player arrives');
+    const desk = live()[0];
+    assert.equal(sandbox.grab(false), true);
+    run(90);
+    const moved = desk.position.clone();
+    assert.ok(moved.distanceTo(new Vector3(80, .375, -1.3)) > .15, 'the desk is pushed');
+    sandbox.grab(false);
+    placeAt(0);
+    run(180);
+    assert.ok(meshes.includes(desk) && desk.position.distanceTo(moved) < .001, 'a moved desk stays where it was left');
+    placeAt(80);
+    run(40);
+    assert.ok(desk.position.distanceTo(moved) < .02, 'it is still there when the cell loads again');
+    assert.ok(sandbox.stats().cells >= 1);
+
+    placeAt(140);
+    run(40);
+    assert.equal(live().length, 2, 'a second desk wakes up near the player');
+    placeAt(0);
+    run(240);
+    assert.equal(live().length, 1, 'an untouched desk goes back into the map when the player is far away');
+    assert.ok(quiet.geometry.index.count >= 36, 'its triangles are restored for collision and rendering');
+  } finally {
+    sandbox.dispose();
+  }
+  assert.deepEqual(scene.children, [floor, near, quiet]);
+  assert.equal(near.geometry.index.count, 36);
+});
