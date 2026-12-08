@@ -56,10 +56,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     }
   }
 
-  function welcome(socket, room, player) {
+  function welcome(socket, room, player, commandAcks) {
     send(socket, {
       type: 'welcome', code: room.code, id: player.id, ticket: player.ticket, mode: room.mode,
-      max: room.capacity, ownerEpoch: room.ownerEpoch,
+      max: room.capacity, ownerEpoch: room.ownerEpoch, commandAcks,
     });
   }
 
@@ -75,8 +75,9 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
-    clients.set(socket, {room, player, writeSnapshot, requiresEpoch: options.ownerEpoch === true});
-    welcome(socket, room, player);
+    const commandAcks = options.commandAcks === true && Number.isSafeInteger(room.game.round);
+    clients.set(socket, {room, player, writeSnapshot, commandAcks, requiresEpoch: options.ownerEpoch === true});
+    welcome(socket, room, player, commandAcks);
   }
 
   function newRoom(mode, options, restored) {
@@ -183,13 +184,36 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       }
       return;
     }
-    if (type === 'start' && entry.requiresEpoch &&
-        (message.ownerEpoch !== room.ownerEpoch || message.round !== room.game.round)) {
-      return fail(socket, 'room-action');
+    if (!entry.commandAcks) {
+      const staleStart = type === 'start' && entry.requiresEpoch &&
+        (message.ownerEpoch !== room.ownerEpoch || message.round !== room.game.round);
+      if (staleStart || room.rules.command?.(room, player, message, now()) === false) fail(socket, 'room-action');
+      else if (type === 'start') room.nextLobbySnapshot = 0;
+      return;
     }
-    const allowed = room.rules.command?.(room, player, message, now());
-    if (allowed === false) fail(socket, 'room-action');
-    else if (type === 'start') room.nextLobbySnapshot = 0;
+
+    const {seq, round} = message;
+    if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isSafeInteger(round)) return fail(socket, 'room-action');
+    const history = player.commandResults ??= new Map();
+    const previous = history.get(seq);
+    if (previous) {
+      send(socket, previous.round === round ? previous : {type: 'command-ack', seq, round, accepted: false});
+      return;
+    }
+    const stale = seq <= (player.lastCommandSeq ?? 0) || round !== room.game.round ||
+      (type === 'start' && message.ownerEpoch !== room.ownerEpoch);
+    if (stale) {
+      send(socket, {type: 'command-ack', seq, round, accepted: false});
+      return;
+    }
+
+    const accepted = room.rules.command?.(room, player, message, now()) !== false;
+    if (accepted && type === 'start') room.nextLobbySnapshot = 0;
+    const ack = {type: 'command-ack', seq, round, accepted};
+    player.lastCommandSeq = seq;
+    history.set(seq, ack);
+    if (history.size > 64) history.delete(history.keys().next().value);
+    send(socket, ack);
   }
 
   function tick() {
