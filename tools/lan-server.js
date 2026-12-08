@@ -6,7 +6,7 @@ import {networkInterfaces} from 'node:os';
 import {extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {gzipSync} from 'node:zlib';
+import {gunzipSync, gzipSync} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
@@ -15,23 +15,33 @@ import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
-import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
-import {loadMapCollision} from './check_map_geometry.js';
+import {readArenaCollision} from '../arena-collision.js';
 import {validateSchoolMap} from '../school-map.js';
+import {artifactDirectory, encodeArenaCollision, prepareSourceArena} from './export_arena_collision.js';
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
+const dist = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, meshes, compressedMap} = await prepareMap();
-
-async function prepareMap() {
-  const bytes = await readFile(geometryPath);
-  if (bytes.length !== map.geometry.bytes || createHash('sha256').update(bytes).digest('hex') !== map.geometry.sha256) {
-    throw new Error('LAN geometry does not match the school map manifest');
-  }
-  return {...await loadMapCollision(bytes), compressedMap: gzipSync(bytes, {level: 2})};
+const geometry = await readFile(geometryPath);
+if (geometry.length !== map.geometry.bytes || createHash('sha256').update(geometry).digest('hex') !== map.geometry.sha256) {
+  throw new Error('LAN geometry does not match the school map manifest');
 }
-const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
+const compressedMap = gzipSync(geometry, {level: 2});
+const pin = JSON.parse(await readFile(new URL('pin.json', artifactDirectory), 'utf8'));
+let arenaBytes;
+try {
+  const bytes = gunzipSync(await readFile(new URL('arena.bin.gz', artifactDirectory)));
+  if (bytes.length === pin.bytes && createHash('sha256').update(bytes).digest('hex') === pin.sha256) arenaBytes = bytes;
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+// Fresh checkouts only have the tracked browser arena and pin.
+if (!arenaBytes) {
+  const baked = encodeArenaCollision(await prepareSourceArena());
+  if (baked.pin.sha256 !== pin.sha256) throw new Error('LAN arena differs from the tracked arena pin');
+  arenaBytes = baked.binary;
+}
+const {arena, hit} = readArenaCollision(arenaBytes.buffer.slice(arenaBytes.byteOffset, arenaBytes.byteOffset + arenaBytes.byteLength), map.version);
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit),
   chaos: createArenaRoomRules('chaos', arena, hit),
@@ -130,7 +140,7 @@ const server = createServer(async (req, res) => {
     const etag = '"' + details.size.toString(16) + '-' + Math.floor(details.mtimeMs).toString(16) + variant + '"';
     const headers = {
       'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': file.startsWith(dist + '/maps/') ? 'public,max-age=86400,immutable' : 'no-cache',
+      'Cache-Control': file.startsWith(resolve(dist, 'maps') + sep) ? 'public,max-age=86400,immutable' : 'no-cache',
       'ETag': etag,
     };
     if (schoolGeometry) {

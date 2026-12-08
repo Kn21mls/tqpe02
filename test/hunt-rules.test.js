@@ -13,8 +13,9 @@ function huntRoom() {
   let clock = 1000;
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
-    nodes, hunterStart: {position: new Vector3(4, 0, 0)},
-    taskNodes: [nodes[1], nodes[4], nodes[7]], contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
+    nodes, first: nodes[0], starts: nodes, hunterStart: {position: new Vector3(4, 0, 0)},
+    sites: [1, 4, 7].map(i => ({position: new Vector3(0, .92, i * 1.3), yaw: 0, mounted: true})),
+    contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
   };
   function hit(point, direction, range) {
     if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};

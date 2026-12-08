@@ -48,6 +48,16 @@ export function loadSchoolMap() {
   return pending;
 }
 
+// The open part of the school (cells, panel sites, partition walls), baked by npm run build:arena for
+// this exact map version. The query string keeps a cached copy from an older map out.
+export async function loadSchoolArenaData(map) {
+  const response = await fetch('school-arena.json?v=' + map.version.slice(0, 16));
+  if (!response.ok) throw new Error('School arena request failed: ' + response.status);
+  const data = await response.json();
+  if (data?.version !== map.version) throw new Error('School arena and map versions differ');
+  return data;
+}
+
 // A player can download the map while the room is still gathering. The tour
 // consumes the same request when it opens, so entering early never downloads it twice.
 let warmGeometry;
