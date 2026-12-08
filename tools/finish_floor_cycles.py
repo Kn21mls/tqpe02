@@ -45,7 +45,8 @@ for level in range(irr.shape[0]):
 
 tiles = {"floor_f2": 4.0, "floor_f1": 3.6, "room_class": 4.0, "room_lab": 4.0, "room_it": 4.0,
          "room_special": 4.0, "room_admin": 4.0, "room_service": 4.0}
-albedo = {}
+meta = dst / "floor-irradiance.json"
+albedo = json.loads(meta.read_text()).get("albedo", {}) if meta.exists() else {}
 for name, tile in tiles.items():
     f = src / f"albedo-{name}.npy"
     if not f.exists():
@@ -56,5 +57,5 @@ for name, tile in tiles.items():
     Image.fromarray((srgb * 255 + 0.5).astype(np.uint8)).resize((size, size), Image.LANCZOS) \
         .save(dst / f"albedo-{name}.jpg", quality=88)
     albedo[name] = tile
-(dst / "floor-irradiance.json").write_text(json.dumps({"max": round(lmax, 4), "albedo": albedo}), encoding="utf-8")
+meta.write_text(json.dumps({"max": round(lmax, 4), "albedo": albedo}), encoding="utf-8")
 print("max", round(lmax, 3), "albedo", list(albedo))

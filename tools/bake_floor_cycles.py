@@ -1,18 +1,19 @@
 """Bake what Cycles actually sees on the floors, for interior.js.
 
-    blender -b models/SchoolWalk.blend -P tools/bake_floor_cycles.py -- build [samples]
+    blender -b models/SchoolWalk.blend -P tools/bake_floor_cycles.py -- build [samples] [--lighting-only]
 
 1. Irradiance: white diffuse receivers are laid 4 mm above every upward-facing floor face
    (floors 1, 2 and 3 separately: z < 1.6, < 7.0, above) and rendered top-down with an orthographic camera.
    Every other object is hidden from the camera but still emits, bounces and shadows light,
    so each pixel holds the outgoing radiance of an albedo-1 floor = what the floor would show
    with its real albedo multiplied in. Covers x 4..132 m,
-   three.js z 0..96 m (Blender y 0..-96), 10 cm per pixel.
+   three.js z 0..96 m (Blender y 0..-96), 16 cm per pixel.
    -> build/floor-irradiance.npy  (3, H, W, 3) linear RGB per floor, NaN where there is no floor.
 2. Albedo: the procedural floor colours (terrazzo, linoleum, tiles) baked on a flat
    patch with Cycles' diffuse colour pass, saved linear for tiling in the shader.
    -> build/albedo-<material>.npy (N, N, 3)
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -23,10 +24,15 @@ import numpy as np
 
 args = sys.argv[sys.argv.index("--") + 1:]
 out = Path(args[0]).resolve()
-samples = int(args[1]) if len(args) > 1 else 48
+samples = int(args[1]) if len(args) > 1 and args[1] != "--lighting-only" else 48
 out.mkdir(parents=True, exist_ok=True)
 
-X0, SIZE_X, SIZE_Z, PX = 4.0, 128.0, 96.0, 0.1
+lighting_only = "--lighting-only" in args[1:]
+X0, SIZE_X, SIZE_Z, PX = 4.0, 128.0, 96.0, 0.16
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from night_bake import configure_night
+
+configure_night(bpy, out)
 W, H = int(SIZE_X / PX), int(SIZE_Z / PX)
 FLOOR = re.compile(r"^(floor_|room_|courtyard$|stair$)")
 ALBEDO = {"floor_f2": 4.0, "floor_f1": 3.6, "room_class": 4.0, "room_lab": 4.0, "room_it": 4.0,
@@ -124,6 +130,10 @@ for level in (1, 2, 3):
     bpy.data.images.remove(im)
     print(f"floor {level}: mean {np.nanmean(result[level - 1].reshape(-1, 3), 0).round(3)}")
 np.save(out / "floor-irradiance.npy", result)
+
+# The night bake reuses the neutral albedo assets.
+if lighting_only:
+    sys.exit(0)
 
 # ---------- albedo of procedural floors
 for ob in receivers.values():

@@ -15,13 +15,15 @@ import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
-import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
+import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
+import {createNightOutput} from './night-output.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let lighting, player, emoteCamera;
+let player, emoteCamera;
+let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
@@ -325,7 +327,7 @@ function resize(){ dirty=true;
 }
 export function configure(settings){
   prefs=settings;
-  setInteriorQuality(prefs.quality);
+  nightOutput?.configure(prefs.quality, prefs.effects);
   updateAudio();
   if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
 }
@@ -345,10 +347,11 @@ export function prepare(options = {}) {
 async function load(){
   if(!renderer){
     renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
-    scene=new T.Scene();scene.background=new T.Color(0xcbd9db);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
+    lightInterior(renderer, scene);
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
@@ -373,7 +376,6 @@ async function load(){
   const [g,bake]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
-    lighting ??= lightInterior(renderer,scene).catch(e=>{ lighting=null; throw e; }),
   ]);
   finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene, {extended: true});scene.add(g.scene);g.scene.updateMatrixWorld(true);
   g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
@@ -733,7 +735,7 @@ function renderFrame() {
     const visualOffset = flying || reducedMotion.matches ? 0 : -dip;
     camera.position.y += visualOffset;
     camera.rotation.z = wobble;
-    renderer.render(scene, camera);
+    nightOutput.render(scene, camera);
     camera.rotation.z = 0;
     camera.position.y -= visualOffset;
     return;
@@ -753,7 +755,7 @@ function renderFrame() {
   const nearest = hit(emoteFocus, emoteOffset, reach);
   emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.08, (nearest?.distance ?? reach) - .14));
   emoteCamera.lookAt(emoteFocus);
-  renderer.render(scene, emoteCamera);
+  nightOutput.render(scene, emoteCamera);
 }
 const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
@@ -763,6 +765,15 @@ let vy=0,grounded=true,airTime=0;
 let flying=false;
 function setFlying(on){flying=on;vy=0;airTime=0;edgeGrace=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
+// Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+  window.nisScene=()=>({scene,renderer,camera});
+  window.nisShot=(id,turn=0)=>{
+    const s=map.spawns.find(item=>item.id===id);if(!s)return null;
+    camera.position.fromArray(s.position);yaw=Math.atan2(-s.direction[0],-s.direction[2])+turn;pitch=Math.asin(s.direction[1]);look();
+    return renderer.info.render;
+  };
+}
 function syncPlayer(){
   player.root.visible = !flying && !solo?.dancer;
   player.root.position.copy(camera.position);
@@ -910,7 +921,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
   }
-  renderer.render(scene, camera);
+  nightOutput.render(scene, camera);
   dirty = false;
   active = true;
   paused = false;

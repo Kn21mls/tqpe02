@@ -1,59 +1,39 @@
 import * as T from 'three';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { reflectCeilingPanels } from './night-output.js';
 
-const showFloorReflections = { value: true };
-let lampHalos;
-export function setInteriorQuality(quality) {
-  showFloorReflections.value = quality !== 'low';
-  if (lampHalos) lampHalos.visible = showFloorReflections.value;
-}
+// Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
+// only a retune of these numbers if its brightness shifts.
+const nightExposure = 0.8;
+const bakedExposure = { value: 0.09 };
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
+const look = {
+  warmth: .3,          // how much of the baked light keeps its colour (0 = neutral grey light)
+  floorRolloff: .34,   // compresses hotspots in the baked floor radiance
+  poolWalls: 3,        // extra light on walls and ceilings under a fixture
+  poolNear: 3,         // atlas mip bias of the tight pool (3 = ~1.5 m box)
+  poolWide: 5,         // atlas mip bias of the wide pool (5 = ~6 m box)
+  cornerDark: .5,      // brightness left at the very bottom of a wall
+  cornerHeight: .4,    // metres over which that darkening fades out
+  floorSoften: 1.2,    // metres: blur radius of the bake on upward faces outside the floor list
+};
+// Floor reflections of the ceiling panels (night-output.js reflectCeilingPanels).
+const floorReflection = {
+  stone: 1, corridor: .75, rooms: .4,  // gloss per floor finish
+  strength: .5,        // overall level before Fresnel
+  peak: .08,           // cap, so a streak never outshines the lit floor or triggers bloom
+  cone: .35,           // blur growth per metre of ray, times roughness
+  reach: 22,           // metres of ray after which reflections fade out
+};
+const floorLevels = { f1: 0, f2: 3.55 };
 
-export async function lightInterior(renderer, scene) {
-  const [panorama, lamps] = await Promise.all([
-    new RGBELoader().loadAsync('atrium-probe.hdr'),
-    new T.FileLoader().setResponseType('json').loadAsync('atrium-lamps.json')
-  ]);
-  const generator = new T.PMREMGenerator(renderer);
-  const reflections = generator.fromEquirectangular(panorama);
-  scene.environment = reflections.texture;
-  scene.environmentIntensity = 0.5;   // reflections only; diffuse fill comes from the bake
-  generator.dispose();
-  panorama.dispose();
+export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = 0.84;
-  scene.add(new T.HemisphereLight(0xe4efff, 0xa79885, 0.32));
-  const daylight = new T.DirectionalLight(0xfff3df, 0.40);
-  daylight.position.set(-22, 32, 17);
-  scene.add(daylight);
-  const chandelier = new T.PointLight(0xffc78c, 70, 13, 2);
-  chandelier.position.set(70.86, 5.2, 44.76);
-  scene.add(chandelier);
-  const dots = new T.BufferGeometry();
-  dots.setAttribute('position', new T.Float32BufferAttribute(lamps, 3));
-  const halo = new T.PointsMaterial({
-    color: 0xffb66e, size: .28, transparent: true, opacity: .28,
-    blending: T.AdditiveBlending, depthWrite: false, toneMapped: false
-  });
-  halo.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
-      vec2 offset = gl_PointCoord * 2. - 1.;
-      diffuseColor.a *= pow(max(1. - dot(offset,offset), 0.), 3.);
-    `);
-  };
-  const glow = new T.Points(dots, halo);
-  lampHalos = glow;
-  glow.visible = showFloorReflections.value;
-  glow.renderOrder = 1;
-  scene.add(glow);
+  renderer.toneMappingExposure = nightExposure;
+  scene.background = new T.Color(0x080706);
+  // A trace of neutral bounce covers surfaces outside the baked floor coverage.
+  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, 0.17));
 }
 
-// Scene exposure of models/SchoolWalk.blend (AgX, -1.15 EV). Baked floor radiance is in
-// Cycles' linear units; this maps it to the site's tone-mapping exposure.
-const BLENDER_EXPOSURE = 2 ** -1.15;
-
-// Floors use what Cycles computed: baked albedo tiles (terrazzo, linoleum, tiles) times the
-// baked radiance of an albedo-1 floor (tools/bake_floor_cycles.py). Real-time lights only
-// add the weak coat reflection on top, so floors keep the render's brightness and shadows.
 function shadeFloor(material, bake, gain) {
   const albedo = bake.albedo[material.name];
   const grout = !albedo && /^(floor_f1|granite)$/.test(material.name);
@@ -70,7 +50,11 @@ function shadeFloor(material, bake, gain) {
     }
     shader.vertexShader = 'varying vec3 surfaceWorld;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      surfaceWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
+      vec4 surfacePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        surfacePosition = instanceMatrix * surfacePosition;
+      #endif
+      surfaceWorld = (modelMatrix * surfacePosition).xyz;
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 surfaceWorld;\nuniform sampler2D floorLight1;uniform sampler2D floorLight2;uniform sampler2D floorLight3;uniform float irradianceMax;uniform float bakeGain;\n'
       + (albedo ? 'uniform sampler2D albedoMap;uniform float albedoTile;\n' : '') + shader.fragmentShader;
@@ -89,10 +73,13 @@ function shadeFloor(material, bake, gain) {
       #include <lights_fragment_end>
       vec2 bakeUv = (surfaceWorld.xz - vec2(4.,0.)) / vec2(128.,96.);
       vec4 bakedFloor = surfaceWorld.y < 2.1 ? texture2D(floorLight1, bakeUv) : surfaceWorld.y < 7.3 ? texture2D(floorLight2, bakeUv) : texture2D(floorLight3, bakeUv);
-      if (bakedFloor.a > .5) {
+      if (all(greaterThan(bakeUv, vec2(0.))) && all(lessThan(bakeUv, vec2(1.)))) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
-        reflectedLight.directDiffuse = vec3(0.);
-        reflectedLight.indirectDiffuse = diffuseColor.rgb * radiance * bakeGain;
+        // Lift the toe of the bake while compressing isolated hotspots near fixtures.
+        radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
+        vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
+        float coverage = smoothstep(.25, .88, bakedFloor.a);
+        reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
   };
 }
@@ -112,6 +99,7 @@ function bakedAmbient(material, bake, gain) {
     shader.uniforms.ambientLight3 = {value: bake.light3};
     shader.uniforms.ambientMax = {value: bake.max};
     shader.uniforms.ambientGain = gain;
+    shader.uniforms.ambientPanels = {value: bake.panelPool};
     shader.vertexShader = 'varying vec3 bakeWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 bakePosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -119,28 +107,90 @@ function bakedAmbient(material, bake, gain) {
       #endif
       bakeWorld = (modelMatrix * bakePosition).xyz;
       #include <project_vertex>`);
-    shader.fragmentShader = 'varying vec3 bakeWorld;\nuniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;\n'
+    shader.fragmentShader = `varying vec3 bakeWorld;
+      uniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;uniform sampler2D ambientPanels;
+      // Softened fixture footprint of the ceiling above this floor, blurred over a few metres.
+      float fixturePool(vec2 xz, vec2 tile) {
+        vec2 uv = (xz - vec2(4., 0.)) / vec2(128., 96.);
+        vec2 inside = step(vec2(0.), uv) * step(uv, vec2(1.));
+        vec2 at = (clamp(uv, .002, .998) + tile) / vec2(3., 2.);
+        // Mip levels of the fixture atlas act as box blurs: near (~1.5 m) and wide (~6 m).
+        float near = texture2D(ambientPanels, at, ${look.poolNear.toFixed(1)}).g;
+        float wide = texture2D(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
+        return (near + wide * 4.) * inside.x * inside.y;
+      }
+      `
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
       #include <lights_fragment_end>
       {
-        vec2 ambientUv = (bakeWorld.xz - vec2(4.,0.)) / vec2(128.,96.);
-        vec4 area = bakeWorld.y < 3.3 ? texture2D(ambientLight1, ambientUv) : texture2D(ambientLight2, ambientUv);
-        if (bakeWorld.y >= 7.4) {
-          // Floor 3 exists only over the maths wing; elsewhere tall rooms (atrium, info centre) keep floor 2's light.
-          vec4 upper = texture2D(ambientLight3, ambientUv);
-          if (upper.a > .5) area = upper;
+        vec3 worldNormal = inverseTransformDirection(normal, viewMatrix);
+        // Sample just in front of a vertical face so its footprint does not fall
+        // behind a cabinet or wall, outside the floor receiver.
+        vec2 uv = (bakeWorld.xz + worldNormal.xz * .24 - vec2(4.,0.)) / vec2(128.,96.);
+        vec4 area = vec4(0.);
+        if (all(greaterThan(uv, vec2(0.))) && all(lessThan(uv, vec2(1.)))) {
+          area = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv) : texture2D(ambientLight2, uv);
+          if (bakeWorld.y >= 7.4) {
+            // Tall rooms use the second floor where there is no third-floor receiver.
+            vec4 upper = texture2D(ambientLight3, uv);
+            if (upper.a > .25) area = upper;
+          }
         }
-        if (area.a > .5) {
-          vec3 worldNormal = normalize((vec4(normal, 0.) * viewMatrix).xyz);
-          float facing = .84 + .16 * worldNormal.y;
-          vec3 floorBounce = diffuseColor.rgb * area.rgb * area.rgb * ambientMax * ambientGain * facing;
-          // Blend the coverage edge and preserve the real-time fill where the floor bake is dark.
-          float coverage = smoothstep(.5, .9, area.a);
-          vec3 fill = reflectedLight.indirectDiffuse;
-          reflectedLight.indirectDiffuse = mix(fill, max(floorBounce, fill * .65), coverage);
-          reflectedLight.directDiffuse *= mix(1., .75, coverage);
+        vec3 energy = area.rgb * area.rgb * ambientMax;
+        // Upward faces (unlisted floors, gallery walkways, desks) see the bake head-on:
+        // average it over about a metre so lamp pools read as soft light, not as spots.
+        if (worldNormal.y > .5 && area.a > .25) {
+          vec2 stride = vec2(${(look.floorSoften / 128).toFixed(4)}, ${(look.floorSoften / 96).toFixed(4)});
+          vec4 a = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(stride.x, 0.)) : texture2D(ambientLight2, uv + vec2(stride.x, 0.));
+          vec4 b = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(stride.x, 0.)) : texture2D(ambientLight2, uv - vec2(stride.x, 0.));
+          vec4 c = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(0., stride.y)) : texture2D(ambientLight2, uv + vec2(0., stride.y));
+          vec4 d = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(0., stride.y)) : texture2D(ambientLight2, uv - vec2(0., stride.y));
+          vec3 around = (a.rgb*a.rgb*a.a + b.rgb*b.rgb*b.a + c.rgb*c.rgb*c.a + d.rgb*d.rgb*d.a) / max(a.a + b.a + c.a + d.a, .001);
+          energy = mix(energy, around * ambientMax, .6);
         }
+        float luminance = dot(energy, vec3(.2126,.7152,.0722));
+        vec3 warmBounce = mix(vec3(luminance), energy, ${look.warmth.toFixed(2)});
+        vec3 bounce = warmBounce / (1. + .28 * luminance) * ambientGain;
+        float facing = .66 + .22 * worldNormal.y;
+        float coverage = smoothstep(.15, .88, area.a);
+        // Light pools: brighter near the ceiling under a fixture, fading toward the floor and
+        // between fixtures. Joints between wall and floor stay dark.
+        float level = bakeWorld.y < 3.3 ? ${floorLevels.f1.toFixed(2)} : ${floorLevels.f2.toFixed(2)};
+        float height = bakeWorld.y - level;
+        vec2 tile = bakeWorld.y < 3.3 ? vec2(0., 0.) : bakeWorld.y < 7.4 ? vec2(1., 0.) : vec2(1., 1.);
+        float pool = fixturePool(bakeWorld.xz + worldNormal.xz * .3, tile);
+        float reach = worldNormal.y < -.5 ? 1. : smoothstep(.9, 2.8, height);
+        float corner = bakeWorld.y < 7.4 ? mix(${look.cornerDark.toFixed(2)}, 1., smoothstep(0., ${look.cornerHeight.toFixed(2)}, height)) : 1.;
+        vec3 ambient = (vec3(.036, .034, .030) + bounce * facing * coverage) * corner;
+        ambient *= 1. + pool * reach * ${look.poolWalls.toFixed(2)};
+        reflectedLight.indirectDiffuse = max(reflectedLight.indirectDiffuse, material.diffuseColor * ambient);
+        // Metal has little or no diffuse contribution. Return dark reflected room light
+        // using the same local bake, with a small neutral minimum for unbaked surfaces.
+        vec3 reflectedRoom = vec3(.059, .056, .052) + bounce * coverage * .67;
+        float faceReflection = .64 + .36 * max(worldNormal.y, 0.);
+        reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
+  };
+}
+
+// The atrium hangs over a void. Flooring coverage would project the outline
+// of the mezzanine onto this ceiling, so use the soft bounce from its chandelier.
+function shadeAtriumCanopy(material) {
+  material.customProgramCacheKey = () => 'atrium-canopy-bounce';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 canopyWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 canopyPosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        canopyPosition = instanceMatrix * canopyPosition;
+      #endif
+      canopyWorld = (modelMatrix * canopyPosition).xyz;
+      #include <project_vertex>`);
+    shader.fragmentShader = 'varying vec3 canopyWorld;\n' + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      vec3 toChandelier = canopyWorld - vec3(70.86, 5.2, 44.76);
+      float bounce = 1. / (1. + dot(toChandelier, toChandelier) * .034);
+      vec3 ceilingLight = vec3(.126, .116, .105) + bounce * vec3(.28, .245, .20);
+      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight;`);
   };
 }
 
@@ -203,12 +253,23 @@ export async function loadSurfaceTextures(renderer) {
     map.needsUpdate = true;
     return [name, {map, tile}];
   })));
-  const [[light1, light2, light3], meta, entries] = await Promise.all([lights, metadata, tiles]);
-  return {light1, light2, light3, max: meta.max, albedo: Object.fromEntries(entries)};
+  const panels = loader.loadAsync('night-panels.png');
+  const [[light1, light2, light3], meta, entries, panelAtlas] = await Promise.all([lights, metadata, tiles, panels]);
+  panelAtlas.flipY = false;
+  panelAtlas.colorSpace = T.NoColorSpace;
+  panelAtlas.minFilter = T.LinearFilter;
+  panelAtlas.generateMipmaps = false;
+  panelAtlas.needsUpdate = true;
+  // A mipmapped copy for the soft light pools; the sharp original stays for reflections.
+  const panelPool = panelAtlas.clone();
+  panelPool.minFilter = T.LinearMipmapLinearFilter;
+  panelPool.generateMipmaps = true;
+  panelPool.needsUpdate = true;
+  return {light1, light2, light3, max: meta.max, panelAtlas, panelPool, albedo: Object.fromEntries(entries)};
 }
 
 export function finishSurfaces(model, renderer, bake) {
-  const gain = {value: BLENDER_EXPOSURE / renderer.toneMappingExposure};
+  const gain = bakedExposure;
   // Mineral grain for the granite columns, kept subtle like the render.
   const size = 128, pixels = new Uint8Array(size * size);
   let seed = 7321;
@@ -224,7 +285,11 @@ export function finishSurfaces(model, renderer, bake) {
   stone.generateMipmaps = true;
   stone.needsUpdate = true;
   const materials = new Set();
-  model.traverse(object => { if (object.isMesh) materials.add(object.material); });
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    const surfaces = Array.isArray(object.material) ? object.material : [object.material];
+    for (const surface of surfaces) materials.add(surface);
+  });
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -240,45 +305,70 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoat = .08;
       material.clearcoatRoughness = .1;
     }
-    if (material.name === 'granite') { stoneGrain(material, stone); material.roughness = .42; }
+    if (material.name === 'granite') {
+      stoneGrain(material, stone);
+      material.roughness = .45;
+    }
     if (material.name === 'drop_glass') {
       material.opacity = .53;
-      material.emissiveIntensity = 1.8;
+      material.emissiveIntensity = .34;
       material.depthWrite = false;
     }
-    if (material.name === 'drop_light') material.emissiveIntensity = 19;
-    if (material.name === 'plenum') material.color.setRGB(.007, .006, .005);
-    if (material.name === 'grid_bronze') {
-      material.color.setRGB(.29,.17,.065);
-      material.metalness = .93;
+    if (material.name === 'drop_light') material.emissiveIntensity = 3.6;
+    // Keep the atrium canopy matte. A near-black cavity behind the bronze slats
+    // produced a high-contrast dotted pattern as the gaps narrowed in perspective.
+    const atriumCanopy = material.name === 'grid_bronze' || material.name === 'plenum';
+    if (atriumCanopy) {
+      const slats = material.name === 'grid_bronze';
+      material.color.setRGB(...(slats ? [.15, .112, .080] : [.132, .100, .074]));
+      material.metalness = 0;
+      material.roughness = .78;
+      material.emissiveIntensity = 0;
+      shadeAtriumCanopy(material);
     }
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
     }
     if (/^(steel|steel_legs|stainless|aluminium|window_frame)$/.test(material.name)) {
-      material.metalness = 0.79;
+      material.metalness = Math.min(material.metalness, 0.72);
       material.roughness = 0.30;
     }
     if (/^(rail_glass|door_glass|glass)$/.test(material.name)) {
-      material.roughness = 0.10;
-      material.envMapIntensity = 0.9;
+      material.roughness = 0.15;
+      if (material.name === 'glass') {
+        material.color.setRGB(.19, .179, .164);
+        material.opacity = Math.max(material.opacity, .23);
+      }
+      reflectCeilingPanels(material, bake.panelAtlas, true);
     }
-    // Broad fabric highlights and tighter varnish reflections remain distinct under daylight.
+    // Broad fabric highlights and tighter varnish reflections.
     if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(material.name)) material.roughness = 0.94;
     if (/^leather_/.test(material.name)) material.roughness = 0.56;
     if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak)$/.test(material.name)) material.roughness = 0.43;
-    // Foliage and lacquered surfaces: matte like in the render, not lit by the atrium probe.
-    if (/^(leaf_|plant_)/.test(material.name)) { material.roughness = .78; material.envMapIntensity = .25; }
+    // Foliage and lacquered surfaces: matte under neutral bounce.
+    if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
-    if (!floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
+    const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
+    if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
+    if (material.emissive) {
+      if (/^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(material.name)) {
+        material.emissive.set(0xfff9f1);
+        material.emissiveIntensity = material.name.endsWith("off") ? 2.7 : 2.25;
+      } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
+        material.emissiveIntensity *= .025;
+      } else if (/^(led_rim|values_panel)/.test(material.name)) {
+        material.emissiveIntensity *= .24;
+      }
+    }
     material.needsUpdate = true;
   }
 }
-
