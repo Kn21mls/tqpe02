@@ -410,3 +410,93 @@ test('an item dropped into the waste bin is counted once, one that misses it is 
     ceiling.geometry.dispose();
   }
 });
+
+function furnitureScene(build) {
+  const scene = new Scene();
+  const floorMaterial = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(30, .2, 30), floorMaterial);
+  floor.position.y = -.1;
+  scene.add(floor);
+  const named = (name, x, y, z, w, h, d) => {
+    const material = new MeshBasicMaterial();
+    material.name = name;
+    const mesh = new Mesh(new BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    return mesh;
+  };
+  const extra = build(named);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, ...extra];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.62, 0);
+  camera.lookAt(0, .5, -1.3);
+  camera.updateMatrixWorld(true);
+  const original = new Set(scene.children);
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+  });
+  return {scene, meshes, sandbox, camera, floor, pieces: () => scene.children.filter(child => !original.has(child) && (child.isGroup || /chair_beech|leather_red|desk_laminate/.test(child.material?.name ?? '')))};
+}
+
+test('a chair made of a seat, a back and a separate steel frame moves as one piece', async () => {
+  await preparePhysics();
+  const {sandbox, pieces, scene, camera} = furnitureScene(named => [
+    named('chair_beech', 0, .47, -1.3, .5, .04, .5),
+    named('chair_beech', 0, .69, -1.52, .5, .4, .04),
+    named('steel_legs', 0, .225, -1.3, .5, .45, .5),
+  ]);
+  try {
+    const made = pieces();
+    assert.equal(made.length, 1, 'one prop, not three');
+    assert.equal(made[0].children.length, 3, 'seat, back and frame travel together');
+    assert.deepEqual(sandbox.pieces(), {pieces: 1, shared: 0, large: 0, small: 0});
+    assert.equal(sandbox.grab(false), true);
+    camera.lookAt(0, .5, -3);
+    camera.updateMatrixWorld(true);
+    const start = made[0].position.clone();
+    for (let i = 0; i < 80; i++) sandbox.update(1 / 60, 1.62);
+    assert.ok(made[0].position.distanceTo(start) > .05, 'the whole chair is carried');
+    for (const child of made[0].children) {
+      assert.ok(child.position.length() < 1e-9, 'parts keep their place inside the chair');
+      assert.ok(child.getWorldPosition(new Vector3()).distanceTo(made[0].position) < 1e-6);
+    }
+  } finally {
+    sandbox.dispose();
+  }
+  assert.equal(scene.children.length, 4, 'floor and the three source meshes remain');
+});
+
+test('a sofa of five touching parts is one heavy piece; two sofas bridged by one frame stay put', async () => {
+  await preparePhysics();
+  const sofa = furnitureScene(named => [
+    named('leather_red', 0, .1, -1.6, 1.8, .2, .8),
+    named('leather_red', -.45, .3, -1.6, .9, .2, .7),
+    named('leather_red', .45, .3, -1.6, .9, .2, .7),
+    named('leather_red', -.95, .35, -1.6, .1, .5, .8),
+    named('leather_red', .95, .35, -1.6, .1, .5, .8),
+  ]);
+  try {
+    assert.equal(sofa.pieces().length, 1);
+    assert.equal(sofa.pieces()[0].children.length, 5);
+    sofa.camera.position.set(0, 1.2, -.7);
+    sofa.camera.lookAt(0, .35, -1.6);
+    sofa.camera.updateMatrixWorld(true);
+    assert.equal(sofa.sandbox.aim()?.heavy, true, 'a sofa is pushed, not carried');
+  } finally {
+    sofa.sandbox.dispose();
+  }
+  const shared = furnitureScene(named => [
+    named('leather_red', -1.2, .3, -1.8, 1, .4, .8),
+    named('leather_red', 1.2, .3, -1.8, 1, .4, .8),
+    named('steel', 0, .3, -1.8, 1.6, .15, .1),
+  ]);
+  try {
+    assert.equal(shared.pieces().length, 0, 'sofas bridged into one oversized piece stay static');
+    assert.equal(shared.sandbox.pieces().large, 1);
+  } finally {
+    shared.sandbox.dispose();
+  }
+});
