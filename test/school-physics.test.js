@@ -322,3 +322,51 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
     sandbox.dispose();
   }
 });
+
+test('a ragdoll falls as one jointed body, the camera follows the head, and the player stands up on the floor', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const material = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(40, .2, 40), material);
+  floor.position.y = -.1;
+  const ceiling = new Mesh(new BoxGeometry(40, .2, 40), material);
+  ceiling.position.y = 3.2;
+  scene.add(floor, ceiling);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, ceiling];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.62, 0);
+  camera.lookAt(0, 1.6, -5);
+  camera.updateMatrixWorld(true);
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+  });
+  const headPosition = new Vector3(), headTurn = camera.quaternion.clone();
+  try {
+    const before = scene.children.length;
+    assert.equal(sandbox.startRagdoll({feet: new Vector3(0, 0, 0), yaw: 0, velocity: new Vector3(0, 0, -3), impulse: new Vector3(0, 1.5, -4)}), true);
+    assert.equal(sandbox.startRagdoll({feet: new Vector3(0, 0, 0)}), false, 'only one ragdoll at a time');
+    assert.ok(sandbox.stats().ragdoll);
+    let lowest = 9, reached = null;
+    for (let i = 0; i < 420; i++) {
+      sandbox.update(1 / 60, 1.62);
+      assert.ok(sandbox.ragdollPose(headPosition, headTurn));
+      assert.ok(Number.isFinite(headPosition.x + headPosition.y + headPosition.z));
+      lowest = Math.min(lowest, headPosition.y);
+      if (sandbox.ragdollReady() && !reached) reached = headPosition.clone();
+    }
+    assert.ok(reached, 'the body settles and is ready to get up');
+    assert.ok(lowest > .04 && lowest < .6, 'the head ends up near the floor, not inside it: ' + lowest);
+    assert.ok(reached.z < -1, 'the fall carried the body forward: ' + reached.z);
+    const spot = sandbox.endRagdoll();
+    assert.ok(Math.abs(spot.y) < .05, 'stands on the floor: ' + spot.y);
+    assert.ok(Number.isFinite(spot.yaw));
+    assert.equal(sandbox.stats().ragdoll, false);
+    assert.equal(scene.children.length, before, 'all ragdoll meshes are removed');
+    assert.equal(sandbox.ragdollActive(), false);
+  } finally {
+    sandbox.dispose();
+  }
+});

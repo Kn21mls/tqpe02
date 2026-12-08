@@ -14,6 +14,7 @@ export const bindable = [
   {id: 'rotate', code: 'KeyR', ru: 'Повернуть предмет', en: 'Turn held piece'},
   {id: 'emote', code: 'KeyB', ru: 'Эмоция', en: 'Emote'},
   {id: 'fly', code: 'KeyF', ru: 'Полёт', en: 'Fly'},
+  {id: 'ragdoll', code: 'KeyX', ru: 'Упасть / встать', en: 'Fall over / get up'},
 ];
 
 // The hint text in prompts still says 'E' or 'Q'; these are the actions behind those labels.

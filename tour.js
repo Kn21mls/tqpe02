@@ -663,6 +663,7 @@ function massLabel(mass) {
 
 // The context prompt mirrors the one HUD line: one action at a time, no icons needed.
 function interactPrompt() {
+  if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
   if (multiplayer) return null;
@@ -785,7 +786,47 @@ function advanceCover(dt) {
   look();
 }
 
+// A fall: the capsule is switched off, a jointed body tumbles and the camera rides on its head.
+const riseOffset = new T.Vector3();
+let lastHead = new T.Vector3();
+function ragdollActive() { return Boolean(sandbox?.ragdollActive()); }
+function fallOver(strength = .6) {
+  if (!sandbox || ragdollActive() || cover || flying || solo?.dancer) return false;
+  const aim = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
+  const feet = camera.position.clone();
+  feet.y -= eye;
+  const started = sandbox.startRagdoll({
+    feet, yaw,
+    velocity: new T.Vector3(velocity.x, 0, velocity.y),
+    impulse: aim.multiplyScalar(-2.6 * strength).setY(1.2 * strength),
+  });
+  if (!started) return false;
+  lastHead.copy(camera.position);
+  dirty = true;
+  return true;
+}
+function getUp() {
+  const spot = sandbox?.endRagdoll();
+  if (!spot) return;
+  riseOffset.copy(lastHead).sub(new T.Vector3(spot.x, spot.y + eye, spot.z)).clampLength(0, 2.5);
+  camera.position.set(spot.x, spot.y + eye, spot.z);
+  yaw = spot.yaw;
+  pitch = 0;
+  velocity.set(0, 0);
+  vy = 0;
+  grounded = true;
+  airTime = 0;
+  look();
+  player.reset();
+  bodyGraph.reset();
+  dirty = true;
+}
+function toggleFall() {
+  if (!ragdollActive()) fallOver(.7);
+  else if (sandbox.ragdollReady()) getUp();
+}
 function stagger(strength) {
+  if (sandbox && fallOver(T.MathUtils.clamp(strength, .5, 1))) return;
   if (cover || staggerTime > 0 || flying) return;
   staggerTime = 1.2;
   staggerStrength = T.MathUtils.clamp(strength, .2, 1);
@@ -800,9 +841,11 @@ function renderFrame() {
     const dip = staggerTime > 0 ? staggerTime * .42 * staggerStrength : 0;
     const visualOffset = flying || reducedMotion.matches ? 0 : -dip;
     camera.position.y += visualOffset;
+    camera.position.add(riseOffset);
     camera.rotation.z = wobble;
     nightOutput.render(scene, camera, camera.near < .05 ? .77 : 1);
     camera.rotation.z = 0;
+    camera.position.sub(riseOffset);
     camera.position.y -= visualOffset;
     return;
   }
@@ -843,12 +886,14 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
 }
 const bodyGraph = createBodyGraph();
 function syncPlayer(){
-  player.root.visible = !flying && !cover && !solo?.dancer;
+  player.root.visible = !flying && !cover && !solo?.dancer && !ragdollActive();
   player.root.position.copy(camera.position);
   player.root.position.y -= eye;
   player.root.rotation.y = yaw;
 }
 function spawn(){
+  if (ragdollActive()) sandbox.endRagdoll();
+  riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
@@ -1070,6 +1115,7 @@ function lock(){
 }
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
 function rotate(x,y){
+  if (ragdollActive()) return;
   if (coverMotion) return;
   yaw -= x*.0023;
   if (cover) {
@@ -1125,7 +1171,7 @@ function cancelItemAction() {
   $('throw-meter').hidden = true;
 }
 function startItemAction(event, secondary) {
-  if (cover || paused || wheel.open || !sandbox || itemAction) return;
+  if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive()) return;
   if (secondary ? !sandbox.canDraw() : !sandbox.charge(performance.now())) return;
   itemAction = {pointer: event.pointerId, button: event.button, secondary};
   solo?.cancelEmote();
@@ -1205,6 +1251,7 @@ window.addEventListener('keydown', event => {
   if (key === 'KeyB' && !cover) playEmote();
   if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
+  if (key === 'KeyX' && sandbox) toggleFall();
 });
 window.addEventListener('keyup', event => {
   const key = boundKey(event.code);
@@ -1318,7 +1365,7 @@ function vertical(dt,sprint){
 }
 function updateMovement(dt) {
   if ($('repair-panel').open) return;
-  if (cover) return;
+  if (cover || ragdollActive()) return;
   if (staggerTime > 0) {
     staggerTime = Math.max(0, staggerTime - dt);
     velocity.multiplyScalar(Math.exp(-5 * dt));
@@ -1423,6 +1470,14 @@ function frame(time) {
     advanceCover(dt);
     updateMovement(dt);
     if (sandbox?.update(dt, eye, useHeld)) dirty = true;
+    if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
+    if (ragdollActive()) {
+      sandbox.ragdollPose(camera.position, camera.quaternion);
+      lastHead.copy(camera.position);
+      camera.updateMatrixWorld();
+      dirty = true;
+      if (sandbox.ragdollReady() && (keys.has('Space') || keys.has('KeyW') || keys.has('KeyS') || keys.has('KeyA') || keys.has('KeyD') || stick.lengthSq() > .04)) getUp();
+    }
     if (sandbox) {
       updatePropReadout();
       if (time >= nextPromptCheck) {

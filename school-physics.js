@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree} from 'three-mesh-bvh';
 import {splitParts} from './doors.js';
 import {createItemMesh, schoolItems} from './school-items.js';
@@ -667,7 +667,147 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     return false;
   }
 
+  // ---- Ragdoll. Eleven jointed segments simulated in the same world. The camera rides on the
+  // head, the capsule is switched off, and when the body has settled the player stands up where
+  // the pelvis ended (moved to the nearest clear spot).
+  const segmentSpec = [
+    // name, [x, y, z], shape, colour, mass
+    ['pelvis', [0, .98, 0], ['box', .16, .09, .09], 0x171c28, 11],
+    ['torso', [0, 1.27, 0], ['box', .17, .21, .09], 0x18243b, 18],
+    ['head', [0, 1.6, 0], ['ball', .11], 0xc48c69, 4.5],
+    ['thighL', [-.09, .69, 0], ['capsule', .15, .08], 0x171c28, 7],
+    ['thighR', [.09, .69, 0], ['capsule', .15, .08], 0x171c28, 7],
+    ['shinL', [-.09, .27, 0], ['capsule', .15, .06], 0x171c28, 4],
+    ['shinR', [.09, .27, 0], ['capsule', .15, .06], 0x171c28, 4],
+    ['armL', [-.24, 1.32, 0], ['capsule', .12, .05], 0x18243b, 2.2],
+    ['armR', [.24, 1.32, 0], ['capsule', .12, .05], 0x18243b, 2.2],
+  ];
+  const jointSpec = [
+    ['pelvis', 'torso', [0, .09, 0], [0, -.21, 0]],
+    ['torso', 'head', [0, .21, 0], [0, -.12, 0]],
+    ['pelvis', 'thighL', [-.09, -.08, 0], [0, .21, 0]],
+    ['pelvis', 'thighR', [.09, -.08, 0], [0, .21, 0]],
+    ['thighL', 'shinL', [0, -.21, 0], [0, .21, 0]],
+    ['thighR', 'shinR', [0, -.21, 0], [0, .21, 0]],
+    ['torso', 'armL', [-.19, .17, 0], [0, .12, 0]],
+    ['torso', 'armR', [.19, .17, 0], [0, .12, 0]],
+  ];
+  let ragdoll = null;
+  const rig = {quaternion: new Quaternion(), turn: new Quaternion(), head: new Vector3(), forward: new Vector3()};
+
+  function startRagdoll({feet, yaw = 0, velocity: carried = null, impulse = null} = {}) {
+    if (ragdoll) return false;
+    release();
+    const facing = new Quaternion().setFromAxisAngle(up, yaw);
+    const segments = new Map(), visuals = [];
+    for (const [name, at, shape, colour, mass] of segmentSpec) {
+      const place = new Vector3(...at).applyQuaternion(facing).add(feet);
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(place.x, place.y, place.z).setRotation(facing).setCcdEnabled(true)
+        .setLinearDamping(.25).setAngularDamping(1.4));
+      let collider, geometry;
+      if (shape[0] === 'box') {
+        collider = RAPIER.ColliderDesc.cuboid(shape[1], shape[2], shape[3]);
+        geometry = new BoxGeometry(shape[1] * 2, shape[2] * 2, shape[3] * 2);
+      } else if (shape[0] === 'ball') {
+        collider = RAPIER.ColliderDesc.ball(shape[1]);
+        geometry = new SphereGeometry(shape[1], 12, 8);
+      } else {
+        collider = RAPIER.ColliderDesc.capsule(shape[1], shape[2]);
+        geometry = new CapsuleGeometry(shape[2], shape[1] * 2, 3, 8);
+      }
+      world.createCollider(collider.setMass(mass).setFriction(.9).setRestitution(.05), body);
+      const mesh = new Mesh(geometry, new MeshStandardMaterial({color: colour, roughness: .85}));
+      mesh.visible = name !== 'head';
+      mesh.position.copy(place);
+      mesh.quaternion.copy(facing);
+      scene.add(mesh);
+      segments.set(name, {body, mesh});
+      visuals.push(mesh);
+    }
+    for (const [a, b, anchorA, anchorB] of jointSpec) {
+      const data = RAPIER.JointData.spherical({x: anchorA[0], y: anchorA[1], z: anchorA[2]}, {x: anchorB[0], y: anchorB[1], z: anchorB[2]});
+      data.contactsEnabled = false;
+      world.createImpulseJoint(data, segments.get(a).body, segments.get(b).body, true);
+    }
+    const push = new Vector3();
+    if (carried) push.add(carried);
+    if (impulse) push.add(impulse);
+    for (const {body} of segments.values()) {
+      body.setLinvel({x: push.x, y: push.y, z: push.z}, true);
+      body.setAngvel({x: (Math.random() - .5) * 3, y: (Math.random() - .5) * 2, z: (Math.random() - .5) * 3}, true);
+    }
+    player.setEnabled(false);
+    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, quaternion: new Quaternion(), ready: false};
+    return true;
+  }
+
+  function stepRagdoll(dt) {
+    if (!ragdoll) return;
+    ragdoll.time += dt;
+    let fastest = 0;
+    for (const {body, mesh} of ragdoll.segments.values()) {
+      const p = body.translation(), q = body.rotation(), v = body.linvel();
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.quaternion.set(q.x, q.y, q.z, q.w);
+      mesh.updateMatrixWorld(true);
+      fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
+    }
+    ragdoll.calm = fastest < .45 ? ragdoll.calm + dt : 0;
+    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2);
+    dirty = true;
+  }
+
+  // The head's pose for the camera, smoothed so the tumble is readable and not nauseating.
+  function ragdollPose(position, quaternionOut, smoothing = .14) {
+    if (!ragdoll) return false;
+    const head = ragdoll.segments.get('head').body;
+    const p = head.translation(), q = head.rotation();
+    position.set(p.x, p.y + .03, p.z);
+    rig.quaternion.set(q.x, q.y, q.z, q.w);
+    ragdoll.quaternion.slerp(rig.quaternion, ragdoll.time === 0 ? 1 : smoothing);
+    quaternionOut.copy(ragdoll.quaternion);
+    return true;
+  }
+
+  // Where to stand: under the pelvis if there is room, otherwise the nearest clear spot.
+  function standingSpot() {
+    const pelvis = ragdoll.segments.get('pelvis').body.translation();
+    rig.forward.set(0, 0, -1).applyQuaternion(ragdoll.segments.get('torso').mesh.quaternion);
+    const yaw = Math.atan2(-rig.forward.x, -rig.forward.z);
+    for (const radius of [0, .4, .8, 1.2]) {
+      for (let i = 0; i < (radius ? 8 : 1); i++) {
+        const angle = i * Math.PI / 4;
+        const x = pelvis.x + Math.cos(angle) * radius, z = pelvis.z + Math.sin(angle) * radius;
+        const ground = hit(target.set(x, pelvis.y + .5, z), down, 3);
+        if (!ground || ground.point.y > pelvis.y + .4) continue;
+        const ceiling = hit(target.set(x, ground.point.y + .05, z), up, 1.8);
+        if (ceiling) continue;
+        return {x, y: ground.point.y, z, yaw};
+      }
+    }
+    return {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw};
+  }
+
+  function endRagdoll() {
+    if (!ragdoll) return null;
+    const spot = standingSpot();
+    for (const {body, mesh} of ragdoll.segments.values()) {
+      scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      world.removeRigidBody(body);
+    }
+    ragdoll = null;
+    player.setEnabled(true);
+    dirty = true;
+    return spot;
+  }
+
   return {
+    startRagdoll, ragdollPose, endRagdoll,
+    ragdollActive: () => Boolean(ragdoll),
+    ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },
     stopDrawing() { stroke = null; },
     draw,
@@ -721,7 +861,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           restless = Math.max(restless, Math.hypot(v.x, v.y, v.z), Math.hypot(a.x, a.y, a.z));
         }
       }
-      return {bodies: props.size, sleeping, awake, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, holding: held?.name ?? pushing?.prop.name ?? null};
+      return {bodies: props.size, sleeping, awake, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
     grab(gravity) {
       if (held || pushing) { release(); return true; }
@@ -778,6 +918,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     update(dt, eye, pushHeld = false) {
       accumulator = Math.min(accumulator + dt, .08);
       dirty = false;
+      stepRagdoll(dt);
       const now = performance.now();
       if (held?.item) {
         if (toss) toss.elapsed += dt;
@@ -947,6 +1088,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     },
     dispose() {
       release();
+      endRagdoll();
       for (const prop of [...pocket]) discard(prop);
       camera.remove(hand);
       for (const mesh of hand.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
