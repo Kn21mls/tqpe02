@@ -561,11 +561,12 @@ export function useDoor() {
   }
 }
 function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
-const standingEye = 1.52;
+const standingEye = 1.62;
 const crouchingEye = 0.92;
 let eye = standingEye;
 const velocity = new T.Vector2();
 const desired = new T.Vector2();
+let recoveryDelay = 0, edgeGrace = 0;
 let jumpBuffer = 0, stamina = 100, exhausted = false, strideDistance = 0;
 const emoteFocus = new T.Vector3();
 const emoteOffset = new T.Vector3();
@@ -617,9 +618,9 @@ function renderFrame() {
   emoteCamera.lookAt(emoteFocus);
   renderer.render(scene, emoteCamera);
 }
-const bodyRadius=0.175;
+const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
-const gravity=9.8,jumpSpeed=3.7,up=new T.Vector3(0,1,0);
+const gravity=9.8,jumpSpeed=Math.sqrt(2*9.8*.48),up=new T.Vector3(0,1,0);
 let vy=0,grounded=true,airTime=0;
 // Flight bypasses collisions so the model can be inspected from either side of a wall.
 let flying=false;
@@ -634,6 +635,7 @@ function syncPlayer(){
 function spawn(){
   solo?.cancelEmote();
   eye = standingEye;
+  edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
   jumpBuffer = strideDistance = 0;
   const v=selected;camera.position.fromArray(v.position);
@@ -829,7 +831,7 @@ const movementKeys = new Set([
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
 function pressMovement(key) {
-  if (key === 'Space' && !keys.has(key)) jumpBuffer = .13;
+  if (key === 'Space' && !keys.has(key)) jumpBuffer = .09;
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
@@ -868,25 +870,61 @@ for (const button of document.querySelectorAll('#pad [data-key]')) {
   };
   button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => keys.delete(button.dataset.key);
 }
-function move(dx,dz){
-  const p=camera.position,dist=Math.hypot(dx,dz);if(!dist)return;
-  if(flying){p.x+=dx;p.z+=dz;dirty=true;return;}
-  dir.set(dx/dist,0,dz/dist);
-  for(const height of [-eye+.38,.055]){origin.copy(p);origin.y+=height;if(hit(origin,dir,dist+bodyRadius))return;}
-  origin.set(p.x+dx,p.y-eye+.32,p.z+dz);
-  if (grounded) {
-    const floor = hit(origin, down, .88);
-    if (floor && (!multiplayer?.arena || multiplayer.arena.contains(origin.x, origin.z, floor.point.y))) {
-      p.set(origin.x, floor.point.y + eye, origin.z);
-      dirty = true;
-    }
+const movementNormal = new T.Matrix3();
+const slideNormal = new T.Vector3();
+const movementProbe = new T.Vector3();
+
+function move(dx, dz, allowSlide = true) {
+  const position = camera.position;
+  const distance = Math.hypot(dx, dz);
+  if (!distance) return;
+  if (flying) {
+    position.x += dx; position.z += dz; dirty = true;
     return;
   }
-  // In the air: allow the step only above solid ground, so a jump never carries you off a gallery.
-  const floor = hit(origin, down, 1.7);
-  if (floor && (!multiplayer?.arena || multiplayer.arena.contains(origin.x, origin.z, floor.point.y))) {
-    p.x = origin.x; p.z = origin.z; dirty = true;
+  const feet = position.y - eye;
+  const x = position.x + dx, z = position.z + dz;
+  const floor = hit(origin.set(x, feet + .242, z), down, grounded ? .49 : 1.7);
+  const floorHeight = floor?.point.y;
+  if (multiplayer?.arena && (!floor || !multiplayer.arena.contains(x, z, floorHeight))) return;
+
+  const rise = grounded && floor ? Math.max(0, floorHeight - feet) : 0;
+  dir.set(dx / distance, 0, dz / distance);
+  for (const offset of [-bodyRadius * .8, 0, bodyRadius * .8]) {
+    const reach = Math.sqrt(bodyRadius ** 2 - offset ** 2);
+    for (const height of [.12, eye * .56, eye + .055]) {
+      movementProbe.set(position.x - dir.z * offset, feet + rise + height, position.z + dir.x * offset);
+      const contact = hit(movementProbe, dir, distance + reach);
+      if (!contact) continue;
+      if (allowSlide && contact.face) {
+        slideNormal.copy(contact.face.normal).applyMatrix3(movementNormal.getNormalMatrix(contact.object.matrixWorld));
+        const length = Math.hypot(slideNormal.x, slideNormal.z);
+        if (length > .1) {
+          const nx = slideNormal.x / length, nz = slideNormal.z / length;
+          const into = dx * nx + dz * nz;
+          move(dx - into * nx, dz - into * nz, false);
+        }
+      }
+      return;
+    }
   }
+  position.x = x; position.z = z;
+  if (grounded && floor) position.y = floorHeight + eye;
+  else if (grounded) {
+    grounded = false;
+    edgeGrace = .09;
+    vy = 0;
+    airTime = 0;
+  }
+  dirty = true;
+}
+function headClearance(rise) {
+  const position = camera.position;
+  for (const [x, z] of [[0, 0], [-bodyRadius, 0], [bodyRadius, 0], [0, -bodyRadius], [0, bodyRadius]]) {
+    movementProbe.set(position.x + x, position.y, position.z + z);
+    if (hit(movementProbe, up, rise + .12)) return false;
+  }
+  return true;
 }
 function vertical(dt,sprint){
   const p=camera.position;
@@ -895,20 +933,21 @@ function vertical(dt,sprint){
     p.y+=v*(sprint?10:2.8)*dt;dirty=true;
     return;
   }
-  if (jumpBuffer > 0 && grounded) {
+  if (jumpBuffer > 0 && (grounded || edgeGrace > 0)) {
     vy = eye < 1.18 ? 2.7 : jumpSpeed;
-    jumpBuffer = 0;
+    jumpBuffer = edgeGrace = 0;
     grounded = false;
     airTime = 0;
   }
   jumpBuffer = Math.max(0, jumpBuffer - dt);
+  edgeGrace = Math.max(0, edgeGrace - dt);
   if(grounded){
     origin.set(p.x,p.y-eye+.32,p.z);
     if(!hit(origin,down,.88)){grounded=false;vy=0;airTime=0;}
     return;
   }
   airTime+=dt;vy-=gravity*dt;const dy=vy*dt;dirty=true;
-  if(dy>0){origin.copy(p);if(hit(origin,up,dy+.12))vy=0;else p.y+=dy;return;}
+  if(dy>0){if(headClearance(dy))p.y+=dy;else vy=0;return;}
   origin.set(p.x,p.y-eye+.05,p.z);const floor=hit(origin,down,-dy+.06);
   if(floor){p.y=floor.point.y+eye;vy=0;grounded=true;}
   else{p.y+=dy;if(airTime>4)spawn();}
@@ -919,35 +958,44 @@ function updateMovement(dt) {
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const crouched = usesStamina() && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const wantsCrouch = usesStamina() && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (usesStamina()) {
-    const targetEye = crouched ? crouchingEye : standingEye;
+    const targetEye = wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
     const rise = nextEye - eye;
-    if (Math.abs(rise) > .001 && (rise < 0 || !hit(camera.position, up, rise + .15))) {
+    if (Math.abs(rise) > .001 && (rise < 0 || headClearance(rise))) {
       camera.position.y += rise;
       eye = nextEye;
       dirty = true;
     }
   }
+  const crouched = wantsCrouch || eye < standingEye - .08;
   // The Hall Monitor has no stamina: one steady pace, faster only during «Рывок» (Q).
   const monitorRole = multiplayer?.mode === 'hunt' && multiplayer.game?.role === 'monitor';
   const sprint = !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : monitorRole ? (performance.now() < rushUntil ? huntRules.rushSpeed : huntRules.hunterSpeed)
-    : crouched ? 1.55 : sprint ? 5 : 2.8;
+    : crouched ? 1.35 : sprint ? 4.3 : 2.4;
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
-  velocity.lerp(desired, 1 - Math.exp(-dt * (flying || grounded ? moving ? 19 : 24 : 5)));
-  if (!moving && velocity.lengthSq() < .001) velocity.set(0, 0);
+  const difference = desired.sub(velocity);
+  const acceleration = moving ? 2.4 / .16 : 4.3 / .12;
+  difference.clampLength(0, dt * acceleration * (grounded || flying ? 1 : .28));
+  velocity.add(difference);
   const beforeX = camera.position.x, beforeZ = camera.position.z;
   const wasGrounded = grounded;
-  move(velocity.x * dt, 0);
-  move(0, velocity.y * dt);
+  move(velocity.x * dt, velocity.y * dt);
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
   if (!grounded || flying || distance || jumpBuffer > 0) vertical(dt, sprint);
   if (usesStamina()) {
-    stamina = T.MathUtils.clamp(stamina + (sprint && distance > .003 ? -23 : 17) * dt, 0, 100);
+    if (sprint && distance > .003) {
+      recoveryDelay = 1;
+      stamina = Math.max(0, stamina - 100 * dt / 6);
+    } else {
+      const recoveryTime = Math.max(0, dt - recoveryDelay);
+      recoveryDelay = Math.max(0, recoveryDelay - dt);
+      stamina = Math.min(100, stamina + 100 * recoveryTime / 9);
+    }
     if (stamina <= 0) exhausted = true;
     if (stamina >= 27) exhausted = false;
     const displayed = Math.round(stamina);
