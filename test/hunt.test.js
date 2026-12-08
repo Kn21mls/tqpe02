@@ -81,3 +81,34 @@ test('routes go around walls and the monitor can catch a stationary player after
   hunt.dispose();
   assert.deepEqual(scene.children, colliders);
 });
+
+test('navigation follows real treads between overlapping floors without linking through the ceiling', () => {
+  const surface = new MeshBasicMaterial();
+  const scene = new Scene();
+  function slab(width, height, length, x, y, z) {
+    const mesh = new Mesh(new BoxGeometry(width, height, length), surface);
+    mesh.position.set(x, y - height / 2, z);
+    scene.add(mesh);
+  }
+  slab(28, .2, 25, 0, 0, 0);
+  // Upper storey overlaps the lower one, with a stair flight at its edge.
+  slab(10, .2, 5, -3, 2.64, 0);
+  for (let step = 0; step < 12; step++) {
+    slab(.26, (step + 1) * .22, 2, 4.875 - step * .25, (step + 1) * .22, 0);
+  }
+  scene.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  function hit(position, direction, distance) {
+    ray.set(position, direction);
+    ray.far = distance;
+    return ray.intersectObjects(scene.children, false)[0];
+  }
+  const arena = buildHuntArena(new Vector3(), hit);
+  assert.ok(arena.contains(-3, 0, 0));
+  assert.ok(arena.contains(-3, 0, 2.64));
+  assert.ok(!arena.contains(-3, 0, 1.32));
+  const upper = arena.nearestNode(new Vector3(-3, 2.64, 0));
+  const route = arena.route(arena.first, upper);
+  assert.ok(route.some(node => node.position.y > .5 && node.position.y < 2));
+  assert.ok(route.every((node, i) => Math.abs(node.position.y - (route[i - 1] ?? arena.first).position.y) < .57));
+});

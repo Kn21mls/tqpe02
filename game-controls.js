@@ -12,6 +12,9 @@ const labels = {
     jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
     walk: 'или стрелки — ходьба', sprint: 'ускориться', space: 'Пробел',
     door: 'открыть или закрыть дверь перед собой', plane: 'бросить бумажный самолётик',
+    pickup: 'поднять, толкнуть или отпустить предмет', grab: 'притянуть предмет с 4 м',
+    throwProp: 'удерживай, чтобы зарядить бросок', draw: 'рисовать мелом на доске',
+    hide: 'спрятаться в шкафчик и выйти',
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
     escape: 'пауза и освобождение курсора',
@@ -31,6 +34,9 @@ const labels = {
     jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
     walk: 'or arrow keys to walk', sprint: 'sprint', space: 'Space',
     door: 'open or close the door in front of you', plane: 'throw a paper plane',
+    pickup: 'pick up, push or drop a prop', grab: 'pull a prop from 4 m',
+    throwProp: 'hold to charge a throw', draw: 'draw chalk on the board',
+    hide: 'hide in a locker and step out',
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
     escape: 'pause and release the cursor',
@@ -89,7 +95,11 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('padFly').textContent = text.fly;
   byId('padDown').textContent = text.down;
   byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
-  const special = multiplayer ? [] : hunt ? [shortcut('Ctrl / C', text.crouch)] : solo ? [shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote)] : [
+  const special = multiplayer ? [] : hunt ? [shortcut('Ctrl / C', text.crouch)] : solo ? [
+    shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote),
+    shortcut('E', text.pickup), shortcut('R', text.grab), shortcut('T', text.throwProp),
+    shortcut('V', text.draw), shortcut('E', text.hide),
+  ] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(

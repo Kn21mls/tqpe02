@@ -19,6 +19,18 @@ assert.deepEqual(cached.arena.taskNodes.map(node => node.position.toArray()), so
 assert.deepEqual(cached.arena.hunterStart.position.toArray(), source.arena.hunterStart.position.toArray());
 assert.throws(() => readArenaCollision(Uint8Array.from(bytes).buffer, '0'.repeat(64)), /versions differ/);
 
+const cachedIndices = new Map(cached.arena.nodes.map((node, index) => [node, index]));
+const sourceIndices = new Map(source.arena.nodes.map((node, index) => [node, index]));
+assert.deepEqual(cached.arena.nodes.map(node => node.links.map(link => cachedIndices.get(link))),
+  source.arena.nodes.map(node => node.links.map(link => sourceIndices.get(link))));
+
+const lower = source.arena.nodes.reduce((lowest, node) => node.position.y < lowest.position.y ? node : lowest);
+if (source.map.spawns.some(spawn => spawn.id === 'ground-floor')) {
+  assert.ok(source.arena.first.position.y - lower.position.y > 2, 'The current map needs a connected ground-storey route');
+  const route = source.arena.route(source.arena.first, lower);
+  assert.ok(route.some(node => node.position.y > lower.position.y + .5 && node.position.y < source.arena.first.position.y - .5));
+  assert.ok(source.arena.route(lower, source.arena.first).length > 0);
+}
 let rays = 0;
 function compare(origin, direction, length) {
   const expected = source.hit(origin, direction, length);

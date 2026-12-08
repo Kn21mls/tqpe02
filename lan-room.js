@@ -22,6 +22,8 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
   let deadline = 0, retryTimer, openTimer, pingTimer;
   let lastPose, nextPoseRefresh = 0;
   let localId, ownerEpoch, round, welcome = false, latency = null;
+  let commandAcks = false, commandSeq = 0, replayOnSnapshot = false;
+  const unacknowledged = new Map();
 
   function send(message) {
     if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount >= 8192) return false;
@@ -47,7 +49,7 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true});
+      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, commandAcks: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;
@@ -61,6 +63,8 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         clearTimeout(openTimer);
         const returning = welcome;
         welcome = true;
+        commandAcks = message.commandAcks === true;
+        replayOnSnapshot = returning && commandAcks;
         lastPose = null;
         deadline = 0;
         ticket = message.ticket;
@@ -85,8 +89,18 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         if (snapshot) {
           ownerEpoch = snapshot.ownerEpoch;
           round = snapshot.game?.round;
+          if (replayOnSnapshot) {
+            replayOnSnapshot = false;
+            for (const [seq, command] of unacknowledged) {
+              if (command.round !== round || command.type === 'start') unacknowledged.delete(seq);
+              else send(command);
+            }
+          }
           onSnapshot(snapshot, localId, latency);
         }
+      }
+      if (message.type === 'command-ack' && unacknowledged.get(message.seq)?.round === message.round) {
+        unacknowledged.delete(message.seq);
       }
       if (message.type === 'event' && localId) onEvent?.(message, localId);
     };
@@ -121,7 +135,13 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
       }
     },
     command(type, data) {
-      send(type === 'start' ? {type, ownerEpoch, round} : {type, ...data});
+      const command = type === 'start' ? {type, ownerEpoch, round} : {type, ...data};
+      if (!commandAcks) return send(command);
+      if (!Number.isSafeInteger(command.round) || unacknowledged.size >= 64) return false;
+      command.seq = ++commandSeq;
+      if (!send(command)) return false;
+      unacknowledged.set(command.seq, command);
+      return true;
     },
     close() {
       if (welcome) send({type: 'leave'});

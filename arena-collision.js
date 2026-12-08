@@ -21,11 +21,17 @@ export function readArenaCollision(bytes, mapVersion) {
   if (info.version !== mapVersion || !/^[0-9a-f]{64}$/.test(mapVersion)) throw new Error('Arena and map versions differ');
   const node = ([x, z, px, py, pz]) => ({x, z, position: new Vector3(px, py, pz)});
   const nodes = info.nodes.map(node);
-  const cells = new Map(nodes.map(item => [item.x + ',' + item.z, item]));
+  if (info.links && info.links.length !== nodes.length) throw new Error('Invalid arena navigation links');
+  for (const [index, node] of nodes.entries()) {
+    node.links = (info.links?.[index] ?? []).map(link => {
+      if (!Number.isInteger(link) || !nodes[link]) throw new Error('Invalid arena navigation link');
+      return nodes[link];
+    });
+  }
   const origin = new Vector3().fromArray(info.origin);
   const arena = {
     nodes, hunterStart: nodes[info.hunter], taskNodes: info.tasks.map(index => nodes[index]),
-    contains: createArenaBoundary(origin, cells),
+    contains: createArenaBoundary(origin, nodes, info.tile ?? 1.3),
   };
 
   const geometry = new BufferGeometry();

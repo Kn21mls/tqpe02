@@ -1,10 +1,11 @@
 import {execFileSync} from 'node:child_process';
-import {appendFile, readFile} from 'node:fs/promises';
+import {appendFile, readFile, readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 
 const sites = ['https://nisfiles.vercel.app', 'https://tqpe02.vercel.app'];
-const files = ['school-map.json', 'room-service.json', 'app.js', 'chunks/tour.js'];
+const chunks = (await readdir('dist/chunks')).filter(file => file.endsWith('.js'));
+const files = ['school-map.json', 'room-service.json', 'app.js', ...chunks.map(file => 'chunks/' + file)];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const expected = await Promise.all(files.map(file => readFile('dist/' + file).then(hash)));
 const deadline = Date.now() + 7 * 60_000;

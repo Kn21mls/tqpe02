@@ -25,7 +25,11 @@ export function createArenaRoomRules(mode, arena, hit) {
   const visible = createVisibility(hit);
   const from = new Vector3(), to = new Vector3(), floorProbe = new Vector3();
   const down = new Vector3(0, -1, 0);
-  const starts = arena.nodes.slice(0, 12);
+  const starts = [];
+  for (const node of arena.nodes) {
+    if (starts.every(start => start.position.distanceToSquared(node.position) >= .65 ** 2)) starts.push(node);
+    if (starts.length === 12) break;
+  }
   const stations = arena.taskNodes.map(node => node.position.clone().add(new Vector3(0, panelHeight, 0)));
 
   function finish(game, winner) {
@@ -76,7 +80,7 @@ export function createArenaRoomRules(mode, arena, hit) {
   function begin(room, time) {
     const game = room.game;
     const peers = [...room.players.values()].filter(player => player.socket);
-    if (peers.length < 2) return false;
+    if (peers.length < 2 || peers.length > starts.length) return false;
     const previous = peers.findIndex(player => player.id === game.hunter);
     let hunter = isChaos ? null : peers[(previous + 1) % peers.length].id;
     // Room option «Первый пойманный водит»: the first student caught last round hunts next.

@@ -56,14 +56,17 @@ export function setSchoolAudio(active) {
   bus?.gain.setTargetAtTime(active ? 0.72 : 0, context.currentTime, 0.08);
 }
 
-export function playStep(strength = 1, pan = 0) {
+export function playStep(strength = 1, pan = 0, surface = 'hard') {
   if (!enabled || context?.state !== 'running') return;
   const source = context.createBufferSource();
   source.buffer = steps[Math.floor(Math.random() * steps.length)];
   source.playbackRate.value = 0.91 + Math.random() * 0.19;
   const gain = context.createGain();
   gain.gain.value = strength * 0.34;
-  source.connect(gain);
+  const tone = context.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
+  source.connect(tone).connect(gain);
   if (context.createStereoPanner) {
     const panner = context.createStereoPanner();
     panner.pan.value = pan;
@@ -101,4 +104,81 @@ export function playSpark(strength = 1, pan = 0) {
     gain.connect(panner).connect(bus);
   } else gain.connect(bus);
   source.start();
+}
+
+let doorLatchSample, throwSample, impactSample;
+
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0) {
+  if (!enabled || context?.state !== 'running') return;
+  const source = context.createBufferSource();
+  source.buffer = sample;
+  source.playbackRate.value = rate;
+  const gain = context.createGain();
+  gain.gain.value = volume;
+  let tail = source;
+  if (filterFreq > 0) {
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = filterFreq;
+    tail.connect(filter);
+    tail = filter;
+  }
+  tail.connect(gain);
+  if (context.createStereoPanner) {
+    const panner = context.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    gain.connect(panner).connect(bus);
+  } else gain.connect(bus);
+  source.start();
+}
+
+export function playDoor(open = true, pan = 0) {
+  if (!enabled || context?.state !== 'running') return;
+  if (!doorLatchSample) {
+    doorLatchSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.16), context.sampleRate);
+    const buffer = doorLatchSample.getChannelData(0);
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / context.sampleRate;
+      const click = Math.sin(t * 2 * Math.PI * 520) * Math.exp(-t * 95) * 0.45;
+      const thud = Math.sin(t * 2 * Math.PI * 115) * Math.exp(-t * 38) * 0.4;
+      const creak = (Math.random() * 2 - 1) * Math.exp(-t * 16) * 0.12;
+      buffer[i] = click + thud + creak;
+    }
+  }
+  playBuffered(doorLatchSample, 0.42, open ? 1.05 : 0.88, pan, 2400);
+}
+
+export function playThrow(pan = 0) {
+  if (!enabled || context?.state !== 'running') return;
+  if (!throwSample) {
+    throwSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.14), context.sampleRate);
+    const buffer = throwSample.getChannelData(0);
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / context.sampleRate;
+      const env = Math.sin(Math.min(1, t / 0.14) * Math.PI);
+      buffer[i] = (Math.random() * 2 - 1) * env * 0.28;
+    }
+  }
+  playBuffered(throwSample, 0.35, 1.15, pan, 1600);
+}
+
+export function playImpact(strength = 0.6, pan = 0) {
+  if (!enabled || context?.state !== 'running') return;
+  if (!impactSample) {
+    impactSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.11), context.sampleRate);
+    const buffer = impactSample.getChannelData(0);
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / context.sampleRate;
+      const body = Math.sin(t * 2 * Math.PI * 105) * Math.exp(-t * 48) * 0.65;
+      const knock = Math.sin(t * 2 * Math.PI * 260) * Math.exp(-t * 90) * 0.3;
+      buffer[i] = body + knock;
+    }
+  }
+  const s = Math.max(0.05, Math.min(1, strength));
+  playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, 1400);
+}
+
+export function playJump() {
+  if (!enabled || context?.state !== 'running') return;
+  playStep(0.45, 0);
 }

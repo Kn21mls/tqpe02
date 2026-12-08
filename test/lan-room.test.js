@@ -404,3 +404,23 @@ test('a replacement authority restores players, map pin, active round and scores
   expired.tick(checkpoint.savedAt - 1000 + reconnectGrace);
   assert.equal(expired.hub.restore(checkpoint), false);
 });
+
+test('sequenced room commands apply once across reconnect and reject an old round', () => {
+  let applied = 0;
+  const context = setup('hunt', {
+    create: () => ({round: 1, phase: 'round'}),
+    joinAllowed: () => true,
+    command(room, player) { assert.equal(player.name, 'Игрок'); applied++; return true; },
+    snapshot: ({game}) => game,
+  });
+  const owner = context.peer(undefined, undefined, {commandAcks: true});
+  assert.equal(owner.welcome.commandAcks, true);
+  owner.send('panel', {round: 1, seq: 1});
+  owner.lose();
+  const returning = context.peer(owner.welcome.code, owner.welcome.ticket, {commandAcks: true});
+  returning.send('panel', {round: 1, seq: 1});
+  assert.deepEqual(returning.frames.at(-1), {type: 'command-ack', round: 1, seq: 1, accepted: true});
+  returning.send('panel', {round: 0, seq: 2});
+  assert.equal(returning.frames.at(-1).accepted, false);
+  assert.equal(applied, 1);
+});

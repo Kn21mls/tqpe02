@@ -64,7 +64,11 @@ export function createSoloSession({scene, hit, onStatus}) {
   }
   function updateFlight(flight, dt) {
     const {plane, velocity} = flight;
-    velocity.y -= 1.8 * dt;
+    heading.copy(velocity).normalize();
+    const speed = velocity.length();
+    // Climbing spends speed, a shallow glide keeps the plane in the air longer.
+    velocity.multiplyScalar(Math.max(.55, 1 - (Math.max(0, heading.y) * 1.25 + .045) * dt));
+    velocity.y -= (1.9 - Math.min(.9, speed / 6.5 * .8)) * dt;
     heading.copy(velocity).normalize();
     const step = velocity.length() * dt;
     const collision = hit(plane.position, heading, step);

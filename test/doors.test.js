@@ -49,3 +49,19 @@ test('the new wing leaf carries a brass handle exported in a different transform
   swing.setOpen(hinge, false, true);
   assert.ok(position().distanceTo(initial) < 1e-8);
 });
+
+test('a swing away from the player stops at an obstruction and reverses without snapping', () => {
+  const hinge = new Group();
+  const doors = new DoorSwings();
+  doors.toggle(hinge, -1);
+  doors.update(.22, false);
+  const angle = hinge.rotation.y;
+  assert.ok(angle < 0 && angle > -Math.PI / 2);
+  doors.update(.1, false, () => true);
+  assert.equal(hinge.rotation.y, angle);
+  doors.toggle(hinge);
+  doors.update(.001, false);
+  assert.ok(hinge.rotation.y > angle && hinge.rotation.y - angle < .01);
+  doors.update(.55, false);
+  assert.equal(Math.abs(hinge.rotation.y), 0);
+});

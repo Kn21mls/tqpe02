@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {BackSide, Box3, BufferAttribute, BufferGeometry, DoubleSide, Triangle, Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
 import {arenaMagic} from '../arena-collision.js';
-import {buildHuntArena} from '../hunt-arena.js';
+import {arenaTile, buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {validateSchoolMap} from '../school-map.js';
 import {loadMapCollision} from './check_map_geometry.js';
 
@@ -18,11 +18,7 @@ export async function prepareSourceArena() {
   const bytes = await readFile(new URL(map.geometry.url, dist));
   if (bytes.length !== map.geometry.bytes || sha256(bytes) !== map.geometry.sha256) throw new Error('Source geometry mismatch');
   const {meshes, hit} = await loadMapCollision(bytes);
-  const spawn = new Vector3().fromArray(map.spawns.find(item => item.id === map.defaultSpawnId).position);
-  const floor = hit(spawn, new Vector3(0, -1, 0), 2.5);
-  if (!floor) throw new Error('Invalid arena spawn');
-  const origin = floor.point;
-  const arena = buildHuntArena(origin, hit);
+  const {origin, arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
   return {map, arena, origin, hit, meshes};
 }
 
@@ -77,9 +73,11 @@ export function encodeArenaCollision({map, arena, origin, meshes}) {
   geometry.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
   const tree = MeshBVH.serialize(new MeshBVH(geometry), {cloneBuffers: false});
   if (tree.roots.length !== 1) throw new Error('Unexpected multi-root collision tree');
+  const nodeIndices = new Map(arena.nodes.map((node, index) => [node, index]));
   const json = Buffer.from(JSON.stringify({
-    version: map.version, origin: origin.toArray(), nodes: arena.nodes.map(node => [node.x, node.z, ...node.position]),
-    hunter: arena.nodes.indexOf(arena.hunterStart), tasks: arena.taskNodes.map(node => arena.nodes.indexOf(node)),
+    version: map.version, tile: arenaTile, origin: origin.toArray(), nodes: arena.nodes.map(node => [node.x, node.z, ...node.position]),
+    links: arena.nodes.map(node => node.links.map(link => nodeIndices.get(link))),
+    hunter: nodeIndices.get(arena.hunterStart), tasks: arena.taskNodes.map(node => nodeIndices.get(node)),
   }));
   const metadata = Buffer.alloc(Math.ceil(json.length / 4) * 4, 0x20);
   json.copy(metadata);
