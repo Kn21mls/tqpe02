@@ -604,7 +604,7 @@ function renderFrame() {
   emoteCamera.copy(camera, false);
   emoteFocus.copy(dancer.position).y += 1.13;
   const cameraPitch = T.MathUtils.clamp(pitch, -.45, .35);
-  const distance = 2.8;
+  const distance = 2.3;
   const horizontal = Math.cos(cameraPitch) * distance;
   emoteOffset.set(
     Math.sin(yaw) * horizontal + Math.cos(yaw) * .42,
@@ -934,6 +934,7 @@ function vertical(dt,sprint){
     return;
   }
   if (jumpBuffer > 0 && (grounded || edgeGrace > 0)) {
+    solo?.cancelEmote();
     vy = eye < 1.18 ? 2.7 : jumpSpeed;
     jumpBuffer = edgeGrace = 0;
     grounded = false;
@@ -1014,7 +1015,8 @@ function updateMovement(dt) {
     }
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
-    if (player.update(dt, forwardTravel, sideTravel, sprint)) dirty = true;
+    const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
+    if (player.update(dt, forwardTravel, sideTravel, sprint, posture)) dirty = true;
   }
 }
 

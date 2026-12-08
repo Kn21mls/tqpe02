@@ -48,26 +48,29 @@ export function createPlayerLegs() {
     return {hip,knee,ankle,side};
   });
 
-  let phase = 0, stride = 0, sideways = 0;
+  let phase = 0, stride = 0, sideways = 0, bend = 0;
   function pose() {
     for (const {hip,knee,ankle,side} of legs) {
       const swing = side * Math.sin(phase);
       const lift = Math.max(0, side * Math.cos(phase)) * Math.hypot(stride,sideways);
-      hip.rotation.x = .14 + stride * swing + lift * .25;
+      hip.position.y = .676 - .13 * bend;
+      hip.rotation.x = .14 + stride * swing + lift * .25 + .61 * bend;
       hip.rotation.z = side * .045 + sideways * swing;
-      knee.rotation.x = -.10 - lift * .68;
+      knee.rotation.x = -.10 - lift * .68 - 1.12 * bend;
       ankle.rotation.x = -(hip.rotation.x + knee.rotation.x) * .85;
       ankle.rotation.z = -hip.rotation.z;
     }
   }
-  function reset() { phase = stride = sideways = 0; pose(); }
-  function update(dt, forward, right, running) {
+  function reset() { phase = stride = sideways = bend = 0; pose(); }
+  function update(dt, forward, right, running, posture = 0) {
     const distance = Math.hypot(forward,right);
     const gain = running ? .75 : .48;
     const target = value => distance > .00001 ? value / distance * gain : 0;
     const approach = (current, goal) => Math.abs(current-goal) < .002 ? goal : MathUtils.damp(current,goal,16,dt);
     const next = approach(stride,target(forward)), lateral = approach(sideways,target(right));
-    if (!distance && next === stride && lateral === sideways) return false;
+    const nextBend = approach(bend, posture);
+    if (!distance && next === stride && lateral === sideways && bend === nextBend) return false;
+    bend = nextBend;
     phase = (phase + distance * Math.PI / (running ? .82 : .63)) % (Math.PI * 2);
     stride = next; sideways = lateral;
     pose();
