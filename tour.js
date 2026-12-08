@@ -19,6 +19,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
+import {keyHint, resolve as boundKey} from './key-bindings.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -633,6 +634,7 @@ function emitPrompt(detail) {
   const key = detail ? `${detail.key}:${detail.action}` : '';
   if (key === lastPromptKey) return;
   lastPromptKey = key;
+  if (detail) detail = {...detail, key: keyHint(detail.key, language)};
   window.dispatchEvent(new CustomEvent('nis:interactAvailable', {detail}));
   const hint = $('interact-hint');
   if (!hint) return;
@@ -1175,7 +1177,8 @@ function pressMovement(key) {
 }
 window.addEventListener('keydown', event => {
   if (!active || paused || hunt?.finished || $('panel').open || $('repair-panel').open || event.target instanceof HTMLSelectElement) return;
-  const key = event.code;
+  const key = boundKey(event.code);
+  if (key === null) return;
   if (wheel.open) {
     if (key !== 'Tab') { event.preventDefault(); wheel.key(key); }
     return;
@@ -1197,13 +1200,21 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'KeyG' && multiplayer?.mode === 'free') throwPlane();
   if (key === 'KeyB' && !cover) playEmote();
+  if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
 });
 window.addEventListener('keyup', event => {
-  if (event.code === 'KeyQ') wheel.close(true);
-  keys.delete(event.code);
-  if (event.code === 'KeyE') useHeld = false;
+  const key = boundKey(event.code);
+  if (key === null) return;
+  if (key === 'KeyQ') wheel.close(true);
+  keys.delete(key);
+  if (key === 'KeyE') useHeld = false;
 });
+// The wheel moves a carried piece nearer or further while it is held.
+window.addEventListener('wheel', event => {
+  if (!active || paused || wheel.open || !sandbox) return;
+  if (sandbox.adjustHold({distance: -Math.sign(event.deltaY) * .15})) event.preventDefault();
+}, {passive: false});
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
   event.preventDefault();

@@ -7,10 +7,13 @@ import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
+import {loadBindings} from './key-bindings.js';
+import {mountBindings} from './bindings-ui.js';
 
 const $ = id => document.getElementById(id);
 const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
+loadBindings(prefs.keys);
 
 let tour, entryButton, entryPlace;
 let session = 0, schoolPrepared = false;
@@ -557,8 +560,20 @@ if ('IntersectionObserver' in window) {
 }
 
 const entryCards = [...document.querySelectorAll('.card[data-spawn]')];
+let bindingsView;
 function openPanel(help, actions = false) {
   tour?.pause();
+  if (!help && !actions) {
+    bindingsView?.stop();
+    bindingsView = mountBindings($('bindings'), {
+      language: area === 'reports' ? 'ru' : gameLanguage,
+      onChange: keys => {
+        prefs.keys = keys;
+        try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+        localizeControls(gameLanguage, area !== 'reports', area === 'multiplayer', area === 'hunt');
+      },
+    });
+  }
   $('panelTitle').textContent = actions ? $('game-menu').textContent : panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
   $('game-actions').hidden = !actions;
   $('options').hidden = help || actions;

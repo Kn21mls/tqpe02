@@ -1,3 +1,4 @@
+import {bindingLabel} from './key-bindings.js';
 // Shared by the map walkthrough and the solo game.
 const labels = {
   ru: {
@@ -15,6 +16,7 @@ const labels = {
     pickup: 'двери, предметы, вход и выход из укрытий', items: 'удерживай, чтобы выбрать предмет',
     throwProp: 'удерживай для замаха, отпусти для броска', draw: 'рисовать мелом на доске',
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
+    rotate: 'повернуть удерживаемую мебель', holdDistance: 'отодвинуть или приблизить удерживаемое', scroll: 'Колесо',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
     escape: 'пауза и освобождение курсора',
     touch: 'На телефоне двигайся левым джойстиком, а справа проводи пальцем для обзора.',
@@ -36,6 +38,7 @@ const labels = {
     pickup: 'use doors, pick up props, enter or leave cover', items: 'hold to choose an item',
     throwProp: 'hold to wind up, release to throw', draw: 'draw chalk on the board',
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
+    rotate: 'turn the furniture you hold', holdDistance: 'move the held piece away or closer', scroll: 'Wheel',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
     escape: 'pause and release the cursor',
     touch: 'On a touch screen, use the left joystick to move and swipe on the right to look around.',
@@ -93,15 +96,17 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('padFly').textContent = text.fly;
   byId('padDown').textContent = text.down;
   byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
-  const special = multiplayer ? [] : hunt ? [shortcut('Ctrl / C', text.crouch)] : solo ? [
-    shortcut('Q', text.items), shortcut(language === 'en' ? 'LMB' : 'ЛКМ', text.throwProp),
-    shortcut(language === 'en' ? 'RMB' : 'ПКМ', text.draw), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote),
+  const label = id => bindingLabel(id, language);
+  const special = multiplayer ? [] : hunt ? [shortcut(label('crouch') + ' / Ctrl', text.crouch)] : solo ? [
+    shortcut(label('items'), text.items), shortcut(language === 'en' ? 'LMB' : 'ЛКМ', text.throwProp),
+    shortcut(language === 'en' ? 'RMB' : 'ПКМ', text.draw), shortcut(label('rotate'), text.rotate),
+    shortcut(text.scroll, text.holdDistance), shortcut(label('crouch') + ' / Ctrl', text.crouch), shortcut(label('emote'), text.emote),
   ] : [
-    shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
+    shortcut(label('fly'), text.flight), shortcut(label('jump') + ' / ' + label('crouch'), text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(
-    shortcut('W A S D', text.walk), shortcut('Shift', text.sprint), shortcut(text.space, text.jump),
-    ...(multiplayer ? [] : [shortcut('E', solo && !hunt ? text.pickup : hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
+    shortcut(['forward', 'left', 'back', 'right'].map(label).join(' '), text.walk), shortcut(label('sprint'), text.sprint), shortcut(label('jump'), text.jump),
+    ...(multiplayer ? [] : [shortcut(label('use'), solo && !hunt ? text.pickup : hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
     paragraph(multiplayer || hunt ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
   );
 }
