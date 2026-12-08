@@ -12,14 +12,13 @@ const labels = {
     jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
     walk: 'или стрелки — ходьба', sprint: 'ускориться', space: 'Пробел',
     door: 'открыть или закрыть дверь перед собой', plane: 'бросить бумажный самолётик',
-    pickup: 'поднять, толкнуть или отпустить предмет', grab: 'притянуть предмет с 4 м',
-    throwProp: 'удерживай, чтобы зарядить бросок', draw: 'рисовать мелом на доске',
-    hide: 'спрятаться в шкафчик и выйти',
+    pickup: 'двери, предметы, вход и выход из укрытий', items: 'удерживай, чтобы выбрать предмет',
+    throwProp: 'удерживай для замаха, отпусти для броска', draw: 'рисовать мелом на доске',
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
     escape: 'пауза и освобождение курсора',
     touch: 'На телефоне двигайся левым джойстиком, а справа проводи пальцем для обзора.',
-    touchSolo: 'У двери нажми кнопку двери. Для броска нажми кнопку самолётика. Для бега отведи джойстик до края.',
+    touchSolo: 'Открой «Предметы», выбери вещь и удерживай «Бросок». Кнопка взаимодействия меняется под прицелом.',
     touchTour: 'Кнопка ✈ переключает полёт.',
   },
   en: {
@@ -34,14 +33,13 @@ const labels = {
     jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
     walk: 'or arrow keys to walk', sprint: 'sprint', space: 'Space',
     door: 'open or close the door in front of you', plane: 'throw a paper plane',
-    pickup: 'pick up, push or drop a prop', grab: 'pull a prop from 4 m',
-    throwProp: 'hold to charge a throw', draw: 'draw chalk on the board',
-    hide: 'hide in a locker and step out',
+    pickup: 'use doors, pick up props, enter or leave cover', items: 'hold to choose an item',
+    throwProp: 'hold to wind up, release to throw', draw: 'draw chalk on the board',
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
     escape: 'pause and release the cursor',
     touch: 'On a touch screen, use the left joystick to move and swipe on the right to look around.',
-    touchSolo: 'Tap the door button to use a nearby door. Tap the plane button to throw. Push the joystick to its edge to run.',
+    touchSolo: 'Open Items, choose an object, then hold Throw. The interact button changes with what you aim at.',
     touchTour: 'Tap ✈ to toggle flight.',
   },
 };
@@ -96,15 +94,14 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('padDown').textContent = text.down;
   byId('pad').querySelector('[data-key="Space"]').textContent = text.jump;
   const special = multiplayer ? [] : hunt ? [shortcut('Ctrl / C', text.crouch)] : solo ? [
-    shortcut('G', text.plane), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote),
-    shortcut('E', text.pickup), shortcut('R', text.grab), shortcut('T', text.throwProp),
-    shortcut('V', text.draw), shortcut('E', text.hide),
+    shortcut('Q', text.items), shortcut(language === 'en' ? 'LMB' : 'ЛКМ', text.throwProp),
+    shortcut(language === 'en' ? 'RMB' : 'ПКМ', text.draw), shortcut('Ctrl / C', text.crouch), shortcut('B', text.emote),
   ] : [
     shortcut('F', text.flight), shortcut(text.space + ' / C', text.up + ' / ' + text.descend),
   ];
   byId('instructions').replaceChildren(
     shortcut('W A S D', text.walk), shortcut('Shift', text.sprint), shortcut(text.space, text.jump),
-    ...(multiplayer ? [] : [shortcut('E', hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
+    ...(multiplayer ? [] : [shortcut('E', solo && !hunt ? text.pickup : hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
     paragraph(multiplayer || hunt ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
   );
 }

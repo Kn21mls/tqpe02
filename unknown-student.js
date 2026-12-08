@@ -3,6 +3,7 @@ import {MeshBasicMaterial, Vector3} from 'three';
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
 const angles = [.84, 1.12, 1.48, 2.17, 2.77];
+export const detectionTime = .2;
 
 export function createUnknownStudent(parent, rig, hit) {
   const figure = rig.root;
@@ -13,18 +14,17 @@ export function createUnknownStudent(parent, rig, hit) {
 
   const gaze = new Vector3(), probe = new Vector3(), target = new Vector3();
   const screen = new Vector3(), direction = new Vector3(), floorPoint = new Vector3();
-  let time = 0, nextEvent = 18, appearedAt = 0, lastSeen = -Infinity;
-  let echoAt = Infinity;
+  let time = 0, nextEvent = 18, appearedAt = 0, seenFor = 0, wasSeen = false;
 
   function onscreen(camera, point, margin) {
     screen.copy(point).project(camera);
-    return Math.abs(screen.x) < margin && Math.abs(screen.y) < margin && Math.abs(screen.z) < 1;
+    return Math.abs(screen.x) < margin && Math.abs(screen.y) < margin && screen.z >= -1 && screen.z <= 1;
   }
 
   function visibleFrom(camera, point) {
     direction.subVectors(point, camera.position);
     const distance = direction.length();
-    return !hit(camera.position, direction.normalize(), distance - .1);
+    return distance > .1 && !hit(camera.position, direction.divideScalar(distance), distance - .04);
   }
 
   function findSpot(camera, eye) {
@@ -53,20 +53,18 @@ export function createUnknownStudent(parent, rig, hit) {
   }
 
   return {
-    update(dt, camera, eye, onStep) {
+    update(dt, camera, eye) {
       if (!camera) return false;
       time += dt;
       if (figure.visible) {
-        if (time >= echoAt) {
-          echoAt = Infinity;
-          onStep?.(figure.position);
-        }
         target.copy(figure.position).y += 1.36;
-        if (onscreen(camera, target, 1.09) && visibleFrom(camera, target)) lastSeen = time;
-        const seen = lastSeen >= appearedAt;
-        if ((seen && time - lastSeen > 1.4) || (!seen && time - appearedAt > 13)) {
+        camera.getWorldDirection(gaze);
+        const looking = gaze.dot(direction.subVectors(target, camera.position).normalize()) > .88;
+        const seen = looking && onscreen(camera, target, 1) && visibleFrom(camera, target);
+        seenFor = seen && wasSeen ? seenFor + dt : 0;
+        wasSeen = seen;
+        if (seenFor + 1e-9 >= detectionTime || (!seen && time - appearedAt > 13)) {
           figure.visible = false;
-          echoAt = Infinity;
           nextEvent = time + 45 + Math.random() * 45;
           return true;
         }
@@ -76,11 +74,11 @@ export function createUnknownStudent(parent, rig, hit) {
       nextEvent = time + 8;
       if (!findSpot(camera, eye)) return false;
       appearedAt = time;
+      seenFor = 0;
+      wasSeen = false;
       figure.position.copy(floorPoint);
       figure.rotation.y = Math.atan2(figure.position.x - camera.position.x, figure.position.z - camera.position.z);
       figure.visible = true;
-      onStep?.(figure.position);
-      echoAt = time + .42;
       return true;
     },
     dispose() { shadow.dispose(); }

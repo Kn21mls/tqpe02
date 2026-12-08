@@ -1,61 +1,320 @@
-import {Box3, Vector3} from 'three';
+import {Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, Mesh, Vector3} from 'three';
+import {computeBoundsTree} from 'three-mesh-bvh';
 import {splitParts} from './doors.js';
 
+const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
 const maxSpots = 14;
+const coverData = new WeakMap();
+const sourceData = new WeakMap();
 
-// G11, free play: a locker or a tall cabinet is a one-person cover with a
-// visible handle side. The side facing the player when the level starts wins,
-// so the entry point is always reachable without walking through a wall.
-export function findCoverSpots({meshes, camera, hit}) {
-  const spots = [], seen = new Set();
-  const box = new Box3(), size = new Vector3(), centre = new Vector3();
-  const normal = new Vector3(), probe = new Vector3();
-  for (const mesh of meshes) {
-    if (mesh.isInstancedMesh || !mesh.geometry?.index) continue;
-    const material = mesh.material?.name ?? '';
-    if (!/^locker_door/.test(material) && !/^cabinet_oak/.test(material)) continue;
-    for (const part of splitParts(mesh)) {
-      box.copy(part.bounds).applyMatrix4(mesh.matrixWorld);
-      box.getSize(size);
-      box.getCenter(centre);
-      if (size.y < .42 || size.y > 2.1) continue;
-      const thin = Math.min(size.x, size.z);
-      const width = Math.max(size.x, size.z);
-      if (thin > .16 || width < .26 || width > .95) continue;
-      normal.set(size.x < size.z ? 1 : 0, 0, size.x < size.z ? 0 : 1);
-      if (normal.dot(probe.subVectors(camera.position, centre)) < 0) normal.negate();
-      probe.copy(centre).addScaledVector(normal, .8);
-      probe.y = centre.y + .35;
-      const floor = hit(probe, down, 1.4);
-      if (!floor || box.min.y - floor.point.y > .75) continue;
-      const inside = centre.clone().addScaledVector(normal, -.2);
-      inside.y = Math.min(box.max.y - .28, floor.point.y + 1.42);
-      if (!Number.isFinite(inside.y)) continue;
-      const exit = centre.clone().addScaledVector(normal, .58);
-      exit.y = floor.point.y + 1.62;
-      const key = `${Math.round(inside.x)}:${Math.round(inside.z)}:${Math.round(inside.y)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      spots.push({
-        type: material.startsWith('cabinet') ? 'cabinet' : 'locker',
-        inside, exit, yaw: Math.atan2(normal.x, normal.z),
-        distance: centre.distanceToSquared(camera.position),
-      });
-    }
-  }
-  spots.sort((a, b) => a.distance - b.distance);
-  return spots.slice(0, maxSpots);
+function materialName(mesh) {
+  return mesh?.material?.name ?? '';
 }
 
-// The player must stand at the exit side and roughly face the cover.
+function panelBounds(part) {
+  const points = part.points.map(point => point.clone().applyMatrix4(part.mesh.matrixWorld));
+  const average = points.reduce((sum, point) => sum.add(point), new Vector3()).divideScalar(points.length);
+  let xx = 0, zz = 0, xz = 0;
+  for (const point of points) {
+    const x = point.x - average.x, z = point.z - average.z;
+    xx += x * x;
+    zz += z * z;
+    xz += x * z;
+  }
+  const angle = Math.atan2(2 * xz, xx - zz) / 2;
+  const tangent = new Vector3(Math.cos(angle), 0, Math.sin(angle));
+  const normal = new Vector3(-tangent.z, 0, tangent.x);
+  const bounds = new Box3().setFromPoints(points.map(point =>
+    new Vector3(point.dot(tangent), point.y, point.dot(normal))
+  ));
+  const size = bounds.getSize(new Vector3());
+  const center = bounds.getCenter(new Vector3());
+  const centerWorld = tangent.clone().multiplyScalar(center.x).addScaledVector(normal, center.z).setY(center.y);
+  return {tangent, normal, bounds, size, center: centerWorld};
+}
+
+// The exported lockers have a thin leaf over a closed steel box. Finding the
+// real back wall gives the opening direction even on diagonal banks of lockers.
+function faceAndDepth(panel, camera, hit, type) {
+  const {center, normal, size} = panel;
+  const expectedShell = type === 'locker' ? /^locker_steel/ : /^cabinet_oak/;
+  const probe = new Vector3();
+  const directions = [normal.clone(), normal.clone().negate()];
+  const backs = directions.map(direction => {
+    probe.copy(center).addScaledVector(direction, size.z / 2 + .018);
+    return hit(probe, direction, .82);
+  });
+  const back = backs.findIndex(item => expectedShell.test(materialName(item?.object)) && item.distance > .15);
+  if (back !== -1) {
+    return {outward: directions[1 - back], depth: backs[back].distance + size.z / 2 + .018, shell: backs[back].object};
+  }
+  // Keep support for thin standalone mock panels and cabinets with an open body.
+  const side = camera.position.clone().sub(center).dot(normal) < 0 ? 1 : 0;
+  return {outward: directions[side], depth: .44, shell: null};
+}
+
+export function findCoverSpots({meshes, camera, hit, scene}) {
+  const candidates = [];
+  const probe = new Vector3();
+  for (const mesh of meshes) {
+    if (mesh.isInstancedMesh || !mesh.geometry?.index) continue;
+    const material = materialName(mesh);
+    if (!/^locker_door|^cabinet_oak/.test(material)) continue;
+    const type = material.startsWith('cabinet') ? 'cabinet' : 'locker';
+    for (const part of splitParts(mesh)) {
+      const panel = panelBounds(part);
+      const {center, size} = panel;
+      if (size.y < .42 || size.y > 2.1 || size.z > .16 || size.x < .26 || size.x > .95) continue;
+      candidates.push({part, panel, type, distance: center.distanceToSquared(camera.position)});
+    }
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+
+  const spots = [];
+  for (const {part, panel, type, distance} of candidates) {
+    const {center, size, bounds} = panel;
+    const {outward, depth, shell} = faceAndDepth(panel, camera, hit, type);
+    probe.copy(center).addScaledVector(outward, .58).setY(bounds.min.y + 1.6);
+    const floor = hit(probe, down, 1.87);
+    if (!floor || bounds.min.y - floor.point.y > .75 || floor.point.y - bounds.min.y > .12) continue;
+    // Closed generic cabinets can offer a decorative-looking side as a door.
+    // A real model must show a shell behind the leaf before becoming cover.
+    if (scene && !shell) continue;
+    const inside = center.clone().addScaledVector(outward, -Math.min(depth * .5, .33));
+    inside.y = Math.min(bounds.max.y - .18, Math.max(bounds.min.y + .2, floor.point.y + 1.19));
+    const threshold = center.clone().addScaledVector(outward, size.z / 2 + .08).setY(inside.y);
+    const entry = center.clone().addScaledVector(outward, .58).setY(floor.point.y + 1.62);
+    const yaw = Math.atan2(-outward.x, -outward.z);
+    const spot = {
+      type, inside, entry, exit: entry.clone(), threshold, outward, yaw, distance,
+      dimensions: {width: size.x, height: size.y, depth},
+    };
+    if (spots.some(existing => existing.inside.distanceToSquared(inside) < .055)) continue;
+    coverData.set(spot, {part, panel, shell, scene, meshes});
+    spots.push(spot);
+    if (spots.length === maxSpots) break;
+  }
+  return spots;
+}
+
+function openingFaces(data) {
+  const {part, panel, shell} = data;
+  if (!shell) return [];
+  const geometry = sourceData.get(shell)?.original ?? shell.geometry;
+  const {index} = geometry;
+  const position = geometry.attributes.position;
+  const {center, tangent, normal, size, bounds} = panel;
+  const point = new Vector3(), triangle = [];
+  const faces = [];
+  for (let i = 0; i < index.count; i += 3) {
+    let middle = 0;
+    let isFront = true;
+    for (let j = 0; j < 3; j++) {
+      const vertex = index.getX(i + j);
+      triangle[j] = vertex;
+      point.fromBufferAttribute(position, vertex).applyMatrix4(shell.matrixWorld).sub(center);
+      const lateral = point.dot(tangent);
+      middle += lateral / 3;
+      if (Math.abs(point.dot(normal)) > size.z / 2 + .018 || Math.abs(lateral) > size.x / 2 + .055 ||
+          point.y + center.y < bounds.min.y - .09 || point.y + center.y > bounds.max.y + .09) isFront = false;
+    }
+    if (isFront && Math.abs(middle) < size.x * .42) faces.push(...triangle);
+  }
+  // Some mesh primitives themselves carry the replica front in the door material.
+  if (shell === part.mesh) {
+    const leafFaces = new Set();
+    for (let i = 0; i < part.triangles.length; i += 3) leafFaces.add(part.triangles.slice(i, i + 3).join(','));
+    return faces.filter((_, i) => !leafFaces.has(faces.slice(i - i % 3, i - i % 3 + 3).join(',')));
+  }
+  return faces;
+}
+
+function markRemoved(mesh, spot, triangles) {
+  if (!triangles.length) return;
+  if (!sourceData.has(mesh)) sourceData.set(mesh, {original: mesh.geometry, removals: new Map()});
+  const {removals} = sourceData.get(mesh);
+  const faces = removals.get(spot) ?? [];
+  for (let i = 0; i < triangles.length; i += 3) faces.push(triangles.slice(i, i + 3).join(','));
+  removals.set(spot, faces);
+}
+
+function refreshSource(mesh) {
+  const source = sourceData.get(mesh);
+  const old = mesh.geometry;
+  if (source.removals.size === 0) {
+    mesh.geometry = source.original;
+    sourceData.delete(mesh);
+  } else {
+    const removed = new Set([...source.removals.values()].flat());
+    const {index} = source.original;
+    const kept = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const face = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (!removed.has(face.join(','))) kept.push(...face);
+    }
+    mesh.geometry = source.original.clone();
+    mesh.geometry.setIndex(kept);
+    if (kept.length) computeBoundsTree.call(mesh.geometry, {indirect: true});
+  }
+  if (old !== source.original) old.dispose();
+}
+
+function croppedLeafGeometry(part) {
+  const geometry = new BufferGeometry();
+  const indices = [...new Set(part.triangles)];
+  const local = new Map(indices.map((id, i) => [id, i]));
+  for (const [name, attribute] of Object.entries(part.mesh.geometry.attributes)) {
+    const values = [];
+    for (const id of indices) {
+      for (let component = 0; component < attribute.itemSize; component++) values.push(attribute.getComponent(id, component));
+    }
+    geometry.setAttribute(name, new Float32BufferAttribute(values, attribute.itemSize));
+  }
+  geometry.setIndex(part.triangles.map(id => local.get(id)));
+  return geometry;
+}
+
+function ventedLockerGeometry(part, panel) {
+  if (panel.size.z > .015) return null;
+  const attributes = part.mesh.geometry.attributes;
+  const points = [...new Set(part.triangles)].map(id => ({
+    id, point: new Vector3().fromBufferAttribute(attributes.position, id).applyMatrix4(part.mesh.matrixWorld),
+  }));
+  const across = (a, b) => a.point.dot(panel.tangent) - b.point.dot(panel.tangent);
+  const lower = points.filter(({point}) => point.y - panel.bounds.min.y < .015).sort(across);
+  const upper = points.filter(({point}) => panel.bounds.max.y - point.y < .015).sort(across);
+  if (lower.length < 2 || upper.length < 2 || lower.length + upper.length !== points.length) return null;
+
+  // A packed locker leaf is a painted rectangular plane. Interpolate its
+  // corners and material attributes across a grid that omits three slots.
+  const corners = [lower[0], lower.at(-1), upper[0], upper.at(-1)];
+  const width = [0, .24, .76, 1];
+  const halfSlot = .0065 / panel.size.y;
+  const height = [0, ...[.64, .664, .688].flatMap(level => [level - halfSlot, level + halfSlot]), 1];
+  const geometry = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(attributes)) {
+    const values = [];
+    for (const y of height) {
+      for (const x of width) {
+        const weights = [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y];
+        for (let component = 0; component < attribute.itemSize; component++) {
+          values.push(corners.reduce((sum, {id}, index) => sum + weights[index] * attribute.getComponent(id, component), 0));
+        }
+      }
+    }
+    geometry.setAttribute(name, new Float32BufferAttribute(values, attribute.itemSize));
+  }
+
+  const [a, b, c] = part.triangles.slice(0, 3).map(id => points.find(point => point.id === id).point);
+  const originalNormal = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
+  const reverse = originalNormal.dot(panel.normal) < 0;
+  const triangles = [];
+  for (let row = 0; row < height.length - 1; row++) {
+    for (let col = 0; col < width.length - 1; col++) {
+      if (col === 1 && row % 2 === 1) continue;
+      const lowerLeft = row * width.length + col;
+      const lowerRight = lowerLeft + 1;
+      const upperLeft = lowerLeft + width.length;
+      const upperRight = upperLeft + 1;
+      triangles.push(...(reverse
+        ? [lowerLeft, upperRight, lowerRight, lowerLeft, upperLeft, upperRight]
+        : [lowerLeft, lowerRight, upperRight, lowerLeft, upperRight, upperLeft]));
+    }
+  }
+  geometry.setIndex(triangles);
+  return geometry;
+}
+function createLeaf(data, spot) {
+  const {part, panel, scene} = data;
+  const {center, size, tangent, bounds} = panel;
+  const pivot = center.clone().addScaledVector(tangent, -size.x / 2).setY(bounds.min.y);
+  const hinge = new Group();
+  hinge.position.copy(scene.worldToLocal(pivot));
+  scene.add(hinge);
+  hinge.updateWorldMatrix(true, false);
+
+  const vented = spot.type === 'locker' && ventedLockerGeometry(part, panel);
+  const geometry = vented || croppedLeafGeometry(part);
+  const transform = new Matrix4().copy(hinge.matrixWorld).invert().multiply(part.mesh.matrixWorld);
+  geometry.applyMatrix4(transform);
+  const material = part.mesh.material.clone();
+  material.side = DoubleSide;
+  const leaf = new Mesh(geometry, material);
+  leaf.castShadow = part.mesh.castShadow;
+  leaf.receiveShadow = part.mesh.receiveShadow;
+  hinge.add(leaf);
+  hinge.updateMatrixWorld(true);
+  data.meshes.push(leaf);
+  data.hinge = hinge;
+  data.leaf = leaf;
+  data.angle = Math.sign(spot.outward.dot(new Vector3().crossVectors(up, tangent))) * Math.PI * .49;
+}
+
+// Populate a copy of the room-door map before building the Rapier world. Locker
+// leaves then use its existing kinematic collision path without entering DoorSwings.
+export function prepareCoverSpots(spots, physicsDoors) {
+  const sources = new Set();
+  for (const spot of spots) {
+    const data = coverData.get(spot);
+    if (!data?.scene) continue;
+    if (!data.hinge) {
+      const {part, shell} = data;
+      const opening = openingFaces(data);
+      createLeaf(data, spot);
+      markRemoved(part.mesh, spot, part.triangles);
+      data.sources = [part.mesh];
+      if (opening.length) {
+        markRemoved(shell, spot, opening);
+        if (shell !== part.mesh) data.sources.push(shell);
+      }
+      for (const source of data.sources) sources.add(source);
+    }
+    physicsDoors?.set(data.leaf, data.hinge);
+  }
+  for (const source of sources) refreshSource(source);
+}
+
+export function setCoverDoor(spot, progress) {
+  if (!spot) return;
+  if (progress > 0) prepareCoverSpots([spot]);
+  const data = coverData.get(spot);
+  if (!data?.hinge) return;
+  data.hinge.rotation.y = data.angle * Math.min(Math.max(progress, 0), 1);
+  data.hinge.updateMatrixWorld(true);
+}
+
+export function releaseCoverSpots(spots) {
+  const sources = new Set();
+  for (const spot of spots) {
+    const data = coverData.get(spot);
+    if (!data?.hinge) continue;
+    for (const source of data.sources) {
+      sourceData.get(source).removals.delete(spot);
+      sources.add(source);
+    }
+    data.hinge.removeFromParent();
+    const index = data.meshes.indexOf(data.leaf);
+    if (index !== -1) data.meshes.splice(index, 1);
+    data.leaf.geometry.dispose();
+    data.leaf.material.dispose();
+    data.hinge = data.leaf = null;
+  }
+  for (const source of sources) refreshSource(source);
+}
+
 export function nearestCover(spots, position, direction, maxDistance = 1.55) {
   let best = null, bestDistance = Infinity;
+  const offset = new Vector3();
   for (const spot of spots) {
-    const dx = position.x - spot.exit.x, dz = position.z - spot.exit.z;
-    const distance = Math.hypot(dx, dz);
+    offset.subVectors(position, spot.exit).setY(0);
+    const distance = offset.length();
     if (distance > maxDistance || Math.abs(position.y - spot.exit.y) > .9) continue;
-    if (direction && (dx * direction.x + dz * direction.z) / (distance || 1) < .25) continue;
+    if (spot.outward && offset.dot(spot.outward) < -.42) continue;
+    if (direction) {
+      offset.subVectors(spot.threshold ?? spot.exit, position).setY(0).normalize();
+      if (offset.dot(direction) < .25) continue;
+    }
     if (distance < bestDistance) {
       bestDistance = distance;
       best = spot;
@@ -64,24 +323,74 @@ export function nearestCover(spots, position, direction, maxDistance = 1.55) {
   return best;
 }
 
+export function aimedCover(spots, position, direction, hit) {
+  let nearest = null, bestDistance = 1.8;
+  const point = new Vector3();
+  for (const spot of spots) {
+    const panel = coverData.get(spot)?.panel;
+    if (!panel) continue;
+    const facing = direction.dot(spot.outward);
+    if (facing > -.06) continue;
+    const distance = point.subVectors(panel.center, position).dot(spot.outward) / facing;
+    if (distance < .06 || distance > bestDistance) continue;
+    point.copy(position).addScaledVector(direction, distance).sub(panel.center);
+    if (Math.abs(point.y) > panel.size.y * .5 || Math.abs(point.dot(panel.tangent)) > panel.size.x * .5) continue;
+    if (hit(position, direction, distance - .04)) continue;
+    nearest = spot;
+    bestDistance = distance;
+  }
+  return nearest;
+}
 
-// Try the centre of the entrance first, then retreat along its outward normal.
-export function clearCoverExit(spot, hit) {
-  const outward = new Vector3(Math.sin(spot.yaw), 0, Math.cos(spot.yaw));
-  const up = new Vector3(0, 1, 0);
+function standingPoint(point, outward, hit) {
+  const probe = point.clone();
+  const floor = hit(probe, down, 1.87);
+  if (!floor || Math.abs(floor.point.y + 1.62 - point.y) > .25) return null;
+  point.y = floor.point.y + 1.62;
+  const inward = outward.clone().negate();
+  const free = [-.19, 0, .19].every(lateral => {
+    probe.set(point.x + outward.z * lateral, floor.point.y + .07, point.z - outward.x * lateral);
+    if (hit(probe, up, 1.67)) return false;
+    probe.y += .85;
+    return !hit(probe, outward, .27) && !hit(probe, inward, .27);
+  });
+  return free ? point : null;
+}
+
+function clearApproach(from, to, hit, floorY, heights, radius) {
+  const direction = new Vector3().subVectors(to, from).setY(0);
+  const distance = direction.length();
+  if (distance < .01) return true;
+  direction.divideScalar(distance);
   const probe = new Vector3();
+  return [-radius, 0, radius].every(lateral => heights.every(height => {
+    probe.set(from.x + direction.z * lateral, floorY + height, from.z - direction.x * lateral);
+    return !hit(probe, direction, distance - .005);
+  }));
+}
+
+// Check the branch of the walking path outside the cabinet. The short passage
+// through the leaf is controlled by the opening animation and uses its geometry.
+export function clearCoverEntry(spot, position, hit) {
+  const {outward, entry} = spot;
+  if (!entry || !outward) return null;
+  const point = standingPoint(entry.clone(), outward, hit);
+  return point && clearApproach(position, point, hit, point.y - 1.62, [.13, .75, 1.24], .16) ? point : null;
+}
+
+export function clearCoverExit(spot, hit) {
+  const outward = spot.outward ?? new Vector3(Math.sin(spot.yaw), 0, Math.cos(spot.yaw));
   for (const retreat of [0, .32, .64]) {
-    const point = spot.exit.clone().addScaledVector(outward, retreat);
-    const floor = hit(probe.copy(point), down, 1.87);
-    if (!floor || Math.abs(floor.point.y + 1.62 - point.y) > .25) continue;
-    point.y = floor.point.y + 1.62;
-    const free = [-.19, 0, .19].every(lateral => {
-      probe.set(point.x + outward.z * lateral, floor.point.y + .07, point.z - outward.x * lateral);
-      if (hit(probe, up, 1.67)) return false;
-      probe.y += .85;
-      return !hit(probe, outward, .27) && !hit(probe, outward.clone().negate(), .27);
-    });
-    if (free) return point;
+    const point = standingPoint(spot.exit.clone().addScaledVector(outward, retreat), outward, hit);
+    if (point && (!spot.entry || clearApproach(spot.entry, point, hit, point.y - 1.62, [.13, .75, 1.24], .16))) return point;
   }
   return null;
+}
+
+// Check the narrower crouched path only after the real leaf is fully open.
+export function clearCoverPassage(spot, hit) {
+  if (!spot.entry || !spot.threshold) return false;
+  const floorY = spot.entry.y - 1.62;
+  const radius = Math.min(.12, Math.max(.04, spot.dimensions.width * .5 - .065));
+  return clearApproach(spot.entry, spot.inside, hit, floorY, [.13, .62, spot.inside.y - floorY], radius);
 }

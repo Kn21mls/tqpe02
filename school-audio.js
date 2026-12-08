@@ -1,12 +1,15 @@
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
-let context, bus, hum, steps;
-let enabled = false;
+let context, bus, exterior, hum, steps;
+let enabled = false, insideCover = false;
 
 function setup() {
   context = new Audio();
   bus = context.createGain();
-  bus.gain.value = enabled ? 0.72 : 0;
-  bus.connect(context.destination);
+  bus.gain.value = enabled ? (insideCover ? .49 : .72) : 0;
+  exterior = context.createBiquadFilter();
+  exterior.type = 'lowpass';
+  exterior.frequency.value = insideCover ? 780 : 22000;
+  bus.connect(exterior).connect(context.destination);
   const ballast = context.createOscillator();
   ballast.type = 'triangle';
   ballast.frequency.value = 100;
@@ -53,7 +56,13 @@ export function unlockSchoolAudio() {
 
 export function setSchoolAudio(active) {
   enabled = active;
-  bus?.gain.setTargetAtTime(active ? 0.72 : 0, context.currentTime, 0.08);
+  bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
+}
+
+export function setCoverAudio(covered) {
+  insideCover = covered;
+  exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
+  if (bus) bus.gain.setTargetAtTime(enabled ? (covered ? .49 : .72) : 0, context.currentTime, .12);
 }
 
 export function playStep(strength = 1, pan = 0, surface = 'hard') {
@@ -106,7 +115,8 @@ export function playSpark(strength = 1, pan = 0) {
   source.start();
 }
 
-let doorLatchSample, throwSample, impactSample;
+let doorLatchSample, throwSample;
+const impactSamples = new Map();
 
 function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0) {
   if (!enabled || context?.state !== 'running') return;
@@ -162,20 +172,23 @@ export function playThrow(pan = 0) {
   playBuffered(throwSample, 0.35, 1.15, pan, 1600);
 }
 
-export function playImpact(strength = 0.6, pan = 0) {
+export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400]) {
   if (!enabled || context?.state !== 'running') return;
+  const [pitch, cutoff] = profile;
+  let impactSample = impactSamples.get(pitch);
   if (!impactSample) {
     impactSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.11), context.sampleRate);
     const buffer = impactSample.getChannelData(0);
     for (let i = 0; i < buffer.length; i++) {
       const t = i / context.sampleRate;
-      const body = Math.sin(t * 2 * Math.PI * 105) * Math.exp(-t * 48) * 0.65;
-      const knock = Math.sin(t * 2 * Math.PI * 260) * Math.exp(-t * 90) * 0.3;
+      const body = Math.sin(t * 2 * Math.PI * pitch) * Math.exp(-t * 48) * 0.65;
+      const knock = Math.sin(t * 2 * Math.PI * pitch * 2.48) * Math.exp(-t * 90) * 0.3;
       buffer[i] = body + knock;
     }
+    impactSamples.set(pitch, impactSample);
   }
   const s = Math.max(0.05, Math.min(1, strength));
-  playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, 1400);
+  playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, cutoff);
 }
 
 export function playJump() {

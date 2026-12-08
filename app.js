@@ -645,7 +645,8 @@ async function openTour(button, mode) {
     }
     if (hunt) huntHud.showRole('student', currentPlayerName() || copy.guest);
     if (!gameActive) $('place-name').textContent = entryPlace;
-    for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
+    for (const id of ['touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
+    $('throw-plane').hidden = networkMode !== 'free';
     if (hunt || networkRound) $('stamina').hidden = false;
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
@@ -755,7 +756,6 @@ $('play-emote').onclick = () => {
 };
 $('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
-$('use-door').onclick = () => tour?.useDoor();
 // Panels and «Прислушаться» need E held, so the touch button acts while it is pressed.
 $('hunt-use').onpointerdown = event => {
   event.preventDefault();

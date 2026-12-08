@@ -9,7 +9,7 @@ export default defineConfig({
     {name: 'mobile-chrome', use: {...devices['Pixel 5']}},
     {name: 'mobile-safari', use: {...devices['iPhone 12']}},
   ],
-  webServer: {
+  webServer: process.env.NIS_TEST_ORIGIN ? undefined : {
     command: 'python3 server.py --host 127.0.0.1 --port 8080',
     url: 'http://127.0.0.1:8080/',
     reuseExistingServer: !process.env.CI,

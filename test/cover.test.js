@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3} from 'three';
-import {clearCoverExit, findCoverSpots, nearestCover} from '../cover.js';
+import {BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
+import {clearCoverEntry, clearCoverExit, clearCoverPassage, findCoverSpots, nearestCover, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from '../cover.js';
 
 test('a locker offers one entry side, a reachable exit and a facing check', () => {
   const lockerMaterial = new MeshBasicMaterial();
@@ -46,4 +46,63 @@ test('blocked locker exits stay occupied and nearby exits require the same floor
   const clear = clearCoverExit(spot, (origin, dir) => dir.y < 0 ? floor(origin) :
     origin.z < .31 ? {distance: .08} : null);
   assert.ok(Math.abs(clear.z - .32) < .001);
+});
+
+test('a rotated locker opens its real leaf and shell, then restores the packed geometry', () => {
+  const scene = new Scene();
+  const front = new Vector3(Math.SQRT1_2, 0, Math.SQRT1_2);
+  const shellMaterial = new MeshBasicMaterial({side: DoubleSide});
+  shellMaterial.name = 'locker_steel';
+  const leafMaterial = new MeshBasicMaterial({side: DoubleSide});
+  leafMaterial.name = 'locker_door';
+  const shell = new Mesh(new BoxGeometry(.4, 1.83, .5), shellMaterial);
+  shell.position.setY(.915).addScaledVector(front, -.25);
+  const leaf = new Mesh(new PlaneGeometry(.375, 1.75), leafMaterial);
+  leaf.position.y = .915;
+  shell.rotation.y = leaf.rotation.y = Math.PI / 4;
+  const floor = new Mesh(new BoxGeometry(4, .2, 4), new MeshBasicMaterial());
+  floor.position.y = -.1;
+  const meshes = [shell, leaf, floor];
+  scene.add(...meshes);
+  const camera = new PerspectiveCamera();
+  camera.position.setY(1.62).addScaledVector(front, .8);
+  scene.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  const hit = (point, direction, distance) => {
+    ray.set(point, direction);
+    ray.far = distance;
+    return ray.intersectObjects(meshes, false)[0];
+  };
+  const [spot] = findCoverSpots({meshes, camera, hit, scene});
+  const original = [shell.geometry, leaf.geometry];
+  assert.ok(Math.abs(spot.dimensions.depth - .5) < .01);
+  assert.ok(spot.outward.dot(front) > .999);
+  assert.ok(clearCoverEntry(spot, camera.position, hit));
+  assert.equal(clearCoverPassage(spot, hit), false);
+
+  const physicsDoors = new Map();
+  prepareCoverSpots([spot], physicsDoors);
+  assert.equal(physicsDoors.size, 1);
+  setCoverDoor(spot, 1);
+  assert.equal(hit(spot.threshold, front.clone().negate(), 1).object, shell);
+  assert.equal(clearCoverPassage(spot, hit), true);
+  const obstacle = new Mesh(new BoxGeometry(.2, .7, .2), shellMaterial);
+  obstacle.position.copy(spot.threshold).setY(.35);
+  scene.add(obstacle);
+  scene.updateMatrixWorld(true);
+  meshes.push(obstacle);
+  assert.equal(clearCoverPassage(spot, hit), false);
+  meshes.pop();
+  obstacle.removeFromParent();
+  assert.ok(clearCoverExit(spot, hit));
+  setCoverDoor(spot, 0);
+  assert.equal(clearCoverPassage(spot, hit), false);
+  assert.ok(hit(spot.inside.clone().setY(1.35), front, .4));
+  const slotCenter = leaf.position.y - .875 + 1.75 * .664;
+  assert.equal(hit(spot.inside.clone().setY(slotCenter), front, .4), undefined);
+
+  releaseCoverSpots([spot]);
+  assert.deepEqual([shell.geometry, leaf.geometry], original);
+  assert.equal(meshes.length, 3);
+  assert.equal(scene.children.length, 3);
 });

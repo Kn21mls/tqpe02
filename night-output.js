@@ -100,7 +100,7 @@ export function createNightOutput(renderer) {
     depthWrite: false,
     uniforms: {
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
-      effect: {value: 1}, bloom: {value: .2}, tick: {value: 0},
+      effect: {value: 1}, bloom: {value: .2}, tick: {value: 0}, exposure: {value: 1},
     },
     vertexShader: `
       varying vec2 screenUv;
@@ -115,6 +115,7 @@ export function createNightOutput(renderer) {
       uniform float effect;
       uniform float bloom;
       uniform float tick;
+      uniform float exposure;
 
       vec3 lamp(vec2 offset) {
         vec3 sampleColor = texture2D(image, screenUv + offset * pixel).rgb;
@@ -132,7 +133,7 @@ export function createNightOutput(renderer) {
         // Muted grade in linear light: slight desaturation, blacks lifted toward brown-grey.
         float grey = dot(color, vec3(.2126, .7152, .0722));
         color = mix(color, vec3(grey), .1 * effect) + vec3(.004, .0035, .003) * effect;
-        gl_FragColor = vec4(color * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);
+        gl_FragColor = vec4(color * exposure * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>
@@ -156,13 +157,14 @@ export function createNightOutput(renderer) {
       }
       material.uniforms.effect.value = effects ? 1 : 0;
     },
-    render(scene, view) {
+    render(scene, view, exposure = 1) {
       renderer.getDrawingBufferSize(size);
       if (size.x !== target.width || size.y !== target.height) {
         target.setSize(size.x, size.y);
         material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       }
       material.uniforms.tick.value = Math.floor(performance.now() / 110) % 31;
+      material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);
       renderer.render(scene, view);
       renderer.setRenderTarget(null);
