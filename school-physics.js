@@ -981,7 +981,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
               prop.launch = prop.mesh.position.clone();
               prop.body.setGravityScale(1, true);
               prop.body.setLinearDamping(.02);
-              prop.lifetime = 9;
+              prop.lifetime = 7;
+              prop.flight = 0;
+              prop.launchedAt = now;
               onPlane?.();
             }
             prop.mesh.visible = true;
@@ -1064,7 +1066,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           const v = prop.body.linvel();
           const speed = Math.hypot(v.x, v.y, v.z);
           const lost = prop.speed - speed;
-          if (prop.launch && (lost > .65 || (prop.lifetime -= timestep) <= 0)) finishPlane(prop);
+          // A flight ends on a hard hit, after seven seconds (of play or of the clock, so a slow
+          // device does not stretch it), or once it has slowed to a crawl.
+          if (prop.launch && (lost > .65 || (prop.lifetime -= timestep) <= 0 || now - prop.launchedAt > 6500 || ((prop.flight += timestep) > .6 && speed < .9))) finishPlane(prop);
           if (prop.speed > (prop.item ? 1.6 : 3) && lost > (prop.item ? .75 : 2.4) && now - impactAt > 90) {
             impactAt = now;
             onImpact?.(Math.min(1, lost / 7), panFor(prop.body.translation()), prop.item?.tone);
