@@ -147,6 +147,10 @@ export function installDoors(model, {extended = false} = {}) {
     }
     mesh.geometry.setIndex(part.triangles);
     leaf.hinge.add(mesh);
+    if (part === leaf.part) {
+      mesh.updateMatrix();
+      leaf.hinge.userData.leafBounds = part.bounds.clone().applyMatrix4(mesh.matrix);
+    }
     doors.set(mesh, leaf.hinge);
     part.moved = true;
   }
@@ -173,12 +177,12 @@ export function roomDoorKeys(doors) {
 export class DoorSwings {
   moving = new Map();
 
-  toggle(hinge) {
+  toggle(hinge, direction = 1) {
     const target = this.moving.get(hinge)?.target ?? Number(hinge.rotation.y !== 0);
-    this.setOpen(hinge, !target);
+    this.setOpen(hinge, !target, false, direction);
   }
 
-  setOpen(hinge, open, immediate = false) {
+  setOpen(hinge, open, immediate = false, direction = 1) {
     const target = Number(open);
     if (immediate) {
       this.moving.delete(hinge);
@@ -187,19 +191,28 @@ export class DoorSwings {
       hinge.updateMatrixWorld(true);
       return;
     }
-    const progress = this.moving.get(hinge)?.progress ?? Number(hinge.rotation.y !== 0);
-    this.moving.set(hinge, {progress, target});
+    const progress = this.moving.get(hinge)?.progress ?? (.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.abs(hinge.rotation.y) / (Math.PI / 2))) / 3));
+    const side = Math.sign(hinge.rotation.y) || Math.sign(direction) || 1;
+    this.moving.set(hinge, {progress, target, side});
   }
 
-  update(seconds, reducedMotion) {
+  update(seconds, reducedMotion, obstructed) {
     if (!this.moving.size) return false;
     for (const [hinge, swing] of this.moving) {
-      const step = reducedMotion ? 1 : seconds / 0.35;
+      const step = reducedMotion ? 1 : seconds / 0.55;
       const p = swing.target ? Math.min(1, swing.progress + step) : Math.max(0, swing.progress - step);
-      swing.progress = p;
-      hinge.rotation.y = (Math.PI / 2) * p * p * (3 - 2 * p);
+      const before = hinge.rotation.y;
+      hinge.rotation.y = swing.side * (Math.PI / 2) * p * p * (3 - 2 * p);
       hinge.updateMatrix();
       hinge.updateMatrixWorld(true);
+      if (obstructed?.(hinge)) {
+        hinge.rotation.y = before;
+        hinge.updateMatrix();
+        hinge.updateMatrixWorld(true);
+        this.moving.delete(hinge);
+        continue;
+      }
+      swing.progress = p;
       if (p === swing.target) this.moving.delete(hinge);
     }
     return true;

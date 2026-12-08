@@ -383,7 +383,7 @@ export function throwPlane() {
 }
 function doorAhead() {
   camera.getWorldDirection(doorDirection);
-  return doors.get(hit(camera.position, doorDirection, 2.5)?.object);
+  return doors.get(hit(camera.position, doorDirection, 1.9)?.object);
 }
 export function networkPanel() {
   const game = multiplayer?.game;
@@ -556,7 +556,13 @@ export function useDoor() {
   if (!hinge) return;
   if (multiplayer?.mode === 'free') multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
   else {
-    doorSwings.toggle(hinge);
+    const bounds = hinge.userData.leafBounds;
+    const local = hinge.worldToLocal(camera.position.clone());
+    const across = bounds?.getSize(new T.Vector3());
+    const centre = bounds?.getCenter(new T.Vector3());
+    const direction = across && across.z > across.x
+      ? -local.x * Math.sign(centre.z) : local.z * Math.sign(centre?.x ?? 1);
+    doorSwings.toggle(hinge, direction);
     hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
@@ -1004,13 +1010,13 @@ function updateMovement(dt) {
   }
   if (!flying) {
     if (grounded && !wasGrounded) {
-      playStep(.95);
+      playGroundStep(.95);
       strideDistance = 0;
     } else if (grounded && distance > 0) {
       strideDistance += distance;
       if (strideDistance >= (sprint ? .88 : .68)) {
-        playStep(crouched ? .34 : sprint ? .96 : .69);
-        strideDistance = 0;
+        playGroundStep(crouched ? .34 : sprint ? .96 : .69);
+        strideDistance -= sprint ? .88 : .68;
       }
     }
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
@@ -1020,11 +1026,29 @@ function updateMovement(dt) {
   }
 }
 
+function doorObstructed(hinge) {
+  const bounds = hinge.userData.leafBounds;
+  if (!active || flying || !bounds) return false;
+  const centre = movementProbe.copy(camera.position);
+  centre.y -= eye * .5;
+  const local = hinge.worldToLocal(centre);
+  const x = local.x - T.MathUtils.clamp(local.x, bounds.min.x, bounds.max.x);
+  const z = local.z - T.MathUtils.clamp(local.z, bounds.min.z, bounds.max.z);
+  return local.y > bounds.min.y && local.y < bounds.max.y && x * x + z * z < bodyRadius ** 2;
+}
+
+function playGroundStep(strength) {
+  const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
+  const material = floor?.object?.material?.name ?? '';
+  const surface = /carpet|rubber|fabric/i.test(material) ? 'soft' : /wood|oak|parquet/i.test(material) ? 'wood' : 'hard';
+  playStep(strength, 0, surface);
+}
+
 function frame(time) {
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
-  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches)) dirty = true;
+  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed)) dirty = true;
   if (!paused && !hunt?.finished && !networkStopped()) {
 
     updateMovement(dt);

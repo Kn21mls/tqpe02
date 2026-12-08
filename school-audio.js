@@ -56,14 +56,17 @@ export function setSchoolAudio(active) {
   bus?.gain.setTargetAtTime(active ? 0.72 : 0, context.currentTime, 0.08);
 }
 
-export function playStep(strength = 1, pan = 0) {
+export function playStep(strength = 1, pan = 0, surface = 'hard') {
   if (!enabled || context?.state !== 'running') return;
   const source = context.createBufferSource();
   source.buffer = steps[Math.floor(Math.random() * steps.length)];
   source.playbackRate.value = 0.91 + Math.random() * 0.19;
   const gain = context.createGain();
   gain.gain.value = strength * 0.34;
-  source.connect(gain);
+  const tone = context.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
+  source.connect(tone).connect(gain);
   if (context.createStereoPanner) {
     const panner = context.createStereoPanner();
     panner.pan.value = pan;
