@@ -370,3 +370,43 @@ test('a ragdoll falls as one jointed body, the camera follows the head, and the 
     sandbox.dispose();
   }
 });
+
+test('an item dropped into the waste bin is counted once, one that misses it is not', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const material = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(30, .2, 30), material);
+  floor.position.y = -.1;
+  const ceiling = new Mesh(new BoxGeometry(30, .2, 30), material);
+  ceiling.position.y = 5;
+  scene.add(floor, ceiling);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, ceiling];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.6, 0);
+  camera.lookAt(0, 1.6, -5);
+  camera.updateMatrixWorld(true);
+  const counts = [];
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+    onBin: count => counts.push(count),
+  });
+  try {
+    // The bin stands 2.8 m away along the first clear heading, 0.8 rad from straight ahead.
+    const bin = new Vector3(0, 0, -1).applyAxisAngle(new Vector3(0, 1, 0), .8).multiplyScalar(2.8);
+    sandbox.spawnItem('apple', new Vector3(bin.x + 2, 1.2, bin.z + 2));
+    sandbox.spawnItem('apple', new Vector3(bin.x, 1.1, bin.z));
+    for (let i = 0; i < 180; i++) sandbox.update(1 / 60, 1.6);
+    assert.deepEqual(counts, [1], 'only the apple that fell in counts');
+    for (let i = 0; i < 120; i++) sandbox.update(1 / 60, 1.6);
+    assert.deepEqual(counts, [1], 'resting inside the bin does not count again');
+    assert.equal(sandbox.spawnItem('nonsense', bin), null);
+  } finally {
+    sandbox.dispose();
+    material.dispose();
+    floor.geometry.dispose();
+    ceiling.geometry.dispose();
+  }
+});

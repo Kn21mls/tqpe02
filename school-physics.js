@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree} from 'three-mesh-bvh';
 import {splitParts} from './doors.js';
 import {createItemMesh, schoolItems} from './school-items.js';
@@ -83,7 +83,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map();
@@ -538,6 +538,35 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     scene.add(stand);
     world.createCollider(RAPIER.ColliderDesc.cuboid(.04, 1.425, .04).setTranslation(...stand.position));
   }
+  // A waste bin on clear floor, off to the side of the hoop: any thrown item that drops into it
+  // counts once.
+  let bin = null, bins = 0;
+  if (floor) for (const angle of [.8, -.8, 1.4, -1.4, 2.0, -2.0, .4, -.4]) {
+    const heading = forward.clone().applyAxisAngle(up, angle);
+    if (hoopHeading && heading.angleTo(hoopHeading) < .5) continue;
+    if (hit(camera.position, heading, 3.4)) continue;
+    const candidate = hit(target.copy(camera.position).addScaledVector(heading, 2.8), down, 2.5);
+    if (!candidate || Math.abs(candidate.point.y - floor.point.y) > .15) continue;
+    if (hit(target.copy(candidate.point).addScaledVector(up, .1), up, .9)) continue;
+    bin = candidate.point.clone();
+    break;
+  }
+  if (bin) {
+    const binMaterial = new MeshStandardMaterial({color: 0x8b98a3, roughness: .55, side: DoubleSide});
+    const shell = new Mesh(new CylinderGeometry(.19, .15, .46, 20, 1, true), binMaterial);
+    shell.position.copy(bin).y += .23;
+    const floorDisc = new Mesh(new CylinderGeometry(.15, .15, .02, 20), binMaterial);
+    floorDisc.position.copy(bin).y += .01;
+    fixtures.push(shell, floorDisc);
+    scene.add(shell, floorDisc);
+    world.createCollider(RAPIER.ColliderDesc.cylinder(.01, .15).setTranslation(bin.x, bin.y + .01, bin.z));
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI / 5, radius = .17;
+      world.createCollider(RAPIER.ColliderDesc.cuboid(.062, .23, .012)
+        .setTranslation(bin.x + Math.cos(angle) * radius, bin.y + .23, bin.z + Math.sin(angle) * radius)
+        .setRotation(new Quaternion().setFromAxisAngle(up, -angle + Math.PI / 2)));
+    }
+  }
   const player = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
     .setTranslation(camera.position.x, camera.position.y - .72, camera.position.z));
   world.createCollider(RAPIER.ColliderDesc.capsule(.38, .26), player);
@@ -556,6 +585,17 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     toss = null;
     hand.visible = false;
     blockedTime = 0;
+  }
+
+  function makeItem(id, item, position) {
+    const mesh = createItemMesh(id);
+    const [x, y, z] = item.size;
+    const shape = id === 'tennis' || id === 'apple' || id === 'paper'
+      ? RAPIER.ColliderDesc.ball(x / 2)
+      : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
+    const prop = addProp(mesh, position, shape, item.mass, item.bounce, id, item);
+    pocket.push(prop);
+    return prop;
   }
 
   // Paper-plane flight: gravity stays real, lift grows with speed squared (it equals the weight
@@ -819,15 +859,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       else release();
       while (pocket.length >= maxItems) discard(pocket[0]);
       prepareThrowArea();
-      const mesh = createItemMesh(id);
-      const [x, y, z] = item.size;
-      const shape = id === 'tennis' || id === 'apple' || id === 'paper'
-        ? RAPIER.ColliderDesc.ball(x / 2)
-        : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
-      const prop = addProp(mesh, camera.position, shape, item.mass, item.bounce, id, item);
-      pocket.push(prop);
+      const prop = makeItem(id, item, camera.position);
       placeInHand(prop);
       return true;
+    },
+    // Puts an item into the world without a hand: events, tests and the Director use it.
+    spawnItem(id, position, velocity = null) {
+      const item = schoolItems[id];
+      if (!item) return null;
+      while (pocket.length >= maxItems) discard(pocket[0]);
+      stream({allowed: 2, budget: 0});
+      const prop = makeItem(id, item, position);
+      prop.launched = true;
+      if (velocity) prop.body.setLinvel({x: velocity.x, y: velocity.y, z: velocity.z}, true);
+      return prop.mesh;
     },
     canDraw() {
       if (held?.name !== 'chalk') return false;
@@ -1032,6 +1077,16 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           if (dx * dx + dy * dy + dz * dz > .55 ** 2) continue;
           hitAt = now;
           onHit?.(Math.min(1, speed / 7), panFor(point));
+        }
+        if (bin) {
+          for (const prop of pocket) {
+            if (!prop.body || prop.scoredBin || !prop.launched) continue;
+            const at = prop.body.translation();
+            if (Math.hypot(at.x - bin.x, at.z - bin.z) < .13 && at.y > bin.y + .06 && at.y < bin.y + .36 && prop.body.linvel().y < .2) {
+              prop.scoredBin = true;
+              onBin?.(++bins);
+            }
+          }
         }
         if (ball && rim) {
           const position = ball.body.translation();

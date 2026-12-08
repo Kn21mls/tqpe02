@@ -980,6 +980,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   const basketScore = $('basket-score');
+  let baskets = 0, binShots = 0, binRecord = 0;
+  try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
+  const showScore = () => {
+    const parts = [];
+    if (baskets) parts.push((language === 'en' ? 'Baskets: ' : 'Попадания: ') + baskets);
+    if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
+    basketScore.textContent = parts.join(' · ');
+  };
   basketScore.hidden = options.mode !== 'solo';
   basketScore.textContent = '';
   if (options.mode === 'solo') {
@@ -988,7 +996,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     prepareCoverSpots(coverSpots, physicsDoors);
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit,
-      onBasket: score => { basketScore.textContent = (language === 'en' ? 'Baskets: ' : 'Попадания: ') + score; },
+      onBasket: score => { baskets = score; showScore(); },
+      onBin: score => {
+        binShots = score;
+        try {
+          if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
+        } catch {}
+        showScore();
+      },
       onImpact: playImpact,
       onThrow: ({pan}) => playThrow(pan),
       onHit: strength => stagger(strength),
