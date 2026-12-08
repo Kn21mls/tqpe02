@@ -1,4 +1,4 @@
-import {Group, Mesh, MeshStandardMaterial, LatheGeometry, Vector2, MathUtils, BoxGeometry} from 'three';
+import {Group, Mesh, MeshStandardMaterial, LatheGeometry, Vector2, MathUtils, BoxGeometry, CapsuleGeometry, SphereGeometry} from 'three';
 
 // Stack elliptical rings to shape cloth folds, the toe box and the raised heel.
 function profile(rings, depth = 1) {
@@ -48,7 +48,45 @@ export function createPlayerLegs() {
     return {hip,knee,ankle,side};
   });
 
+  // Arms hang from the jacket's shoulders. Rotation about X is positive toward the front.
+  const skin = material(0xab7960, .78);
+  const upper = new CapsuleGeometry(.046, .22, 3, 8), fore = new CapsuleGeometry(.039, .2, 3, 8);
+  const fist = new SphereGeometry(.042, 10, 7).scale(.82, 1.2, .95);
+  const arms = [-1, 1].map(side => {
+    const shoulder = new Group(), elbow = new Group();
+    root.add(shoulder);
+    shoulder.position.set(side * .205, 1.12, .06);
+    shoulder.add(elbow);
+    elbow.position.y = -.31;
+    part(shoulder, upper, cloth).position.y = -.155;
+    part(elbow, fore, cloth).position.y = -.14;
+    part(elbow, fist, skin).position.y = -.3;
+    return {shoulder, elbow, side};
+  });
+
   let phase = 0, stride = 0, sideways = 0, bend = 0;
+  let graph = {crouch: 0, air: 0, carry: 0, run: 0, reach: 0, land: 0};
+  function poseArms() {
+    const moving = Math.hypot(stride, sideways);
+    for (const {shoulder, elbow, side} of arms) {
+      const swing = -side * Math.sin(phase) * moving * 1.15;
+      let lift = .08 + swing + .18 * graph.crouch, flex = .24 + graph.run * (.9 * moving + .35);
+      let out = side * (.07 + graph.air * .62);
+      // Carrying holds both forearms in front of the chest; a reach throws the right arm forward.
+      lift = MathUtils.lerp(lift, 1.18, graph.carry);
+      flex = MathUtils.lerp(flex, .95, graph.carry);
+      out = MathUtils.lerp(out, -side * .26, graph.carry);
+      if (side > 0) {
+        lift = MathUtils.lerp(lift, 1.42, graph.reach);
+        flex = MathUtils.lerp(flex, .22, graph.reach);
+        out = MathUtils.lerp(out, side * .1, graph.reach);
+      }
+      lift += graph.land * .5 - graph.air * .12;
+      flex += graph.land * .4;
+      shoulder.rotation.set(lift, 0, out);
+      elbow.rotation.x = flex;
+    }
+  }
   function pose() {
     for (const {hip,knee,ankle,side} of legs) {
       const swing = side * Math.sin(phase);
@@ -60,16 +98,30 @@ export function createPlayerLegs() {
       ankle.rotation.x = -(hip.rotation.x + knee.rotation.x) * .85;
       ankle.rotation.z = -hip.rotation.z;
     }
+    poseArms();
   }
-  function reset() { phase = stride = sideways = bend = 0; pose(); }
-  function update(dt, forward, right, running, posture = 0) {
+  function reset() {
+    phase = stride = sideways = bend = 0;
+    graph = {crouch: 0, air: 0, carry: 0, run: 0, reach: 0, land: 0};
+    pose();
+  }
+  // `weights` come from body-graph.js. Returns true when anything on the body moved.
+  function update(dt, forward, right, running, posture = 0, weights = null) {
+    let changed = false;
+    if (weights) {
+      for (const key of Object.keys(graph)) {
+        if (Math.abs(graph[key] - weights[key]) > .0005) changed = true;
+        graph[key] = weights[key];
+      }
+      if (changed) poseArms();
+    }
     const distance = Math.hypot(forward,right);
     const gain = running ? .75 : .48;
     const target = value => distance > .00001 ? value / distance * gain : 0;
     const approach = (current, goal) => Math.abs(current-goal) < .002 ? goal : MathUtils.damp(current,goal,16,dt);
     const next = approach(stride,target(forward)), lateral = approach(sideways,target(right));
     const nextBend = approach(bend, posture);
-    if (!distance && next === stride && lateral === sideways && bend === nextBend) return false;
+    if (!distance && next === stride && lateral === sideways && bend === nextBend) return changed;
     bend = nextBend;
     phase = (phase + distance * Math.PI / (running ? .82 : .63)) % (Math.PI * 2);
     stride = next; sideways = lateral;

@@ -16,6 +16,7 @@ import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
+import {createBodyGraph} from './body-graph.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -840,6 +841,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
     return renderer.info.render;
   };
 }
+const bodyGraph = createBodyGraph();
 function syncPlayer(){
   player.root.visible = !flying && !cover && !solo?.dancer;
   player.root.position.copy(camera.position);
@@ -859,7 +861,7 @@ function spawn(){
   const v=selected;camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
-  player.reset();syncPlayer();
+  player.reset();bodyGraph.reset();syncPlayer();
 }
 // Give each game clean doors and restore the separate walkthrough on exit.
 function closeRoundDoors() {
@@ -1191,6 +1193,7 @@ window.addEventListener('keydown', event => {
   if (event.repeat) return;
   if (key === 'KeyE') {
     useHeld = true;
+    bodyGraph.reach();
     useDoor();
   }
   if (key === 'KeyQ') {
@@ -1383,7 +1386,11 @@ function updateMovement(dt) {
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
-    if (player.update(dt, forwardTravel, sideTravel, sprint, posture)) dirty = true;
+    const weights = bodyGraph.update(dt, {
+      grounded, wasGrounded, crouched, running: sprint && distance > .003,
+      carrying: Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
+    });
+    if (player.update(dt, forwardTravel, sideTravel, sprint, posture, weights)) dirty = true;
   }
 }
 
