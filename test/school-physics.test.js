@@ -233,3 +233,92 @@ test('furniture far from the spawn becomes physical on arrival, keeps its place 
   assert.deepEqual(scene.children, [floor, near, quiet]);
   assert.equal(near.geometry.index.count, 36);
 });
+
+test('a paper plane glides well beyond the ballistic range of a heavier item thrown just as hard', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const material = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(60, .2, 400), material);
+  floor.position.set(0, -.1, -150);
+  // A low ceiling keeps the sandbox from building a basketball hoop in the flight path.
+  const ceiling = new Mesh(new BoxGeometry(60, .2, 400), material);
+  ceiling.position.set(0, 3.2, -150);
+  scene.add(floor, ceiling);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, ceiling];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.6, 0);
+  camera.lookAt(0, 1.75, -10);
+  camera.updateMatrixWorld(true);
+  const distances = [];
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+    onPlane: distance => { if (distance != null) distances.push(distance); },
+  });
+  try {
+    assert.ok(sandbox.equip('plane'));
+    const plane = scene.children.at(-1);
+    assert.equal(sandbox.charge(0), true);
+    sandbox.throw(800);
+    let furthest = 0;
+    for (let i = 0; i < 900 && !distances.length; i++) {
+      sandbox.update(1 / 60, 1.6);
+      furthest = Math.max(furthest, -plane.position.z);
+    }
+    assert.ok(distances.length, 'the flight ends and is reported');
+    assert.ok(distances[0] > 10, 'a full-power throw glides more than 10 m: ' + distances[0]);
+    assert.ok(distances[0] < 60, 'it does not fly forever: ' + distances[0]);
+    assert.ok(furthest > 10, 'it really travelled forward: ' + furthest);
+  } finally {
+    sandbox.dispose();
+    material.dispose();
+    floor.geometry.dispose();
+    ceiling.geometry.dispose();
+  }
+});
+
+test('mid-weight furniture can be thrown more slowly, and the carried piece can be pushed away or turned', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const room = new MeshBasicMaterial();
+  const chairMaterial = new MeshBasicMaterial();
+  chairMaterial.name = 'chair_beech';
+  const floor = new Mesh(new BoxGeometry(20, .2, 20), room);
+  floor.position.y = -.1;
+  const chair = new Mesh(new BoxGeometry(.45, .85, .45), chairMaterial);
+  chair.position.set(0, .425, -1.2);
+  scene.add(floor, chair);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, chair];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.62, 0);
+  camera.lookAt(0, .5, -1.2);
+  camera.updateMatrixWorld(true);
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+  });
+  try {
+    const visual = meshes.find(mesh => mesh.material === chairMaterial && mesh !== chair);
+    assert.ok(visual);
+    assert.equal(sandbox.grab(false), true);
+    for (let i = 0; i < 60; i++) sandbox.update(1 / 60, 1.62);
+    const near = visual.position.distanceTo(camera.position);
+    assert.equal(sandbox.adjustHold({distance: .6}), true);
+    for (let i = 0; i < 90; i++) sandbox.update(1 / 60, 1.62);
+    assert.ok(visual.position.distanceTo(camera.position) > near + .3, 'the carried chair moves further away');
+    const facing = visual.quaternion.clone();
+    sandbox.adjustHold({turn: Math.PI / 2});
+    sandbox.update(1 / 60, 1.62);
+    assert.ok(Math.abs(visual.quaternion.dot(facing)) < .9, 'the carried chair turns');
+    assert.equal(sandbox.charge(0), true);
+    sandbox.throw(800);
+    camera.lookAt(0, .5, -1.2);
+    assert.equal(sandbox.heldInfo(), null);
+  } finally {
+    sandbox.dispose();
+  }
+});

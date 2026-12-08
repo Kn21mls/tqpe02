@@ -558,12 +558,38 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     blockedTime = 0;
   }
 
+  // Paper-plane flight: gravity stays real, lift grows with speed squared (it equals the weight
+  // at 5 m/s), drag is an eighth of the lift, and the nose follows the airflow. A hard throw climbs and then
+  // stalls into a glide; a soft one sinks. Nothing here is tuned per throw.
+  const airflow = new Vector3(), liftAxis = new Vector3(), noseAim = new Quaternion(), forwardAxis = new Vector3(0, 0, -1);
+  function glide(prop, dt) {
+    const v = prop.body.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    if (speed < .4) return;
+    airflow.set(v.x / speed, v.y / speed, v.z / speed);
+    liftAxis.set(0, 1, 0).addScaledVector(airflow, -airflow.y);
+    const level = liftAxis.length();
+    if (level > .05) {
+      liftAxis.multiplyScalar(1 / level);
+      const lift = Math.min(1.6, (speed / 5) ** 2) * 9.81 * level;
+      const drag = lift / 8 + .06 * speed;
+      force.copy(liftAxis).multiplyScalar(lift).addScaledVector(airflow, -drag).multiplyScalar(prop.mass * dt);
+      prop.body.applyImpulse(force, true);
+    }
+    noseAim.setFromUnitVectors(forwardAxis, airflow);
+    const current = prop.body.rotation();
+    quaternion.set(current.x, current.y, current.z, current.w).slerp(noseAim, .22);
+    prop.body.setRotation(quaternion, true);
+    prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
+  }
+
   function finishPlane(prop) {
     if (!prop.launch) return;
     const point = prop.body.translation();
     onPlane?.(Math.hypot(point.x - prop.launch.x, point.z - prop.launch.z));
     prop.launch = null;
     prop.body.setGravityScale(1, true);
+    prop.body.setLinearDamping(prop.item?.drag ?? .18);
   }
 
   function discard(prop) {
@@ -718,8 +744,19 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       }
       return true;
     },
+    // Scroll and rotate while carrying: how far in front of the player, and a turn about the vertical.
+    adjustHold({distance = 0, turn = 0} = {}) {
+      if (!held || held.item) return false;
+      carryDistance = Math.max(.9, Math.min(2.4, carryDistance + distance));
+      if (turn) {
+        const q = held.body.rotation();
+        quaternion.set(q.x, q.y, q.z, q.w).premultiply(noseAim.setFromAxisAngle(up, turn));
+        held.body.setRotation(quaternion, true);
+      }
+      return true;
+    },
     charge(time) {
-      if (!held || held.mass > 5 || chargeAt != null || toss) return false;
+      if (!held || held.mass > 20 || chargeAt != null || toss) return false;
       chargeAt = time;
       return true;
     },
@@ -731,7 +768,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         toss = {elapsed: 0, power};
         return;
       }
-      const speed = 2 + power * 5;
+      // Heavier pieces leave the hand slower: 5 kg or less gets the full 2-7 m/s.
+      const speed = (2 + power * 5) * Math.sqrt(Math.min(1, 5 / held.mass));
       held.body.wakeUp();
       held.body.applyImpulse(look.multiplyScalar(speed * held.mass), true);
       onThrow?.({pan: panFor(held.body.translation()), speed});
@@ -755,8 +793,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
             const heading = camera.getWorldDirection(look);
             if (prop.name === 'plane') {
               prop.launch = prop.mesh.position.clone();
-              prop.body.setGravityScale(prop.item.gravity, true);
-              prop.lifetime = 5;
+              prop.body.setGravityScale(1, true);
+              prop.body.setLinearDamping(.02);
+              prop.lifetime = 9;
               onPlane?.();
             }
             prop.mesh.visible = true;
@@ -832,6 +871,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           const v = prop.body.linvel();
           prop.speed = Math.hypot(v.x, v.y, v.z);
         }
+        for (const prop of props.values()) if (prop.launch && prop.body) glide(prop, timestep);
         world.step();
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;

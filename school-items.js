@@ -6,7 +6,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Metres, kilograms, and Rapier damping. These are the eight objects available in Free Play.
 export const schoolItems = {
-  plane: {ru: 'Бумажный самолётик', en: 'Paper plane', size: [.28, .045, .32], mass: .005, drag: .38, bounce: .05, speed: 7.8, tone: [530, 1700], gravity: .26},
+  plane: {ru: 'Бумажный самолётик', en: 'Paper plane', size: [.28, .045, .32], mass: .005, drag: .38, bounce: .05, speed: 7.8, tone: [530, 1700]},
   apple: {ru: 'Откусанное яблоко', en: 'Bitten apple', size: [.082, .076, .082], mass: .125, drag: .22, bounce: .24, speed: 8.6, tone: [158, 980]},
   paper: {ru: 'Скомканная бумага', en: 'Paper ball', size: [.073, .071, .075], mass: .013, drag: 1.45, bounce: .16, speed: 5.8, tone: [390, 2100]},
   eraser: {ru: 'Ластик', en: 'Eraser', size: [.064, .025, .036], mass: .026, drag: .28, bounce: .19, speed: 7.4, tone: [195, 700]},
