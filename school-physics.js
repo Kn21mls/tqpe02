@@ -177,13 +177,22 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
   const rimMaterial = new MeshStandardMaterial({color: 0x9e3628, roughness: .46});
   const ball = floor && addProp(new Mesh(new SphereGeometry(.12, 20, 12), ballMaterial),
     floor.point.clone().add(new Vector3(0, .15, 0)), RAPIER.ColliderDesc.ball(.12), .62, .72);
-  const rim = floor?.point.clone().addScaledVector(forward, 3.1);
-  const base = rim && hit(target.copy(rim).addScaledVector(forward, .46).add(new Vector3(0, 1.5, 0)), down, 2);
-  const clearHoop = base && !hit(camera.position, forward, 4.4) &&
-    !hit(target.copy(base.point).addScaledVector(down, -.1), new Vector3(0, 1, 0), 3.05);
+  const up = new Vector3(0, 1, 0);
+  let rim, base, hoopHeading;
+  if (floor) for (const angle of [0, .55, -.55, 1.1, -1.1, 1.65, -1.65, Math.PI]) {
+    const heading = forward.clone().applyAxisAngle(up, angle);
+    if (hit(camera.position, heading, 4.2)) continue;
+    const candidate = hit(target.copy(camera.position).addScaledVector(heading, 3.9), down, 2.5);
+    if (!candidate || Math.abs(candidate.point.y - floor.point.y) > .2) continue;
+    if (hit(target.copy(candidate.point).addScaledVector(up, .1), up, 3.05)) continue;
+    base = candidate.point;
+    rim = base.clone().addScaledVector(heading, -.46);
+    hoopHeading = heading;
+    break;
+  }
   let baskets = 0, previousBallY;
-  if (clearHoop) {
-    rim.y = base.point.y;
+  if (rim) {
+    rim.y = base.y;
     rim.y += 2.65;
     const ring = new Mesh(new TorusGeometry(.225, .016, 8, 32), rimMaterial);
     ring.rotation.x = Math.PI / 2;
@@ -196,14 +205,14 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         rim.x + Math.cos(angle) * .225, rim.y, rim.z + Math.sin(angle) * .225));
     }
     const board = new Mesh(new BoxGeometry(.95, .52, .045), new MeshStandardMaterial({color: 0xd6d5ca}));
-    board.position.copy(rim).addScaledVector(forward, .28).y += .22;
-    board.rotation.y = Math.atan2(forward.x, forward.z);
+    board.position.copy(rim).addScaledVector(hoopHeading, .28).y += .22;
+    board.rotation.y = Math.atan2(hoopHeading.x, hoopHeading.z);
     world.createCollider(RAPIER.ColliderDesc.cuboid(.475, .26, .0225)
       .setTranslation(...board.position).setRotation(board.quaternion));
     fixtures.push(board);
     scene.add(board);
     const stand = new Mesh(new BoxGeometry(.08, 2.85, .08), rimMaterial);
-    stand.position.copy(base.point).y += 1.425;
+    stand.position.copy(base).y += 1.425;
     fixtures.push(stand);
     scene.add(stand);
     world.createCollider(RAPIER.ColliderDesc.cuboid(.04, 1.425, .04).setTranslation(...stand.position));
@@ -274,7 +283,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           }
         }
         world.step();
-        if (ball && clearHoop) {
+        if (ball && rim) {
           const position = ball.body.translation();
           if (held !== ball && previousBallY > rim.y && position.y <= rim.y &&
               Math.hypot(position.x - rim.x, position.z - rim.z) < .103) onBasket?.(++baskets);
@@ -309,7 +318,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         scene.remove(fixture);
         fixture.geometry.dispose();
       }
-      if (!clearHoop) rimMaterial.dispose();
+      if (!rim) rimMaterial.dispose();
       chalk.dispose();
       ballMaterial.dispose();
       world.free();
