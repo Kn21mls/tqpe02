@@ -1,20 +1,9 @@
-import {
-  DoubleSide, BufferGeometry, Float32BufferAttribute,
-  Group, Mesh, MeshBasicMaterial, Vector3,
-} from 'three';
+import {DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
 import {createStudentModels, emoteDuration, emoteIds} from './student.js';
 import {createUnknownStudent} from './unknown-student.js';
+import {paperPlaneGeometry} from './school-items.js';
 
 const forward = new Vector3(0, 0, -1);
-
-function paperPlaneGeometry() {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute([
-    0, 0, -0.18, -0.14, 0.01, 0.13, 0, -0.04, 0.09,
-    0, 0, -0.18, 0, -0.04, 0.09, 0.14, 0.01, 0.13,
-  ], 3));
-  return geometry;
-}
 
 export function createSoloSession({scene, hit, onStatus}) {
   const actors = new Group();
@@ -31,12 +20,12 @@ export function createSoloSession({scene, hit, onStatus}) {
   scene.add(actors);
 
   const heading = new Vector3(), velocity = new Vector3(), launch = new Vector3();
-  let throws = 0, bestDistance = null, lastDistance = null;
+  let throws = 0, bestDistance = null, lastDistance = null, physicalFlights = 0;
   const remote = new Map();
   let dance, danceElapsed = 0;
 
   function publish() {
-    onStatus?.({throws, bestDistance, lastDistance, inFlight: plane.visible});
+    onStatus?.({throws, bestDistance, lastDistance, inFlight: plane.visible || physicalFlights > 0});
   }
   publish();
 
@@ -79,6 +68,17 @@ export function createSoloSession({scene, hit, onStatus}) {
     return Boolean(collision || flight.time >= 5);
   }
   return {
+    recordPhysicalPlane(distance) {
+      if (distance == null) {
+        throws++;
+        physicalFlights++;
+      } else {
+        physicalFlights = Math.max(0, physicalFlights - 1);
+        lastDistance = Math.round(distance * 10) / 10;
+        bestDistance = Math.max(bestDistance ?? 0, lastDistance);
+      }
+      publish();
+    },
     throwPlane(position, direction) {
       if (plane.visible) return false;
       launch.copy(position);
@@ -108,7 +108,7 @@ export function createSoloSession({scene, hit, onStatus}) {
       return true;
     },
     cancelEmote,
-    update(dt, camera, eye, onStep) {
+    update(dt, camera, eye, observationDelta = dt) {
       let changed = plane.visible;
       if (plane.visible && updateFlight(local, dt)) finishFlight();
       for (const [id, flight] of remote) {
@@ -124,7 +124,7 @@ export function createSoloSession({scene, hit, onStatus}) {
         else dancer.emote(dance, danceElapsed);
         changed = true;
       }
-      return presence.update(dt, camera, eye, onStep) || changed;
+      return presence.update(observationDelta, camera, eye) || changed;
     },
     dispose() {
       scene.remove(actors);

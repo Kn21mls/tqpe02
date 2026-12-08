@@ -50,34 +50,38 @@ test('free play scores each flight once and clears the session on exit', () => {
   floor.material.dispose();
 });
 
-test('free play has one hidden observer that stays still and fades from play after a glance', () => {
+test('the observer vanishes at 0.2 seconds of continuous unobstructed gaze', () => {
   const scene = new Scene();
   const camera = new PerspectiveCamera(72, 16 / 9, .1, 100);
   camera.position.y = 1.52;
   camera.updateMatrixWorld();
-  const steps = [];
+  let blocked = false;
   const solo = createSoloSession({
     scene,
     hit(point, direction) {
       if (direction.y === -1) return {point: new Vector3(point.x, 0, point.z)};
+      if (blocked && direction.y < .3) return {distance: 1};
     }
   });
   const [dancer, observer, plane] = scene.children[0].children;
   assert.ok([dancer, observer, plane].every(actor => !actor.visible));
-  const hear = point => steps.push(point.clone());
-  solo.update(18, camera, 1.52, hear);
+  solo.update(18, camera, 1.52);
   assert.equal(observer.visible, true);
-  assert.equal(steps.length, 1);
   const position = observer.position.clone();
   camera.lookAt(position.clone().add(new Vector3(0, 1.36, 0)));
   camera.updateMatrixWorld();
-  for (let i = 0; i < 100; i++) solo.update(.2, camera, 1.52, hear);
+  solo.update(.01, camera, 1.52);
+  solo.update(.12, camera, 1.52);
   assert.equal(observer.visible, true);
   assert.ok(observer.position.equals(position));
-  assert.equal(steps.length, 2);
-  camera.lookAt(camera.position.clone().multiplyScalar(2).sub(position));
-  camera.updateMatrixWorld();
-  solo.update(1.5, camera, 1.52, hear);
+  blocked = true;
+  solo.update(.3, camera, 1.52);
+  assert.equal(observer.visible, true);
+  blocked = false;
+  solo.update(.01, camera, 1.52);
+  solo.update(.19, camera, 1.52);
+  assert.equal(observer.visible, true);
+  solo.update(.01, camera, 1.52);
   assert.equal(observer.visible, false);
   solo.dispose();
   assert.equal(scene.children.length, 0);

@@ -337,13 +337,22 @@
   <div class="game-readout">
     <output id="basket-score" class="chip" hidden></output>
     <output id="held-prop" class="chip" hidden></output>
-    <progress id="throw-meter" max="1" value="0" aria-label="Сила броска" hidden></progress>
     <output id="solo-status" class="hud-readout" hidden></output>
     <progress id="stamina" max="100" value="100" aria-label="Выносливость" hidden></progress>
     <span id="room-game-status" class="chip" role="status" hidden></span>
     <span id="flyBadge" class="fly-badge chip" hidden>✈ полёт · F — выкл</span>
   </div>
   <div id="interact-hint" hidden><kbd id="interact-key"></kbd><span id="interact-text"></span></div>
+  <progress id="throw-meter" max="1" value="0" aria-label="Сила броска" hidden></progress>
+  <div id="item-wheel" role="dialog" aria-modal="true" hidden>
+    <div class="item-wheel-ring">
+      <div class="item-wheel-hub">
+        <strong class="item-wheel-name">Предметы</strong>
+        <span class="item-wheel-help"></span>
+      </div>
+    </div>
+    <button class="item-wheel-close" type="button" aria-label="Закрыть">×</button>
+  </div>
   <div class="tour-center">
     <p class="veil-osd" aria-hidden="true"><span class="veil-play">PLAY</span><span class="veil-pause">PAUSE</span></p>
     <button id="resume" class="btn" type="button">продолжить</button>
@@ -359,8 +368,8 @@
     <div id="joystick" aria-hidden="true"><span></span></div>
     <div class="touch-actions">
       <button id="hunt-use" type="button" hidden>Задание</button><button id="hunt-ability" type="button" hidden>Рывок</button><button id="use-door" type="button" hidden>Дверь</button><button id="throw-plane" type="button" hidden>Самолётик</button>
-      <button id="gravity-grab" type="button" hidden>Захват</button><button id="prop-throw" type="button" hidden>Бросить предмет</button>
-      <button id="draw-board" type="button" hidden>Рисовать</button><button id="touch-emote" type="button" hidden>Эмоция</button><button data-key="Space" type="button">Прыжок</button>
+      <button id="item-select" type="button" hidden>Предметы</button><button id="item-use" type="button" hidden>Бросок</button>
+      <button id="touch-emote" type="button" hidden>Эмоция</button><button data-key="Space" type="button">Прыжок</button>
       <button id="padFly" type="button" hidden>Полёт</button><button id="padDown" data-key="KeyC" type="button" hidden>Вниз</button>
     </div>
     <button id="touch-crouch" type="button" aria-pressed="false" hidden>Присесть</button>

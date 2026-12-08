@@ -74,7 +74,7 @@ export const gameCopy = {
     roomNote: 'Погуляйте по школе вдвоём: создай комнату и отправь код другу.',
     pauseSettings: 'Графика', pauseHelp: 'Управление', pauseExit: 'Выйти в лобби',
     tips: [
-      'G — бросить бумажный самолётик.',
+      'Удерживай Q, чтобы выбрать предмет.',
       'E — открыть или закрыть дверь перед собой.',
       'Shift — бежать быстрее.',
       'Esc — пауза, графика и управление.',
@@ -82,7 +82,7 @@ export const gameCopy = {
     ],
     walkTip: 'F — полёт сквозь стены, E — двери. Нашёл отличие от школы — жми «нашёл неточность».',
     touchTips: [
-      'Кнопка «Самолётик» бросает бумажный самолётик.',
+      'Выбери вещь через «Предметы», затем удерживай «Бросок».',
       'Проведи пальцем по сцене, чтобы осмотреться.',
       'Кнопка «Дверь» открывает дверь перед тобой.',
       'Попробуй добросить самолётик до другого конца атриума.',
@@ -163,7 +163,7 @@ export const gameCopy = {
     roomNote: 'Walk the school together: create a room and send the code to a friend.',
     pauseSettings: 'Graphics', pauseHelp: 'Controls', pauseExit: 'Back to lobby',
     tips: [
-      'G throws a paper plane.',
+      'Hold Q to choose an item.',
       'E opens or closes the door in front of you.',
       'Hold Shift to run.',
       'Esc pauses the game and opens graphics and controls.',
@@ -171,7 +171,7 @@ export const gameCopy = {
     ],
     walkTip: 'F to fly through walls, E for doors.',
     touchTips: [
-      'The plane button throws a paper plane.',
+      'Open Items to choose a prop, then hold Throw.',
       'Swipe the scene to look around.',
       'The door button opens the door in front of you.',
       'Try to throw a plane across the whole atrium.',
