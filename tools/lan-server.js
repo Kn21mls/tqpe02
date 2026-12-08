@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {createReadStream} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
@@ -14,19 +15,23 @@ import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
-import {buildSchoolHuntArena} from '../hunt-arena.js';
+import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
+import {validateSchoolMap} from '../school-map.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
-const map = JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8'));
+const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, compressedMap} = await prepareMap();
+const {hit, meshes, compressedMap} = await prepareMap();
 
 async function prepareMap() {
   const bytes = await readFile(geometryPath);
+  if (bytes.length !== map.geometry.bytes || createHash('sha256').update(bytes).digest('hex') !== map.geometry.sha256) {
+    throw new Error('LAN geometry does not match the school map manifest');
+  }
   return {...await loadMapCollision(bytes), compressedMap: gzipSync(bytes, {level: 2})};
 }
-const {arena} = buildSchoolHuntArena(map, hit);
+const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit),
   chaos: createArenaRoomRules('chaos', arena, hit),

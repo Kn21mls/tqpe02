@@ -2,7 +2,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {Mesh, Raycaster, Vector3} from 'three';
 import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
-import {buildSchoolHuntArena} from '../hunt-arena.js';
+import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {installDoors} from '../doors.js';
 
 // Parse the same packed geometry as the game. Materials keep their names for
@@ -67,8 +67,8 @@ export async function loadMapCollision(bytes, doorOptions) {
 }
 
 export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEntry) {
-  const {hit} = await loadMapCollision(bytes);
-  buildSchoolHuntArena({spawns, defaultSpawnId}, hit);
+  const {hit, meshes} = await loadMapCollision(bytes);
+  buildSchoolHuntArena({spawns, defaultSpawnId}, createArenaRaycast(meshes));
   const down = new Vector3(0, -1, 0);
   const up = new Vector3(0, 1, 0);
   const position = new Vector3();
