@@ -336,11 +336,14 @@
   </div>
   <div class="game-readout">
     <output id="basket-score" class="chip" hidden></output>
+    <output id="held-prop" class="chip" hidden></output>
+    <progress id="throw-meter" max="1" value="0" aria-label="Сила броска" hidden></progress>
     <output id="solo-status" class="hud-readout" hidden></output>
     <progress id="stamina" max="100" value="100" aria-label="Выносливость" hidden></progress>
     <span id="room-game-status" class="chip" role="status" hidden></span>
     <span id="flyBadge" class="fly-badge chip" hidden>✈ полёт · F — выкл</span>
   </div>
+  <div id="interact-hint" hidden><kbd id="interact-key"></kbd><span id="interact-text"></span></div>
   <div class="tour-center">
     <p class="veil-osd" aria-hidden="true"><span class="veil-play">PLAY</span><span class="veil-pause">PAUSE</span></p>
     <button id="resume" class="btn" type="button">продолжить</button>

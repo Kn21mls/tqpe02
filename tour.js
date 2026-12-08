@@ -8,7 +8,8 @@ import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playSpark, playStep, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {playDoor, playImpact, playJump, playSpark, playStep, playThrow, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {clearCoverExit, findCoverSpots, nearestCover} from './cover.js';
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
@@ -287,7 +288,7 @@ const stick = new T.Vector2();
 const joystick = $('joystick');
 let stickPointer = null;
 let touchCrouch = false;
-let nextDoorCheck = 0;
+let nextDoorCheck = 0, nextPromptCheck = 0;
 
 function resetStick() {
   stickPointer = null;
@@ -330,7 +331,8 @@ export function configure(settings){
 }
 window.addEventListener('resize',resize);
 
-let sandbox, schoolPhysics;
+let sandbox, schoolPhysics, coverSpots = [], cover = null, staggerTime = 0, staggerStrength = 0;
+let planeRecord = 0;
 
 export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
@@ -379,9 +381,12 @@ async function load(){
 export function throwPlane() {
   if (!active || paused || !solo) return;
   camera.getWorldDirection(doorDirection);
-  if (solo.throwPlane(camera.position, doorDirection) && multiplayer?.mode === 'free') {
-    updateMultiplayer(performance.now(), 0, true);
-    multiplayer.command('plane', {direction: doorDirection.toArray(), eye});
+  if (solo.throwPlane(camera.position, doorDirection)) {
+    playThrow(0);
+    if (multiplayer?.mode === 'free') {
+      updateMultiplayer(performance.now(), 0, true);
+      multiplayer.command('plane', {direction: doorDirection.toArray(), eye});
+    }
   }
   dirty = true;
 }
@@ -550,6 +555,7 @@ export function useDoor() {
     }
     return;
   }
+  if (cover) { leaveCover(); return; }
   if (multiplayer && !multiplayer.students) return;
   const task = hunt?.taskAt(camera.position) ?? -1;
   if (task >= 0) {
@@ -557,10 +563,14 @@ export function useDoor() {
     return;
   }
   if (sandbox?.grab(false)) { solo?.cancelEmote(); return; }
+  const spot = coverAhead();
+  if (spot) { enterCover(spot); return; }
   const hinge = doorAhead();
   if (!hinge) return;
-  if (multiplayer?.mode === 'free') multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
-  else {
+  if (multiplayer?.mode === 'free') {
+    playDoor(true, 0);
+    multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
+  } else {
     const bounds = hinge.userData.leafBounds;
     const local = hinge.worldToLocal(camera.position.clone());
     const across = bounds?.getSize(new T.Vector3());
@@ -568,6 +578,7 @@ export function useDoor() {
     const direction = across && across.z > across.x
       ? -local.x * Math.sign(centre.z) : local.z * Math.sign(centre?.x ?? 1);
     doorSwings.toggle(hinge, direction);
+    playDoor(Math.abs(hinge.rotation.y) < 0.2, 0);
     hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
@@ -606,10 +617,125 @@ export function playEmote() {
   }
 }
 
+let lastPromptKey = '';
+
+function emitPrompt(detail) {
+  const key = detail ? `${detail.key}:${detail.action}` : '';
+  if (key === lastPromptKey) return;
+  lastPromptKey = key;
+  window.dispatchEvent(new CustomEvent('nis:interactAvailable', {detail}));
+  const hint = $('interact-hint');
+  if (!hint) return;
+  hint.hidden = !detail;
+  if (!detail) return;
+  $('interact-key').textContent = detail.key || '';
+  $('interact-text').textContent = detail.action || '';
+}
+
+function say(ru, en) {
+  return language === 'en' ? en : ru;
+}
+
+function propLabel(material) {
+  if (/chair/.test(material)) return say('стул', 'chair');
+  if (/desk|table_white/.test(material)) return say('стол', 'desk');
+  if (/ball/.test(material)) return say('мяч', 'ball');
+  return say('предмет', 'prop');
+}
+
+function massLabel(mass) {
+  return `${mass < 10 ? mass.toFixed(1) : Math.round(mass)} ${say('кг', 'kg')}`;
+}
+
+// The context prompt mirrors the one HUD line: one action at a time, no icons needed.
+function interactPrompt() {
+  if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
+  if (multiplayer) return null;
+  const info = sandbox?.heldInfo();
+  if (info) {
+    if (info.heavy) return {key: 'E', action: say('Отпустить мебель', 'Let go of the furniture')};
+    if (info.mass > 5) return {key: 'E', action: say('Положить предмет', 'Put down the prop')};
+    return {key: 'T', action: info.charge > 0 ? say('Отпусти, чтобы бросить', 'Release to throw') : say('Удерживай T, чтобы бросить', 'Hold T to throw')};
+  }
+  const aimed = sandbox?.aim();
+  if (aimed) {
+    return aimed.heavy
+      ? {key: 'E', action: say(`Толкнуть ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Push the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
+      : {key: 'E', action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
+  }
+  const spot = coverAhead();
+  if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
+  if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
+  return null;
+}
+
+function updatePropReadout() {
+  const info = sandbox?.heldInfo();
+  const chip = $('held-prop'), meter = $('throw-meter');
+  if (!info) {
+    chip.hidden = true;
+    meter.hidden = true;
+    return;
+  }
+  chip.hidden = false;
+  chip.textContent = `${propLabel(info.name)} · ${massLabel(info.mass)}${info.heavy ? ' · ' + say('толкаешь', 'pushing') : ''}`;
+  meter.hidden = info.heavy || info.charge <= 0;
+  meter.value = info.charge;
+}
+
+function coverAhead() {
+  if (cover || !coverSpots.length) return null;
+  camera.getWorldDirection(doorDirection);
+  return nearestCover(coverSpots, camera.position, doorDirection);
+}
+
+function enterCover(spot) {
+  cover = spot;
+  solo?.cancelEmote();
+  camera.position.copy(spot.inside);
+  yaw = spot.yaw;
+  pitch = -.05;
+  vy = 0;
+  grounded = true;
+  velocity.set(0, 0);
+  look();
+  dirty = true;
+}
+
+function leaveCover() {
+  if (!cover) return;
+  const exit = clearCoverExit(cover, hit);
+  if (!exit) {
+    emitPrompt({key: 'E', action: say('Выход перекрыт', 'Exit blocked')});
+    return;
+  }
+  camera.position.copy(exit);
+  vy = 0;
+  grounded = true;
+  airTime = 0;
+  cover = null;
+  dirty = true;
+}
+
+function stagger(strength) {
+  if (cover || staggerTime > 0 || flying) return;
+  staggerTime = 1.2;
+  staggerStrength = T.MathUtils.clamp(strength, .2, 1);
+  playImpact(.55, 0);
+  dirty = true;
+}
+
 function renderFrame() {
   const dancer = solo?.dancer;
   if (!dancer) {
+    const wobble = staggerTime > 0 ? Math.sin((1.2 - staggerTime) * 22) * staggerTime * .16 * staggerStrength : 0;
+    const dip = staggerTime > 0 ? staggerTime * .42 * staggerStrength : 0;
+    const visualOffset = flying || reducedMotion.matches ? 0 : -dip;
+    camera.position.y += visualOffset;
+    camera.rotation.z = wobble;
     renderer.render(scene, camera);
+    camera.rotation.z = 0;
+    camera.position.y -= visualOffset;
     return;
   }
   emoteCamera.copy(camera, false);
@@ -631,11 +757,11 @@ function renderFrame() {
 }
 const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
-const gravity=9.8,jumpSpeed=Math.sqrt(2*9.8*.48),up=new T.Vector3(0,1,0);
+const gravity=9.8,jumpSpeed=3.85,up=new T.Vector3(0,1,0);
 let vy=0,grounded=true,airTime=0;
 // Flight bypasses collisions so the model can be inspected from either side of a wall.
 let flying=false;
-function setFlying(on){flying=on;vy=0;airTime=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
+function setFlying(on){flying=on;vy=0;airTime=0;edgeGrace=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 function syncPlayer(){
   player.root.visible = !flying && !solo?.dancer;
@@ -649,6 +775,10 @@ function spawn(){
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
   jumpBuffer = strideDistance = 0;
+  cover = null;
+  staggerTime = 0;
+  staggerStrength = 0;
+  emitPrompt(null);
   const v=selected;camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
@@ -677,6 +807,10 @@ function resetToNetworkSpawn(pose) {
 function stopLocalMode() {
   sandbox?.dispose();
   sandbox = null;
+  cover = null;
+  coverSpots = [];
+  staggerTime = 0;
+  emitPrompt(null);
   drawingTouch = false;
   $('repair-panel').close();
   lid = null;
@@ -703,7 +837,17 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   resize();
   if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
   if (options.mode === 'solo' || options.networkMode === 'free') {
-    solo = createSoloSession({scene, hit, onStatus: options.onStatus});
+    try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
+    solo = createSoloSession({
+      scene, hit,
+      onStatus: status => {
+        if ((status.bestDistance ?? 0) > planeRecord) {
+          planeRecord = status.bestDistance;
+          try { localStorage.setItem('nis-plane-record', String(planeRecord)); } catch {}
+        }
+        options.onStatus?.({...status, bestDistance: Math.max(planeRecord, status.bestDistance ?? 0), record: planeRecord});
+      },
+    });
   }
   stamina = 100;
   exhausted = false;
@@ -714,9 +858,21 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   basketScore.textContent = '';
   if (options.mode === 'solo') sandbox = schoolPhysics.createSchoolPhysics({
     scene, meshes, doors, camera, hit,
-    onBasket: score => { basketScore.textContent = (language === 'en' ? 'Baskets: ' : 'Попадания: ') + score; }
+    onBasket: score => { basketScore.textContent = (language === 'en' ? 'Baskets: ' : 'Попадания: ') + score; },
+    onImpact: (strength, pan) => playImpact(strength, pan),
+    onThrow: ({pan}) => playThrow(pan),
+    onHit: strength => stagger(strength),
   });
+  if (sandbox) coverSpots = findCoverSpots({meshes, camera, hit});
+  if (sandbox && typeof location !== 'undefined' && location.search.includes('debug')) {
+    // Gated diagnostic for the Playwright smoke test, never a player-facing control.
+    window.__nisDebug = () => ({cover: coverSpots.length, ...sandbox.stats(), staggered: staggerTime > 0});
+  }
   $('gravity-grab').hidden = $('prop-throw').hidden = $('draw-board').hidden = !sandbox;
+  $('held-prop').hidden = true;
+  $('throw-meter').hidden = true;
+  $('throw-meter').value = 0;
+  emitPrompt(null);
   $('draw-board').textContent = language === 'en' ? 'Draw' : 'Рисовать';
   $('gravity-grab').textContent = language === 'en' ? 'Gravity grab' : 'Захват';
   $('prop-throw').textContent = language === 'en' ? 'Throw prop' : 'Бросить предмет';
@@ -772,6 +928,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
 }
 export function leave() {
   active = false;
+  emitPrompt(null);
   updateAudio();
   stopLocalMode();
   stopMultiplayer();
@@ -824,7 +981,15 @@ function lock(){
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
-function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
+function rotate(x,y){
+  yaw -= x*.0023;
+  if (cover) {
+    const delta = T.MathUtils.euclideanModulo(yaw - cover.yaw + Math.PI, Math.PI * 2) - Math.PI;
+    yaw = cover.yaw + T.MathUtils.clamp(delta, -.55, .55);
+  }
+  pitch = T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);
+  look();
+}
 $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || drag || event.button !== 0) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
@@ -981,6 +1146,7 @@ function vertical(dt,sprint){
   }
   if (jumpBuffer > 0 && (grounded || edgeGrace > 0)) {
     solo?.cancelEmote();
+    playJump();
     vy = eye < 1.18 ? 2.7 : jumpSpeed;
     jumpBuffer = edgeGrace = 0;
     grounded = false;
@@ -1001,6 +1167,13 @@ function vertical(dt,sprint){
 }
 function updateMovement(dt) {
   if ($('repair-panel').open) return;
+  if (cover) return;
+  if (staggerTime > 0) {
+    staggerTime = Math.max(0, staggerTime - dt);
+    velocity.multiplyScalar(Math.exp(-5 * dt));
+    dirty = true;
+    return;
+  }
   const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
@@ -1067,6 +1240,7 @@ function updateMovement(dt) {
 }
 
 function doorObstructed(hinge) {
+  if (sandbox?.doorBlocked(hinge)) return true;
   const bounds = hinge.userData.leafBounds;
   if (!active || flying || !bounds) return false;
   const centre = movementProbe.copy(camera.position);
@@ -1092,7 +1266,17 @@ function frame(time) {
   if (!paused && !hunt?.finished && !networkStopped()) {
 
     updateMovement(dt);
-    if (sandbox?.update(dt, eye)) dirty = true;
+    if (sandbox?.update(dt, eye, useHeld)) dirty = true;
+    if (sandbox) {
+      updatePropReadout();
+      if (time >= nextPromptCheck) {
+        nextPromptCheck = time + 120;
+        emitPrompt(interactPrompt());
+      }
+      if (touch) {
+        $('gravity-grab').textContent = cover ? say('Выйти', 'Leave') : say('Захват', 'Grab');
+      }
+    }
     if (keys.has('KeyV') || drawingTouch) {
       if (sandbox?.draw()) dirty = true;
     } else sandbox?.stopDrawing();
@@ -1102,7 +1286,9 @@ function frame(time) {
       const task = multiplayer?.arena ? networkPanel() !== -1 || (multiplayer.mode === 'hunt' && multiplayer.game?.role === 'monitor')
         : hunt?.actionAt(camera.position);
       $('hunt-use').hidden = !task;
-      $('use-door').hidden = Boolean(multiplayer?.arena || task) || !doorAhead();
+      $('use-door').hidden = Boolean(multiplayer?.arena || task) || !(cover || doorAhead() || coverAhead());
+      if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
+        : coverAhead() ? say('Укрытие', 'Hide') : say('Дверь', 'Door');
     }
     if (solo) {
       camera.updateMatrixWorld();

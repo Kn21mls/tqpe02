@@ -67,7 +67,7 @@ export function createUnknownStudent(parent, rig, hit) {
         if ((seen && time - lastSeen > 1.4) || (!seen && time - appearedAt > 13)) {
           figure.visible = false;
           echoAt = Infinity;
-          nextEvent = time + 38 + Math.random() * 22;
+          nextEvent = time + 45 + Math.random() * 45;
           return true;
         }
         return false;
