@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {BackSide, Box3, BufferAttribute, BufferGeometry, DoubleSide, Triangle, Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
 import {arenaMagic} from '../arena-collision.js';
-import {buildHuntArena} from '../hunt-arena.js';
+import {buildSchoolHuntArena} from '../hunt-arena.js';
 import {validateSchoolMap} from '../school-map.js';
 import {loadMapCollision} from './check_map_geometry.js';
 
@@ -18,11 +18,7 @@ export async function prepareSourceArena() {
   const bytes = await readFile(new URL(map.geometry.url, dist));
   if (bytes.length !== map.geometry.bytes || sha256(bytes) !== map.geometry.sha256) throw new Error('Source geometry mismatch');
   const {meshes, hit} = await loadMapCollision(bytes);
-  const spawn = new Vector3().fromArray(map.spawns.find(item => item.id === map.defaultSpawnId).position);
-  const floor = hit(spawn, new Vector3(0, -1, 0), 2.5);
-  if (!floor) throw new Error('Invalid arena spawn');
-  const origin = floor.point;
-  const arena = buildHuntArena(origin, hit);
+  const {origin, arena} = buildSchoolHuntArena(map, hit);
   return {map, arena, origin, hit, meshes};
 }
 

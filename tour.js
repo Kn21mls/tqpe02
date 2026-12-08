@@ -3,7 +3,7 @@ import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createSoloSession} from './solo.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
-import {buildHuntArena} from './hunt-arena.js';
+import {buildSchoolHuntArena} from './hunt-arena.js';
 import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
@@ -696,14 +696,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'multiplayer') {
     let arena;
     if (options.networkMode && options.networkMode !== 'free') {
-      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
+      huntArena = buildSchoolHuntArena(map, hit).arena;
       arena = huntArena;
     }
     startMultiplayer(options, arena);
   }
   if (options.mode === 'hunt') {
     try {
-      huntArena ??= buildHuntArena(camera.position.clone().addScaledVector(down, eye), hit);
+      huntArena = buildSchoolHuntArena(map, hit).arena;
       // A player's first solo round gets three extra seconds of head start.
       let firstRound = false;
       try {

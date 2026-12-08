@@ -21,6 +21,16 @@ export function createArenaBoundary(start, cells) {
   };
 }
 
+// The manifest's stable spawn ID anchors both collision exporters and clients.
+export function buildSchoolHuntArena(map, hit) {
+  const spawn = map.spawns.find(item => item.id === map.defaultSpawnId);
+  if (!spawn) throw new Error('Missing arena spawn: ' + map.defaultSpawnId);
+  const floor = hit(new Vector3().fromArray(spawn.position), down, 2.5);
+  if (!floor) throw new Error('No collision floor below arena spawn: ' + spawn.id);
+  const origin = floor.point.clone();
+  return {origin, arena: buildHuntArena(origin, hit)};
+}
+
 export function buildHuntArena(start, hit) {
   const cells = new Map();
   const checked = new Map();

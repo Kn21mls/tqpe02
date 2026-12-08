@@ -8,14 +8,13 @@ import {spawn} from 'node:child_process';
 import {gzipSync} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import QRCode from 'qrcode';
-import {Vector3} from 'three';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
 import {createArenaRoomRules} from '../room-arena.js';
-import {buildHuntArena} from '../hunt-arena.js';
+import {buildSchoolHuntArena} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
@@ -27,10 +26,7 @@ async function prepareMap() {
   const bytes = await readFile(geometryPath);
   return {...await loadMapCollision(bytes), compressedMap: gzipSync(bytes, {level: 2})};
 }
-const start = new Vector3().fromArray(map.spawns.find(spawn => spawn.id === map.defaultSpawnId).position);
-const floor = hit(start, new Vector3(0, -1, 0), 2.5);
-if (!floor) throw new Error('The map spawn has no floor');
-const arena = buildHuntArena(floor.point, hit);
+const {arena} = buildSchoolHuntArena(map, hit);
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit),
   chaos: createArenaRoomRules('chaos', arena, hit),
