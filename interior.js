@@ -14,6 +14,15 @@ const look = {
   poolWide: 5,         // atlas mip bias of the wide pool (5 = ~6 m box)
   cornerDark: .5,      // brightness left at the very bottom of a wall
   cornerHeight: .4,    // metres over which that darkening fades out
+  floorSoften: 1.2,    // metres: blur radius of the bake on upward faces outside the floor list
+};
+// Floor reflections of the ceiling panels (night-output.js reflectCeilingPanels).
+const floorReflection = {
+  stone: 1, corridor: .75, rooms: .4,  // gloss per floor finish
+  strength: .5,        // overall level before Fresnel
+  peak: .08,           // cap, so a streak never outshines the lit floor or triggers bloom
+  cone: .35,           // blur growth per metre of ray, times roughness
+  reach: 22,           // metres of ray after which reflections fade out
 };
 const floorLevels = { f1: 0, f2: 3.55 };
 
@@ -128,6 +137,17 @@ function bakedAmbient(material, bake, gain) {
           }
         }
         vec3 energy = area.rgb * area.rgb * ambientMax;
+        // Upward faces (unlisted floors, gallery walkways, desks) see the bake head-on:
+        // average it over about a metre so lamp pools read as soft light, not as spots.
+        if (worldNormal.y > .5 && area.a > .25) {
+          vec2 stride = vec2(${(look.floorSoften / 128).toFixed(4)}, ${(look.floorSoften / 96).toFixed(4)});
+          vec4 a = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(stride.x, 0.)) : texture2D(ambientLight2, uv + vec2(stride.x, 0.));
+          vec4 b = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(stride.x, 0.)) : texture2D(ambientLight2, uv - vec2(stride.x, 0.));
+          vec4 c = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(0., stride.y)) : texture2D(ambientLight2, uv + vec2(0., stride.y));
+          vec4 d = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(0., stride.y)) : texture2D(ambientLight2, uv - vec2(0., stride.y));
+          vec3 around = (a.rgb*a.rgb*a.a + b.rgb*b.rgb*b.a + c.rgb*c.rgb*c.a + d.rgb*d.rgb*d.a) / max(a.a + b.a + c.a + d.a, .001);
+          energy = mix(energy, around * ambientMax, .6);
+        }
         float luminance = dot(energy, vec3(.2126,.7152,.0722));
         vec3 warmBounce = mix(vec3(luminance), energy, ${look.warmth.toFixed(2)});
         vec3 bounce = warmBounce / (1. + .28 * luminance) * ambientGain;
@@ -336,7 +356,9 @@ export function finishSurfaces(model, renderer, bake) {
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
     if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
-    if (/^(floor_|room_|stair$)/.test(material.name)) reflectCeilingPanels(material, bake.panelAtlas, false);
+    // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
+    const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
+    if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
     if (material.emissive) {
       if (/^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(material.name)) {
         material.emissive.set(0xfff9f1);

@@ -1,14 +1,20 @@
 import * as T from 'three';
 
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
-// samples the corresponding ceiling plane. The softened channel is for the floor finish.
-export function reflectCeilingPanels(material, atlas, glass) {
+// samples the corresponding ceiling plane. Glass reads the sharp footprint. Floors read a
+// mipmapped copy: the blur grows with roughness and ray length, the taps stretch toward the
+// viewer (glossy streaks), and Schlick Fresnel fades them when looking down at the feet.
+export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
   const compile = material.onBeforeCompile;
   const key = material.customProgramCacheKey;
   material.customProgramCacheKey = () => key.call(material) + (glass ? '-panel-glass' : '-panel-floor');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.panelAtlas = {value: atlas};
+    if (!glass) {
+      shader.uniforms.panelPool = {value: floor.pool};
+      shader.uniforms.floorGloss = {value: floor.gloss ?? 1};
+    }
     shader.vertexShader = 'varying vec3 panelWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 panelPosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -16,9 +22,31 @@ export function reflectCeilingPanels(material, atlas, glass) {
       #endif
       panelWorld = (modelMatrix * panelPosition).xyz;
       #include <project_vertex>`);
-    shader.fragmentShader = `
-      uniform sampler2D panelAtlas;
-      varying vec3 panelWorld;
+    const floorPanel = `
+      uniform sampler2D panelPool;
+      uniform float floorGloss;
+      float floorRough;
+      vec2 floorAlong;
+      float floorStretch;
+      float ceilingPanel(vec3 ray, float height, vec2 tile) {
+        if (ray.y < .025 || height < panelWorld.y) return 0.;
+        float travel = (height - panelWorld.y) / ray.y;
+        if (travel > ${floor.reach ?? 22}.) return 0.;
+        vec2 hit = (panelWorld + ray * travel).xz;
+        // Gloss cone: footprint on the ceiling grows with distance and roughness (atlas 5 px/m).
+        float spread = max(travel * floorRough * ${(floor.cone ?? .35).toFixed(2)}, .25);
+        float lod = log2(spread * 5.);
+        float sum = 0.;
+        for (int i = 0; i < 4; i++) {
+          float t = (float(i) - 1.5) / 1.5;
+          vec2 uv = (hit + floorAlong * t * spread * floorStretch - vec2(4., 0.)) / vec2(128., 96.);
+          float inside = step(0., uv.x) * step(uv.x, 1.) * step(0., uv.y) * step(uv.y, 1.);
+          sum += textureLod(panelPool, (clamp(uv, .002, .998) + tile) / vec2(3., 2.), lod).g * inside * (1. - .4 * abs(t));
+        }
+        return sum / 2.93 * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
+      }
+    `;
+    const glassPanel = `
       float ceilingPanel(vec3 ray, float height, vec2 tile) {
         if (ray.y < .025 || height < panelWorld.y) return 0.;
         float travel = (height - panelWorld.y) / ray.y;
@@ -26,12 +54,22 @@ export function reflectCeilingPanels(material, atlas, glass) {
         vec2 uv = ((panelWorld + ray * travel).xz - vec2(4., 0.)) / vec2(128., 96.);
         if (any(lessThanEqual(uv, vec2(0.))) || any(greaterThanEqual(uv, vec2(1.)))) return 0.;
         vec2 fixture = texture2D(panelAtlas, (uv + tile) / vec2(3., 2.)).rg;
-        return ${glass ? 'fixture.r' : 'fixture.g'} * (1. - smoothstep(9., 19., travel));
+        return fixture.r * (1. - smoothstep(9., 19., travel));
       }
-    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    `;
+    shader.fragmentShader = `
+      uniform sampler2D panelAtlas;
+      varying vec3 panelWorld;
+    ` + (glass ? glassPanel : floorPanel) + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 reflectNormal = inverseTransformDirection(normal, viewMatrix);
       vec3 incidence = normalize(panelWorld - cameraPosition);
       vec3 reflected = reflect(incidence, reflectNormal);
+      float cosView = abs(dot(incidence, reflectNormal));
+      ${glass ? '' : `
+        floorRough = clamp(roughnessFactor, .05, 1.);
+        vec2 view = panelWorld.xz - cameraPosition.xz;
+        floorAlong = length(view) > .001 ? normalize(view) : vec2(0., 1.);
+        floorStretch = 1. + 3. * pow(1. - cosView, 2.);`}
       float panel = 0.;
       if (panelWorld.y < 2.95) {
         panel = ceilingPanel(reflected, 3., vec2(0.,0.));
@@ -44,7 +82,9 @@ export function reflectCeilingPanels(material, atlas, glass) {
       }
       float grazing = pow(1. - abs(dot(incidence, reflectNormal)), 3.);
       ${glass ? 'diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);' : ''}
-      outgoingLight += vec3(1., .97, .93) * panel * ${glass ? '(0.22 + grazing * .2)' : '(0.027 + grazing * .13)'};
+      ${glass ? 'outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);' : `
+        float fresnel = .03 + .97 * pow(1. - cosView, 5.);
+        outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
   };
 }
