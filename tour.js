@@ -627,6 +627,15 @@ let vy=0,grounded=true,airTime=0;
 let flying=false;
 function setFlying(on){flying=on;vy=0;airTime=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
+// Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+  window.nisScene=()=>({scene,renderer,camera});
+  window.nisShot=(id,turn=0)=>{
+    const s=map.spawns.find(item=>item.id===id);if(!s)return null;
+    camera.position.fromArray(s.position);yaw=Math.atan2(-s.direction[0],-s.direction[2])+turn;pitch=Math.asin(s.direction[1]);look();
+    return renderer.info.render;
+  };
+}
 function syncPlayer(){
   player.root.visible = !flying && !solo?.dancer;
   player.root.position.copy(camera.position);

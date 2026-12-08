@@ -60,7 +60,7 @@ export function createNightOutput(renderer) {
     depthWrite: false,
     uniforms: {
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
-      effect: {value: 1}, bloom: {value: .12}, tick: {value: 0},
+      effect: {value: 1}, bloom: {value: .2}, tick: {value: 0},
     },
     vertexShader: `
       varying vec2 screenUv;
@@ -89,7 +89,10 @@ export function createNightOutput(renderer) {
           color += halo * bloom * .13;
         #endif
         float radius = length((screenUv - .5) * vec2(1., .86));
-        gl_FragColor = vec4(color * (1. - effect * .17 * smoothstep(.25, .66, radius)), 1.);
+        // Muted grade in linear light: slight desaturation, blacks lifted toward brown-grey.
+        float grey = dot(color, vec3(.2126, .7152, .0722));
+        color = mix(color, vec3(grey), .1 * effect) + vec3(.004, .0035, .003) * effect;
+        gl_FragColor = vec4(color * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>

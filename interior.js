@@ -1,8 +1,21 @@
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 
-const nightExposure = 0.86;
-const bakedExposure = { value: 0.22 };
+// Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
+// only a retune of these numbers if its brightness shifts.
+const nightExposure = 0.8;
+const bakedExposure = { value: 0.09 };
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
+const look = {
+  warmth: .3,          // how much of the baked light keeps its colour (0 = neutral grey light)
+  floorRolloff: .34,   // compresses hotspots in the baked floor radiance
+  poolWalls: 3,        // extra light on walls and ceilings under a fixture
+  poolNear: 3,         // atlas mip bias of the tight pool (3 = ~1.5 m box)
+  poolWide: 5,         // atlas mip bias of the wide pool (5 = ~6 m box)
+  cornerDark: .5,      // brightness left at the very bottom of a wall
+  cornerHeight: .4,    // metres over which that darkening fades out
+};
+const floorLevels = { f1: 0, f2: 3.55 };
 
 export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
@@ -54,7 +67,7 @@ function shadeFloor(material, bake, gain) {
       if (all(greaterThan(bakeUv, vec2(0.))) && all(lessThan(bakeUv, vec2(1.)))) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
         // Lift the toe of the bake while compressing isolated hotspots near fixtures.
-        radiance = radiance / (1. + radiance * .18);
+        radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
         vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
@@ -77,6 +90,7 @@ function bakedAmbient(material, bake, gain) {
     shader.uniforms.ambientLight3 = {value: bake.light3};
     shader.uniforms.ambientMax = {value: bake.max};
     shader.uniforms.ambientGain = gain;
+    shader.uniforms.ambientPanels = {value: bake.panelPool};
     shader.vertexShader = 'varying vec3 bakeWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 bakePosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -84,7 +98,19 @@ function bakedAmbient(material, bake, gain) {
       #endif
       bakeWorld = (modelMatrix * bakePosition).xyz;
       #include <project_vertex>`);
-    shader.fragmentShader = 'varying vec3 bakeWorld;\nuniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;\n'
+    shader.fragmentShader = `varying vec3 bakeWorld;
+      uniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;uniform sampler2D ambientPanels;
+      // Softened fixture footprint of the ceiling above this floor, blurred over a few metres.
+      float fixturePool(vec2 xz, vec2 tile) {
+        vec2 uv = (xz - vec2(4., 0.)) / vec2(128., 96.);
+        vec2 inside = step(vec2(0.), uv) * step(uv, vec2(1.));
+        vec2 at = (clamp(uv, .002, .998) + tile) / vec2(3., 2.);
+        // Mip levels of the fixture atlas act as box blurs: near (~1.5 m) and wide (~6 m).
+        float near = texture2D(ambientPanels, at, ${look.poolNear.toFixed(1)}).g;
+        float wide = texture2D(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
+        return (near + wide * 4.) * inside.x * inside.y;
+      }
+      `
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
       #include <lights_fragment_end>
       {
@@ -103,11 +129,20 @@ function bakedAmbient(material, bake, gain) {
         }
         vec3 energy = area.rgb * area.rgb * ambientMax;
         float luminance = dot(energy, vec3(.2126,.7152,.0722));
-        vec3 warmBounce = mix(vec3(luminance), energy, .57);
+        vec3 warmBounce = mix(vec3(luminance), energy, ${look.warmth.toFixed(2)});
         vec3 bounce = warmBounce / (1. + .28 * luminance) * ambientGain;
         float facing = .66 + .22 * worldNormal.y;
         float coverage = smoothstep(.15, .88, area.a);
-        vec3 ambient = vec3(.038, .036, .033) + bounce * facing * coverage;
+        // Light pools: brighter near the ceiling under a fixture, fading toward the floor and
+        // between fixtures. Joints between wall and floor stay dark.
+        float level = bakeWorld.y < 3.3 ? ${floorLevels.f1.toFixed(2)} : ${floorLevels.f2.toFixed(2)};
+        float height = bakeWorld.y - level;
+        vec2 tile = bakeWorld.y < 3.3 ? vec2(0., 0.) : bakeWorld.y < 7.4 ? vec2(1., 0.) : vec2(1., 1.);
+        float pool = fixturePool(bakeWorld.xz + worldNormal.xz * .3, tile);
+        float reach = worldNormal.y < -.5 ? 1. : smoothstep(.9, 2.8, height);
+        float corner = bakeWorld.y < 7.4 ? mix(${look.cornerDark.toFixed(2)}, 1., smoothstep(0., ${look.cornerHeight.toFixed(2)}, height)) : 1.;
+        vec3 ambient = (vec3(.036, .034, .030) + bounce * facing * coverage) * corner;
+        ambient *= 1. + pool * reach * ${look.poolWalls.toFixed(2)};
         reflectedLight.indirectDiffuse = max(reflectedLight.indirectDiffuse, material.diffuseColor * ambient);
         // Metal has little or no diffuse contribution. Return dark reflected room light
         // using the same local bake, with a small neutral minimum for unbaked surfaces.
@@ -205,7 +240,12 @@ export async function loadSurfaceTextures(renderer) {
   panelAtlas.minFilter = T.LinearFilter;
   panelAtlas.generateMipmaps = false;
   panelAtlas.needsUpdate = true;
-  return {light1, light2, light3, max: meta.max, panelAtlas, albedo: Object.fromEntries(entries)};
+  // A mipmapped copy for the soft light pools; the sharp original stays for reflections.
+  const panelPool = panelAtlas.clone();
+  panelPool.minFilter = T.LinearMipmapLinearFilter;
+  panelPool.generateMipmaps = true;
+  panelPool.needsUpdate = true;
+  return {light1, light2, light3, max: meta.max, panelAtlas, panelPool, albedo: Object.fromEntries(entries)};
 }
 
 export function finishSurfaces(model, renderer, bake) {
