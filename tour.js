@@ -330,9 +330,13 @@ export function configure(settings){
 }
 window.addEventListener('resize',resize);
 
+let sandbox, schoolPhysics;
+
 export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
+  if (options.mode === 'solo') return Promise.all([pending, import('./school-physics.js')])
+    .then(async ([, physics]) => { await physics.preparePhysics(); schoolPhysics = physics; });
   if (options.mode !== 'hunt' && !['hunt', 'seek'].includes(options.networkMode)) return pending;
   return Promise.all([pending, prepareHallMonitor()]).then(([, template]) => { monitorTemplate = template; });
 }
@@ -552,6 +556,7 @@ export function useDoor() {
     startLid(task);
     return;
   }
+  if (sandbox?.grab(false)) { solo?.cancelEmote(); return; }
   const hinge = doorAhead();
   if (!hinge) return;
   if (multiplayer?.mode === 'free') multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
@@ -670,6 +675,9 @@ function resetToNetworkSpawn(pose) {
 }
 
 function stopLocalMode() {
+  sandbox?.dispose();
+  sandbox = null;
+  drawingTouch = false;
   $('repair-panel').close();
   lid = null;
   listenHold = 0;
@@ -701,6 +709,17 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   exhausted = false;
   $('stamina').value = stamina;
   spawn();
+  const basketScore = $('basket-score');
+  basketScore.hidden = options.mode !== 'solo';
+  basketScore.textContent = '';
+  if (options.mode === 'solo') sandbox = schoolPhysics.createSchoolPhysics({
+    scene, meshes, doors, camera, hit,
+    onBasket: score => { basketScore.textContent = (language === 'en' ? 'Baskets: ' : 'Попадания: ') + score; }
+  });
+  $('gravity-grab').hidden = $('prop-throw').hidden = $('draw-board').hidden = !sandbox;
+  $('draw-board').textContent = language === 'en' ? 'Draw' : 'Рисовать';
+  $('gravity-grab').textContent = language === 'en' ? 'Gravity grab' : 'Захват';
+  $('prop-throw').textContent = language === 'en' ? 'Throw prop' : 'Бросить предмет';
   if (options.mode === 'multiplayer') {
     let arena;
     if (options.networkMode && options.networkMode !== 'free') {
@@ -773,6 +792,7 @@ export function pause() {
   velocity.set(0, 0);
   jumpBuffer = 0;
   resetStick();
+  sandbox?.cancelCharge();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (usesStamina() || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
@@ -836,6 +856,22 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
+let drawingTouch = false;
+$('draw-board').onpointerdown = event => {
+  if (!sandbox || paused) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  drawingTouch = true;
+};
+$('draw-board').onpointerup = $('draw-board').onpointercancel = $('draw-board').onlostpointercapture = () => { drawingTouch = false; };
+$('gravity-grab').onclick = () => {
+  if (active && !paused && sandbox?.grab(true)) solo?.cancelEmote();
+};
+$('prop-throw').onpointerdown = event => {
+  if (active && !paused && sandbox?.charge(performance.now())) event.currentTarget.setPointerCapture(event.pointerId);
+};
+$('prop-throw').onpointerup = () => sandbox?.throw(performance.now());
+$('prop-throw').onpointercancel = () => sandbox?.cancelCharge();
+
 function pressMovement(key) {
   if (key === 'Space' && !keys.has(key)) jumpBuffer = .09;
   keys.add(key);
@@ -854,11 +890,15 @@ window.addEventListener('keydown', event => {
     useDoor();
   }
   if (key === 'KeyQ') huntAbility();
+  if (key === 'KeyR' && sandbox?.grab(true)) solo?.cancelEmote();
+  if (key === 'KeyT') sandbox?.charge(performance.now());
+  if (key === 'KeyV') keys.add(key);
   if (key === 'KeyG') throwPlane();
   if (key === 'KeyB') playEmote();
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
 });
 window.addEventListener('keyup', event => {
+  if (event.code === 'KeyT') sandbox?.throw(performance.now());
   keys.delete(event.code);
   if (event.code === 'KeyE') useHeld = false;
 });
@@ -1052,6 +1092,10 @@ function frame(time) {
   if (!paused && !hunt?.finished && !networkStopped()) {
 
     updateMovement(dt);
+    if (sandbox?.update(dt, eye)) dirty = true;
+    if (keys.has('KeyV') || drawingTouch) {
+      if (sandbox?.draw()) dirty = true;
+    } else sandbox?.stopDrawing();
     updateHuntActions(dt);
     if (touch && (!multiplayer || multiplayer.students) && time >= nextDoorCheck) {
       nextDoorCheck = time + 100;

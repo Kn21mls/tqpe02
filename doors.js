@@ -2,7 +2,7 @@ import { Box3, BufferGeometry, Group, Matrix4, Vector3 } from 'three';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
-function splitParts(mesh) {
+export function splitParts(mesh) {
   const geometry = mesh.geometry;
   const positions = geometry.attributes.position;
   const index = geometry.index;
