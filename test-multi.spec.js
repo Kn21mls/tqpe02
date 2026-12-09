@@ -329,3 +329,57 @@ test('a locker is occupied and released on both lobby clients', async ({browser}
     await Promise.all([host.close(), guest.close()]);
   }
 });
+
+test('two browser sessions receive the same authoritative throw and landing', async ({browser}) => {
+  const origin = process.env.NIS_TEST_ROOM_ORIGIN;
+  test.skip(!origin, 'requires a local room server');
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  try {
+    const pages = await Promise.all(contexts.map(context => context.newPage()));
+    await Promise.all(pages.map(page => page.goto(origin + '/school-map.json')));
+    async function connect(page, code) {
+      return page.evaluate(async code => {
+        const map = await fetch('/school-map.json').then(response => response.json());
+        const endpoint = new URL('/api/lan/socket', location.href);
+        endpoint.protocol = 'ws:';
+        const socket = new WebSocket(endpoint);
+        window.throwProbe = {socket};
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(Error('Waiting for room admission')), 10000);
+          socket.onopen = () => socket.send(JSON.stringify({type: 'enter', mode: 'chaos', code, version: map.version}));
+          socket.onmessage = ({data}) => {
+            const frame = JSON.parse(data);
+            if (frame.type === 'snapshot') window.throwProbe.game = frame.game;
+            if (frame.type === 'welcome') { clearTimeout(timeout); resolve(frame.code); }
+          };
+          socket.onerror = reject;
+        });
+      }, code);
+    }
+    const [host, guest] = pages;
+    await connect(guest, await connect(host));
+    await host.waitForFunction(() => window.throwProbe.game?.lobbySpawn);
+    await host.evaluate(() => {
+      const {socket, game} = window.throwProbe;
+      const [x, y, z] = game.lobbySpawn;
+      const pose = [x, y + 1.2, z, 0, 0, 0, 1];
+      socket.send(JSON.stringify({type: 'pose', pose: game.lobbySpawn}));
+      socket.send(JSON.stringify({type: 'item', action: 'grab', round: 0, id: 'throw-probe', pose}));
+      window.throwProbe.pose = pose;
+    });
+    await guest.waitForFunction(() => window.throwProbe.game?.items?.[0]?.state === 'held');
+    await host.evaluate(() => {
+      const {socket, pose} = window.throwProbe;
+      socket.send(JSON.stringify({type: 'item', action: 'throw', round: 0, id: 'throw-probe', pose, velocity: [.8, 1.4, 0]}));
+    });
+    await guest.waitForFunction(() => window.throwProbe.game?.items?.[0]?.state === 'flying');
+    for (const page of pages) await page.waitForFunction(() => window.throwProbe.game?.items?.[0]?.state === 'idle');
+    const landings = await Promise.all(pages.map(page => page.evaluate(() => window.throwProbe.game.items[0])));
+    expect(landings[0]).toEqual(landings[1]);
+    expect(landings[0].owner).toBeNull();
+    const start = await host.evaluate(() => window.throwProbe.pose);
+    expect(landings[0].p[1]).toBeLessThan(start[1] - .15);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
