@@ -16,7 +16,7 @@ function el(tag, className, text) {
 const pad = n => String(n).padStart(2, '0');
 const clock = seconds => `${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))}`;
 
-export function createHud(root, {language = 'ru', onChat, onSpectate, onResults} = {}) {
+export function createHud(root, {language = 'ru', onChat, onSpectate, onResults, roomSummary} = {}) {
   let text = hudCopy[language === 'en' ? 'en' : 'ru'];
   const hud = el('div', 'hud');
   hud.dataset.mode = 'free';
@@ -93,7 +93,8 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
   toastBox.setAttribute('role', 'status');
   const results = el('div', 'hud-results');
 
-  hud.append(phase, teams, tasks, near, stamina, prompt, spectate, voice, chat, role, toastBox, results);
+  (roomSummary ?? hud).append(phase, teams, tasks, near);
+  hud.append(stamina, prompt, spectate, voice, chat, role, toastBox, results);
   root.append(hud);
 
   let phaseKey = '', endsAt = 0, frame = 0, staminaTimer = 0, roleTimer = 0, toastTimer = 0, cueTimer = 0;
@@ -148,6 +149,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
       blueScore.textContent = b;
       redScore.textContent = r;
       round.textContent = label;
+      if (roomSummary) show(teams, true);
     },
     // needed: how many must be done (the Hunt quota can be one less than the list).
     setTasks(items = [], needed = items.length) {
@@ -255,6 +257,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults}
     destroy() {
       for (const t of [frame, staminaTimer, roleTimer, toastTimer, cueTimer]) clearTimeout(t);
       for (const name of EVENTS) window.removeEventListener('nis:' + name, listeners[name]);
+      roomSummary?.replaceChildren();
       hud.remove();
     },
   };

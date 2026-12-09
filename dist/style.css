@@ -720,8 +720,20 @@ html.effects-off{scroll-behavior:auto}
 #room-roster { grid-column:1/-1; margin:0; color:var(--paper); font:12px/1.5 var(--f-mono); overflow-wrap:anywhere; }
 .locker:not(.is-locked) :is(.locker-lock,.locker-tape) { display:none; }
 
-#school-room {position:absolute;z-index:5;top:68px;right:18px;display:grid;justify-items:end;gap:5px;max-width:min(16rem,52vw);text-align:right}
-#school-room .ghost {padding:4px 9px;min-height:30px}
-#school-room-code {font:600 12px/1.4 var(--f-mono);letter-spacing:.07em;user-select:text}
-#school-room-status {font:11px/1.3 var(--f-mono);padding:3px 6px;background:#151811;color:var(--lamp)}
-@media(max-width:650px){#school-room{top:66px;right:12px;}}
+#school-room {
+  position:absolute;z-index:5;top:64px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);
+  display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:5px 8px;
+  background:rgba(11,12,10,.82);border:1px solid rgba(244,246,234,.16);border-radius:2px;color:var(--lamp);
+  font:500 12px/1.3 var(--f-mono);text-align:center
+}
+#tour:has(#school-room:not([hidden])) #place-name{display:none}
+#school-room .ghost{padding:4px 9px;min-height:30px}
+#school-room-code{font:600 12px/1.4 var(--f-mono);letter-spacing:.07em;user-select:text}
+#school-room-status{font-size:11px;color:var(--paper)}
+#school-room-match{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;flex-basis:100%}
+#school-room-match:not(:has(.is-on)),
+#school-room:is([data-phase="wait"],[data-phase="loading"]) #school-room-match{display:none}
+@media(max-width:650px){
+  #school-room{gap:4px 7px;top:60px;max-width:calc(100% - 16px)}
+  #school-room-status{flex-basis:100%}
+}

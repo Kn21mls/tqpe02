@@ -102,9 +102,12 @@ function renderRoom() {
   $('room-qr').alt = copy.lanQr;
   const schoolLobby = area === 'multiplayer' && match?.phase === 'wait' && Boolean(match.lobbySpawn);
   $('school-room').hidden = area !== 'multiplayer' || !roomCode || !roomService;
+  $('school-room').dataset.phase = match?.phase ?? '';
+  $('school-room-mode').textContent = copy[modeCards[networkMode]?.title] || copy.roomTitle;
   $('school-room-code').textContent = roomCode;
   $('school-room-code').setAttribute('aria-label', copy.lanRoomCode);
-  $('school-room-status').textContent = schoolLobby ? [copy.lanWaitingPlayers, details].filter(Boolean).join(' · ') : details;
+  const playerCount = roomSnapshot ? `${copy.lanHeads} ${roomSnapshot.players.length}/${roomMax}` : '';
+  $('school-room-status').textContent = schoolLobby ? `${copy.lanWaitingPlayers} · ${playerCount}` : playerCount;
   $('school-room-start').hidden = !schoolLobby || !owner;
   $('school-room-start').disabled = !canStart || roomStatus !== 'room-lan-ready';
   $('school-room-start').textContent = copy.lanStart;
@@ -393,7 +396,7 @@ function updateLanHud(snapshot, self) {
     if (game.team) huntHud.toast(copy.chaosTeams[game.team]);
   }
   if (changedRound || game.phase !== previousLanHud.phase || game.seconds !== previousLanHud.seconds) {
-    huntHud.setCountdown(['wait', 'final'].includes(game.phase) ? undefined : {
+    huntHud.setCountdown(['wait', 'loading', 'final'].includes(game.phase) ? undefined : {
       phase: snapshot.mode === 'seek' && game.phase === 'round' ? 'search' : game.phase,
       seconds: game.seconds,
     });
@@ -412,7 +415,7 @@ function updateLanHud(snapshot, self) {
     $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
-  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
+  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
   }
   if (role === 'spectator') {
@@ -674,7 +677,7 @@ async function openTour(button, mode) {
     if (current !== session) return;
     if (hunt || networkRound) {
       stopHuntHud();
-      huntHud = createHud($('tour'), {language: gameLanguage, onResults(action) {
+      huntHud = createHud($('tour'), {language: gameLanguage, roomSummary: networkRound ? $('school-room-match') : null, onResults(action) {
         if (action === 'lobby') leaveTour();
         else if (networkRound) enterLan();
         else {

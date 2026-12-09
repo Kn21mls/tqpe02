@@ -41,6 +41,8 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await b.locator('#mode-chaos').click();
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    await expect(a.locator('#school-room-mode')).toHaveText('Школьный хаос');
+    await expect(a.locator('#school-room .hud-phase')).toBeHidden();
     const code = await a.locator('#school-room-code').textContent();
     expect(code).toMatch(/^[A-F0-9]{10}$/);
     await b.locator('#room-code').fill(code);
@@ -49,6 +51,8 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await a.locator('#school-room-start').click();
     for (const page of [a, b]) {
       await page.waitForFunction(() => window.nisRemoteStudents?.()?.some(player => player.clip === 'idle'));
+      await expect(page.locator('#school-room .hud-phase')).toBeVisible();
+      await expect(page.locator('#school-room .hud-teams')).toBeVisible();
     }
     await a.keyboard.down('KeyC');
     await b.waitForFunction(() => window.nisRemoteStudents().some(player => player.clip === 'crouch_idle'));
@@ -66,7 +70,7 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
   test.skip(!roomOrigin, 'requires the local LAN room server');
   test.setTimeout(120000);
-  const context = await browser.newContext({viewport: {width: 920, height: 640}, permissions: ['clipboard-read', 'clipboard-write']});
+  const context = await browser.newContext({viewport: {width: 390, height: 760}, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write']});
   try {
     await context.addInitScript(() => localStorage.setItem('tapeSettings',
       JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
@@ -82,7 +86,12 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
     await expect(page.locator('#school-room-status')).toContainText('Ожидание игроков');
     await expect(page.locator('#school-room-status')).toContainText('1/');
     await expect(page.locator('#school-room-start')).toBeDisabled();
-    await expect(page.locator('#place-name')).toHaveText('Прятки');
+    await expect(page.locator('#school-room-mode')).toHaveText('Прятки');
+    await expect(page.locator('#school-room .hud-phase')).toBeHidden();
+    const summary = await page.locator('#school-room').boundingBox();
+    expect(summary.x).toBeGreaterThanOrEqual(0);
+    expect(summary.x + summary.width).toBeLessThanOrEqual(390);
+    expect(Math.abs(summary.x + summary.width / 2 - 195)).toBeLessThan(2);
     expect(await page.evaluate(() => {
       const {phase, round, seconds, role} = window.nisSchoolRoom();
       return {phase, round, seconds, role: role ?? null};
@@ -94,11 +103,7 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
       return Math.hypot(at.x - start[0], at.z - start[2]) > .22;
     }, before);
     await page.keyboard.up('KeyW');
-    await page.keyboard.down('KeyQ');
-    await expect(page.locator('#item-wheel')).toBeVisible();
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.up('KeyQ');
-    await expect(page.locator('#held-prop')).toBeVisible();
+    await page.locator('#touch-emote').tap();
     await expect(page.locator('#school-room-code')).toHaveText(code);
   } finally {
     await context.close();
