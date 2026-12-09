@@ -69,12 +69,12 @@ export function playStep(strength = 1, pan = 0, surface = 'hard') {
   if (!enabled || context?.state !== 'running') return;
   const source = context.createBufferSource();
   source.buffer = steps[Math.floor(Math.random() * steps.length)];
-  source.playbackRate.value = 0.91 + Math.random() * 0.19;
+  source.playbackRate.value = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
   const gain = context.createGain();
   gain.gain.value = strength * 0.34;
   const tone = context.createBiquadFilter();
   tone.type = 'lowpass';
-  tone.frequency.value = surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
+  tone.frequency.value = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
   source.connect(tone).connect(gain);
   if (context.createStereoPanner) {
     const panner = context.createStereoPanner();
@@ -86,6 +86,23 @@ export function playStep(strength = 1, pan = 0, surface = 'hard') {
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
 let sparkSample;
+let breathSample;
+export function playMonitorBreath(strength = 1) {
+  if (!enabled || context?.state !== 'running') return;
+  if (!breathSample) {
+    const length = Math.floor(context.sampleRate * 1.15);
+    breathSample = context.createBuffer(1, length, context.sampleRate);
+    const data = breathSample.getChannelData(0);
+    let previous = 0;
+    for (let i = 0; i < length; i++) {
+      const p = i / length;
+      previous += ((Math.random() * 2 - 1) - previous) * .09;
+      data[i] = previous * Math.sin(Math.PI * p) ** 2 * (.65 + Math.sin(p * Math.PI * 2) * .35);
+    }
+  }
+  playBuffered(breathSample, strength * .11, 1, 0, 460);
+}
+
 export function playSpark(strength = 1, pan = 0) {
   if (!enabled || context?.state !== 'running') return;
   if (!sparkSample) {

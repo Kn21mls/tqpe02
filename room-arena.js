@@ -105,7 +105,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
-      witnessed: new Map(), captures: new Map(),
+      witnessed: new Map(), captures: new Map(), lastAttackAt: null,
     });
     school.reset(game);
     peers.forEach((player, index) => {
@@ -174,6 +174,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         game.firstCaught ??= id;
         if (target.lid) target.lid = null;
         if (isHunt) {
+          game.lastAttackAt = time;
           (game.captures ??= new Map()).set(id, {at: time, hunter: hunter.pose.slice(0, 3), target: target.pose.slice(0, 3), cover});
           if (cover) school.release(game, target, time);
           game.witnessed?.delete(id);
@@ -400,6 +401,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       });
       const extra = school.forPlayer(game, self, time);
       if (isHunt && self.id === game.hunter && extra.busyCovers) delete extra.busyCovers;
+      if (self.id === game.hunter && game.lastAttackAt != null && time <= game.lastAttackAt + 1000) {
+        extra.attackAt = game.lastAttackAt;
+      }
       const capture = game.captures?.get(self.id);
       if (capture && time <= capture.at + 1500) extra.capture = capture;
       if ((isChaos || isSeek) && game.phase === 'wait') extra.lobbySpawn = lobbySpawn(room, self);

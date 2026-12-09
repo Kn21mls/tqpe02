@@ -12,7 +12,7 @@ export function prepareHallMonitor() {
 
 const pitchAxis = new Vector3(1, 0, 0);
 
-export function createHallMonitor(template) {
+export function createHallMonitor(template, {firstPerson = false} = {}) {
   const root = new Group();
   const model = clone(template);
   model.rotation.y = Math.PI;
@@ -22,6 +22,7 @@ export function createHallMonitor(template) {
   const skeletons = new Set();
   const bones = new Map();
   model.traverse(object => {
+    if (firstPerson && /^Monitor(?:[ |_-])+[a-z]/i.test(object.name) && /[ |_-](head|neck)$/i.test(object.name)) object.visible = false;
     if (object.isSkinnedMesh) skeletons.add(object.skeleton);
     if (object.isBone) bones.set(object.userData.name ?? object.name, {bone: object, rest: object.quaternion.clone()});
   });

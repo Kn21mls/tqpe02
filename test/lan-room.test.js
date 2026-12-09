@@ -551,6 +551,8 @@ test('the Hall Monitor can catch from a locker only after seeing the student ent
       assert.equal(guest.snapshot.game.myCover, null);
       assert.equal(guest.snapshot.game.capture.cover, id);
       assert.equal(host.snapshot.game.capture, undefined);
+      assert.ok(Number.isFinite(host.snapshot.game.attackAt));
+      assert.equal(guest.snapshot.game.attackAt, undefined);
       assert.equal(guest.snapshot.game.winner, 'monster');
       context.tick(1600);
       assert.equal(guest.snapshot.game.capture, undefined);

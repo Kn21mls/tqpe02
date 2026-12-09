@@ -9,7 +9,7 @@ import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playImpact, playJump, playSpark, playStep, playThrow, setCoverAudio, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, setCoverAudio, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
@@ -33,7 +33,8 @@ let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
-let monitorTemplate, captureView;
+let monitorTemplate, captureView, monitorView;
+const monitorEye = 1.89;
 let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null;
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
@@ -98,6 +99,13 @@ export function remoteSnapshot(snapshot, self) {
   }
   const old = multiplayer.game;
   multiplayer.game = game;
+  if (multiplayer.mode === 'hunt') {
+    setMonitorView(game.role === 'monitor');
+    if (monitorView && game.attackAt != null && game.attackAt !== monitorView.attackAt) {
+      monitorView.attackAt = game.attackAt;
+      monitorView.attackStarted = now;
+    }
+  }
   multiplayer.players = snapshot.players;
   multiplayer.self = self;
   if (game.schoolRevision !== undefined && !coverIndex) prepareSchoolCovers();
@@ -242,6 +250,7 @@ function startMultiplayer(options, arena) {
 }
 
 function stopMultiplayer() {
+  setMonitorView(false);
   markers?.clear();
   lid = null;
   listenHold = 0;
@@ -266,7 +275,7 @@ function updateMultiplayer(time, dt, force = false) {
     const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
-    const body = (grounded ? 0 : poseAirborne) | (eye < standingEye - .08 ? poseCrouched : 0);
+    const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
     sendPose([x, y - eye, z], yaw, body);
   }
   if (students?.update(dt, time)) dirty = true;
@@ -1038,7 +1047,8 @@ function renderFrame() {
   if (!dancer) {
     const wobble = staggerTime > 0 ? Math.sin((1.2 - staggerTime) * 22) * staggerTime * .16 * staggerStrength : 0;
     const dip = staggerTime > 0 ? staggerTime * .42 * staggerStrength : 0;
-    const visualOffset = flying || reducedMotion.matches ? 0 : -dip;
+    const visualOffset = flying || reducedMotion.matches ? 0 : monitorView
+      ? monitorView.bob : -dip;
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
     camera.rotation.z = wobble;
@@ -1081,6 +1091,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisSchoolRoom=()=>multiplayer?.game;
   window.nisNetworkPose=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.pose ?? null;
   window.nisHallMonitor=()=>hunt?.monitor;
+  window.nisMonitorView=()=>monitorView?.actor.root;
   window.nisCapture=()=>captureView ? {
     progress: captureView.shot.progress, cover: captureView.shot.spot?.id, gentle: captureView.shot.gentle,
   } : null;
@@ -1092,8 +1103,55 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   };
 }
 const bodyGraph = createBodyGraph();
+function setMonitorView(enabled) {
+  if (enabled && !monitorView) {
+    const actor = createHallMonitor(monitorTemplate, {firstPerson: true});
+    scene.add(actor.root);
+    monitorView = {actor, breathAt: performance.now() + 600, clock: 0, bob: 0, walking: false};
+    player.root.visible = false;
+    $('touch-crouch').hidden = true;
+    dirty = true;
+  } else if (!enabled && monitorView) {
+    scene.remove(monitorView.actor.root);
+    monitorView.actor.dispose();
+    monitorView = null;
+    $('touch-crouch').hidden = !usesStamina();
+    dirty = true;
+  }
+}
+
+const monitorReach = new T.Vector3();
+function updateMonitorView(time, dt, distance = 0) {
+  const {actor, attackStarted} = monitorView;
+  monitorReach.copy(camera.position).y -= eye;
+  const elapsed = time - (attackStarted ?? -Infinity);
+  const attacking = elapsed < 540;
+  const walking = distance > .001;
+  if (walking || monitorView.walking || attacking || monitorView.attacking ||
+      actor.root.rotation.y !== yaw || !actor.root.position.equals(monitorReach)) {
+    actor.root.position.copy(monitorReach);
+    actor.root.rotation.y = yaw;
+    if (attacking) {
+      const reach = Math.sin(Math.max(0, elapsed) / 540 * Math.PI);
+      monitorReach.set(-Math.sin(yaw), .18, -Math.cos(yaw)).add(actor.root.position);
+      actor.capture(monitorReach, reach);
+    } else actor.walk(dt, distance, yaw, time < rushUntil);
+    dirty = true;
+  }
+  monitorView.attacking = attacking;
+  monitorView.walking = walking;
+  if (walking) monitorView.clock += distance * 6;
+  const bob = walking ? -.012 * (1 - Math.cos(monitorView.clock * 2)) : T.MathUtils.damp(monitorView.bob, 0, 12, dt);
+  if (Math.abs(monitorView.bob - bob) > .00005) dirty = true;
+  monitorView.bob = bob;
+  if (!paused && multiplayer?.game?.phase === 'round' && time >= monitorView.breathAt) {
+    playMonitorBreath(time < rushUntil ? 1 : .7);
+    monitorView.breathAt = time + (time < rushUntil ? 2150 : 3400);
+  }
+}
+
 function syncPlayer(){
-  player.root.visible = !captureView && !flying && !cover && !solo?.dancer && !ragdollActive();
+  player.root.visible = !monitorView && !captureView && !flying && !cover && !solo?.dancer && !ragdollActive();
   player.root.position.copy(camera.position);
   player.root.position.y -= eye;
   player.root.rotation.y = yaw;
@@ -1291,7 +1349,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   active = true;
   paused = false;
   $('pad').hidden = !touch;
-  $('touch-crouch').hidden = !usesStamina();
+  $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
   $('hunt-use').hidden = true;
   $('hunt-ability').hidden = true;
   $('use-door').hidden = true;
@@ -1687,9 +1745,9 @@ function updateMovement(dt) {
   const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const wantsCrouch = usesStamina() && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const wantsCrouch = usesStamina() && !monitorView && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (usesStamina()) {
-    const targetEye = wantsCrouch ? crouchingEye : standingEye;
+    const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
     const rise = nextEye - eye;
     if (Math.abs(rise) > .001 && (rise < 0 || headClearance(rise))) {
@@ -1731,14 +1789,15 @@ function updateMovement(dt) {
     if ($('stamina').value !== displayed) $('stamina').value = displayed;
   }
   if (!flying) {
+    if (monitorView) monitorView.distance = distance;
     if (grounded && !wasGrounded) {
       playGroundStep(.95);
       strideDistance = 0;
     } else if (grounded && distance > 0) {
       strideDistance += distance;
-      if (strideDistance >= (sprint ? .88 : .68)) {
+      if (strideDistance >= (monitorView ? .93 : sprint ? .88 : .68)) {
         playGroundStep(crouched ? .34 : sprint ? .96 : .69);
-        strideDistance -= sprint ? .88 : .68;
+        strideDistance -= monitorView ? .93 : sprint ? .88 : .68;
       }
     }
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
@@ -1748,7 +1807,7 @@ function updateMovement(dt) {
       grounded, wasGrounded, crouched, running: sprint && distance > .003,
       carrying: Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
     });
-    if (player.update(dt, forwardTravel, sideTravel, sprint, posture, weights)) dirty = true;
+    if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights)) dirty = true;
   }
 }
 
@@ -1767,7 +1826,7 @@ function doorObstructed(hinge) {
 function playGroundStep(strength) {
   const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
   const material = floor?.object?.material?.name ?? '';
-  const surface = /carpet|rubber|fabric/i.test(material) ? 'soft' : /wood|oak|parquet/i.test(material) ? 'wood' : 'hard';
+  const surface = monitorView ? 'monitor' : /carpet|rubber|fabric/i.test(material) ? 'soft' : /wood|oak|parquet/i.test(material) ? 'wood' : 'hard';
   playStep(strength, 0, surface);
 }
 
@@ -1850,6 +1909,10 @@ function frame(time) {
     player.root.visible = false;
   }
   if (multiplayer) updateMultiplayer(time, dt);
+  if (monitorView && (!paused || multiplayer?.game?.phase === 'final')) {
+    updateMonitorView(time, dt, monitorView.distance);
+    monitorView.distance = 0;
+  }
   if (captureView?.network) advanceNetworkCapture(time);
   if (dirty) {
     renderFrame();
