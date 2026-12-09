@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
+import {createRoomItems} from './room-items.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
 import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
@@ -25,6 +26,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const school = createSchoolInteractions(layout, hit);
+  const items = createRoomItems(hit);
   const from = new Vector3(), to = new Vector3(), floorProbe = new Vector3();
   const down = new Vector3(0, -1, 0);
   const starts = [];
@@ -108,6 +110,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
     });
     school.reset(game);
+    items.reset(game);
     peers.forEach((player, index) => {
       const monster = player.id === hunter;
       const spawn = monster ? arena.hunterStart.position : starts[index].position;
@@ -252,9 +255,11 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     disconnected({game}, player, time) {
       school.release(game, player, time);
+      items.release(game, player.id, time);
       game.witnessed?.delete(player.id);
     },
     removed({game}, player) {
+      items.release(game, player.id, Number.MAX_SAFE_INTEGER);
       if (!game.roster.delete(player.id)) return;
       game.ready.delete(player.id);
       game.caught.delete(player.id);
@@ -266,7 +271,10 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         : game.roster.has(game.hunter) && [...game.roster.keys()].some(id => id !== game.hunter && !game.caught.has(id));
       if (!opponentsRemain) finish(game, 'abandoned');
     },
-    tick: evaluate,
+    tick(room, time) {
+      items.tick(room, time);
+      evaluate(room, time);
+    },
     acceptPose(room, player, pose, time) {
       const {game} = room;
       if (school.ownCover(game, player.id)) return false;
@@ -312,16 +320,18 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const lobby = game.phase === 'wait' && (isChaos || isSeek);
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
+      const interaction = items.command(room, player, message, time, lobby || (playing && player.id !== game.hunter));
+      if (interaction !== null) return interaction;
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
-      const interaction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
-      if (interaction !== null) {
-        if (interaction && isHunt && game.phase === 'round') {
+      const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
+      if (schoolInteraction !== null) {
+        if (schoolInteraction && isHunt && game.phase === 'round') {
           if (message.type === 'cover-enter') {
             game.witnessed?.delete(player.id);
             if (witnessedEntry(game, room.players.get(game.hunter), player, time)) (game.witnessed ??= new Map()).set(player.id, time);
           } else if (message.type === 'cover-leave') game.witnessed?.delete(player.id);
         }
-        return interaction;
+        return schoolInteraction;
       }
       const record = game.roster.get(player.id);
       if (!record) return false;
@@ -367,6 +377,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     snapshot({game}, time) {
       return {
         ...school.snapshot(game),
+        ...items.snapshot(game),
         round: game.round, phase: game.phase, winner: game.winner, hunter: game.hunter,
         seconds: game.until && ['loading', 'prep', 'round'].includes(game.phase) ? Math.max(0, Math.ceil((game.until - time) / 1000)) : 0,
         done: isChaos ? game.panelUntil?.flatMap((until, index) => until > time ? [index] : []) ?? [] : [...(game.done ?? [])],
