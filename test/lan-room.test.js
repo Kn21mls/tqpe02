@@ -589,3 +589,25 @@ test('the room freezes a fallen player and accepts only a clear stand nearby', (
   assert.equal(room.rules.acceptPose(room, player, [.2, 0, 3.2, .5], time + 1400), false,
     'chaos still has no movement during preparation');
 });
+
+test('an occupied desk cannot be grabbed, and a moved desk cannot be entered', () => {
+  const prop = 'wood_desk#test';
+  const id = 'under:' + prop;
+  const context = arenaContext('chaos', {covers: [{id, prop, entry: [0, 1.62, 0], threshold: [0, .48, .55]}]});
+  const host = context.peer(), guest = context.peer(host.welcome.code);
+  context.tick();
+  const room = [...context.hub.rooms.values()][0];
+  for (const player of room.players.values()) player.pose = [0, 0, 0, 0];
+  host.send('cover-enter', {key: id, round: 0});
+  guest.send('item', {action: 'grab', id: prop, pose: [0, .4, .55, 0, 0, 0, 1], round: 0});
+  context.tick();
+  assert.equal(host.snapshot.game.myCover, id);
+  assert.equal(room.game.items?.has(prop) ?? false, false);
+  host.lose();
+  context.tick(250);
+  guest.send('item', {action: 'grab', id: prop, pose: [0, .4, .55, 0, 0, 0, 1], round: 0});
+  guest.send('cover-enter', {key: id, round: 0});
+  context.tick();
+  assert.equal(guest.snapshot.game.items[0].owner, guest.welcome.id);
+  assert.equal(guest.snapshot.game.myCover, null);
+});

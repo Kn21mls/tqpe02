@@ -1,26 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree} from 'three-mesh-bvh';
-import {splitParts} from './doors.js';
-import {groupPieces} from './prop-groups.js';
+import {scanSchoolProps} from './school-props.js';
+export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
 
-// Every client reads the same exported map, so a piece can be named by its material and its
-// authored centre. The rounded grid absorbs tiny matrix differences between browsers while
-// keeping neighbouring pieces of the same material apart.
-export function stablePropId(name, centre) {
-  const family = String(name || 'prop').replace(/[^a-z0-9_]+/gi, '_').slice(0, 28) || 'prop';
-  const text = `${name}|${Math.round(centre.x * 10)}|${Math.round(centre.y * 10)}|${Math.round(centre.z * 10)}`;
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${family}#${(hash >>> 0).toString(36)}`;
-}
 // Budgets: thrown items per room, furniture turned into visible rigid props at once, and the
 // distances (metres) for streaming 24 m cells and for switching furniture between frozen and live.
 const maxItems = 24, maxConverted = 160, cellSize = 24;
@@ -29,42 +16,10 @@ const ranges = {load: 13, unload: 24, park: 22};
 // detached armrests. Bounding envelopes reject these when Blender ownership is absent.
 const furnitureBudget = 4;
 const streamBudgetMs = 2;
-// Loose furniture. Anything the map names here becomes physical near the player.
-export const propProfiles = [
-  {id: 'chair', test: /chair_beech/, min: .28, max: 1.4, minHeight: .61, minFootprint: .28, maxSpan: .8, mass: () => 4.5, restitution: .12},
-  {id: 'desk', test: /desk_laminate|wood_desk|table_white/, min: .3, max: 2.4, minHeight: .58, mass: size => size.x * size.z > .9 ? 24 : 14, restitution: .12},
-  {id: 'book', test: /^f3_book_\d$/, min: .015, max: .6, mass: () => .8, restitution: .1},
-  {id: 'bag', test: /^bag_(black|navy)$/, min: .1, max: 1.2, mass: () => 2.5, restitution: .15},
-  {id: 'sofa', test: /^(leather_(black|black2|red|green)|sofa_yellow)$/, min: .3, max: 3.2, minHeight: .45, minFootprint: .65, mass: () => 40, restitution: .08},
-  {id: 'box', test: /^(f3_cabinet_blue|cooler_white)$/, min: .2, max: 1.4, mass: () => 9, restitution: .12},
-  {id: 'bottle', test: /^f3_cooler_bottle$/, min: .1, max: .6, mass: () => .6, restitution: .2},
-];
-// Legs and frames. A frame joins the one piece it touches; if it touches two, both stay put.
-export const hardwareMaterials = /^(steel_black(\.001)?|steel_legs|steel|folding_leg|f3_frame_black|aluminium(\.001)?)$/;
 // Furniture as the map left it is often tucked in (a chair under a desk), so its collision
 // shapes overlap. Pieces nobody has touched ignore each other; once one is grabbed, pushed or hit
 // it joins the live group and collides with everything. Bits: 1 world, 2 resting, 4 live.
 const groups = {rest: 0x00020005, live: 0x0004ffff};
-const partCache = new WeakMap(), baseCache = new WeakMap();
-function partsOf(mesh) {
-  let parts = partCache.get(mesh.geometry);
-  if (!parts) partCache.set(mesh.geometry, parts = splitParts(mesh));
-  return parts;
-}
-// A mesh instanced many times is one part per instance.
-function instanceBase(geometry) {
-  let base = baseCache.get(geometry);
-  if (!base) {
-    const seen = new Set(), points = [];
-    for (let i = 0; i < geometry.index.count; i++) {
-      const id = geometry.index.getX(i);
-      if (!seen.has(id)) { seen.add(id); points.push(new Vector3().fromBufferAttribute(geometry.attributes.position, id)); }
-    }
-    base = {points, bounds: new Box3().setFromPoints(points)};
-    baseCache.set(geometry, base);
-  }
-  return base;
-}
 let ready;
 
 function trianglesInZone(geometry, matrix, zone, alreadyLoaded) {
@@ -204,7 +159,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   })();
   const entries = [], byCell = new Map(), collisionOf = new Map(), hiddenInstances = new Map();
   const loaded = new Map(), dirtySources = new Set(), cellGeometry = new Map();
-  const entryFromSource = new Map(), entryFromCollider = new Map();
+  const entryFromCollider = new Map();
   const pendingColliders = new Set();
   let streamOrder = [], cellPreparation;
   const refreshCells = new Set();
@@ -223,73 +178,16 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   // Parts of every furniture and hardware mesh, grouped into whole pieces. Instanced meshes are
   // one part per instance and never need grouping.
-  const scanned = [], partInfo = new Map();
-  let partId = 0;
-  const addEntry = (parts, box, profile, name) => {
-    const entry = {parts, box, size: box.getSize(new Vector3()), centre: box.getCenter(new Vector3()), restitution: profile.restitution, name};
-    entry.mass = profile.mass(entry.size);
-    entry.home = entry.centre.clone();
-    entry.id = stablePropId(name, entry.home);
-    entryById.set(entry.id, entry);
-    let volume = 0;
-    for (const part of parts) {
-      const size = part.box.getSize(new Vector3());
-      part.share = size.x * size.y * size.z + 1e-6;
-      volume += part.share;
-    }
-    for (const part of parts) part.share /= volume;
+  const catalogue = scanSchoolProps(meshes);
+  const {owned, entryFromSource} = catalogue;
+  pieceStats = catalogue.pieceStats;
+  for (const [mesh, instances] of catalogue.hiddenInstances) hiddenInstances.set(mesh, instances);
+  for (const entry of catalogue.entries) {
     entries.push(entry);
-    for (const part of parts) {
-      if (!entryFromSource.has(part.mesh)) entryFromSource.set(part.mesh, new Map());
-      const indexed = entryFromSource.get(part.mesh);
-      if (part.instance >= 0) indexed.set(part.instance, entry);
-      else for (const vertex of part.vertices) indexed.set(vertex, entry);
-    }
-    const key = cellKey(entry.centre.x, entry.centre.z);
-    entry.cell = key;
-    entriesInCell(key).push(entry);
-  };
-  for (const mesh of meshes) {
-    if (!mesh.geometry.index) continue;
-    const name = mesh.material?.name ?? '';
-    const profile = propProfiles.find(item => item.test.test(name));
-    if (mesh.isInstancedMesh) {
-      if (!profile || profile.minHeight) continue;
-      const base = instanceBase(mesh.geometry), accepted = new Set();
-      for (let i = 0; i < mesh.count; i++) {
-        mesh.getMatrixAt(i, transform);
-        const matrix = new Matrix4().multiplyMatrices(mesh.matrixWorld, transform);
-        const box = base.bounds.clone().applyMatrix4(matrix);
-        const size = box.getSize(new Vector3());
-        if (Math.max(size.x, size.y, size.z) > profile.max || Math.min(size.x, size.y, size.z) < profile.min) continue;
-        accepted.add(i);
-        addEntry([{mesh, instance: i, matrix, local: base.points, box}], box, profile, name);
-      }
-      if (accepted.size) hiddenInstances.set(mesh, accepted);
-      continue;
-    }
-    if (!profile && !hardwareMaterials.test(name)) continue;
-    for (const part of partsOf(mesh)) {
-      const id = partId++;
-      const box = part.bounds.clone().applyMatrix4(mesh.matrixWorld);
-      partInfo.set(id, {mesh, instance: -1, matrix: mesh.matrixWorld, local: part.points, triangles: part.triangles, vertices: new Set(part.triangles), box, profile});
-      scanned.push({id, kind: profile ? 'prop' : 'hardware', family: profile?.id, exclusive: name === 'steel_black', box});
-    }
+    entryById.set(entry.id, entry);
+    entry.cell = cellKey(entry.centre.x, entry.centre.z);
+    entriesInCell(entry.cell).push(entry);
   }
-  const grouping = groupPieces(scanned, {limits: family => propProfiles.find(item => item.id === family)});
-  const owned = new Map();
-  for (const piece of grouping.pieces) {
-    const infos = [...piece.parts, ...piece.hardware].map(id => partInfo.get(id));
-    const box = new Box3(new Vector3(piece.box.min.x, piece.box.min.y, piece.box.min.z), new Vector3(piece.box.max.x, piece.box.max.y, piece.box.max.z));
-    const profile = propProfiles.find(item => item.id === piece.family);
-    addEntry(infos, box, profile, partInfo.get(piece.parts[0]).mesh.material.name);
-    for (const info of infos) {
-      if (!owned.has(info.mesh)) owned.set(info.mesh, new Set());
-      for (const id of info.vertices) owned.get(info.mesh).add(id);
-    }
-  }
-  pieceStats = {pieces: grouping.pieces.length, shared: 0, large: 0, small: 0, incomplete: 0};
-  for (const item of grouping.rejected) pieceStats[item.reason]++;
   // Static collision never contains the triangles of a piece: the piece has its own body.
   for (const [mesh, ids] of owned) {
     const source = mesh.geometry.index, kept = [];
@@ -1206,6 +1104,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       prop.launched = true;
       if (velocity) prop.body.setLinvel({x: velocity.x, y: velocity.y, z: velocity.z}, true);
       return prop.mesh;
+    },
+    coverAvailable(id) {
+      const entry = entryById.get(id);
+      const prop = entry?.prop;
+      return Boolean(entry && (!prop || (!prop.remoteOwner && prop !== held && prop !== pushing?.prop &&
+        prop.mesh.position.distanceToSquared(entry.home) < .05 ** 2 && Math.abs(prop.mesh.quaternion.w) > .998)));
     },
     canDraw() {
       if (held?.name !== 'chalk') return false;

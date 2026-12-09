@@ -368,7 +368,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const lobby = game.phase === 'wait' && (isChaos || isSeek);
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
-      const interaction = items.command(room, player, message, time, lobby || (playing && player.id !== game.hunter));
+      const interaction = items.command(room, player, message, time, !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter)));
       if (interaction !== null) return interaction;
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);

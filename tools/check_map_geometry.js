@@ -35,9 +35,10 @@ export async function loadMapCollision(bytes, doorOptions) {
   );
   const doors = installDoors(scene, doorOptions);
   scene.updateMatrixWorld(true);
-  const meshes = [];
+  const meshes = [], sourceMeshes = [];
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
+    sourceMeshes.push(mesh);
     mesh.geometry.boundsTree ??= computeBoundsTree.call(mesh.geometry);
     // The browser raycasts every glTF instance at its world transform. The
     // offline checker needs the same static parts for raycasts and export.
@@ -63,7 +64,7 @@ export async function loadMapCollision(bytes, doorOptions) {
     return ray.intersectObjects(meshes, false)[0];
   }
 
-  return {hit, doors, meshes};
+  return {hit, doors, meshes, sourceMeshes};
 }
 
 export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEntry) {

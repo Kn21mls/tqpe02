@@ -91,6 +91,10 @@ export function createRoomItems(hit) {
     const item = items.get(id);
 
     if (action === 'grab') {
+      if (room.game.school?.occupants.has('under:' + id)) {
+        reject(room, player, id, 'busy');
+        return false;
+      }
       if ([...items.values()].some(other => other.id !== id && other.owner === player.id)) {
         reject(room, player, id, 'owner');
         return false;

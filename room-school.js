@@ -5,7 +5,8 @@ const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
 
 export function createSchoolInteractions(layout, hit) {
-  const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold}) => [id, {
+  const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold, prop}) => [id, {
+    prop,
     entry: new Vector3().fromArray(entry).addScaledVector(down, eye),
     threshold: new Vector3().fromArray(threshold),
   }]));
@@ -126,7 +127,8 @@ export function createSchoolInteractions(layout, hit) {
       player.nextSchoolActionAt = time + 120;
       if (message.type === 'cover-enter') {
         const cover = covers.get(message.key);
-        if (!cover || state.occupants.has(message.key) || !nearEntry(game, player, cover)) return false;
+        const item = game.items?.get(cover?.prop);
+        if (item || !cover || state.occupants.has(message.key) || !nearEntry(game, player, cover)) return false;
         state.occupants.set(message.key, player.id);
         state.hiding.set(player.id, message.key);
         motion(state, message.key, time);

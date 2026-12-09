@@ -1,3 +1,4 @@
+import {scanSchoolProps} from '../school-props.js';
 import {createHash} from 'node:crypto';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
@@ -19,15 +20,15 @@ export async function prepareSourceArena() {
   const map = validateSchoolMap(JSON.parse(await readFile(new URL('school-map.json', dist))));
   const bytes = await readFile(new URL(map.geometry.url, dist));
   if (bytes.length !== map.geometry.bytes || sha256(bytes) !== map.geometry.sha256) throw new Error('Source geometry mismatch');
-  const {meshes, hit, doors} = await loadMapCollision(bytes, {extended: true});
+  const {meshes, hit, doors, sourceMeshes} = await loadMapCollision(bytes, {extended: true});
   const {origin, arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
-  return {map, arena, origin, hit, meshes, interactions: describeSchool({meshes, hit, doors})};
+  return {map, arena, origin, hit, meshes, interactions: describeSchool({meshes, hit, doors, sourceMeshes})};
 }
 
-export function describeSchool({meshes, hit, doors}) {
+export function describeSchool({meshes, hit, doors, sourceMeshes}) {
   return {
-    covers: findCoverSpots({meshes, hit, requireShell: true})
-      .map(({id, entry, threshold}) => ({id, entry: entry.toArray(), threshold: threshold.toArray()}))
+    covers: findCoverSpots({meshes, hit, requireShell: true, props: scanSchoolProps(sourceMeshes ?? meshes).entries})
+      .map(({id, entry, threshold, prop}) => ({id, ...(prop ? {prop} : {}), entry: entry.toArray(), threshold: threshold.toArray()}))
       .sort((a, b) => a.id.localeCompare(b.id, 'en')),
     doors: [...roomDoorKeys(doors)].flatMap(([key, hinge]) => {
       const leaf = hinge.userData.leafBounds;

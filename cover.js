@@ -75,6 +75,7 @@ function coverPanels(meshes) {
 }
 
 function resolveCover(candidate, {meshes, camera, hit, scene, requireShell = Boolean(scene)}) {
+  if (candidate.table) return resolveDesk(candidate.table, hit);
   const {id, part, panel, type} = candidate;
   const {center, size, bounds} = panel;
   const {outward, depth, shell} = faceAndDepth(panel, camera, hit, type);
@@ -93,13 +94,40 @@ function resolveCover(candidate, {meshes, camera, hit, scene, requireShell = Boo
   return spot;
 }
 
+function resolveDesk(table, hit) {
+  const {box, centre, size, id: key} = table;
+  const origin = centre.clone().setY(box.min.y + .22);
+  const floor = hit(origin, down, .55);
+  if (!floor || box.max.y - floor.point.y < .56) return null;
+  const ground = floor.point.y;
+  const inside = centre.clone().setY(ground + Math.min(.49, box.max.y - ground - .19));
+  if (hit(inside, up, .13) || !hit(inside, up, .65)) return null;
+  for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const outward = new Vector3(x, 0, z);
+    const tangent = new Vector3(z, 0, -x);
+    const extent = x ? size.x : size.z;
+    const threshold = inside.clone().addScaledVector(outward, extent / 2 + .035);
+    const entry = threshold.clone().addScaledVector(outward, .52).setY(ground + 1.62);
+    if (!standingPoint(entry, outward, hit) ||
+        !clearApproach(threshold, inside, hit, ground, [.19, .36, inside.y - ground], .12)) continue;
+    const width = Math.max(.26, (x ? size.z : size.x) - .16);
+    const spot = {id: 'under:' + key, type: 'desk', prop: key, inside, entry, exit: entry.clone(), threshold, outward,
+      yaw: Math.atan2(-outward.x, -outward.z), dimensions: {width, height: .5, depth: extent}};
+    coverData.set(spot, {panel: {center: threshold, size: {x: width, y: .47}, tangent}});
+    return spot;
+  }
+  return null;
+}
+
 export function findCoverSpots(options) {
   return createCoverCatalogue(options).all();
 }
 
 // Resolve the shell and walking surface once per candidate, when it reaches interaction range.
 export function createCoverCatalogue(options) {
-  const candidates = coverPanels(options.meshes);
+  const desks = (options.props ?? []).filter(entry => entry.family === 'desk')
+    .map(table => ({id: 'under:' + table.id, threshold: table.centre, table}));
+  const candidates = [...coverPanels(options.meshes), ...desks];
   const index = createCoverIndex(candidates), resolved = new Map();
   function resolve(candidate) {
     if (!candidate) return null;
@@ -451,7 +479,8 @@ export function clearCoverPassage(spot, hit, outside = spot.entry) {
   if (!spot.entry || !spot.threshold) return false;
   const floorY = spot.entry.y - 1.62;
   const radius = Math.min(.12, Math.max(.04, spot.dimensions.width * .5 - .065));
-  const heights = [.13, .62, spot.inside.y - floorY];
+  const top = spot.inside.y - floorY;
+  const heights = [.13, Math.min(.62, top), top];
   return clearApproach(spot.threshold, spot.inside, hit, floorY, heights, radius) &&
     clearApproach(outside, spot.threshold, hit, floorY, heights, radius);
 }

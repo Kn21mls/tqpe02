@@ -23,7 +23,7 @@ import {validateSchoolMap} from '../school-map.js';
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
 const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, meshes, doors, compressedMap} = await prepareMap();
+const {hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap();
 
 async function prepareMap() {
   const bytes = await readFile(geometryPath);
@@ -33,7 +33,7 @@ async function prepareMap() {
   return {...await loadMapCollision(bytes, {extended: true}), compressedMap: gzipSync(bytes, {level: 2})};
 }
 const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
-const interactions = describeSchool({meshes, doors, hit});
+const interactions = describeSchool({meshes, doors, hit, sourceMeshes});
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions),

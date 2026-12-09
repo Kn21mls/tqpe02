@@ -1,3 +1,4 @@
+import {scanSchoolProps} from './school-props.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
@@ -461,7 +462,7 @@ export async function prepare(options = {}) {
     if (!huntArena || !schoolCovers) {
       await afterPaint();
       huntArena ??= prepareArena();
-      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene});
+      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
     }
   }
 }
@@ -722,8 +723,8 @@ export function useDoor(touchInteraction = false) {
     startLid(task);
     return;
   }
-  if (touchInteraction && sandbox?.grab(false)) { solo?.cancelEmote(); dirty = true; return; }
   const spot = coverAhead();
+  if (touchInteraction && spot?.type !== 'desk' && sandbox?.grab(false)) { solo?.cancelEmote(); dirty = true; return; }
   if (spot) {
     if (networkSchool()) {
       if (!multiplayer.game.busyCovers?.includes(spot.id) && clearCoverEntry(spot, camera.position, hit)) {
@@ -831,6 +832,7 @@ function interactPrompt() {
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const spot = coverAhead();
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
+  if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
   if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
@@ -866,11 +868,11 @@ function updatePropReadout() {
 function coverAhead() {
   if (cover || !coverIndex || ['seeker', 'monitor'].includes(multiplayer?.game?.role)) return null;
   camera.getWorldDirection(doorDirection);
-  return aimedCover(coverIndex.near(camera.position, 2.25), camera.position, doorDirection, hit);
+  return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
 
 function prepareSchoolCovers() {
-  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene});
+  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
   coverIndex = schoolCovers;
   physicsDoors ??= new Map(doors);
 }
@@ -928,7 +930,7 @@ function advanceRemoteCovers(time) {
 }
 
 function activateCover(spot) {
-  if (activeCovers.has(spot)) return;
+  if (spot.type === 'desk' || activeCovers.has(spot)) return;
   prepareCoverSpots([spot], physicsDoors);
   activeCovers.add(spot);
   sandbox?.refreshGeometryNear(spot.threshold);
@@ -1020,7 +1022,7 @@ function advanceCover(dt) {
   }
   const enclosed = motion.leaving ? progress < .49 : progress > .54;
   const near = enclosed ? .035 : .1;
-  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed); }
+  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
   if (progress === 1) {
     if (motion.leaving) {
       sendCoverExit(cover, motion.outside);
@@ -1147,7 +1149,7 @@ function showCapture(monitor, shot) {
     captureView = {rotation: camera.quaternion.clone(), monitor, shot};
     if (!shot.gentle) playImpact(.4, 0);
   }
-  if (shot.spot) {
+  if (shot.spot && shot.spot.type !== 'desk') {
     setCoverDoor(shot.spot, T.MathUtils.smoothstep(shot.progress, .07, .34));
     if (shot.progress > .07 && !captureView.opened) {
       captureView.opened = true;
