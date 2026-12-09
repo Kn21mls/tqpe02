@@ -9,6 +9,9 @@ const SESSION_TTL = 12 * 3600;
 const NAME_RE = /^[\p{L}\p{N}_\- .]{2,24}$/u;
 
 const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS tour_presence (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+     yaw REAL NOT NULL, seen TIMESTAMPTZ NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS players(
      id SERIAL PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
      token_hash TEXT NOT NULL UNIQUE, ip TEXT NOT NULL DEFAULT '', created TIMESTAMPTZ NOT NULL DEFAULT now())`,
@@ -65,6 +68,26 @@ export function createApi(deps) {
   // ---- routes: each returns {status, json} or {status, stream/buffer, headers}
   async function route({method, path, query, body, headers, cookies, ip}) {
     await init();
+
+    if (method === 'POST' && path === 'presence') {
+      if (typeof body?.key !== 'string' || !/^[a-f0-9]{32}$/.test(body.key)) fail(400, 'Неверный сеанс');
+      const id = tokenHash(body.key);
+      if (body.leave === true) {
+        await q('DELETE FROM tour_presence WHERE id=$1', [id]);
+        return {json: {ok: true}};
+      }
+      const coords = [body.x,body.y,body.z,body.yaw];
+      if (!coords.every(n => Number.isFinite(n) && Math.abs(n) < 100000)) fail(400, 'Неверная позиция');
+      const peers = await q(`WITH saved AS (
+        INSERT INTO tour_presence(id,x,y,z,yaw,name) VALUES($1,$2,$3,$4,$5,
+          COALESCE((SELECT name FROM players WHERE token_hash=$6), 'Гость ' || left($1,4)))
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,x=excluded.x,y=excluded.y,z=excluded.z,yaw=excluded.yaw,seen=now()
+      ), expired AS (
+        DELETE FROM tour_presence WHERE id<>$1 AND seen < now()-interval '2 minutes'
+      ) SELECT id,name,x,y,z,yaw FROM tour_presence WHERE id<>$1 AND seen > now()-interval '15 seconds'
+        ORDER BY (x-$2::real)^2 + (y-$3::real)^2 + (z-$4::real)^2 LIMIT 32`, [id,...coords,tokenHash((headers.authorization || '').replace(/^Bearer /,''))]);
+      return {json: {peers}};
+    }
 
     if (method === 'GET' && path === 'leaderboard') {
       const rows = await q(`SELECT p.name, SUM(s.points)::int AS points, COUNT(s.id)::int AS count

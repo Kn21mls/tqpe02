@@ -31,6 +31,10 @@ function msg(id, text, kind = '') { const el = $(id); el.textContent = text; el.
 
 // ---------- OSD clocks
 const t0 = performance.now();
+export function syncPresence(body) {
+  return api('presence', {body});
+}
+
 const pad = n => String(n).padStart(2, '0');
 const months = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
 function tick() {

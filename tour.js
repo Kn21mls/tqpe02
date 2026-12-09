@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {createMultiplayer} from './multiplayer.js';
+import {resetSteps,step as playStep,unlockSteps} from './footsteps.js';
 import {createPlayerLegs} from './player-legs.js';
 import {DoorSwings,installDoors} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces,setInteriorQuality} from './interior.js';
@@ -7,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let lighting, player;
+let lighting, player, multiplayer;
 let renderer,camera,scene,views,pending,active=false,paused=false,selected,drag=null;
 let dirty=true;
 let doors;
@@ -84,9 +86,11 @@ function spawn(){
   const v=views.find(p=>p.name===selected)||views[0];camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
-  player.reset();syncPlayer();
+  player.reset();resetSteps();syncPlayer();
 }
-export function enter(name) {
+export function enter(name, request) {
+  multiplayer ??= createMultiplayer(scene,camera,eye,()=>yaw,request,()=>{dirty=true;});
+  $('together').disabled = false;
   selected = name;
   resize();
   spawn();
@@ -99,6 +103,8 @@ export function enter(name) {
   renderer.setAnimationLoop(frame);
 }
 export function leave() {
+  multiplayer?.stop();
+  $('together').disabled = true;
   active = false;
   keys.clear();
   drag = null;
@@ -123,10 +129,10 @@ export function resume() {
 }
 export function elevation() { return camera.position.y; }
 $('reset').onclick=()=>{if(active)spawn();};
-function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
+function lock(){unlockSteps();if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active)pause();});
 function rotate(x,y){yaw-=x*.0023;pitch=T.MathUtils.clamp(pitch-y*.0023,-1.48,1.48);look();}
-$('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId);lock();};
+$('viewport').onpointerdown=e=>{if(!active||paused)return;unlockSteps();drag=[e.clientX,e.clientY];e.target.setPointerCapture(e.pointerId);lock();};
 $('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
 $('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
@@ -165,16 +171,19 @@ function vertical(dt,sprint){
 }
 function frame(time){
   const dt=Math.min((time-prev)/1000,.05);prev=time;
+  if (multiplayer?.update(dt)) dirty = true;
   if(!paused){
     if (doorSwings.update(dt, reducedMotion.matches)) dirty = true;
     const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
     const s=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
     const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight');
     const step=(sprint?(flying?14:4.5):(flying?3.5:2.6))*dt/(Math.hypot(f,s)||1);
+    const wasGrounded = grounded;
     const oldX = camera.position.x, oldZ = camera.position.z;
     move((s*Math.cos(yaw)-f*Math.sin(yaw))*step,0);move(0,(-s*Math.sin(yaw)-f*Math.cos(yaw))*step);
     const dx = camera.position.x - oldX, dz = camera.position.z - oldZ;
     if (!grounded || flying || f || s || keys.has('Space')) vertical(dt,sprint);
+    if (wasGrounded && grounded && !flying) playStep(Math.hypot(dx,dz),sprint);
     if (!flying) {
       const forward = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
       const right = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;

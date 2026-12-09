@@ -1,4 +1,5 @@
-import {prefillPlace} from './portal.js';
+import {unlockSteps,toggleSteps,stepSoundEnabled} from './footsteps.js';
+import {prefillPlace,syncPresence} from './portal.js';
 
 const $ = id => document.getElementById(id);
 const prefs = {quality: 'medium', fov: 72, counter: false, effects: true};
@@ -49,7 +50,15 @@ $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
 
+function showSound() {
+  const on = stepSoundEnabled();
+  $('sound').setAttribute('aria-pressed', String(on));
+  $('sound').textContent = on ? 'Шаги: вкл' : 'Шаги: выкл';
+}
+showSound();
+$('sound').onclick = () => { toggleSteps(); showSound(); };
 async function openTour(button) {
+  unlockSteps();
   const current = ++session;
   entryButton = button;
   const name = button.dataset.place;
@@ -73,7 +82,7 @@ async function openTour(button) {
     resume.textContent = 'Загрузка модели…';
     await tour.prepare();
     if (current !== session) return;
-    tour.enter(name);
+    tour.enter(name, syncPresence);
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;

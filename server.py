@@ -38,6 +38,7 @@ SESSION_TTL = 12 * 3600
 NAME_RE = re.compile(r"^[\w\- .]{2,24}$", re.UNICODE)
 
 _lock = threading.Lock()
+_walkers = {}
 _sessions: dict[str, float] = {}
 _fails: dict[str, list[float]] = {}
 _signups: dict[str, list[float]] = {}
@@ -230,6 +231,33 @@ class Handler(SimpleHTTPRequestHandler):
     def post_api(self, url):
         path = url.path
         ip = self.client_address[0]
+        if path == "/api/presence":
+            data = self.body()
+            if not isinstance(data, dict) or not re.fullmatch(r"[a-f0-9]{32}", str(data.get("key", ""))):
+                raise ValueError("Неверный сеанс")
+            pid = token_hash(data["key"])
+            now = time.monotonic()
+            name = "Гость " + pid[:4]
+            if self.headers.get("Authorization"):
+                with db() as con:
+                    player = self.player(con)
+                    if player:
+                        name = player["name"]
+            with _lock:
+                for old in [k for k, (_, t) in _walkers.items() if now-t > 15]:
+                    del _walkers[old]
+                if data.get("leave") is True:
+                    _walkers.pop(pid, None)
+                    result = {"ok": True}
+                else:
+                    coords = {k: data.get(k) for k in ("x","y","z","yaw")}
+                    if not all(type(v) in (float,int) and abs(v) < 100000 for v in coords.values()):
+                        raise ValueError("Неверная позиция")
+                    _walkers[pid] = (dict(id=pid, name=name, **coords), now)
+                    peers = [pose for k, (pose, _) in _walkers.items() if k != pid]
+                    peers.sort(key=lambda pose: sum((pose[k]-coords[k])**2 for k in ("x","y","z")))
+                    result = {"peers": peers[:32]}
+            return self.reply(payload=result)
         if path == "/api/players":
             data = self.body()
             name = " ".join(str(data.get("name", "")).split())
