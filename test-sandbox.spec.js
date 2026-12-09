@@ -322,3 +322,28 @@ test('the Unknown Student appears at the edge of the school view and vanishes un
   expect(edge).toBeLessThanOrEqual(1.09);
   await page.waitForFunction(() => !window.nisObserver().visible, null, {timeout: 2500});
 });
+
+test('the loading plane runs while the school download is pending', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local Chromium');
+  test.setTimeout(120000);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/maps/*.glb', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto(gameUrl);
+  await page.click('#start-solo');
+  const plane = page.locator('#loading-plane');
+  try {
+    await expect(plane).toBeVisible();
+    await expect(page.locator('#load-meter')).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(plane).toContainText('Счёт 0');
+    await expect(plane).toContainText('Повторить');
+    await plane.click();
+    await expect(plane).not.toContainText('Повторить');
+  } finally { release(); }
+  await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
+  await expect(plane).toBeHidden();
+});

@@ -1,3 +1,4 @@
+import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
 import {currentPlayerName, openReports, prefillPlace} from './portal.js';
@@ -627,7 +628,9 @@ $('panel').addEventListener('close', () => {
   }
 });
 
+let closeLoadingPlane;
 async function openTour(button, mode) {
+  closeLoadingPlane?.();
   const multiplayer = mode === 'multiplayer';
   const networkMode = multiplayer && roomService ? roomMode : null;
   const networkRound = networkMode && networkMode !== 'free';
@@ -663,6 +666,7 @@ async function openTour(button, mode) {
   for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
   $('home').hidden = true;
   $('tour').hidden = false;
+  closeLoadingPlane = openLoadingPlane($('loading-plane'), gameActive ? gameLanguage : 'ru');
   $('snap').disabled = $('reset').disabled = true;
   resume.disabled = true;
   resume.hidden = false;
@@ -715,6 +719,7 @@ async function openTour(button, mode) {
     if (options?.schoolLobby) $('touch-emote').hidden = false;
     if (hunt || networkRound) $('stamina').hidden = false;
     renderRoom();
+    closeLoadingPlane?.();
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -724,6 +729,7 @@ async function openTour(button, mode) {
   } catch (error) {
     if (current !== session) return;
     stopHuntHud();
+    closeLoadingPlane?.();
     console.error(error);
     resume.textContent = gameActive ? copy.retry : 'Не удалось открыть 3D · Повторить';
     resume.disabled = false;
@@ -731,6 +737,7 @@ async function openTour(button, mode) {
   }
 }
 function stopTour() {
+  closeLoadingPlane?.();
   ++session;
   tour?.leave();
   stopHuntHud();
