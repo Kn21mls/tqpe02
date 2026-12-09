@@ -372,17 +372,30 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return new Box3(new Vector3(ix * cellSize, -1e3, iz * cellSize), new Vector3((ix + 1) * cellSize, 1e3, (iz + 1) * cellSize));
   }
 
-  function installCell(key, cached) {
-    if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
-    const cell = {
-      statics: cached.statics.map(descriptor => world.createCollider(descriptor)),
-      doors: cached.leaves.map(({hinge, descriptor}) => ({
-        hinge, angle: hinge.rotation.y,
-        collider: world.createCollider(descriptor
-          .setTranslation(...hinge.getWorldPosition(target)).setRotation(hinge.getWorldQuaternion(quaternion))),
-      })),
-      entries: entriesInCell(key),
-    };
+  function* prepareCell(key, cell) {
+    let cached = cellGeometry.get(key);
+    if (!cached) {
+      cached = yield* geometryInCell(cellRegion(key));
+      if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
+    }
+    for (const descriptor of cached.statics) {
+      cell.statics.push(world.createCollider(descriptor));
+      yield;
+    }
+    for (const {hinge, descriptor} of cached.leaves) {
+      const collider = world.createCollider(descriptor
+        .setTranslation(...hinge.getWorldPosition(target)).setRotation(hinge.getWorldQuaternion(quaternion)));
+      cell.doors.push({hinge, angle: hinge.rotation.y, collider});
+      yield;
+    }
+  }
+
+  function startCell(key) {
+    const cell = {statics: [], doors: [], entries: entriesInCell(key)};
+    return {key, cell, job: prepareCell(key, cell)};
+  }
+
+  function completeCell({key, cell}) {
     const point = camera.position;
     for (const entry of [...cell.entries].sort((a, b) => a.centre.distanceToSquared(point) - b.centre.distanceToSquared(point))) {
       if (!entry.colliders && !entry.dead) pendingColliders.add(entry);
@@ -391,21 +404,32 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function loadCell(key) {
-    let cached = cellGeometry.get(key);
-    if (!cached) {
-      const job = cellPreparation?.key === key ? cellPreparation.job : geometryInCell(cellRegion(key));
-      let result = job.next();
-      while (!result.done) result = job.next();
-      cached = result.value;
+    const task = cellPreparation?.key === key ? cellPreparation : startCell(key);
+    while (!task.job.next().done) {
+      // Interactions need the entire cell for their first simulation step.
     }
-    if (cellPreparation?.key === key) cellPreparation = null;
-    installCell(key, cached);
+    if (cellPreparation === task) cellPreparation = null;
+    completeCell(task);
+  }
+
+  function updateDoors({doors}) {
+    for (const door of doors) {
+      const {hinge, collider} = door;
+      if (door.angle === hinge.rotation.y) continue;
+      door.angle = hinge.rotation.y;
+      collider.setTranslation(hinge.getWorldPosition(target));
+      collider.setRotation(hinge.getWorldQuaternion(quaternion));
+    }
+  }
+
+  function removeCellGeometry({statics, doors}) {
+    for (const collider of statics) world.removeCollider(collider, false);
+    for (const {collider} of doors) world.removeCollider(collider, false);
   }
 
   function unloadCell(key) {
     const cell = loaded.get(key);
-    for (const collider of cell.statics) world.removeCollider(collider, false);
-    for (const {collider} of cell.doors) world.removeCollider(collider, false);
+    removeCellGeometry(cell);
     for (const entry of cell.entries) {
       pendingColliders.delete(entry);
       if (entry.prop && (entry.prop === held || entry.prop === pushing?.prop)) continue;
@@ -568,7 +592,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return entry && !entry.dead && !entry.prop ? {entry} : null;
   }
 
-  // Updating the wanted set is cheap. Preparing one cell and a few fixed bodies is a
+  // Updating the wanted set is cheap. Preparing one cell and a few fixed colliders is a
   // separate per-frame job; a stationary school never creates dynamic furniture.
   function planStream() {
     const point = camera.position;
@@ -586,7 +610,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       const at = prop.body.translation();
       consider(at.x, at.z, 6);
     }
-    if (cellPreparation && !wanted.has(cellPreparation.key)) cellPreparation = null;
+    if (cellPreparation && !wanted.has(cellPreparation.key)) {
+      removeCellGeometry(cellPreparation.cell);
+      cellPreparation = null;
+    }
     streamOrder = [...wanted].filter(key => !loaded.has(key))
       .sort((a, b) => cellDistance(a, point.x, point.z) - cellDistance(b, point.x, point.z));
     for (const [key] of loaded) {
@@ -606,11 +633,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const deadline = performance.now() + streamBudgetMs;
     if (!cellPreparation) {
       const key = streamOrder.shift();
-      if (key !== undefined && !loaded.has(key)) {
-        const cached = cellGeometry.get(key);
-        if (cached) installCell(key, cached);
-        else cellPreparation = {key, job: geometryInCell(cellRegion(key))};
-      }
+      if (key !== undefined && !loaded.has(key)) cellPreparation = startCell(key);
     }
     // Give fixed bodies a turn even while a dense cell is still being prepared.
     let count = 0;
@@ -621,10 +644,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       count++;
     }
     while (cellPreparation && performance.now() < deadline) {
-      const {key, job} = cellPreparation;
-      const result = job.next();
-      if (result.done) {
-        installCell(key, result.value);
+      if (cellPreparation.job.next().done) {
+        completeCell(cellPreparation);
         cellPreparation = null;
       }
     }
@@ -1163,15 +1184,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         streamClock = .25;
       }
       streamFrame();
-      for (const cell of loaded.values()) {
-        for (const door of cell.doors) {
-          const {hinge, collider} = door;
-          if (door.angle === hinge.rotation.y) continue;
-          door.angle = hinge.rotation.y;
-          collider.setTranslation(hinge.getWorldPosition(target));
-          collider.setRotation(hinge.getWorldQuaternion(quaternion));
-        }
-      }
+      for (const cell of loaded.values()) updateDoors(cell);
+      if (cellPreparation) updateDoors(cellPreparation.cell);
       target.copy(camera.position).y -= eye * .46;
       player.setNextKinematicTranslation(target);
       if (pushing) {
