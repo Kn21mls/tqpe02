@@ -210,9 +210,10 @@ test('furniture streams in fixed, stays untouched on arrival, and keeps its move
     assert.equal(sandbox.grab(false), true);
     const desk = live()[0];
     run(90);
-    const moved = desk.position.clone();
-    assert.ok(moved.distanceTo(new Vector3(80, .375, -1.3)) > .15, 'the desk is pushed');
+    assert.ok(desk.position.distanceTo(new Vector3(80, .375, -1.3)) > .15, 'the desk is pushed');
     sandbox.grab(false);
+    run(60);
+    const moved = desk.position.clone();
     placeAt(0);
     run(180);
     assert.ok(meshes.includes(desk) && desk.position.distanceTo(moved) < .001, 'a moved desk stays where it was left');

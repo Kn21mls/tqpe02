@@ -26,7 +26,7 @@ export const propProfiles = [
   {id: 'bottle', test: /^f3_cooler_bottle$/, min: .1, max: .6, mass: () => .6, restitution: .2},
 ];
 // Legs and frames. A frame joins the one piece it touches; if it touches two, both stay put.
-export const hardwareMaterials = /^(steel_black\.001|steel_legs|steel|folding_leg|f3_frame_black|aluminium(\.001)?)$/;
+export const hardwareMaterials = /^(steel_black(\.001)?|steel_legs|steel|folding_leg|f3_frame_black|aluminium(\.001)?)$/;
 // Furniture as the map left it is often tucked in (a chair under a desk), so its collision
 // shapes overlap. Pieces nobody has touched ignore each other; once one is grabbed, pushed or hit
 // it joins the live group and collides with everything. Bits: 1 world, 2 resting, 4 live.
@@ -253,7 +253,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       const id = partId++;
       const box = part.bounds.clone().applyMatrix4(mesh.matrixWorld);
       partInfo.set(id, {mesh, instance: -1, matrix: mesh.matrixWorld, local: part.points, triangles: part.triangles, vertices: new Set(part.triangles), box, profile});
-      scanned.push({id, kind: profile ? 'prop' : 'hardware', family: profile?.id, box});
+      scanned.push({id, kind: profile ? 'prop' : 'hardware', family: profile?.id, exclusive: name === 'steel_black', box});
     }
   }
   const grouping = groupPieces(scanned, {limits: family => propProfiles.find(item => item.id === family)});
@@ -858,10 +858,32 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function startPush(prop) {
     const point = prop.body.translation();
     pushing = {
-      prop, cooldown: 0, until: .32,
+      prop, until: .45,
       pulling: Math.hypot(point.x - camera.position.x, point.z - camera.position.z) > 2.6,
     };
     prop.body.wakeUp();
+  }
+
+  function moveHeavyFurniture(pushHeld) {
+    const {prop, pulling} = pushing;
+    pushing.until -= timestep;
+    const point = prop.body.translation();
+    look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
+    const distance = look.length();
+    if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2) || (!pushHeld && pushing.until <= 0)) {
+      pushing = null;
+      return;
+    }
+    if (distance < .001) return;
+
+    // A steady floor-level push must overcome contact friction. Cap the
+    // acceleration and leave mass, collisions and gravity to Rapier.
+    look.multiplyScalar((pulling ? -1 : 1) / distance);
+    const current = prop.body.linvel();
+    const speed = look.x * current.x + look.z * current.z;
+    if (speed >= 1.25) return;
+    const acceleration = Math.min(12, 7.5 + (1.25 - speed) * 4);
+    prop.body.applyImpulse(look.multiplyScalar(acceleration * prop.mass * timestep), true);
   }
 
   // The door leaf must not sweep through furniture. The weight threshold keeps the ball harmless.
@@ -1207,38 +1229,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (cellPreparation) updateDoors(cellPreparation.cell);
       target.copy(camera.position).y -= eye * .46;
       player.setNextKinematicTranslation(target);
-      if (pushing) {
-        const {prop} = pushing;
-        pushing.until = Math.max(0, pushing.until - dt);
-        const point = prop.body.translation();
-        const distance = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
-        const far = distance > 2.6;
-        if (!far && !pushHeld && pushing.until <= 0) pushing = null;
-        else if (far && !pushing.pulling) pushing = null;
-        else if (far && !pushHeld) pushing = null;
-        else if ((pushing.cooldown -= dt) <= 0) {
-          camera.getWorldDirection(look);
-          prop.body.wakeUp();
-          if (far) {
-            // A gravity grab from across the room pulls the furniture one step closer.
-            prop.body.applyImpulse(look.multiplyScalar(prop.mass * .45), true);
-          } else {
-            look.y = 0;
-            if (look.lengthSq() > .01) {
-              velocity.copy(prop.body.linvel());
-              velocity.y = 0;
-              if (velocity.length() < 1.5) {
-                look.normalize();
-                force.copy(look).multiplyScalar(1.5).sub(velocity).clampLength(0, .52);
-                prop.body.applyImpulse(force.multiplyScalar(prop.mass), true);
-              }
-            }
-          }
-          pushing.cooldown = .11;
-        }
-      }
       let awakened = 0;
       while (accumulator >= timestep) {
+        if (pushing) moveHeavyFurniture(pushHeld);
         if (held && !held.item) {
           camera.getWorldDirection(look);
           const obstacle = hit(camera.position, look, carryDistance + .14);

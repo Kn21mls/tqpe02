@@ -26,7 +26,7 @@ gltf.scene.traverse(mesh => {
   if (!profile && !hardwareMaterials.test(name)) return;
   for (const part of splitParts(mesh)) {
     names.set(id, name);
-    parts.push({id: id++, kind: profile ? 'prop' : 'hardware', family: profile?.id, box: part.bounds.clone().applyMatrix4(mesh.matrixWorld)});
+    parts.push({id: id++, kind: profile ? 'prop' : 'hardware', family: profile?.id, exclusive: name === 'steel_black', box: part.bounds.clone().applyMatrix4(mesh.matrixWorld)});
   }
 });
 const {pieces, rejected} = groupPieces(parts, {limits: family => propProfiles.find(item => item.id === family)});

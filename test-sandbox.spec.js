@@ -94,7 +94,7 @@ test('touch free play uses the item wheel and a single contextual throw button',
   await expect(page.locator('#pad')).toBeVisible();
 });
 
-test('an existing chair and sofa keep their components during play on the school map', async ({page}, testInfo) => {
+test('a chair, sofa and classroom desk keep their components on the school map', async ({page}, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
   test.setTimeout(180000);
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
@@ -108,7 +108,9 @@ test('an existing chair and sofa keep their components during play on the school
     return page.evaluate(kind => {
       const {camera} = window.nisScene();
       const candidates = window.nisFurniture().entries
-        .filter(item => item.parts > 1 && (kind === 'sofa' ? /leather_|sofa_/.test(item.name) : /chair_beech/.test(item.name)));
+        .filter(item => item.parts > 1 && (kind === 'sofa' ? item.name === 'leather_green' :
+          kind === 'chair' ? /chair_beech/.test(item.name) :
+          item.parts === 5 && item.min.y < .1 && item.centre.x > 123 && item.centre.x < 125));
       for (const {id, centre, min, max} of candidates) {
         for (const [x, z] of [[min.x - .4, centre.z], [max.x + .4, centre.z], [centre.x, min.z - .4], [centre.x, max.z + .4]]) {
           camera.position.set(x, min.y + 1.62, z);
@@ -135,8 +137,8 @@ test('an existing chair and sofa keep their components during play on the school
   await page.keyboard.down('KeyE');
   await page.waitForFunction(id => {
     const {visual, centre} = window.nisFurniture().entries[id];
-    return visual?.position.distanceTo(centre) > .08;
-  }, sofa, {timeout: 30000});
+    return visual && Math.hypot(visual.position.x - centre.x, visual.position.z - centre.z) > .15;
+  }, sofa, {timeout: 5000});
   await page.keyboard.up('KeyE');
   await page.keyboard.press('KeyE');
 
@@ -152,6 +154,11 @@ test('an existing chair and sofa keep their components during play on the school
   await page.mouse.up();
   await expect(page.locator('#held-prop')).toBeHidden();
   await expectWhole(chair);
+
+  const desk = await aimAtFurniture('desk');
+  expect(desk).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('KeyE');
+  await expectWhole(desk);
 });
 
 test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page}, testInfo) => {

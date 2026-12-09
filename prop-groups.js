@@ -26,7 +26,7 @@ function union(into, box) {
 
 const sizeOf = box => ({x: box.max.x - box.min.x, y: box.max.y - box.min.y, z: box.max.z - box.min.z});
 
-// parts: [{id, kind: 'prop' | 'hardware', family, box: {min, max}}]. Parts of one piece share a
+// parts: [{id, kind: 'prop' | 'hardware', family, box: {min, max}, exclusive?}]. Parts of one piece share a
 // family (the prop's material profile). limits(family) -> {min, max} for the whole piece.
 // Returns {pieces: [{parts: [...ids], hardware: [...ids], box}], rejected: [{ids, reason}]}.
 export function groupPieces(parts, {grow = .02, hardwareGrow = .008, limits, hardwareReach = 2} = {}) {
@@ -77,6 +77,10 @@ export function groupPieces(parts, {grow = .02, hardwareGrow = .008, limits, har
       hits.push({i, distance: nearest});
     });
     if (!hits.length) continue;
+    if (part.exclusive && hits.length > 1) {
+      for (const hit of hits) pieces[hit.i].shared = true;
+      continue;
+    }
     hits.sort((a, b) => a.distance - b.distance);
     const best = hits[0];
     const close = hits.filter(hit => hit.distance <= best.distance * 1.6 + .02);
