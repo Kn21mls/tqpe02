@@ -46,13 +46,13 @@ export function createSnapshotClock() {
 export function createPoseTrack() {
   const frames = [];
   return {
-    push(time, pose) {
+    push(time, pose, body) {
       const last = frames.at(-1);
       if (last && time <= last.time) return false;
       const jump = !last || time - last.time > recoveryGap * 3
         || Math.hypot(pose[0] - last.pose[0], pose[1] - last.pose[1], pose[2] - last.pose[2]) > 4;
       if (jump) frames.length = 0;
-      frames.push({time, pose});
+      frames.push({time, pose, body});
       if (frames.length > historyLimit) frames.shift();
       return jump;
     },
@@ -65,6 +65,7 @@ export function createPoseTrack() {
       for (let i = 0; i < 3; i++) out[i] = a[i] + (b[i] - a[i]) * mix;
       const angle = b[3] - a[3];
       out[3] = a[3] + Math.atan2(Math.sin(angle), Math.cos(angle)) * mix;
+      return next && mix === 1 ? next.body : first.body;
     }
   };
 }

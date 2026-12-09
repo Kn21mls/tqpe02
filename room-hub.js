@@ -1,4 +1,4 @@
-import {compactSnapshots, createSnapshotWriter} from './room-snapshots.js';
+import {compactSnapshots, createSnapshotWriter, readPoseFlags} from './room-snapshots.js';
 
 export const roomCapacity = 12;
 export const snapshotInterval = 50;
@@ -180,6 +180,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       player.nextPoseAt = now() + 30;
       if (!room.rules.acceptPose || room.rules.acceptPose(room, player, pose, now())) {
         player.pose = pose;
+        player.body = readPoseFlags(message.body);
         player.poseAt = now();
       }
       return;
@@ -231,7 +232,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       }
       const snapshot = {
         type: 'snapshot', tick: ++room.tick, serverTime: Math.round(time), owner: room.owner, ownerEpoch: room.ownerEpoch, mode: room.mode,
-        players: peers.map(({id, name, pose}) => ({id, name, pose})),
+        players: peers.map(({id, name, pose, body}) => ({id, name, pose, ...(pose && body !== undefined ? {body} : {})})),
         game: room.rules.snapshot(room, time),
       };
       let sharedPayload;

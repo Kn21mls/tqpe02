@@ -605,7 +605,7 @@ async function openTour(button, mode) {
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
       mode: 'multiplayer', language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
-      sendPose: (pose, yaw) => room?.send(pose, yaw),
+      sendPose: (pose, yaw, body) => room?.send(pose, yaw, body),
       command: (type, data) => room?.command(type, data),
       onStatus: showSoloStatus
     }

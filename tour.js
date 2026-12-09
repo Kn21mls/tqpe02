@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
+import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession} from './solo.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
@@ -254,7 +255,8 @@ function updateMultiplayer(time, dt, force = false) {
     const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
-    sendPose([x, y - eye, z], yaw);
+    const body = (grounded ? 0 : poseAirborne) | (eye < standingEye - .08 ? poseCrouched : 0);
+    sendPose([x, y - eye, z], yaw, body);
   }
   if (students?.update(dt, time)) dirty = true;
   if (touch && multiplayer.mode === 'hunt') {
@@ -889,6 +891,7 @@ function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisScene=()=>({scene,renderer,camera});
+  window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
   window.nisCovers=()=>coverSpots.map(({inside, entry, threshold, exit}) => ({inside, entry, threshold, exit}));
   window.nisShot=(id,turn=0)=>{

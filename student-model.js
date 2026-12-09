@@ -111,7 +111,6 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
-      root.traverse(object => { if (object.isMesh) { object.geometry.dispose?.(); } });
       for (const material of own.values()) material.dispose();
     },
   };

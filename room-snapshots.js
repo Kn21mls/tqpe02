@@ -1,5 +1,12 @@
 export const compactSnapshots = 2;
 
+// Posture is optional presentation data on a server-accepted position.
+export const poseCrouched = 1;
+export const poseAirborne = 2;
+export function readPoseFlags(value) {
+  return Number.isInteger(value) && value >= 0 && value <= (poseCrouched | poseAirborne) ? value : undefined;
+}
+
 export function createSnapshotWriter() {
   let previousRoster;
   return snapshot => {
@@ -7,11 +14,13 @@ export function createSnapshotWriter() {
     const signature = JSON.stringify(roster);
     const needsRoster = signature !== previousRoster;
     previousRoster = signature;
+    const flags = snapshot.players.map(({pose, body}) => pose ? body ?? null : null);
     return JSON.stringify({
       ...snapshot,
       format: compactSnapshots,
       players: snapshot.players.map(({pose}) => pose),
-      ...(needsRoster ? {roster} : {})
+      ...(needsRoster ? {roster} : {}),
+      ...(flags.some(value => value != null) ? {bodies: flags} : {})
     });
   };
 }
@@ -24,9 +33,11 @@ export function createSnapshotReader() {
     if (!roster || roster.length !== snapshot.players.length) return null;
     return {
       ...snapshot,
-      players: roster.map(([id, name, role, team], index) => ({
-        id, name, role, team, pose: snapshot.players[index]
-      }))
+      players: roster.map(([id, name, role, team], index) => {
+        const pose = snapshot.players[index];
+        const body = pose ? readPoseFlags(snapshot.bodies?.[index]) : undefined;
+        return {id, name, role, team, pose, ...(body === undefined ? {} : {body})};
+      })
     };
   };
 }

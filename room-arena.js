@@ -104,6 +104,7 @@ export function createArenaRoomRules(mode, arena, hit) {
         team: isChaos ? (index % 2 === 0 ? 'blue' : 'red') : null,
       });
       player.pose = null;
+      player.body = undefined;
       player.poseAt = time;
       Object.assign(player, {lid: null, rushUntil: 0, nextRushAt: 0, nextListenAt: 0, nextMarkAt: 0, nextSparkAt: 0,
         noiseAt: -Infinity, noisePos: null});
@@ -316,7 +317,9 @@ export function createArenaRoomRules(mode, arena, hit) {
           if (from.distanceToSquared(to) <= seekerRange ** 2 && Math.abs(from.y - to.y) < 1.8) nearby++;
           if (from.distanceToSquared(to) > 20 ** 2 || !visible(from, to)) pose = null;
         }
-        return {...peer, pose, role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
+        const {body, ...player} = peer;
+        return {...player, pose, ...(pose && body !== undefined ? {body} : {}),
+          role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {};
       if (isHunt && record && game.phase === 'round') {

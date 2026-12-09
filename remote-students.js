@@ -2,6 +2,7 @@ import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeom
 import {createStudentModels, emoteDuration} from './student.js';
 import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
 import {createStudentActor} from './student-model.js';
+import {poseCrouched, poseAirborne} from './room-snapshots.js';
 
 // `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
 export function createRemoteStudents(scene, makeMonster, studentModel = null) {
@@ -67,7 +68,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       const active = new Set();
       let changed = false;
       for (const peer of peers) {
-        const {id, pose, role, team} = peer;
+        const {id, pose, role, team, body} = peer;
         if (id === self || !pose) continue;
         active.add(id);
         let student = students.get(id);
@@ -78,7 +79,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           student = null;
         }
         student ??= create(peer);
-        if (student.track.push(serverTime, pose)) {
+        if (student.track.push(serverTime, pose, body)) {
           student.root.position.fromArray(pose);
           student.root.rotation.y = pose[3];
           changed = true;
@@ -110,20 +111,22 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
     positionOf(id) { return students.get(id)?.root.position; },
+    review() {
+      return [...students].map(([id, {root, model}]) => ({id, position: root.position.toArray(), clip: model?.clip}));
+    },
     update(dt, now) {
       const time = playback.at(now);
       if (time == null) return false;
       let dirty = false;
       for (const actor of students.values()) {
         const {root, track, legs, monster} = actor;
-        track.sample(time, pose);
+        const body = track.sample(time, pose);
         target.fromArray(pose);
         const distance = root.position.distanceTo(target);
         if (actor.model) {
-          // Motion comes from how far the sampled pose moved: speed picks walk or run, a fast
-          // vertical change reads as a jump.
+          // Use horizontal motion for stride. Older room servers only report positions.
           const step = Math.max(dt, .001);
-          actor.speed += (distance / step - actor.speed) * Math.min(1, dt * 9);
+          actor.speed += (Math.hypot(target.x - root.position.x, target.z - root.position.z) / step - actor.speed) * Math.min(1, dt * 9);
           const rise = Math.abs(target.y - root.position.y) / step;
           const angle = pose[3] - root.rotation.y;
           root.position.copy(target);
@@ -132,7 +135,12 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
             actor.emoteTime += dt;
             if (actor.emoteTime > emoteDuration) actor.emote = null;
           }
-          actor.model.update(dt, {speed: actor.speed < .08 ? 0 : actor.speed, air: rise > 1.6, emote: actor.emote});
+          actor.model.update(dt, {
+            speed: actor.speed < .08 ? 0 : actor.speed,
+            crouched: Boolean(body & poseCrouched),
+            air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
+            emote: actor.emote,
+          });
           dirty = true;
           continue;
         }

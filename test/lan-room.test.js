@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Vector3} from 'three';
-import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
+import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched} from '../room-snapshots.js';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createFreeRoomRules} from '../room-free.js';
@@ -234,6 +234,24 @@ test('compact snapshots refresh the roster after a slow connection catches up', 
   assert.equal(createSnapshotReader()(returned.snapshot).players[1].name, 'Наблюдатель');
 });
 
+test('optional posture follows accepted poses in both snapshot formats', () => {
+  const context = setup('free', createFreeRoomRules(new Map()));
+  const host = context.peer();
+  const guest = context.peer(host.welcome.code, undefined, {format: compactSnapshots});
+  const read = createSnapshotReader();
+  const player = snapshot => snapshot.players.find(({id}) => id === host.welcome.id);
+  host.send('pose', {pose: [1, 2, 3, 0], body: poseCrouched});
+  context.tick();
+  assert.equal(player(host.snapshot).body, poseCrouched);
+  assert.equal(player(read(guest.snapshot)).body, poseCrouched);
+  host.send('pose', {pose: [1, 2, 3], body: poseAirborne});
+  context.tick();
+  assert.equal(player(read(guest.snapshot)).body, poseCrouched);
+  host.send('pose', {pose: [1, 2, 3, 0], body: 8});
+  context.tick();
+  assert.equal(player(read(guest.snapshot)).body, undefined);
+});
+
 test('Free Play shares doors, throws and emotes with other guests', () => {
   const doors = new Map([[{}, {getWorldPosition: point => point.set(0, 0, 0)}]]);
   const {peer, tick} = setup('free', createFreeRoomRules(doors));
@@ -323,7 +341,12 @@ test('Hide and Seek keeps hiders behind the wall private and only reports their 
   assert.equal(host.snapshot.game.nearby, null);
   context.tick(15_010);
   assert.equal(host.snapshot.game.nearby, 1);
-  assert.equal(host.snapshot.players.find(player => player.id === guestId).pose, null);
+  guest.send('pose', {pose: guest.snapshot.players.find(player => player.id === guestId).pose, body: poseCrouched});
+  context.tick();
+  assert.equal(guest.snapshot.players.find(player => player.id === guestId).body, poseCrouched);
+  const hidden = host.snapshot.players.find(player => player.id === guestId);
+  assert.equal(hidden.pose, null);
+  assert.equal(hidden.body, undefined);
   assert.equal(guest.snapshot.game.nearby, null);
   assert.equal(guest.snapshot.game.role, 'hider');
   context.tick(90_010);
