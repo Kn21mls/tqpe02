@@ -151,12 +151,12 @@ export class GameAuthority extends DurableObject {
   async #loadSchool(code) {
     // Each authority has its own rules and state. The verified geometry is
     // immutable and can be shared by rooms within an isolate.
-    const {arena, hit} = await loadSchoolCollision(this.env.ARENA_ASSETS);
+    const {arena, hit, interactions} = await loadSchoolCollision(this.env.ARENA_ASSETS);
     const hub = createRoomHub({
       now: Date.now,
       mapVersion: pin.version,
       fixedRoomCode: code,
-      modes: Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit)])),
+      modes: Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
     });
     hub.restore(await this.ctx.storage.get('checkpoint'));
     return hub;

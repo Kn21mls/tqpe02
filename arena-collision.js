@@ -47,5 +47,5 @@ export function readArenaCollision(bytes, mapVersion) {
     if (result) result.point.add(origin);
     return result;
   }
-  return {arena, hit};
+  return {arena, hit, interactions: info.interactions};
 }

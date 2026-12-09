@@ -96,6 +96,14 @@ function renderRoom() {
   $('room-invite-link').hidden = !inviteUrl;
   $('room-qr').hidden = !inviteUrl || !$('room-qr').hasAttribute('src');
   $('room-qr').alt = copy.lanQr;
+  const schoolLobby = area === 'multiplayer' && match?.phase === 'wait' && Boolean(match.lobbySpawn);
+  $('school-room').hidden = area !== 'multiplayer' || !roomCode || !roomService;
+  $('school-room-code').textContent = roomCode;
+  $('school-room-code').setAttribute('aria-label', copy.lanRoomCode);
+  $('school-room-status').textContent = schoolLobby ? [copy.lanWaitingPlayers, details].filter(Boolean).join(' · ') : details;
+  $('school-room-start').hidden = !schoolLobby || !owner;
+  $('school-room-start').disabled = !canStart || roomStatus !== 'room-lan-ready';
+  $('school-room-start').textContent = copy.lanStart;
   $('game-invite').hidden = !inviteUrl || area !== 'multiplayer';
   const copied = Date.now() < copiedUntil;
   $('copy-game-invite').textContent = copied ? copy.lanCopied : copy.lanCopy;
@@ -214,7 +222,7 @@ async function startRoom(code) {
       if (area === 'multiplayer') {
         tour?.remoteSnapshot(snapshot, self);
         updateLanHud(snapshot, self);
-      } else if ((code && roomMode === 'free') || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
+      } else if ((code && roomMode === 'free') || snapshot.game?.lobbySpawn || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
         enterLanView();
       }
       if (lobbyChanged) renderRoom();
@@ -297,6 +305,19 @@ $('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
 $('cancel-room').onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
+$('school-room-start').onclick = enterLan;
+$('school-room-code').onclick = async () => {
+  const code = roomCode;
+  try {
+    await navigator.clipboard.writeText(code);
+    if (roomCode === code) $('school-room-code').title = gameCopy[gameLanguage].lanCopied;
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents($('school-room-code'));
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  }
+};
 $('join-room').onsubmit = event => {
   event.preventDefault();
   startRoom($('room-code').value.trim().toUpperCase());
@@ -368,7 +389,7 @@ function updateLanHud(snapshot, self) {
     if (game.team) huntHud.toast(copy.chaosTeams[game.team]);
   }
   if (changedRound || game.phase !== previousLanHud.phase || game.seconds !== previousLanHud.seconds) {
-    huntHud.setCountdown(game.phase === 'final' ? undefined : {
+    huntHud.setCountdown(['wait', 'final'].includes(game.phase) ? undefined : {
       phase: snapshot.mode === 'seek' && game.phase === 'round' ? 'search' : game.phase,
       seconds: game.seconds,
     });
@@ -387,7 +408,7 @@ function updateLanHud(snapshot, self) {
     $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
-  if (snapshot.mode === 'chaos' && (game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
+  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
   }
   if (role === 'spectator') {
@@ -604,7 +625,7 @@ async function openTour(button, mode) {
   const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
-      mode: 'multiplayer', language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
+      mode: 'multiplayer', schoolLobby: Boolean(roomSnapshot?.game?.lobbySpawn), language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
       sendPose: (pose, yaw, body) => room?.send(pose, yaw, body),
       command: (type, data) => room?.command(type, data),
       onStatus: showSoloStatus
@@ -662,7 +683,9 @@ async function openTour(button, mode) {
     if (!gameActive) $('place-name').textContent = entryPlace;
     for (const id of ['touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = !solo;
     $('throw-plane').hidden = networkMode !== 'free';
+    if (options?.schoolLobby) $('touch-emote').hidden = false;
     if (hunt || networkRound) $('stamina').hidden = false;
+    renderRoom();
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;

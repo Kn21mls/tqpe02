@@ -4,6 +4,7 @@ import {Vector3} from 'three';
 import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched} from '../room-snapshots.js';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
+import {createSchoolInteractions} from '../room-school.js';
 import {createFreeRoomRules} from '../room-free.js';
 import {cancelSchoolWarmup, takeWarmSchoolGeometry, warmSchoolGeometry} from '../school-map.js';
 
@@ -34,7 +35,7 @@ function setup(mode, rules) {
   };
 }
 
-function arenaContext(mode) {
+function arenaContext(mode, layout) {
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
     nodes, hunterStart: {position: new Vector3(4, 0, 0)},
@@ -46,7 +47,7 @@ function arenaContext(mode) {
     const wall = (2 - point.x) / direction.x;
     return wall > 0 && wall < range ? {distance: wall} : null;
   }
-  return setup(mode, createArenaRoomRules(mode, arena, hit));
+  return setup(mode, createArenaRoomRules(mode, arena, hit, layout));
 }
 
 function begin(context) {
@@ -352,6 +353,65 @@ test('Hide and Seek keeps hiders behind the wall private and only reports their 
   context.tick(90_010);
   assert.equal(guest.snapshot.game.phase, 'final');
   assert.equal(guest.snapshot.game.winner, 'students');
+});
+
+test('waiting in school keeps gameplay idle and reserves each locker for one player', () => {
+  const locker = {id: 'locker:a', entry: [0, 1.62, .65], threshold: [0, 1.15, .94]};
+  const door = {key: 'hall', center: [0, 1, 1.7], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1.7, 1],
+    min: [-.4, 0, -.04], max: [.4, 2, .04]};
+  const context = arenaContext('chaos', {covers: [locker], doors: [door]});
+  const host = context.peer();
+  context.tick();
+  assert.equal(host.snapshot.game.phase, 'wait');
+  assert.equal(host.snapshot.game.seconds, 0);
+  assert.equal(host.snapshot.game.role, undefined);
+  host.send('start', {round: 0});
+  assert.equal(host.frames.at(-1).error, 'room-action');
+
+  const other = context.peer(host.welcome.code);
+  context.tick();
+  host.send('pose', {pose: host.snapshot.game.lobbySpawn});
+  other.send('pose', {pose: other.snapshot.game.lobbySpawn});
+  host.send('cover-enter', {round: 0, key: locker.id});
+  other.send('cover-enter', {round: 0, key: locker.id});
+  assert.equal(other.frames.at(-1).error, 'room-action');
+  context.tick();
+  assert.equal(host.snapshot.game.myCover, locker.id);
+  assert.deepEqual(other.snapshot.game.busyCovers, [locker.id]);
+  assert.equal(other.snapshot.players.find(({id}) => id === host.welcome.id).pose, null);
+
+  context.advance(130);
+  other.send('door', {round: 0, key: door.key, side: -1});
+  context.tick(150);
+  assert.deepEqual(host.snapshot.game.doorsOpen, [[door.key, -1]]);
+  host.send('cover-leave', {round: 0, key: locker.id, feet: [0, 0, .58]});
+  context.tick();
+  assert.equal(host.snapshot.game.myCover, null);
+  assert.equal(other.snapshot.game.busyCovers, undefined);
+  host.send('start', {round: 0});
+  context.tick();
+  assert.equal(host.snapshot.game.phase, 'loading');
+  assert.deepEqual(host.snapshot.game.doorsOpen, []);
+  assert.equal(host.snapshot.game.myCover, null);
+});
+
+test('room visibility follows the server-open door leaf instead of the closed map surface', () => {
+  const door = {key: 'hall', center: [.5, 1, 0], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    min: [0, 0, -.02], max: [1, 2, .02]};
+  function closedMap(origin, direction, range) {
+    const distance = -origin.z / direction.z;
+    if (!(distance > .01 && distance < range)) return null;
+    const point = origin.clone().addScaledVector(direction, distance);
+    return point.x >= 0 && point.x <= 1 ? {point, distance} : null;
+  }
+  const room = createSchoolInteractions({doors: [door]}, closedMap);
+  const game = {};
+  const player = {id: 'host', pose: [.4, 0, -.8, 0]};
+  const from = new Vector3(.4, .8, -1), to = new Vector3(.4, .8, 1);
+  assert.equal(room.visible(game, from, to), false);
+  assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 200, true), true);
+  assert.equal(room.visible(game, from, to), true);
+  assert.equal(room.visible(game, new Vector3(-.4, .8, -.65), new Vector3(.4, .8, -.65)), false);
 });
 
 test('School Chaos scores a nearby panel and enforces its shared cooldown', () => {

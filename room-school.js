@@ -1,0 +1,160 @@
+import {Box3, Matrix4, Ray, Vector3} from 'three';
+
+const eye = 1.62;
+const down = new Vector3(0, -1, 0);
+
+export function createSchoolInteractions(layout, hit) {
+  const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold}) => [id, {
+    entry: new Vector3().fromArray(entry).addScaledVector(down, eye),
+    threshold: new Vector3().fromArray(threshold),
+  }]));
+  const doors = new Map((layout?.doors ?? []).map(({key, center, matrix, min, max}) => {
+    const closed = new Matrix4().fromArray(matrix);
+    const box = new Box3(new Vector3().fromArray(min), new Vector3().fromArray(max)).expandByScalar(.026);
+    const poses = new Map([-1, 1].map(side => {
+      const open = closed.clone().multiply(new Matrix4().makeRotationY(side * Math.PI / 2));
+      return [side, {matrix: open, inverse: open.clone().invert()}];
+    }));
+    return [key, {center: new Vector3().fromArray(center), box, closed: closed.clone().invert(), poses}];
+  }));
+  const enabled = Boolean(layout);
+  const point = new Vector3(), target = new Vector3();
+  const fresh = () => ({occupants: new Map(), hiding: new Map(), doors: new Map(), revision: 0, motions: new Map()});
+  const school = game => game.school ??= fresh();
+  const ownCover = (game, id) => game.school?.hiding.get(id);
+
+  const ray = new Ray(), probe = new Vector3(), localHit = new Vector3(), sight = new Vector3();
+  function blocked(game, origin, heading, length) {
+    const open = game.school?.doors;
+    if (!open?.size) return Boolean(hit(origin, heading, length));
+    for (const [key, side] of open) {
+      const door = doors.get(key);
+      const pose = door?.poses.get(side);
+      if (!pose) continue;
+      ray.set(origin, heading).applyMatrix4(pose.inverse);
+      if (ray.intersectBox(door.box, localHit) && localHit.applyMatrix4(pose.matrix).distanceToSquared(origin) < length ** 2) return true;
+    }
+    // The immutable map still contains the closed leaf. Ignore only hits inside its original local bounds.
+    probe.copy(origin);
+    let distance = 0;
+    for (let step = 0; step < 12 && distance < length; step++) {
+      const contact = hit(probe, heading, length - distance);
+      if (!contact) return false;
+      let closedLeaf = false;
+      for (const key of open.keys()) {
+        const door = doors.get(key);
+        if (door?.box.containsPoint(localHit.copy(probe).addScaledVector(heading, contact.distance).applyMatrix4(door.closed))) {
+          closedLeaf = true;
+          break;
+        }
+      }
+      if (!closedLeaf) return true;
+      distance += contact.distance + .038;
+      probe.copy(origin).addScaledVector(heading, distance);
+    }
+    return distance < length;
+  }
+
+  function visible(game, from, to) {
+    const range = sight.subVectors(to, from).length();
+    if (range <= .12) return true;
+    sight.divideScalar(range);
+    return !blocked(game, from, sight, range - .09) && !blocked(game, to, sight.negate(), range - .09);
+  }
+
+  function motion(state, id, time) {
+    state.motions.set(id, time + 1000);
+    if (state.motions.size > 24) state.motions.delete(state.motions.keys().next().value);
+  }
+
+  function release(game, player, time) {
+    const id = ownCover(game, player.id);
+    if (!id) return false;
+    const state = school(game);
+    state.occupants.delete(id);
+    state.hiding.delete(player.id);
+    motion(state, id, time);
+    return true;
+  }
+
+  function nearEntry(game, player, cover) {
+    point.fromArray(player.pose);
+    if (Math.abs(point.y - cover.entry.y) > .40 || point.distanceToSquared(cover.entry) > 1.55 ** 2) return false;
+    point.y += .92;
+    target.copy(cover.entry).y += .92;
+    return visible(game, point, target);
+  }
+
+  return {
+    reset(game) { if (enabled) game.school = fresh(); },
+    ownCover,
+    release,
+    visible,
+    command(game, player, message, time, allowed) {
+      if (!['cover-enter', 'cover-leave', 'door'].includes(message.type)) return null;
+      if (!enabled || !player.pose) return false;
+      const state = school(game);
+      const current = ownCover(game, player.id);
+      if (message.type === 'cover-leave') {
+        if (!current || message.key !== current) return false;
+        const cover = covers.get(current);
+        const position = message.feet;
+        if (!Array.isArray(position) || position.length !== 3 || !position.every(Number.isFinite)) return false;
+        point.fromArray(position);
+        target.copy(point).y += .3;
+        const floor = hit(target, down, .95);
+        const outward = target.subVectors(cover.entry, cover.threshold).setY(0);
+        if (!floor || Math.abs(floor.point.y - cover.entry.y) > .25 || point.distanceToSquared(cover.entry) > 1.45 ** 2 ||
+            outward.dot(point.clone().sub(cover.threshold).setY(0)) < .04) return false;
+        const walkHeight = .76;
+        point.y = floor.point.y + walkHeight;
+        target.copy(cover.entry).y += walkHeight;
+        if (!visible(game, target, point)) return false;
+        player.pose = [point.x, floor.point.y, point.z, player.pose[3]];
+        player.poseAt = time;
+        return release(game, player, time);
+      }
+      if (!allowed || current || time < (player.nextSchoolActionAt ?? 0)) return false;
+      player.nextSchoolActionAt = time + 120;
+      if (message.type === 'cover-enter') {
+        const cover = covers.get(message.key);
+        if (!cover || state.occupants.has(message.key) || !nearEntry(game, player, cover)) return false;
+        state.occupants.set(message.key, player.id);
+        state.hiding.set(player.id, message.key);
+        motion(state, message.key, time);
+        return true;
+      }
+      const center = doors.get(message.key)?.center;
+      point.fromArray(player.pose).y += 1;
+      if (!center || point.distanceToSquared(center) > 2.8 ** 2) return false;
+      const heading = target.subVectors(center, point);
+      const range = heading.length();
+      if (range > .35 && hit(point, heading.divideScalar(range), range - .27)) return false;
+      if (!state.doors.delete(message.key)) state.doors.set(message.key, message.side === -1 ? -1 : 1);
+      state.revision++;
+      return true;
+    },
+    snapshot(game) {
+      if (!enabled) return {};
+      const state = school(game);
+      return {schoolRevision: state.revision, doorsOpen: [...state.doors]};
+    },
+    forPlayer(game, player, time) {
+      if (!enabled) return {};
+      const state = school(game);
+      const id = ownCover(game, player.id);
+      const position = player.pose ?? player.lobbySpawn;
+      if (!position) return id ? {myCover: id} : {};
+      point.fromArray(position).y += .92;
+      const seen = key => {
+        const cover = covers.get(key);
+        if (!cover || cover.threshold.distanceToSquared(point) >= 5 ** 2) return false;
+        target.copy(cover.entry).y += .92;
+        return visible(game, point, target);
+      };
+      const busy = [...state.occupants.keys()].filter(seen);
+      const motions = [...state.motions].filter(([key, until]) => until > time && seen(key));
+      return {myCover: id ?? null, ...(busy.length ? {busyCovers: busy} : {}), ...(motions.length ? {coverMotions: motions} : {})};
+    },
+  };
+}

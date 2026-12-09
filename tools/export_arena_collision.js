@@ -4,6 +4,8 @@ import {gzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {BackSide, Box3, BufferAttribute, BufferGeometry, DoubleSide, Triangle, Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
+import {findCoverSpots} from '../cover.js';
+import {roomDoorKeys} from '../doors.js';
 import {arenaMagic} from '../arena-collision.js';
 import {arenaTile, buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {validateSchoolMap} from '../school-map.js';
@@ -17,12 +19,29 @@ export async function prepareSourceArena() {
   const map = validateSchoolMap(JSON.parse(await readFile(new URL('school-map.json', dist))));
   const bytes = await readFile(new URL(map.geometry.url, dist));
   if (bytes.length !== map.geometry.bytes || sha256(bytes) !== map.geometry.sha256) throw new Error('Source geometry mismatch');
-  const {meshes, hit} = await loadMapCollision(bytes);
+  const {meshes, hit, doors} = await loadMapCollision(bytes, {extended: true});
   const {origin, arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
-  return {map, arena, origin, hit, meshes};
+  return {map, arena, origin, hit, meshes, interactions: describeSchool({meshes, hit, doors})};
 }
 
-export function encodeArenaCollision({map, arena, origin, meshes}) {
+export function describeSchool({meshes, hit, doors}) {
+  return {
+    covers: findCoverSpots({meshes, hit, requireShell: true})
+      .map(({id, entry, threshold}) => ({id, entry: entry.toArray(), threshold: threshold.toArray()}))
+      .sort((a, b) => a.id.localeCompare(b.id, 'en')),
+    doors: [...roomDoorKeys(doors)].flatMap(([key, hinge]) => {
+      const leaf = hinge.userData.leafBounds;
+      if (!leaf) return [];
+      return [{
+        key, center: hinge.localToWorld(leaf.getCenter(new Vector3())).toArray(),
+        matrix: hinge.matrixWorld.toArray(),
+        min: leaf.min.toArray(), max: leaf.max.toArray(),
+      }];
+    }),
+  };
+}
+
+export function encodeArenaCollision({map, arena, origin, meshes, interactions}) {
   // Movement stays within 1.07 m of a navigation cell. Player sight, panel
   // interactions and the downward movement probes use less than 3 m vertically.
   const box = new Box3().setFromPoints(arena.nodes.map(node => node.position))
@@ -75,7 +94,7 @@ export function encodeArenaCollision({map, arena, origin, meshes}) {
   if (tree.roots.length !== 1) throw new Error('Unexpected multi-root collision tree');
   const nodeIndices = new Map(arena.nodes.map((node, index) => [node, index]));
   const json = Buffer.from(JSON.stringify({
-    version: map.version, tile: arenaTile, origin: origin.toArray(), nodes: arena.nodes.map(node => [node.x, node.z, ...node.position]),
+    version: map.version, interactions, tile: arenaTile, origin: origin.toArray(), nodes: arena.nodes.map(node => [node.x, node.z, ...node.position]),
     links: arena.nodes.map(node => node.links.map(link => nodeIndices.get(link))),
     hunter: nodeIndices.get(arena.hunterStart), tasks: arena.taskNodes.map(node => nodeIndices.get(node)),
   }));

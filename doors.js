@@ -186,7 +186,7 @@ export class DoorSwings {
     const target = Number(open);
     if (immediate) {
       this.moving.delete(hinge);
-      hinge.rotation.y = target * Math.PI / 2;
+      hinge.rotation.y = target * Math.PI / 2 * (Math.sign(direction) || 1);
       hinge.updateMatrix();
       hinge.updateMatrixWorld(true);
       return;

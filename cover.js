@@ -4,7 +4,7 @@ import {splitParts} from './doors.js';
 
 const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
-const maxSpots = 14;
+const coverCellSize = 8;
 const coverData = new WeakMap();
 const sourceData = new WeakMap();
 
@@ -50,52 +50,101 @@ function faceAndDepth(panel, camera, hit, type) {
     return {outward: directions[1 - back], depth: backs[back].distance + size.z / 2 + .018, shell: backs[back].object};
   }
   // Keep support for thin standalone mock panels and cabinets with an open body.
-  const side = camera.position.clone().sub(center).dot(normal) < 0 ? 1 : 0;
+  const side = camera && camera.position.clone().sub(center).dot(normal) < 0 ? 1 : 0;
   return {outward: directions[side], depth: .44, shell: null};
 }
 
-export function findCoverSpots({meshes, camera, hit, scene}) {
-  const candidates = [];
-  const probe = new Vector3();
+function coverPanels(meshes) {
+  const candidates = new Map();
   for (const mesh of meshes) {
     if (mesh.isInstancedMesh || !mesh.geometry?.index) continue;
     const material = materialName(mesh);
-    if (!/^locker_door|^cabinet_oak/.test(material)) continue;
+    if (!/^(locker_door|cabinet_oak)/.test(material)) continue;
     const type = material.startsWith('cabinet') ? 'cabinet' : 'locker';
-    for (const part of splitParts(mesh)) {
+    const parts = splitParts(mesh);
+    const authoredId = parts.length === 1 && /^cover\.[a-z0-9.-]+$/.test(mesh.userData.nis_id) ? mesh.userData.nis_id : null;
+    for (const part of parts) {
       const panel = panelBounds(part);
       const {center, size} = panel;
       if (size.y < .42 || size.y > 2.1 || size.z > .16 || size.x < .26 || size.x > .95) continue;
-      candidates.push({part, panel, type, distance: center.distanceToSquared(camera.position)});
+      const id = authoredId ?? (type + ':' + center.toArray().map(axis => Math.round(axis * 50)).join(':'));
+      if (!candidates.has(id)) candidates.set(id, {id, part, panel, type, threshold: center});
     }
   }
-  candidates.sort((a, b) => a.distance - b.distance);
+  return [...candidates.values()];
+}
 
-  const spots = [];
-  for (const {part, panel, type, distance} of candidates) {
-    const {center, size, bounds} = panel;
-    const {outward, depth, shell} = faceAndDepth(panel, camera, hit, type);
-    probe.copy(center).addScaledVector(outward, .58).setY(bounds.min.y + 1.6);
-    const floor = hit(probe, down, 1.87);
-    if (!floor || bounds.min.y - floor.point.y > .75 || floor.point.y - bounds.min.y > .12) continue;
-    // Closed generic cabinets can offer a decorative-looking side as a door.
-    // A real model must show a shell behind the leaf before becoming cover.
-    if (scene && !shell) continue;
-    const inside = center.clone().addScaledVector(outward, -Math.min(depth * .5, .33));
-    inside.y = Math.min(bounds.max.y - .18, Math.max(bounds.min.y + .2, floor.point.y + 1.19));
-    const threshold = center.clone().addScaledVector(outward, size.z / 2 + .08).setY(inside.y);
-    const entry = center.clone().addScaledVector(outward, .58).setY(floor.point.y + 1.62);
-    const yaw = Math.atan2(-outward.x, -outward.z);
-    const spot = {
-      type, inside, entry, exit: entry.clone(), threshold, outward, yaw, distance,
-      dimensions: {width: size.x, height: size.y, depth},
-    };
-    if (spots.some(existing => existing.inside.distanceToSquared(inside) < .055)) continue;
-    coverData.set(spot, {part, panel, shell, scene, meshes});
-    spots.push(spot);
-    if (spots.length === maxSpots) break;
+function resolveCover(candidate, {meshes, camera, hit, scene, requireShell = Boolean(scene)}) {
+  const {id, part, panel, type} = candidate;
+  const {center, size, bounds} = panel;
+  const {outward, depth, shell} = faceAndDepth(panel, camera, hit, type);
+  if (requireShell && !shell) return null;
+  const probe = center.clone().addScaledVector(outward, .58).setY(bounds.min.y + 1.6);
+  const floor = hit(probe, down, 1.87);
+  if (!floor || bounds.min.y - floor.point.y > .75 || floor.point.y - bounds.min.y > .12) return null;
+  const inside = center.clone().addScaledVector(outward, -Math.min(depth * .5, .33));
+  inside.y = Math.min(bounds.max.y - .18, Math.max(bounds.min.y + .2, floor.point.y + 1.19));
+  const threshold = center.clone().addScaledVector(outward, size.z / 2 + .08).setY(inside.y);
+  const entry = center.clone().addScaledVector(outward, .58).setY(floor.point.y + 1.62);
+  const yaw = Math.atan2(-outward.x, -outward.z);
+  const spot = {id, type, inside, entry, exit: entry.clone(), threshold, outward, yaw,
+    dimensions: {width: size.x, height: size.y, depth}};
+  coverData.set(spot, {part, panel, shell, scene, meshes});
+  return spot;
+}
+
+export function findCoverSpots(options) {
+  return createCoverCatalogue(options).all();
+}
+
+// Resolve the shell and walking surface once per candidate, when it reaches interaction range.
+export function createCoverCatalogue(options) {
+  const candidates = coverPanels(options.meshes);
+  const index = createCoverIndex(candidates), resolved = new Map();
+  function resolve(candidate) {
+    if (!candidate) return null;
+    if (!resolved.has(candidate.id)) resolved.set(candidate.id, resolveCover(candidate, options));
+    return resolved.get(candidate.id);
   }
-  return spots;
+  return {
+    candidates: candidates.length,
+    get: key => resolve(index.get(key)),
+    near: (position, reach) => index.near(position, reach + .2).map(resolve)
+      .filter(spot => spot && spot.threshold.distanceToSquared(position) <= reach ** 2),
+    all() {
+      const spots = candidates.map(resolve).filter(Boolean);
+      const point = options.camera?.position;
+      return point ? spots.sort((a, b) => a.entry.distanceToSquared(point) - b.entry.distanceToSquared(point)) : spots;
+    },
+  };
+}
+
+export function createCoverIndex(spots) {
+  const cells = new Map(), byId = new Map();
+  const axes = v => v.toArray().map(value => Math.floor(value / coverCellSize));
+  for (const spot of spots) {
+    const key = axes(spot.threshold).join(',');
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(spot);
+    byId.set(spot.id, spot);
+  }
+  return {
+    get: id => byId.get(id),
+    near(position, reach) {
+      const [x, y, z] = axes(position);
+      const span = Math.ceil(reach / coverCellSize);
+      const nearby = [];
+      for (let dx = -span; dx <= span; dx++) {
+        for (let dy = -span; dy <= span; dy++) {
+          for (let dz = -span; dz <= span; dz++) {
+            const cell = cells.get([x + dx, y + dy, z + dz].join(','));
+            for (const spot of cell ?? []) if (position.distanceToSquared(spot.threshold) <= reach ** 2) nearby.push(spot);
+          }
+        }
+      }
+      return nearby;
+    },
+  };
 }
 
 function openingFaces(data) {
@@ -116,7 +165,7 @@ function openingFaces(data) {
       point.fromBufferAttribute(position, vertex).applyMatrix4(shell.matrixWorld).sub(center);
       const lateral = point.dot(tangent);
       middle += lateral / 3;
-      if (Math.abs(point.dot(normal)) > size.z / 2 + .018 || Math.abs(lateral) > size.x / 2 + .055 ||
+      if (Math.abs(point.dot(normal)) > size.z / 2 + .018 || Math.abs(lateral) > size.x / 2 + .03 ||
           point.y + center.y < bounds.min.y - .09 || point.y + center.y > bounds.max.y + .09) isFront = false;
     }
     if (isFront && Math.abs(middle) < size.x * .42) faces.push(...triangle);
@@ -153,7 +202,8 @@ function refreshSource(mesh) {
       const face = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
       if (!removed.has(face.join(','))) kept.push(...face);
     }
-    mesh.geometry = source.original.clone();
+    mesh.geometry = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(source.original.attributes)) mesh.geometry.setAttribute(name, attribute);
     mesh.geometry.setIndex(kept);
     if (kept.length) computeBoundsTree.call(mesh.geometry, {indirect: true});
   }
@@ -230,6 +280,7 @@ function createLeaf(data, spot) {
   const {center, size, tangent, bounds} = panel;
   const pivot = center.clone().addScaledVector(tangent, -size.x / 2).setY(bounds.min.y);
   const hinge = new Group();
+  hinge.userData.coverId = spot.id;
   hinge.position.copy(scene.worldToLocal(pivot));
   scene.add(hinge);
   hinge.updateWorldMatrix(true, false);
@@ -238,7 +289,10 @@ function createLeaf(data, spot) {
   const geometry = vented || croppedLeafGeometry(part);
   const transform = new Matrix4().copy(hinge.matrixWorld).invert().multiply(part.mesh.matrixWorld);
   geometry.applyMatrix4(transform);
-  const material = part.mesh.material.clone();
+  const originalMaterial = part.mesh.material;
+  const material = originalMaterial.clone();
+  material.onBeforeCompile = originalMaterial.onBeforeCompile.bind(originalMaterial);
+  material.customProgramCacheKey = originalMaterial.customProgramCacheKey.bind(originalMaterial);
   material.side = DoubleSide;
   const leaf = new Mesh(geometry, material);
   leaf.castShadow = part.mesh.castShadow;
@@ -260,7 +314,7 @@ export function prepareCoverSpots(spots, physicsDoors) {
     if (!data?.scene) continue;
     if (!data.hinge) {
       const {part, shell} = data;
-      const opening = openingFaces(data);
+      const opening = data.opening ??= openingFaces(data);
       createLeaf(data, spot);
       markRemoved(part.mesh, spot, part.triangles);
       data.sources = [part.mesh];
@@ -284,7 +338,7 @@ export function setCoverDoor(spot, progress) {
   data.hinge.updateMatrixWorld(true);
 }
 
-export function releaseCoverSpots(spots) {
+export function releaseCoverSpots(spots, physicsDoors) {
   const sources = new Set();
   for (const spot of spots) {
     const data = coverData.get(spot);
@@ -293,6 +347,7 @@ export function releaseCoverSpots(spots) {
       sourceData.get(source).removals.delete(spot);
       sources.add(source);
     }
+    physicsDoors?.delete(data.leaf);
     data.hinge.removeFromParent();
     const index = data.meshes.indexOf(data.leaf);
     if (index !== -1) data.meshes.splice(index, 1);
@@ -380,17 +435,23 @@ export function clearCoverEntry(spot, position, hit) {
 
 export function clearCoverExit(spot, hit) {
   const outward = spot.outward ?? new Vector3(Math.sin(spot.yaw), 0, Math.cos(spot.yaw));
-  for (const retreat of [0, .32, .64]) {
-    const point = standingPoint(spot.exit.clone().addScaledVector(outward, retreat), outward, hit);
-    if (point && (!spot.entry || clearApproach(spot.entry, point, hit, point.y - 1.62, [.13, .75, 1.24], .16))) return point;
+  const tangent = new Vector3(outward.z, 0, -outward.x);
+  for (const retreat of [0, .32, .64, .96]) {
+    for (const lateral of [0, -.32, .32, -.60, .60]) {
+      const destination = spot.exit.clone().addScaledVector(outward, retreat).addScaledVector(tangent, lateral);
+      const point = standingPoint(destination, outward, hit);
+      if (point && (!spot.threshold || clearApproach(spot.threshold, point, hit, point.y - 1.62, [.13, .75, 1.24], .14))) return point;
+    }
   }
   return null;
 }
 
 // Check the narrower crouched path only after the real leaf is fully open.
-export function clearCoverPassage(spot, hit) {
+export function clearCoverPassage(spot, hit, outside = spot.entry) {
   if (!spot.entry || !spot.threshold) return false;
   const floorY = spot.entry.y - 1.62;
   const radius = Math.min(.12, Math.max(.04, spot.dimensions.width * .5 - .065));
-  return clearApproach(spot.entry, spot.inside, hit, floorY, [.13, .62, spot.inside.y - floorY], radius);
+  const heights = [.13, .62, spot.inside.y - floorY];
+  return clearApproach(spot.threshold, spot.inside, hit, floorY, heights, radius) &&
+    clearApproach(outside, spot.threshold, hit, floorY, heights, radius);
 }

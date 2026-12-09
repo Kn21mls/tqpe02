@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
-import {clearCoverEntry, clearCoverExit, clearCoverPassage, findCoverSpots, nearestCover, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from '../cover.js';
+import {BoxGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
+import {clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverIndex, findCoverSpots, nearestCover, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from '../cover.js';
 
 test('a locker offers one entry side, a reachable exit and a facing check', () => {
   const lockerMaterial = new MeshBasicMaterial();
@@ -55,9 +55,14 @@ test('a rotated locker opens its real leaf and shell, then restores the packed g
   shellMaterial.name = 'locker_steel';
   const leafMaterial = new MeshBasicMaterial({side: DoubleSide});
   leafMaterial.name = 'locker_door';
+  leafMaterial.onBeforeCompile = shader => { shader.baked = true; };
+  leafMaterial.customProgramCacheKey = () => 'school-bake';
+  const originalTint = leafMaterial.color.getHex();
   const shell = new Mesh(new BoxGeometry(.4, 1.83, .5), shellMaterial);
   shell.position.setY(.915).addScaledVector(front, -.25);
   const leaf = new Mesh(new PlaneGeometry(.375, 1.75), leafMaterial);
+  leaf.geometry.setAttribute('color', new Float32BufferAttribute(Array(4).fill([.4, .5, .6]).flat(), 3));
+  leafMaterial.vertexColors = true;
   leaf.position.y = .915;
   shell.rotation.y = leaf.rotation.y = Math.PI / 4;
   const floor = new Mesh(new BoxGeometry(4, .2, 4), new MeshBasicMaterial());
@@ -83,6 +88,16 @@ test('a rotated locker opens its real leaf and shell, then restores the packed g
   const physicsDoors = new Map();
   prepareCoverSpots([spot], physicsDoors);
   assert.equal(physicsDoors.size, 1);
+  const [replacement] = physicsDoors.keys();
+  const shader = {};
+  replacement.material.onBeforeCompile(shader);
+  assert.equal(shader.baked, true);
+  assert.equal(replacement.material.customProgramCacheKey(), 'school-bake');
+  assert.equal(replacement.material.color.getHex(), originalTint);
+  assert.equal(replacement.material.vertexColors, true);
+  assert.ok(replacement.geometry.getAttribute('uv'));
+  assert.ok(replacement.geometry.getAttribute('normal'));
+  assert.ok(Math.abs(replacement.geometry.getAttribute('color').getX(0) - .4) < .0001);
   setCoverDoor(spot, 1);
   assert.equal(hit(spot.threshold, front.clone().negate(), 1).object, shell);
   assert.equal(clearCoverPassage(spot, hit), true);
@@ -105,4 +120,14 @@ test('a rotated locker opens its real leaf and shell, then restores the packed g
   assert.deepEqual([shell.geometry, leaf.geometry], original);
   assert.equal(meshes.length, 3);
   assert.equal(scene.children.length, 3);
+});
+
+test('the cover index retains every locker and queries only the current floor and vicinity', () => {
+  const spots = Array.from({length: 75}, (_, i) => ({
+    id: 'locker:' + i,
+    threshold: new Vector3((i % 25) * 2, Math.floor(i / 25) * 3.6, 0),
+  }));
+  const index = createCoverIndex(spots);
+  assert.equal(index.get('locker:74'), spots[74]);
+  assert.deepEqual(index.near(new Vector3(4, 3.6, 0), 1.8), [spots[27]]);
 });

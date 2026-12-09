@@ -14,6 +14,7 @@ import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
+import {describeSchool} from './export_arena_collision.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
@@ -22,20 +23,21 @@ import {validateSchoolMap} from '../school-map.js';
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
 const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
 const geometryPath = resolve(dist, map.geometry.url);
-const {hit, meshes, compressedMap} = await prepareMap();
+const {hit, meshes, doors, compressedMap} = await prepareMap();
 
 async function prepareMap() {
   const bytes = await readFile(geometryPath);
   if (bytes.length !== map.geometry.bytes || createHash('sha256').update(bytes).digest('hex') !== map.geometry.sha256) {
     throw new Error('LAN geometry does not match the school map manifest');
   }
-  return {...await loadMapCollision(bytes), compressedMap: gzipSync(bytes, {level: 2})};
+  return {...await loadMapCollision(bytes, {extended: true}), compressedMap: gzipSync(bytes, {level: 2})};
 }
 const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
+const interactions = describeSchool({meshes, doors, hit});
 const rules = {
-  hunt: createArenaRoomRules('hunt', arena, hit),
-  chaos: createArenaRoomRules('chaos', arena, hit),
-  seek: createArenaRoomRules('seek', arena, hit),
+  hunt: createArenaRoomRules('hunt', arena, hit, interactions),
+  chaos: createArenaRoomRules('chaos', arena, hit, interactions),
+  seek: createArenaRoomRules('seek', arena, hit, interactions),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = Object.keys(modes);

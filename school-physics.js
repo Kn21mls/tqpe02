@@ -189,6 +189,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const entryFromSource = new Map(), entryFromCollider = new Map();
   const pendingColliders = new Set();
   let streamOrder = [], cellPreparation;
+  const refreshCells = new Set();
   const cellKey = (x, z) => Math.floor(x / cellSize) + ',' + Math.floor(z / cellSize);
   const cellDistance = (key, x, z) => {
     const [ix, iz] = key.split(',').map(Number);
@@ -400,7 +401,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     for (const entry of [...cell.entries].sort((a, b) => a.centre.distanceToSquared(point) - b.centre.distanceToSquared(point))) {
       if (!entry.colliders && !entry.dead) pendingColliders.add(entry);
     }
+    const previous = loaded.get(key);
+    if (previous) removeCellGeometry(previous);
     loaded.set(key, cell);
+    refreshCells.delete(key);
   }
 
   function loadCell(key) {
@@ -438,6 +442,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       detachColliders(entry);
     }
     loaded.delete(key);
+    refreshCells.delete(key);
   }
 
   function rebuildSource(mesh) {
@@ -632,8 +637,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function streamFrame() {
     const deadline = performance.now() + streamBudgetMs;
     if (!cellPreparation) {
-      const key = streamOrder.shift();
-      if (key !== undefined && !loaded.has(key)) cellPreparation = startCell(key);
+      const refresh = refreshCells.values().next().value;
+      const key = refresh ?? streamOrder.shift();
+      if (key !== undefined && (refresh !== undefined || !loaded.has(key))) cellPreparation = startCell(key);
     }
     // Give fixed bodies a turn even while a dense cell is still being prepared.
     let count = 0;
@@ -1015,6 +1021,19 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   return {
+    refreshGeometryNear(position) {
+      const keys = new Set();
+      for (const dx of [-1.5, 1.5]) for (const dz of [-1.5, 1.5]) keys.add(cellKey(position.x + dx, position.z + dz));
+      for (const key of keys) {
+        cellGeometry.delete(key);
+        if (cellPreparation?.key === key) {
+          removeCellGeometry(cellPreparation.cell);
+          cellPreparation = null;
+        }
+        if (loaded.has(key)) refreshCells.add(key);
+      }
+      streamClock = 0;
+    },
     startRagdoll, ragdollPose, endRagdoll,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),

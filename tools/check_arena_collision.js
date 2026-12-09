@@ -14,6 +14,7 @@ const source = await prepareSourceArena();
 assert.equal(pin.version, source.map.version);
 assert.equal(pin.geometrySha256, source.map.geometry.sha256);
 const cached = readArenaCollision(Uint8Array.from(bytes).buffer, pin.version);
+assert.deepEqual(cached.interactions, source.interactions);
 assert.deepEqual(cached.arena.nodes.map(node => node.position.toArray()), source.arena.nodes.map(node => node.position.toArray()));
 assert.deepEqual(cached.arena.taskNodes.map(node => node.position.toArray()), source.arena.taskNodes.map(node => node.position.toArray()));
 assert.deepEqual(cached.arena.hunterStart.position.toArray(), source.arena.hunterStart.position.toArray());

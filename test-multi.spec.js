@@ -40,13 +40,13 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await a.locator('#mode-chaos').click();
     await b.locator('#mode-chaos').click();
     await a.locator('#create-room').click();
-    await expect(a.locator('#room-invite-link')).toBeVisible();
-    const invite = await a.locator('#room-invite-link').getAttribute('href');
-    const code = new URL(invite, lobby).searchParams.get('room');
+    await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    const code = await a.locator('#school-room-code').textContent();
     expect(code).toMatch(/^[A-F0-9]{10}$/);
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
-    await a.locator('#enter-lan').click();
+    await expect(a.locator('#school-room-start')).toBeEnabled();
+    await a.locator('#school-room-start').click();
     for (const page of [a, b]) {
       await page.waitForFunction(() => window.nisRemoteStudents?.()?.some(player => player.clip === 'idle'));
     }
@@ -57,6 +57,121 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await b.keyboard.press('Space');
     await a.waitForFunction(() => window.nisRemoteStudents().some(player => player.clip === 'jump'));
     await a.waitForFunction(() => window.nisRemoteStudents().some(player => player.clip === 'land'));
+  } finally {
+    await Promise.all([host.close(), guest.close()]);
+  }
+});
+
+test('one Hide and Seek host waits inside the school and copies the room code', async ({browser}) => {
+  const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
+  test.skip(!roomOrigin, 'requires the local LAN room server');
+  test.setTimeout(120000);
+  const context = await browser.newContext({viewport: {width: 920, height: 640}, permissions: ['clipboard-read', 'clipboard-write']});
+  try {
+    await context.addInitScript(() => localStorage.setItem('tapeSettings',
+      JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
+    const page = await context.newPage();
+    await page.goto(new URL('/?debug=1#play', roomOrigin).href);
+    await page.locator('#mode-seek').click();
+    await page.locator('#create-room').click();
+    await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    const code = await page.locator('#school-room-code').textContent();
+    expect(code).toMatch(/^[A-F0-9]{10}$/);
+    await page.locator('#school-room-code').click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+    await expect(page.locator('#school-room-status')).toContainText('Ожидание игроков');
+    await expect(page.locator('#school-room-status')).toContainText('1/');
+    await expect(page.locator('#school-room-start')).toBeDisabled();
+    await expect(page.locator('#place-name')).toHaveText('Прятки');
+    expect(await page.evaluate(() => {
+      const {phase, round, seconds, role} = window.nisSchoolRoom();
+      return {phase, round, seconds, role: role ?? null};
+    })).toEqual({phase: 'wait', round: 0, seconds: 0, role: null});
+    const before = await page.evaluate(() => window.nisScene().camera.position.toArray());
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(start => {
+      const at = window.nisScene().camera.position;
+      return Math.hypot(at.x - start[0], at.z - start[2]) > .22;
+    }, before);
+    await page.keyboard.up('KeyW');
+    await page.keyboard.down('KeyQ');
+    await expect(page.locator('#item-wheel')).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.up('KeyQ');
+    await expect(page.locator('#held-prop')).toBeVisible();
+    await expect(page.locator('#school-room-code')).toHaveText(code);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a locker is occupied and released on both lobby clients', async ({browser}) => {
+  const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
+  test.skip(!roomOrigin, 'requires the local LAN room server');
+  test.setTimeout(180000);
+  const [{prepareSourceArena}, {Vector3}, {createVisibility}] = await Promise.all([
+    import('./tools/export_arena_collision.js'), import('three'), import('./room-arena.js'),
+  ]);
+  const {arena, hit, interactions} = await prepareSourceArena();
+  const first = arena.first;
+  const visible = createVisibility(hit);
+  const height = new Vector3(0, .65, 0);
+  const start = new Vector3();
+  function route(spawn, spot) {
+    start.fromArray(spawn);
+    const node = arena.nearestNode(start);
+    const entry = new Vector3().fromArray(spot.entry).add(new Vector3(0, -1.62, 0));
+    const goal = arena.nearestNode(entry);
+    const points = [start.clone(), node.position, ...arena.route(node, goal).map(step => step.position), entry];
+    if (!points.every((point, index) => index === 0 || visible(points[index - 1].clone().add(height), point.clone().add(height)))) return null;
+    return points.map(point => point.clone().setY(point.y + 1.62).toArray());
+  }
+
+  const host = await browser.newContext({viewport: {width: 800, height: 560}});
+  const guest = await browser.newContext({viewport: {width: 800, height: 560}});
+  try {
+    for (const context of [host, guest]) {
+      await context.addInitScript(() => localStorage.setItem('tapeSettings',
+        JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
+    }
+    const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
+    const lobby = new URL('/?debug=1#play', roomOrigin).href;
+    await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await a.locator('#mode-seek').click();
+    await a.locator('#create-room').click();
+    await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    const code = await a.locator('#school-room-code').textContent();
+    await b.locator('#room-code').fill(code);
+    await b.locator('#join-room-submit').click();
+    await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    const [fromA, fromB] = await Promise.all([a, b].map(page => page.evaluate(() => window.nisSchoolRoom().lobbySpawn)));
+    const spots = [...interactions.covers].sort((left, right) =>
+      first.position.distanceToSquared(new Vector3().fromArray(left.entry)) -
+      first.position.distanceToSquared(new Vector3().fromArray(right.entry)));
+    const spot = spots.find(candidate => route(fromA, candidate) && route(fromB, candidate));
+    expect(spot).toBeTruthy();
+    await Promise.all([a, b].map((page, index) => page.evaluate(async ({points, threshold}) => {
+      const {camera} = window.nisScene();
+      for (const next of points) {
+        const target = camera.position.clone().fromArray(next);
+        while (camera.position.distanceTo(target) > .07) {
+          camera.position.lerp(target, Math.min(1, .15 / camera.position.distanceTo(target)));
+          camera.updateMatrixWorld(true);
+          await new Promise(resolve => setTimeout(resolve, 58));
+        }
+      }
+      camera.lookAt(...threshold);
+      camera.updateMatrixWorld(true);
+    }, {points: route(index ? fromB : fromA, spot), threshold: spot.threshold})));
+    await expect(a.locator('#interact-text')).toContainText('Спрятаться');
+    await a.keyboard.press('KeyE');
+    await a.waitForFunction(id => window.nisSchoolRoom().myCover === id && window.__nisDebug().hidden, spot.id);
+    await b.waitForFunction(id => window.nisSchoolRoom().busyCovers?.includes(id), spot.id);
+    await expect(b.locator('#interact-text')).toHaveText('Укрытие занято');
+    await expect(a.locator('#school-room-code')).toHaveText(code);
+    await a.keyboard.press('KeyE');
+    await a.waitForFunction(() => !window.__nisDebug().hidden && !window.nisSchoolRoom().myCover);
+    await b.waitForFunction(id => !window.nisSchoolRoom().busyCovers?.includes(id), spot.id);
   } finally {
     await Promise.all([host.close(), guest.close()]);
   }

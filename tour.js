@@ -10,7 +10,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {playDoor, playImpact, playJump, playSpark, playStep, playThrow, setCoverAudio, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
-import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, findCoverSpots, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
+import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
@@ -38,9 +38,11 @@ let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
+const inSchoolLobby = () => Boolean(multiplayer?.game?.lobbySpawn && multiplayer.game.phase === 'wait');
+const networkSchool = () => multiplayer?.game?.schoolRevision !== undefined;
 const networkStopped = () => {
   const match = multiplayer?.arena ? multiplayer.game : null;
-  if (!multiplayer?.arena) return false;
+  if (!multiplayer?.arena || inSchoolLobby()) return false;
   if (!match || !match.spawn || multiplayer.caught) return true;
   if (match.phase === 'prep') return match.role === 'monitor' || match.role === 'seeker' || multiplayer.mode === 'chaos';
   return match.phase !== 'round';
@@ -83,7 +85,9 @@ export function remoteSnapshot(snapshot, self) {
   if (!multiplayer.arena || !snapshot?.game) return;
   const {game} = snapshot;
   const ownPose = snapshot.players.find(peer => peer.id === self)?.pose;
+  if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
   if (game.spawn && game.round !== multiplayer.game?.round) {
+    if (multiplayer.schoolLobby) resetSchoolLobby();
     resetToNetworkSpawn(game.spawn);
     multiplayer.driftSince = null;
     multiplayer.nextReadyAt = 0;
@@ -96,6 +100,10 @@ export function remoteSnapshot(snapshot, self) {
   multiplayer.game = game;
   multiplayer.players = snapshot.players;
   multiplayer.self = self;
+  if (game.schoolRevision !== undefined) {
+    if (!coverIndex) prepareSchoolCovers();
+    syncSchoolInteractions(game, serverTime, now, ownPose);
+  }
   if (multiplayer.panels && game.panels !== old?.panels) {
     multiplayer.panels.setCount(game.panels ?? 3);
     dirty = true;
@@ -108,7 +116,7 @@ export function remoteSnapshot(snapshot, self) {
   const caught = game.caught.includes(self);
   if (repairPanel.open && (caught || game.phase !== 'round' || game.round !== repairRound || game.done.includes(repairTask))) repairPanel.close();
   multiplayer.caught = caught;
-  if (ownPose && !networkStopped()) {
+  if (ownPose && !networkStopped() && !game.myCover && !cover && !coverMotion) {
     serverFeet.fromArray(ownPose).y += eye;
     if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
       multiplayer.driftSince ??= performance.now();
@@ -128,8 +136,8 @@ export function remoteSnapshot(snapshot, self) {
 }
 
 export function remoteEvent(event, self) {
-  if (!solo || multiplayer?.mode !== 'free' || event.from === self) return;
-  if (event.action === 'plane') solo.remotePlane(event.from, event.position, event.direction);
+  if (!multiplayer?.students || event.from === self) return;
+  if (event.action === 'plane' && multiplayer.mode === 'free') solo?.remotePlane(event.from, event.position, event.direction);
   if (event.action === 'emote') multiplayer.students.emote(event.from, event.emote);
   dirty = true;
 }
@@ -212,8 +220,8 @@ function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
     const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
-    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command};
-    if (mode === 'free') {
+    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
       multiplayer.openDoors = new Set();
@@ -251,7 +259,7 @@ function updateMultiplayer(time, dt, force = false) {
   const {avatar, students, lastSent, sendPose} = multiplayer;
   const interval = students ? 50 : 100;
   const elapsed = time - lastSent;
-  if (!networkStopped() && (force || elapsed >= interval)) {
+  if (!networkStopped() && (force || (!cover && !multiplayer.game?.myCover && elapsed >= interval))) {
     const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
@@ -340,7 +348,10 @@ export function configure(settings){
 }
 window.addEventListener('resize',resize);
 
-let sandbox, schoolPhysics, coverSpots = [], cover = null, coverMotion = null, staggerTime = 0, staggerStrength = 0;
+let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
+let cover = null, coverMotion = null;
+const activeCovers = new Set();
+let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
 const wheel = createItemWheel($('item-wheel'), id => {
   if (active && !paused && !cover && sandbox?.equip(id)) {
     solo?.cancelEmote();
@@ -354,7 +365,7 @@ export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
-  if (options.mode === 'solo' || options.mode === 'hunt') {
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) {
     assets.push(import('./school-physics.js').then(async physics => {
       await physics.preparePhysics();
       schoolPhysics = physics;
@@ -568,7 +579,7 @@ export function useDoor() {
     return;
   }
   if (networkStopped()) return;
-  if (multiplayer?.arena) {
+  if (multiplayer?.arena && !inSchoolLobby()) {
     if (multiplayer.mode === 'hunt' && multiplayer.game?.role === 'monitor') {
       if (multiplayer.game.phase === 'round' && multiplayer.game.listen === 0) listenHold = 1e-6;
       return;
@@ -578,7 +589,7 @@ export function useDoor() {
       if (multiplayer.mode === 'hunt') startLid(index, multiplayer.game.round);
       else multiplayer.command('panel', {index, round: multiplayer.game.round});
     }
-    return;
+    if (index !== -1 || !networkSchool()) return;
   }
   if (cover) { leaveCover(); return; }
   if (multiplayer && !multiplayer.students) return;
@@ -589,7 +600,15 @@ export function useDoor() {
   }
   if (sandbox?.grab(false)) { solo?.cancelEmote(); dirty = true; return; }
   const spot = coverAhead();
-  if (spot) { enterCover(spot); return; }
+  if (spot) {
+    if (networkSchool()) {
+      if (!multiplayer.game.busyCovers?.includes(spot.id) && clearCoverEntry(spot, camera.position, hit)) {
+        updateMultiplayer(performance.now(), 0, true);
+        multiplayer.command('cover-enter', {key: spot.id, round: multiplayer.game.round});
+      }
+    } else enterCover(spot);
+    return;
+  }
   const hinge = doorAhead();
   if (!hinge) return;
   if (multiplayer?.mode === 'free') {
@@ -602,8 +621,13 @@ export function useDoor() {
     const centre = bounds?.getCenter(new T.Vector3());
     const direction = across && across.z > across.x
       ? -local.x * Math.sign(centre.z) : local.z * Math.sign(centre?.x ?? 1);
-    doorSwings.toggle(hinge, direction);
-    playDoor(Math.abs(hinge.rotation.y) < 0.2, 0);
+    if (networkSchool()) {
+      updateMultiplayer(performance.now(), 0, true);
+      multiplayer.command('door', {key: multiplayer.doorIds.get(hinge), side: direction < 0 ? -1 : 1, round: multiplayer.game.round});
+    } else {
+      doorSwings.toggle(hinge, direction);
+      playDoor(Math.abs(hinge.rotation.y) < 0.2, 0);
+    }
     hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
@@ -632,12 +656,12 @@ function playBotStep(position, chasing = false) {
 }
 
 export function playEmote() {
-  if (!active || !solo || !grounded || paused) return;
+  if (!active || !solo || !grounded || paused || cover || ragdollActive()) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   const emote = $('emote-choice').value;
   if (solo.startEmote(emote, feet, yaw)) {
-    if (multiplayer?.mode === 'free') multiplayer.command('emote', {emote});
+    if (multiplayer?.mode === 'free' || inSchoolLobby()) multiplayer.command('emote', {emote, round: multiplayer.game?.round});
     dirty = true;
   }
 }
@@ -680,7 +704,7 @@ function interactPrompt() {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
-  if (multiplayer || hunt?.actionAt(camera.position)) return null;
+  if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const info = sandbox?.heldInfo();
   if (info) {
     if (info.heavy) return {key: 'E', action: say('Отпустить мебель', 'Let go of the furniture')};
@@ -695,9 +719,10 @@ function interactPrompt() {
       : {key: 'E', action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
   const spot = coverAhead();
+  if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
   if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
-  return touch ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
+  return touch || !sandbox ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 
 function updatePropReadout() {
@@ -715,15 +740,93 @@ function updatePropReadout() {
 }
 
 function coverAhead() {
-  if (cover || !coverSpots.length) return null;
+  if (cover || !coverIndex || ['seeker', 'monitor'].includes(multiplayer?.game?.role)) return null;
   camera.getWorldDirection(doorDirection);
-  return aimedCover(coverSpots, camera.position, doorDirection, hit);
+  return aimedCover(coverIndex.near(camera.position, 2.25), camera.position, doorDirection, hit);
+}
+
+function prepareSchoolCovers() {
+  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene});
+  coverIndex = schoolCovers;
+  physicsDoors ??= new Map(doors);
+}
+
+function syncSchoolInteractions(game, serverTime, now, ownPose) {
+  if (game.schoolRevision !== multiplayer.schoolRevision || game.round !== multiplayer.schoolRound) {
+    const next = new Map(game.doorsOpen ?? []);
+    const first = multiplayer.schoolRevision === undefined;
+    for (const key of new Set([...next.keys(), ...multiplayer.openDoors])) {
+      const hinge = multiplayer.doorKeys.get(key);
+      if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
+      doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
+      if (!first && hinge.getWorldPosition(impactPoint).distanceToSquared(camera.position) < 4 ** 2) playDoor(next.has(key), 0);
+    }
+    multiplayer.openDoors = new Set(next.keys());
+    multiplayer.schoolRevision = game.schoolRevision;
+    multiplayer.schoolRound = game.round;
+    dirty = true;
+  }
+  if (game.myCover !== multiplayer.confirmedCover) {
+    multiplayer.confirmedCover = game.myCover;
+    const spot = coverIndex.get(game.myCover);
+    if (spot && !enterCover(spot)) sendCoverExit(spot, spot.exit);
+    if (!game.myCover && cover) {
+      if (ownPose) resetToNetworkSpawn(ownPose);
+      else leaveCover();
+    }
+  }
+  multiplayer.coverEffects ??= new Map();
+  for (const [id, until] of game.coverMotions ?? []) {
+    const spot = coverIndex.get(id);
+    const previous = multiplayer.coverEffects.get(id);
+    if (!spot || spot === cover || previous?.until === until || until <= serverTime) continue;
+    activateCover(spot);
+    multiplayer.coverEffects.set(id, {spot, until, start: now + until - serverTime - 1000});
+  }
+}
+
+function sendCoverExit(spot, position) {
+  if (!networkSchool() || multiplayer.confirmedCover !== spot.id) return;
+  const feet = position.toArray();
+  feet[1] -= standingEye;
+  multiplayer.command('cover-leave', {key: spot.id, feet, round: multiplayer.game.round});
+}
+
+function advanceRemoteCovers(time) {
+  for (const [id, {spot, start}] of multiplayer?.coverEffects ?? []) {
+    const progress = T.MathUtils.clamp((time - start) / 1000, 0, 1);
+    if (spot !== cover && camera.position.distanceToSquared(spot.threshold) < 12 ** 2) {
+      setCoverDoor(spot, T.MathUtils.smoothstep(progress, 0, .26) * (1 - T.MathUtils.smoothstep(progress, .8, 1)));
+      dirty = true;
+    }
+    if (progress === 1) multiplayer.coverEffects.delete(id);
+  }
+}
+
+function activateCover(spot) {
+  if (activeCovers.has(spot)) return;
+  prepareCoverSpots([spot], physicsDoors);
+  activeCovers.add(spot);
+  sandbox?.refreshGeometryNear(spot.threshold);
+}
+
+function streamCovers(time) {
+  if (time < coverStreamAt) return;
+  coverStreamAt = time + 400;
+  const far = [...activeCovers].filter(spot => spot !== cover && spot.threshold.distanceToSquared(camera.position) > 12 ** 2);
+  if (!far.length) return;
+  releaseCoverSpots(far, physicsDoors);
+  for (const spot of far) {
+    activeCovers.delete(spot);
+    sandbox?.refreshGeometryNear(spot.threshold);
+  }
 }
 
 function enterCover(spot) {
-  if (!spot || !grounded || flying) return;
+  if (!spot || cover || !grounded || flying || ragdollActive()) return false;
   const entry = clearCoverEntry(spot, camera.position, hit);
-  if (!entry) return;
+  if (!entry) return false;
+  activateCover(spot);
   cover = spot;
   coverMotion = {from: camera.position.clone(), outside: entry, startYaw: yaw, elapsed: 0, leaving: false};
   wheel.close();
@@ -734,6 +837,7 @@ function enterCover(spot) {
   velocity.set(0, 0);
   playDoor();
   dirty = true;
+  return true;
 }
 
 function leaveCover() {
@@ -764,10 +868,10 @@ function advanceCover(dt) {
   setCoverDoor(cover, ease(progress, 0, .26) * (1 - ease(progress, .80, 1)));
   if (progress >= .26 && !motion.checked) {
     motion.checked = true;
-    if (!clearCoverPassage(cover, hit)) {
+    if (!clearCoverPassage(cover, hit, motion.outside)) {
       camera.position.copy(motion.from);
       if (motion.leaving) { setCoverDoor(cover, 0); coverMotion = null; }
-      else clearCover();
+      else { sendCoverExit(cover, motion.outside); clearCover(); }
       look();
       nextPromptCheck = performance.now() + 900;
       emitPrompt({key: 'E', action: say('Проход перекрыт', 'Passage blocked')});
@@ -791,7 +895,10 @@ function advanceCover(dt) {
   const near = enclosed ? .035 : .1;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed); }
   if (progress === 1) {
-    if (motion.leaving) clearCover();
+    if (motion.leaving) {
+      sendCoverExit(cover, motion.outside);
+      clearCover();
+    }
     else { yaw = cover.yaw; pitch = -.06; playDoor(false); }
     coverMotion = null;
     vy = 0;
@@ -890,10 +997,11 @@ function setFlying(on){flying=on;vy=0;airTime=0;edgeGrace=0;if(!on)grounded=fals
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
-  window.nisScene=()=>({scene,renderer,camera});
+  window.nisScene=()=>({scene,renderer,camera,requestRender() { dirty = true; }});
   window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
-  window.nisCovers=()=>coverSpots.map(({inside, entry, threshold, exit}) => ({inside, entry, threshold, exit}));
+  window.nisSchoolRoom=()=>multiplayer?.game;
+  window.nisCovers=()=>(coverIndex?.all() ?? []).map(({id, inside, entry, threshold, exit}) => ({id, inside, entry, threshold, exit}));
   window.nisShot=(id,turn=0)=>{
     const s=map.spawns.find(item=>item.id===id);if(!s)return null;
     camera.position.fromArray(s.position);yaw=Math.atan2(-s.direction[0],-s.direction[2])+turn;pitch=Math.asin(s.direction[1]);look();
@@ -944,14 +1052,31 @@ function resetToNetworkSpawn(pose) {
   syncPlayer();
 }
 
+function resetSchoolLobby() {
+  multiplayer.coverEffects?.clear();
+  multiplayer.schoolLobby = false;
+  if (ragdollActive()) sandbox.endRagdoll();
+  stopLocalMode();
+  closeRoundDoors();
+  keys.clear();
+  resetStick();
+  useHeld = false;
+  stamina = 100;
+  exhausted = false;
+  $('stamina').value = stamina;
+  for (const id of ['item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
+}
+
 function stopLocalMode() {
   wheel.close();
   cancelItemAction();
   clearCover();
-  releaseCoverSpots(coverSpots);
+  releaseCoverSpots(activeCovers, physicsDoors);
+  activeCovers.clear();
+  physicsDoors = null;
   sandbox?.dispose();
   sandbox = null;
-  coverSpots = [];
+  coverIndex = null;
   staggerTime = 0;
   emitPrompt(null);
   $('repair-panel').close();
@@ -978,11 +1103,13 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
   resize();
   if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
-  if (options.mode === 'solo' || options.networkMode === 'free') {
-    try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
+  if (options.mode === 'solo' || options.networkMode === 'free' || options.schoolLobby) {
+    if (!options.schoolLobby) {
+      try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
+    }
     solo = createSoloSession({
-      scene, hit, studentModel,
-      onStatus: status => {
+      scene, hit, studentModel, observer: !options.schoolLobby,
+      onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
           try { localStorage.setItem('nis-plane-record', String(planeRecord)); } catch {}
@@ -1006,10 +1133,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   };
   basketScore.hidden = options.mode !== 'solo';
   basketScore.textContent = '';
-  if (options.mode === 'solo' || options.mode === 'hunt') {
-    coverSpots = findCoverSpots({meshes, camera, hit, scene});
-    const physicsDoors = new Map(doors);
-    prepareCoverSpots(coverSpots, physicsDoors);
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) {
+    prepareSchoolCovers();
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
       onBasket: score => { baskets = score; showScore(); },
@@ -1026,12 +1151,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => playThrow(pan),
       onHit: strength => stagger(strength),
-      onPlane: distance => solo?.recordPhysicalPlane(distance),
+      onPlane: options.schoolLobby ? undefined : distance => solo?.recordPhysicalPlane(distance),
     });
   }
   if (sandbox && typeof location !== 'undefined' && location.search.includes('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverSpots.length, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0});
   }
   $('item-select').hidden = !sandbox;
   $('item-use').hidden = true;
@@ -1329,7 +1454,7 @@ function move(dx, dz, allowSlide = true) {
   const x = position.x + dx, z = position.z + dz;
   const floor = hit(origin.set(x, feet + .242, z), down, grounded ? .49 : 1.7);
   const floorHeight = floor?.point.y;
-  if (multiplayer?.arena && (!floor || !multiplayer.arena.contains(x, z, floorHeight))) return;
+  if (multiplayer?.arena && !inSchoolLobby() && (!floor || !multiplayer.arena.contains(x, z, floorHeight))) return;
 
   const rise = grounded && floor ? Math.max(0, floorHeight - feet) : 0;
   dir.set(dx / distance, 0, dz / distance);
@@ -1501,6 +1626,8 @@ function frame(time) {
   if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed)) dirty = true;
   if (!paused && !hunt?.finished && !networkStopped()) {
 
+    streamCovers(time);
+    advanceRemoteCovers(time);
     advanceCover(dt);
     updateMovement(dt);
     if (sandbox?.update(dt, eye, useHeld)) dirty = true;
@@ -1512,13 +1639,13 @@ function frame(time) {
       dirty = true;
       if (sandbox.ragdollReady() && (keys.has('Space') || keys.has('KeyW') || keys.has('KeyS') || keys.has('KeyA') || keys.has('KeyD') || stick.lengthSq() > .04)) getUp();
     }
-    if (sandbox) {
+    if (sandbox || networkSchool()) {
       updatePropReadout();
       if (time >= nextPromptCheck) {
         nextPromptCheck = time + 120;
         emitPrompt(interactPrompt());
       }
-      if (touch && time >= nextDoorCheck) {
+      if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
         $('item-use').hidden = Boolean(cover || !held || held.heavy);
@@ -1537,7 +1664,7 @@ function frame(time) {
       const info = sandbox?.heldInfo();
       const aim = sandbox?.aim();
       const spot = coverAhead();
-      $('use-door').hidden = Boolean(multiplayer?.arena || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot);
+      $('use-door').hidden = Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot);
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
         : info ? say('Отпустить', 'Drop') : aim ? (aim.heavy ? say('Толкнуть', 'Push') : say('Поднять', 'Pick up'))
           : spot ? say('Укрытие', 'Hide') : say('Дверь', 'Door');

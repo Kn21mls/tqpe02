@@ -115,6 +115,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.socket = null;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = now();
+    room.rules.disconnected?.(room, player, player.disconnectedAt);
     if (voluntary) removePlayer(room, player);
     if (room.owner === player.id) setOwner(room, connected(room)[0]?.id ?? null);
   }
@@ -179,8 +180,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       if (!pose || (player.nextPoseAt ?? 0) > now()) return;
       player.nextPoseAt = now() + 30;
       if (!room.rules.acceptPose || room.rules.acceptPose(room, player, pose, now())) {
+        const body = readPoseFlags(message.body);
+        if (!player.pose || player.body !== body || pose.some((value, index) => value !== player.pose[index])) room.lobbyDirty = true;
         player.pose = pose;
-        player.body = readPoseFlags(message.body);
+        player.body = body;
         player.poseAt = now();
       }
       return;
@@ -189,7 +192,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       const staleStart = type === 'start' && entry.requiresEpoch &&
         (message.ownerEpoch !== room.ownerEpoch || message.round !== room.game.round);
       if (staleStart || room.rules.command?.(room, player, message, now()) === false) fail(socket, 'room-action');
-      else if (type === 'start') room.nextLobbySnapshot = 0;
+      else {
+        room.lobbyDirty = true;
+        if (type === 'start') room.nextLobbySnapshot = 0;
+      }
       return;
     }
 
@@ -209,7 +215,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     }
 
     const accepted = room.rules.command?.(room, player, message, now()) !== false;
-    if (accepted && type === 'start') room.nextLobbySnapshot = 0;
+    if (accepted) {
+      room.lobbyDirty = true;
+      if (type === 'start') room.nextLobbySnapshot = 0;
+    }
     const ack = {type: 'command-ack', seq, round, accepted};
     player.lastCommandSeq = seq;
     history.set(seq, ack);
@@ -227,9 +236,11 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       room.rules.tick?.(room, time);
       const phase = room.game.phase;
       if (phase === 'wait' || phase === 'final') {
-        if (phase === previousPhase && time < (room.nextLobbySnapshot ?? 0)) continue;
+        const lobbyMoved = phase === 'wait' && room.rules.realtimeLobby && room.lobbyDirty;
+        if (!lobbyMoved && phase === previousPhase && time < (room.nextLobbySnapshot ?? 0)) continue;
         room.nextLobbySnapshot = time + 500;
       }
+      room.lobbyDirty = false;
       const snapshot = {
         type: 'snapshot', tick: ++room.tick, serverTime: Math.round(time), owner: room.owner, ownerEpoch: room.ownerEpoch, mode: room.mode,
         players: peers.map(({id, name, pose, body}) => ({id, name, pose, ...(pose && body !== undefined ? {body} : {})})),
