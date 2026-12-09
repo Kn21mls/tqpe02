@@ -77,3 +77,13 @@ test('a sofa of five touching parts is one piece', () => {
   assert.equal(pieces.length, 1);
   assert.equal(pieces[0].parts.length, 5);
 });
+
+test('incomplete or joined pieces stay static even if they pass the old size checks', () => {
+  const {pieces, rejected} = groupPieces([
+    part('short-seat', 'prop', 'chair', box(0, .3, 0, .42, .30, .42)),
+    part('long-seat', 'prop', 'chair', box(2, .1, 0, 1.05, .8, .42)),
+    part('chair', 'prop', 'chair', box(4, .1, 0, .42, .82, .42)),
+  ], {limits: () => ({min: .28, max: 1.4, minHeight: .61, minFootprint: .28, maxSpan: .8})});
+  assert.deepEqual(pieces.map(piece => piece.parts), [['chair']]);
+  assert.deepEqual(rejected.map(({reason}) => reason), ['incomplete', 'incomplete']);
+});

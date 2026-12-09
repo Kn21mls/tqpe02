@@ -185,11 +185,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     return pressed;
   }
 
-  function think(dt, player, distance, speed) {
+  function think(dt, player, distance, speed, hidden) {
     awareness -= dt;
     if (awareness <= 0) {
       awareness = 1 / 8;
-      visiblePlayer = sees(player, distance);
+      visiblePlayer = !hidden && sees(player, distance);
       if (mode !== 'retreat' && mode !== 'chase') {
         if (visiblePlayer) {
           spotted += 1 / 8;
@@ -252,7 +252,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       report(position);
       return true;
     },
-    update(dt, clockDelta, player, eye, speed, yaw = 0) {
+    update(dt, clockDelta, player, eye, speed, yaw = 0, hidden = false) {
       facing = yaw;
       const state = round.state;
       if (state.result) return false;
@@ -262,7 +262,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         modeTime += clockDelta;
         playerFeet.copy(player).y -= eye;
         const distance = monitor.root.position.distanceTo(playerFeet);
-        think(clockDelta, player, distance, speed);
+        if (hidden) visiblePlayer = false;
+        think(clockDelta, player, distance, speed, hidden);
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
         if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {

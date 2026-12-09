@@ -140,10 +140,10 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
   };
   const sandbox = createSchoolPhysics({scene, meshes, doors: new Map(), camera, hit});
   try {
+    assert.equal(sandbox.grab(false), true);
     const visual = meshes.find(mesh => mesh !== floor && mesh !== desk && mesh.material === deskMaterial);
     assert.ok(visual, 'the desk turns into a rigid body');
     const start = visual.position.clone();
-    assert.equal(sandbox.grab(false), true);
     assert.equal(sandbox.heldInfo()?.heavy, true);
     for (let i = 0; i < 90; i++) sandbox.update(1 / 60, 1.62, true);
     assert.ok(visual.position.distanceTo(start) > .15, 'holding E moves the desk');
@@ -170,7 +170,7 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
   assert.deepEqual(scene.children, [floor, desk]);
 });
 
-test('furniture far from the spawn becomes physical on arrival, keeps its place after unloading, and unmoved pieces return to the map', async () => {
+test('furniture streams in fixed, stays untouched on arrival, and keeps its moved pose across cell unloads', async () => {
   await preparePhysics();
   const scene = new Scene();
   const room = new MeshBasicMaterial();
@@ -205,9 +205,10 @@ test('furniture far from the spawn becomes physical on arrival, keeps its place 
     assert.equal(live().length, 0, 'a desk 80 m away is still part of the map');
     placeAt(80);
     run(40);
-    assert.equal(live().length, 1, 'the desk becomes a rigid prop when the player arrives');
-    const desk = live()[0];
+    assert.equal(live().length, 0, 'the desk is still part of the map upon arrival');
+    assert.equal(sandbox.aim()?.heavy, true);
     assert.equal(sandbox.grab(false), true);
+    const desk = live()[0];
     run(90);
     const moved = desk.position.clone();
     assert.ok(moved.distanceTo(new Vector3(80, .375, -1.3)) > .15, 'the desk is pushed');
@@ -222,10 +223,11 @@ test('furniture far from the spawn becomes physical on arrival, keeps its place 
 
     placeAt(140);
     run(40);
-    assert.equal(live().length, 2, 'a second desk wakes up near the player');
+    assert.equal(sandbox.aim()?.heavy, true);
+    assert.equal(live().length, 1, 'an untouched second desk stays fixed');
     placeAt(0);
     run(240);
-    assert.equal(live().length, 1, 'an untouched desk goes back into the map when the player is far away');
+    assert.equal(live().length, 1, 'only the moved desk has a separate visual');
     assert.ok(quiet.geometry.index.count >= 36, 'its triangles are restored for collision and rendering');
   } finally {
     sandbox.dispose();
@@ -302,9 +304,9 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
     hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
   });
   try {
+    assert.equal(sandbox.grab(false), true);
     const visual = meshes.find(mesh => mesh.material === chairMaterial && mesh !== chair);
     assert.ok(visual);
-    assert.equal(sandbox.grab(false), true);
     for (let i = 0; i < 60; i++) sandbox.update(1 / 60, 1.62);
     const near = visual.position.distanceTo(camera.position);
     assert.equal(sandbox.adjustHold({distance: .6}), true);
@@ -449,16 +451,21 @@ test('a chair made of a seat, a back and a separate steel frame moves as one pie
     named('steel_legs', 0, .225, -1.3, .5, .45, .5),
   ]);
   try {
+    assert.equal(pieces().length, 0, 'the source chair stays at rest at entry');
+    assert.equal(sandbox.grab(false), true);
     const made = pieces();
     assert.equal(made.length, 1, 'one prop, not three');
     assert.equal(made[0].children.length, 3, 'seat, back and frame travel together');
-    assert.deepEqual(sandbox.pieces(), {pieces: 1, shared: 0, large: 0, small: 0});
-    assert.equal(sandbox.grab(false), true);
+    assert.deepEqual(sandbox.pieces(), {pieces: 1, shared: 0, large: 0, small: 0, incomplete: 0});
     camera.lookAt(0, .5, -3);
     camera.updateMatrixWorld(true);
     const start = made[0].position.clone();
     for (let i = 0; i < 80; i++) sandbox.update(1 / 60, 1.62);
     assert.ok(made[0].position.distanceTo(start) > .05, 'the whole chair is carried');
+    assert.equal(sandbox.charge(0), true);
+    sandbox.throw(800);
+    assert.equal(sandbox.heldInfo(), null);
+    for (let i = 0; i < 60; i++) sandbox.update(1 / 60, 1.62);
     for (const child of made[0].children) {
       assert.ok(child.position.length() < 1e-9, 'parts keep their place inside the chair');
       assert.ok(child.getWorldPosition(new Vector3()).distanceTo(made[0].position) < 1e-6);
@@ -479,12 +486,18 @@ test('a sofa of five touching parts is one heavy piece; two sofas bridged by one
     named('leather_red', .95, .35, -1.6, .1, .5, .8),
   ]);
   try {
-    assert.equal(sofa.pieces().length, 1);
-    assert.equal(sofa.pieces()[0].children.length, 5);
+    assert.equal(sofa.pieces().length, 0);
     sofa.camera.position.set(0, 1.2, -.7);
     sofa.camera.lookAt(0, .35, -1.6);
     sofa.camera.updateMatrixWorld(true);
     assert.equal(sofa.sandbox.aim()?.heavy, true, 'a sofa is pushed, not carried');
+    assert.equal(sofa.sandbox.grab(false), true);
+    assert.equal(sofa.pieces().length, 1);
+    const [whole] = sofa.pieces();
+    assert.equal(whole.children.length, 5);
+    const start = whole.position.clone();
+    for (let i = 0; i < 30; i++) sofa.sandbox.update(1 / 60, 1.62, true);
+    assert.ok(whole.position.distanceTo(start) > .02);
   } finally {
     sofa.sandbox.dispose();
   }
@@ -498,5 +511,24 @@ test('a sofa of five touching parts is one heavy piece; two sofas bridged by one
     assert.equal(shared.sandbox.pieces().large, 1);
   } finally {
     shared.sandbox.dispose();
+  }
+});
+
+test('a hit wakes only the fixed furniture struck by the projectile', async () => {
+  await preparePhysics();
+  const {sandbox, pieces} = furnitureScene(named => [
+    named('chair_beech', 0, .425, -2.2, .45, .85, .45),
+    named('chair_beech', 2, .425, -2.2, .45, .85, .45),
+  ]);
+  try {
+    for (let i = 0; i < 30; i++) sandbox.update(1 / 60, 1.62);
+    assert.equal(sandbox.stats().awakeFurniture, 0);
+    assert.equal(pieces().length, 0);
+    assert.ok(sandbox.spawnItem('apple', new Vector3(0, .46, -.7), new Vector3(0, 1.2, -9)));
+    for (let i = 0; i < 35; i++) sandbox.update(1 / 60, 1.62);
+    assert.equal(pieces().length, 1);
+    assert.ok(pieces()[0].position.z < -2.2);
+  } finally {
+    sandbox.dispose();
   }
 });

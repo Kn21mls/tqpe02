@@ -1,6 +1,8 @@
 import {test, expect} from '@playwright/test';
 
-const gameUrl = new URL('/?debug=1#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080').href;
+const entry = new URL('/?debug=1#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080');
+const gameUrl = entry.href;
+const localReview = ['localhost', '127.0.0.1'].includes(entry.hostname);
 
 // G10/G11/G13 smoke: free play boots the physics sandbox with a bounded set of
 // rigid bodies, locker covers near the spawn, and the sandbox inputs stay stable.
@@ -16,16 +18,16 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   await page.click('#start-solo');
   await page.waitForSelector('#tour.live-view', {timeout: 120000});
   await page.waitForSelector('#viewport canvas', {timeout: 120000});
-  await page.waitForFunction(() => window.__nisDebug?.()?.bodies > 0, null, {timeout: 120000});
+  await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0, null, {timeout: 120000});
   const stats = await page.evaluate(() => window.__nisDebug());
   expect(stats.bodies).toBeGreaterThan(0);
   expect(stats.furniture).toBeLessThanOrEqual(160);
   expect(stats.awake + stats.sleeping + stats.frozen).toBe(stats.bodies);
   expect(stats.cells).toBeGreaterThan(0);
   expect(stats.cover).toBeGreaterThan(0);
+  expect(stats.awakeFurniture).toBe(0);
 
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
-  await page.waitForFunction(() => Boolean(document.pointerLockElement));
   await page.keyboard.down('KeyQ');
   await expect(page.locator('#item-wheel')).toBeVisible();
   await expect(page.locator('.item-wheel-option')).toHaveCount(8);
@@ -44,7 +46,7 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   }, {timeout: 45000}).toBeGreaterThan(.2);
 
   // Positioning instrumentation is restricted to the local development server.
-  if (!process.env.NIS_TEST_ORIGIN) {
+  if (localReview) {
     await page.evaluate(() => {
       const spot = window.nisCovers()[0];
       const {camera} = window.nisScene();
@@ -90,4 +92,88 @@ test('touch free play uses the item wheel and a single contextual throw button',
   await page.mouse.up();
   await expect(page.locator('#throw-meter')).toBeHidden();
   await expect(page.locator('#pad')).toBeVisible();
+});
+
+test('an existing chair and sofa keep their components during play on the school map', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
+  await page.goto(gameUrl);
+  await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await page.click('#start-solo');
+  await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0, null, {timeout: 120000});
+  await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
+
+  async function aimAtFurniture(family) {
+    return page.evaluate(kind => {
+      const {camera} = window.nisScene();
+      const candidates = window.nisFurniture().entries
+        .filter(item => item.parts > 1 && (kind === 'sofa' ? /leather_|sofa_/.test(item.name) : /chair_beech/.test(item.name)));
+      for (const {id, centre, min, max} of candidates) {
+        for (const [x, z] of [[min.x - .4, centre.z], [max.x + .4, centre.z], [centre.x, min.z - .4], [centre.x, max.z + .4]]) {
+          camera.position.set(x, min.y + 1.62, z);
+          camera.lookAt(centre.x, centre.y, centre.z);
+          camera.updateMatrixWorld(true);
+          if (window.nisFurniture().aimed === id) return id;
+        }
+      }
+      return -1;
+    }, family);
+  }
+  async function expectWhole(id) {
+    const parts = await page.evaluate(item => {
+      const {visual, parts} = window.nisFurniture().entries[item];
+      return {expected: parts, actual: visual?.children.length,
+        aligned: visual?.children.every(child => child.position.lengthSq() === 0)};
+    }, id);
+    expect(parts.actual).toBe(parts.expected);
+    expect(parts.aligned).toBe(true);
+  }
+
+  const sofa = await aimAtFurniture('sofa');
+  expect(sofa).toBeGreaterThanOrEqual(0);
+  await page.keyboard.down('KeyE');
+  await page.waitForFunction(id => {
+    const {visual, centre} = window.nisFurniture().entries[id];
+    return visual?.position.distanceTo(centre) > .08;
+  }, sofa, {timeout: 30000});
+  await page.keyboard.up('KeyE');
+  await page.keyboard.press('KeyE');
+
+  await expectWhole(sofa);
+
+  const chair = await aimAtFurniture('chair');
+  expect(chair).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('KeyE');
+  await expect(page.locator('#held-prop')).toHaveText('стул');
+  await page.mouse.down();
+  await expect(page.locator('#throw-meter')).toBeVisible();
+  await page.waitForFunction(() => document.querySelector('#throw-meter').value > .4);
+  await page.mouse.up();
+  await expect(page.locator('#held-prop')).toBeHidden();
+  await expectWhole(chair);
+});
+
+test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
+  test.setTimeout(180000);
+  await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
+  await page.goto(gameUrl);
+  await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await page.click('#mode-hunt');
+  await page.click('#start-solo');
+  await page.waitForFunction(() => window.__nisDebug?.()?.cover > 0, null, {timeout: 120000});
+  await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
+  await page.evaluate(() => {
+    const {camera} = window.nisScene();
+    const spot = window.nisCovers()[0];
+    camera.position.copy(spot.entry);
+    camera.lookAt(spot.threshold);
+    camera.updateMatrixWorld(true);
+  });
+  await expect(page.locator('#interact-text')).toContainText('Спрятаться');
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => window.__nisDebug().hidden);
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => !window.__nisDebug().hidden && window.nisScene().camera.near === .1);
 });

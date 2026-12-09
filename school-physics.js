@@ -10,14 +10,18 @@ const down = new Vector3(0, -1, 0);
 // Budgets: thrown items per room, furniture turned into visible rigid props at once, and the
 // distances (metres) for streaming 24 m cells and for switching furniture between frozen and live.
 const maxItems = 24, maxConverted = 160, cellSize = 24;
-const ranges = {load: 13, unload: 24, activate: 12, park: 22};
+const ranges = {load: 13, unload: 24, park: 22};
+// The packed map has seat-only components, joined groups of neighbouring chairs and
+// detached armrests. Bounding envelopes reject these when Blender ownership is absent.
+const furnitureBudget = 4;
+const streamBudgetMs = 2;
 // Loose furniture. Anything the map names here becomes physical near the player.
 export const propProfiles = [
-  {id: 'chair', test: /chair_beech/, min: .3, max: 1.4, mass: () => 4.5, restitution: .12},
-  {id: 'desk', test: /desk_laminate|wood_desk|table_white/, min: .3, max: 2.4, mass: size => size.x * size.z > .9 ? 24 : 14, restitution: .12},
+  {id: 'chair', test: /chair_beech/, min: .28, max: 1.4, minHeight: .61, minFootprint: .28, maxSpan: .8, mass: () => 4.5, restitution: .12},
+  {id: 'desk', test: /desk_laminate|wood_desk|table_white/, min: .3, max: 2.4, minHeight: .58, mass: size => size.x * size.z > .9 ? 24 : 14, restitution: .12},
   {id: 'book', test: /^f3_book_\d$/, min: .015, max: .6, mass: () => .8, restitution: .1},
   {id: 'bag', test: /^bag_(black|navy)$/, min: .1, max: 1.2, mass: () => 2.5, restitution: .15},
-  {id: 'sofa', test: /^(leather_(black|black2|red|green)|sofa_yellow)$/, min: .3, max: 3.2, mass: () => 40, restitution: .08},
+  {id: 'sofa', test: /^(leather_(black|black2|red|green)|sofa_yellow)$/, min: .3, max: 3.2, minHeight: .45, minFootprint: .65, mass: () => 40, restitution: .08},
   {id: 'box', test: /^(f3_cabinet_blue|cooler_white)$/, min: .2, max: 1.4, mass: () => 9, restitution: .12},
   {id: 'bottle', test: /^f3_cooler_bottle$/, min: .1, max: .6, mass: () => .6, restitution: .2},
 ];
@@ -86,7 +90,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -181,7 +185,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     return all.isEmpty() ? -50 : all.min.y;
   })();
   const entries = [], byCell = new Map(), collisionOf = new Map(), hiddenInstances = new Map();
-  const loaded = new Map(), dirtySources = new Set();
+  const loaded = new Map(), dirtySources = new Set(), cellGeometry = new Map();
+  const entryFromSource = new Map(), entryFromCollider = new Map();
+  const pendingColliders = new Set();
+  let streamOrder = [], cellPreparation;
   const cellKey = (x, z) => Math.floor(x / cellSize) + ',' + Math.floor(z / cellSize);
   const cellDistance = (key, x, z) => {
     const [ix, iz] = key.split(',').map(Number);
@@ -189,6 +196,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     const dz = Math.max(iz * cellSize - z, 0, z - (iz + 1) * cellSize);
     return Math.hypot(dx, dz);
   };
+
+  function entriesInCell(key) {
+    if (!byCell.has(key)) byCell.set(key, []);
+    return byCell.get(key);
+  }
 
   // Parts of every furniture and hardware mesh, grouped into whole pieces. Instanced meshes are
   // one part per instance and never need grouping.
@@ -206,16 +218,22 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     }
     for (const part of parts) part.share /= volume;
     entries.push(entry);
+    for (const part of parts) {
+      if (!entryFromSource.has(part.mesh)) entryFromSource.set(part.mesh, new Map());
+      const indexed = entryFromSource.get(part.mesh);
+      if (part.instance >= 0) indexed.set(part.instance, entry);
+      else for (const vertex of part.vertices) indexed.set(vertex, entry);
+    }
     const key = cellKey(entry.centre.x, entry.centre.z);
-    if (!byCell.has(key)) byCell.set(key, []);
-    byCell.get(key).push(entry);
+    entry.cell = key;
+    entriesInCell(key).push(entry);
   };
   for (const mesh of meshes) {
     if (!mesh.geometry.index) continue;
     const name = mesh.material?.name ?? '';
     const profile = propProfiles.find(item => item.test.test(name));
     if (mesh.isInstancedMesh) {
-      if (!profile) continue;
+      if (!profile || profile.minHeight) continue;
       const base = instanceBase(mesh.geometry), accepted = new Set();
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, transform);
@@ -249,7 +267,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       for (const id of info.vertices) owned.get(info.mesh).add(id);
     }
   }
-  pieceStats = {pieces: grouping.pieces.length, shared: 0, large: 0, small: 0};
+  pieceStats = {pieces: grouping.pieces.length, shared: 0, large: 0, small: 0, incomplete: 0};
   for (const item of grouping.rejected) pieceStats[item.reason]++;
   // Static collision never contains the triangles of a piece: the piece has its own body.
   for (const [mesh, ids] of owned) {
@@ -264,10 +282,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     collisionOf.set(mesh, geometry);
   }
 
-  function loadGeometry(region, staticColliders, movableDoors) {
+  function* geometryInCell(region) {
+    const statics = [], leaves = [];
     const instance = new Matrix4();
     const fullLeaf = new Box3(new Vector3(-1e4, -1e4, -1e4), new Vector3(1e4, 1e4, 1e4));
     for (const mesh of meshes) {
+      yield;
       if (propOf.has(mesh)) continue;
       const {geometry} = mesh;
       if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -278,14 +298,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         const inverse = transform.copy(hinge.matrixWorld).invert().multiply(mesh.matrixWorld);
         const descriptor = trianglesInZone(geometry, inverse, fullLeaf);
         if (!descriptor) continue;
-        const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
-          .setTranslation(...position).setRotation(hinge.getWorldQuaternion(quaternion)));
-        const collider = world.createCollider(descriptor, body);
-        movableDoors.push({hinge, body, collider});
+        leaves.push({hinge, descriptor});
         continue;
       }
       const hidden = hiddenInstances.get(mesh);
       for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
+        if (i > 0 && i % 32 === 0) yield;
         if (hidden?.has(i)) continue;
         if (mesh.isInstancedMesh) {
           mesh.getMatrixAt(i, instance);
@@ -293,34 +311,44 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         } else transform.copy(mesh.matrixWorld);
         if (!bounds.copy(geometry.boundingBox).applyMatrix4(transform).intersectsBox(region)) continue;
         const collider = trianglesInZone(collisionOf.get(mesh) ?? geometry, transform, region);
-        if (collider) staticColliders.push(world.createCollider(collider.setFriction(.77)));
+        if (collider) statics.push(collider.setFriction(.77));
       }
     }
+    return {statics, leaves};
   }
 
-  function attachBody(entry) {
-    if (entry.body || entry.dead) return;
-    // One convex hull per part: a chair keeps the gap under its seat. Parts are weighted by volume.
-    if (!entry.hulls) {
-      entry.hulls = entry.parts.map(part => {
-        const points = [];
-        for (const point of part.local) points.push(...point.clone().applyMatrix4(part.matrix).sub(entry.centre));
-        return new Float32Array(points);
+  function attachColliders(entry, interactive = false) {
+    if (entry.dead || entry.body || (entry.colliders && !interactive)) return;
+    if (entry.colliders) detachColliders(entry);
+    // Cache the convex shapes, including their per-part mass, across cell unloads.
+    entry.shapes ??= entry.parts.map(part => {
+      const points = new Float32Array(part.local.length * 3);
+      part.local.forEach((point, i) => {
+        target.copy(point).applyMatrix4(part.matrix).sub(entry.centre).toArray(points, i * 3);
       });
+      const shape = RAPIER.ColliderDesc.convexHull(points);
+      return shape?.setMass(Math.max(.01, entry.mass * part.share))
+        .setFriction(.68).setRestitution(entry.restitution);
+    }).filter(Boolean);
+    if (!entry.shapes.length) { entry.dead = true; return; }
+    const at = entry.prop?.mesh;
+    if (interactive || at) {
+      const position = at?.position ?? entry.centre;
+      const descriptor = RAPIER.RigidBodyDesc.fixed().setTranslation(...position);
+      if (at) descriptor.setRotation(at.quaternion);
+      entry.body = world.createRigidBody(descriptor);
     }
-    const shapes = [];
-    entry.parts.forEach((part, i) => {
-      const shape = RAPIER.ColliderDesc.convexHull(entry.hulls[i]);
-      if (shape) shapes.push([shape, part.share]);
+    // Untouched components are positioned in world space and have no simulated body.
+    // Moving a piece replaces that set with one compound body and the same shapes.
+    const offset = entry.body ? null : entry.centre;
+    entry.colliders = entry.shapes.map(shape => {
+      const collider = world.createCollider(shape
+        .setTranslation(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0)
+        .setCollisionGroups(entry.prop?.live ? groups.live : groups.rest), entry.body);
+      entryFromCollider.set(collider.handle, entry);
+      return collider;
     });
-    if (!shapes.length) { entry.dead = true; return; }
-    const at = entry.prop?.mesh ?? null;
-    const desc = RAPIER.RigidBodyDesc.fixed()
-      .setTranslation(at?.position.x ?? entry.centre.x, at?.position.y ?? entry.centre.y, at?.position.z ?? entry.centre.z);
-    if (at) desc.setRotation(at.quaternion);
-    entry.body = world.createRigidBody(desc);
-    entry.colliders = shapes.map(([shape, share]) => world.createCollider(shape.setMass(Math.max(.01, entry.mass * share))
-      .setFriction(.68).setRestitution(entry.restitution).setCollisionGroups(entry.prop?.live ? groups.live : groups.rest), entry.body));
+    pendingColliders.delete(entry);
     entry.collider = entry.colliders[0];
     if (entry.prop) {
       entry.prop.body = entry.body;
@@ -330,31 +358,60 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     }
   }
 
-  function detachBody(entry) {
-    if (!entry.body) return;
-    world.removeRigidBody(entry.body);
+  function detachColliders(entry) {
+    if (!entry.colliders) return;
+    for (const collider of entry.colliders) entryFromCollider.delete(collider.handle);
+    if (entry.body) world.removeRigidBody(entry.body);
+    else for (const collider of entry.colliders) world.removeCollider(collider, false);
     entry.body = entry.collider = entry.colliders = null;
     if (entry.prop) entry.prop.body = entry.prop.collider = entry.prop.colliders = null;
   }
 
-  function loadCell(key) {
+  function cellRegion(key) {
     const [ix, iz] = key.split(',').map(Number);
-    const region = new Box3(new Vector3(ix * cellSize, -1e3, iz * cellSize), new Vector3((ix + 1) * cellSize, 1e3, (iz + 1) * cellSize));
-    const cell = {statics: [], doors: [], entries: byCell.get(key) ?? []};
-    loadGeometry(region, cell.statics, cell.doors);
-    for (const entry of cell.entries) attachBody(entry);
+    return new Box3(new Vector3(ix * cellSize, -1e3, iz * cellSize), new Vector3((ix + 1) * cellSize, 1e3, (iz + 1) * cellSize));
+  }
+
+  function installCell(key, cached) {
+    if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
+    const cell = {
+      statics: cached.statics.map(descriptor => world.createCollider(descriptor)),
+      doors: cached.leaves.map(({hinge, descriptor}) => ({
+        hinge, angle: hinge.rotation.y,
+        collider: world.createCollider(descriptor
+          .setTranslation(...hinge.getWorldPosition(target)).setRotation(hinge.getWorldQuaternion(quaternion))),
+      })),
+      entries: entriesInCell(key),
+    };
+    const point = camera.position;
+    for (const entry of [...cell.entries].sort((a, b) => a.centre.distanceToSquared(point) - b.centre.distanceToSquared(point))) {
+      if (!entry.colliders && !entry.dead) pendingColliders.add(entry);
+    }
     loaded.set(key, cell);
+  }
+
+  function loadCell(key) {
+    let cached = cellGeometry.get(key);
+    if (!cached) {
+      const job = cellPreparation?.key === key ? cellPreparation.job : geometryInCell(cellRegion(key));
+      let result = job.next();
+      while (!result.done) result = job.next();
+      cached = result.value;
+    }
+    if (cellPreparation?.key === key) cellPreparation = null;
+    installCell(key, cached);
   }
 
   function unloadCell(key) {
     const cell = loaded.get(key);
     for (const collider of cell.statics) world.removeCollider(collider, false);
-    for (const {body} of cell.doors) world.removeRigidBody(body);
+    for (const {collider} of cell.doors) world.removeCollider(collider, false);
     for (const entry of cell.entries) {
-      if (entry.prop === held || entry.prop === pushing?.prop) continue;
+      pendingColliders.delete(entry);
+      if (entry.prop && (entry.prop === held || entry.prop === pushing?.prop)) continue;
       // A piece nobody touched goes back into the map; a moved one keeps its pose.
       if (entry.prop && !entry.prop.moved) revert(entry);
-      detachBody(entry);
+      detachColliders(entry);
     }
     loaded.delete(key);
   }
@@ -484,9 +541,36 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     prop.calm = 0;
   }
 
-  // Load or unload cells and switch furniture between frozen and live. Cheap: it runs a few
-  // times a second, and loads at most `allowed` cells and `budget` conversions per call.
-  function stream({allowed = 1, budget = 4} = {}) {
+  function flushSources() {
+    for (const mesh of dirtySources) rebuildSource(mesh);
+    dirtySources.clear();
+  }
+
+  function activate(entry) {
+    if (entry.dead) return null;
+    if (entry.prop?.body && !entry.prop.parked) return entry.prop;
+    if (!entry.prop && converted >= maxConverted) return null;
+    if (!loaded.has(entry.cell)) loadCell(entry.cell);
+    attachColliders(entry, true);
+    if (!entry.body) return null;
+    if (!entry.prop) convert(entry);
+    wake(entry.prop);
+    liven(entry.prop);
+    return entry.prop;
+  }
+
+  function aimedAt(distance) {
+    const contact = hit(camera.position, camera.getWorldDirection(look), distance);
+    const prop = propOf.get(contact?.object);
+    if (prop) return {prop};
+    const index = contact?.instanceId ?? contact?.face?.a;
+    const entry = entryFromSource.get(contact?.object)?.get(index);
+    return entry && !entry.dead && !entry.prop ? {entry} : null;
+  }
+
+  // Updating the wanted set is cheap. Preparing one cell and a few fixed bodies is a
+  // separate per-frame job; a stationary school never creates dynamic furniture.
+  function planStream() {
     const point = camera.position;
     const wanted = new Set();
     const consider = (x, z, reach) => {
@@ -498,60 +582,67 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     };
     consider(point.x, point.z, ranges.load);
     for (const prop of props.values()) {
-      if (!prop.item || prop === held || !prop.body || prop.body.isSleeping()) continue;
+      if (!prop.body || prop === held || prop.parked || prop.body.isSleeping()) continue;
       const at = prop.body.translation();
       consider(at.x, at.z, 6);
     }
-    let added = 0;
-    const order = [...wanted].filter(key => !loaded.has(key)).sort((a, b) => cellDistance(a, point.x, point.z) - cellDistance(b, point.x, point.z));
-    for (const key of order) {
-      if (added >= allowed) break;
-      loadCell(key);
-      added++;
-    }
-    for (const key of [...loaded.keys()]) {
-      if (wanted.has(key)) continue;
-      let keep = cellDistance(key, point.x, point.z) < ranges.unload;
-      for (const prop of props.values()) {
-        if (!keep && prop.item && prop.body && cellKey(prop.body.translation().x, prop.body.translation().z) === key) keep = true;
-      }
+    if (cellPreparation && !wanted.has(cellPreparation.key)) cellPreparation = null;
+    streamOrder = [...wanted].filter(key => !loaded.has(key))
+      .sort((a, b) => cellDistance(a, point.x, point.z) - cellDistance(b, point.x, point.z));
+    for (const [key] of loaded) {
+      if (wanted.has(key) || cellDistance(key, point.x, point.z) < ranges.unload) continue;
+      const keep = [...props.values()].some(prop => prop.item && prop.body &&
+        cellKey(prop.body.translation().x, prop.body.translation().z) === key);
       if (!keep) unloadCell(key);
     }
-    for (const cell of loaded.values()) {
-      for (const entry of cell.entries) {
-        if (entry.dead || !entry.body) continue;
-        const prop = entry.prop;
-        const at = prop?.mesh.position ?? entry.centre;
-        const dx = at.x - point.x, dz = at.z - point.z;
-        const distance = Math.hypot(dx, dz);
-        const level = Math.abs(at.y - point.y) < 7;
-        if (!prop) {
-          if (distance < ranges.activate && level && budget > 0 && converted < maxConverted) { convert(entry); budget--; wake(entry.prop); }
-        } else if (prop === held || prop === pushing?.prop) {
-          continue;
-        } else if (distance < ranges.activate && level) {
-          wake(prop);
-        } else if (distance > ranges.park) {
-          park(prop);
-          if (!prop.moved && distance > ranges.park + 4) revert(entry);
-        }
-      }
+    for (const prop of props.values()) {
+      if (!prop.entry || !prop.body || prop === held || prop === pushing?.prop) continue;
+      const at = prop.mesh.position;
+      if (Math.hypot(at.x - point.x, at.z - point.z) > ranges.park) park(prop);
     }
-    for (const mesh of dirtySources) rebuildSource(mesh);
-    dirtySources.clear();
   }
 
-  loadCell(cellKey(camera.position.x, camera.position.z));
-  stream({allowed: 9, budget: 40});
+  function streamFrame() {
+    const deadline = performance.now() + streamBudgetMs;
+    if (!cellPreparation) {
+      const key = streamOrder.shift();
+      if (key !== undefined && !loaded.has(key)) {
+        const cached = cellGeometry.get(key);
+        if (cached) installCell(key, cached);
+        else cellPreparation = {key, job: geometryInCell(cellRegion(key))};
+      }
+    }
+    // Give fixed bodies a turn even while a dense cell is still being prepared.
+    let count = 0;
+    for (const entry of pendingColliders) {
+      if (count >= furnitureBudget || performance.now() >= deadline) break;
+      pendingColliders.delete(entry);
+      attachColliders(entry);
+      count++;
+    }
+    while (cellPreparation && performance.now() < deadline) {
+      const {key, job} = cellPreparation;
+      const result = job.next();
+      if (result.done) {
+        installCell(key, result.value);
+        cellPreparation = null;
+      }
+    }
+  }
 
-  function prepareThrowArea() { stream({allowed: 4, budget: 0}); }
+  function prepareThrowArea() {
+    const key = cellKey(camera.position.x, camera.position.z);
+    if (!loaded.has(key)) loadCell(key);
+    planStream();
+  }
 
   const forward = camera.getWorldDirection(look).setY(0).normalize();
-  const floor = hit(target.copy(camera.position).add(forward), down, 2.5);
+  const floor = activities && hit(target.copy(camera.position).add(forward), down, 2.5);
   const ballMaterial = new MeshStandardMaterial({color: 0xb55324, roughness: .82});
   const rimMaterial = new MeshStandardMaterial({color: 0x9e3628, roughness: .46});
   const ball = floor && addProp(new Mesh(new SphereGeometry(.12, 20, 12), ballMaterial),
-    floor.point.clone().add(new Vector3(0, .15, 0)), RAPIER.ColliderDesc.ball(.12), .62, .72, 'ball');
+    floor.point.clone().add(new Vector3(0, .12, 0)), RAPIER.ColliderDesc.ball(.12), .62, .72, 'ball');
+  if (ball) ball.body.sleep();
   const up = new Vector3(0, 1, 0);
   let rim, base, hoopHeading;
   if (floor) for (const angle of [0, .55, -.55, 1.1, -1.1, 1.65, -1.65, Math.PI]) {
@@ -711,7 +802,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
   }
 
   function moveHand(now) {
-    const charge = chargeAt == null ? 0 : Math.min(1, (now - chargeAt) / 800);
+    const charge = toss?.power ?? (chargeAt == null ? 0 : Math.min(1, (now - chargeAt) / 800));
     const swing = toss ? Math.min(1, toss.elapsed / .125) : 0;
     const reach = toss ? Math.sin(swing * Math.PI / 2) : 0;
     grip.set(.26 + charge * .055 - reach * .13, -.26 - charge * .043 + reach * .13, -.55 + charge * .17 - reach * .20);
@@ -756,9 +847,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
     const shape = new RAPIER.Cuboid(Math.abs(doorSize.x) / 2, Math.abs(doorSize.y) / 2, Math.abs(doorSize.z) / 2);
     const centre = hinge.localToWorld(leaf.getCenter(target));
     hinge.getWorldQuaternion(quaternion);
-    for (const {mass, colliders} of props.values()) {
-      if (!colliders || mass < 2) continue;
-      for (const collider of colliders) if (collider.intersectsShape(shape, centre, quaternion)) return true;
+    for (const {entries} of loaded.values()) {
+      for (const {mass, colliders} of entries) {
+        if (!colliders || mass < 2) continue;
+        for (const collider of colliders) if (collider.intersectsShape(shape, centre, quaternion)) return true;
+      }
     }
     return false;
   }
@@ -924,7 +1017,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       const item = schoolItems[id];
       if (!item) return null;
       while (pocket.length >= maxItems) discard(pocket[0]);
-      stream({allowed: 2, budget: 0});
+      const key = cellKey(position.x, position.z);
+      if (!loaded.has(key)) loadCell(key);
       const prop = makeItem(id, item, position);
       prop.launched = true;
       if (velocity) prop.body.setLinvel({x: velocity.x, y: velocity.y, z: velocity.z}, true);
@@ -936,9 +1030,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '');
     },
     aim() {
-      camera.getWorldDirection(look);
-      const contact = hit(camera.position, look, 1.9);
-      const prop = propOf.get(contact?.object);
+      const aimed = aimedAt(1.9);
+      const prop = aimed?.prop ?? aimed?.entry;
       return prop ? {name: prop.name, mass: prop.mass, heavy: prop.mass > 20} : null;
     },
     heldInfo() {
@@ -950,30 +1043,40 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
       };
     },
-    // Used by the debug overlay and by the Playwright smoke test.
+    // The local review hook uses the same ray and catalogue as the context prompt.
+    reviewFurniture() {
+      const aimed = aimedAt(1.9);
+      return {
+        aimed: entries.indexOf(aimed?.entry ?? aimed?.prop?.entry),
+        entries: entries.map(({name, box, centre, parts, prop}, id) => ({
+          id, name, centre, min: box.min, max: box.max, parts: parts.length, visual: prop?.mesh,
+        })),
+      };
+    },
     // Pieces the map yielded: whole furniture accepted, and what stayed static and why.
     pieces() { return {...pieceStats}; },
     stats() {
-      let sleeping = 0, awake = 0, frozen = 0, restless = 0;
+      let sleeping = 0, awake = 0, awakeFurniture = 0, frozen = 0, restless = 0;
       for (const prop of props.values()) {
         if (!prop.body || prop.parked) frozen++;
         else if (prop.body.isSleeping()) sleeping++;
         else {
           awake++;
+          if (prop.entry) awakeFurniture++;
           const v = prop.body.linvel(), a = prop.body.angvel();
           restless = Math.max(restless, Math.hypot(v.x, v.y, v.z), Math.hypot(a.x, a.y, a.z));
         }
       }
-      return {bodies: props.size, sleeping, awake, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
+      return {bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
     grab(gravity) {
       if (held || pushing) { release(); return true; }
-      camera.getWorldDirection(look);
-      const contact = hit(camera.position, look, gravity ? 4 : 1.9);
-      const prop = propOf.get(contact?.object);
-      if (!prop) return false;
+      const aimed = aimedAt(gravity ? 4 : 1.9);
+      const entry = aimed?.entry ?? aimed?.prop?.entry;
+      const prop = entry ? activate(entry) : aimed?.prop;
+      if (!prop?.body) return false;
+      flushSources();
       prop.body.wakeUp();
-      liven(prop);
       if (prop.mass > 20) {
         startPush(prop);
         return true;
@@ -1056,13 +1159,17 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       }
       streamClock -= dt;
       if (streamClock <= 0) {
-        stream({allowed: 2});
+        planStream();
         streamClock = .25;
       }
+      streamFrame();
       for (const cell of loaded.values()) {
-        for (const {hinge, body} of cell.doors) {
-          body.setNextKinematicTranslation(hinge.getWorldPosition(target));
-          body.setNextKinematicRotation(hinge.getWorldQuaternion(quaternion));
+        for (const door of cell.doors) {
+          const {hinge, collider} = door;
+          if (door.angle === hinge.rotation.y) continue;
+          door.angle = hinge.rotation.y;
+          collider.setTranslation(hinge.getWorldPosition(target));
+          collider.setRotation(hinge.getWorldQuaternion(quaternion));
         }
       }
       target.copy(camera.position).y -= eye * .46;
@@ -1097,6 +1204,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           pushing.cooldown = .11;
         }
       }
+      let awakened = 0;
       while (accumulator >= timestep) {
         if (held && !held.item) {
           camera.getWorldDirection(look);
@@ -1126,10 +1234,27 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           const lost = prop.speed - speed;
           // A flight ends on a hard hit, after seven seconds (of play or of the clock, so a slow
           // device does not stretch it), or once it has slowed to a crawl.
+          if (awakened < 2 && prop !== held && prop.speed > 1.8 && lost > .35) {
+            const impacted = new Set();
+            for (const collider of prop.colliders) world.contactPairsWith(collider, other => {
+              const entry = entryFromCollider.get(other.handle);
+              if (entry && entry !== prop.entry && (!entry.prop || entry.prop.parked)) impacted.add(entry);
+            });
+            for (const entry of impacted) {
+              if (awakened >= 2) break;
+              const touched = activate(entry);
+              if (!touched) continue;
+              force.copy(touched.body.translation()).sub(prop.body.translation()).setY(0);
+              force.normalize().multiplyScalar(Math.min(lost * prop.mass * .32, touched.mass * .8));
+              touched.body.applyImpulse(force, true);
+              awakened++;
+            }
+          }
           if (prop.launch && (lost > .65 || (prop.lifetime -= timestep) <= 0 || now - prop.launchedAt > 6500 || ((prop.flight += timestep) > .6 && speed < .9))) finishPlane(prop);
           if (prop.speed > (prop.item ? 1.6 : 3) && lost > (prop.item ? .75 : 2.4) && now - impactAt > 90) {
             impactAt = now;
-            onImpact?.(Math.min(1, lost / 7), panFor(prop.body.translation()), prop.item?.tone);
+            const point = prop.body.translation();
+            onImpact?.(Math.min(1, lost / 7), panFor(point), prop.item?.tone, point);
           }
           if (speed < 3 || prop.mass < 2 || now - hitAt < 1200) continue;
           const point = prop.body.translation();
@@ -1185,6 +1310,16 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           const v = body.linvel();
           if (Math.hypot(v.x, v.y, v.z) > .25) liven(prop);
         }
+        if (prop.entry) {
+          const entry = prop.entry;
+          const key = cellKey(position.x, position.z);
+          if (key !== entry.cell) {
+            const old = entriesInCell(entry.cell);
+            old.splice(old.indexOf(entry), 1);
+            entriesInCell(key).push(entry);
+            entry.cell = key;
+          }
+        }
         if (!prop.moved && !prop.item && (Math.hypot(position.x - prop.home.x, position.y - prop.home.y, position.z - prop.home.z) > .03 || Math.abs(rotation.w) < .998)) prop.moved = true;
         if (mesh.position.equals(position) && mesh.quaternion.dot(rotation) > .99999999) continue;
         mesh.position.copy(position);
@@ -1201,6 +1336,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
           if (prop.calm > (prop.item ? 1.2 : .6)) prop.body.sleep();
         } else prop.calm = 0;
       }
+      flushSources();
       return dirty;
     },
     dispose() {
@@ -1210,11 +1346,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, onBasket
       camera.remove(hand);
       for (const mesh of hand.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
       for (const prop of [...props.values()]) disposeVisual(prop);
-      for (const entry of entries) if (entry.instance >= 0 && entry.instanceMatrix) hide(entry, false);
+      for (const entry of entries) if (entry.prop) hide(entry, false);
       for (const [mesh, {original}] of sources) {
         if (mesh.geometry !== original) mesh.geometry.dispose();
         mesh.geometry = original;
       }
+      for (const geometry of collisionOf.values()) geometry.dispose();
       for (const line of strokes) { scene.remove(line); line.geometry.dispose(); }
       for (const material of new Set(fixtures.map(fixture => fixture.material))) material.dispose();
       for (const fixture of fixtures) {

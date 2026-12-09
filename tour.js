@@ -346,14 +346,22 @@ const wheel = createItemWheel($('item-wheel'), id => {
   }
 });
 let planeRecord = 0;
+const impactPoint = new T.Vector3();
 
 export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
-  if (options.mode === 'solo') return Promise.all([pending, import('./school-physics.js')])
-    .then(async ([, physics]) => { await physics.preparePhysics(); schoolPhysics = physics; });
-  if (options.mode !== 'hunt' && !['hunt', 'seek'].includes(options.networkMode)) return pending;
-  return Promise.all([pending, prepareHallMonitor()]).then(([, template]) => { monitorTemplate = template; });
+  const assets = [pending];
+  if (options.mode === 'solo' || options.mode === 'hunt') {
+    assets.push(import('./school-physics.js').then(async physics => {
+      await physics.preparePhysics();
+      schoolPhysics = physics;
+    }));
+  }
+  if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
+    assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
+  }
+  return Promise.all(assets);
 }
 async function load(){
   if(!renderer){
@@ -656,6 +664,7 @@ function propLabel(material) {
   if (schoolItems[material]) return schoolItems[material][language === 'en' ? 'en' : 'ru'];
   if (/chair/.test(material)) return say('стул', 'chair');
   if (/desk|table_white/.test(material)) return say('стол', 'desk');
+  if (/leather_|sofa_/.test(material)) return say('диван', 'sofa');
   if (/ball/.test(material)) return say('мяч', 'ball');
   return say('предмет', 'prop');
 }
@@ -669,7 +678,7 @@ function interactPrompt() {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
-  if (multiplayer) return null;
+  if (multiplayer || hunt?.actionAt(camera.position)) return null;
   const info = sandbox?.heldInfo();
   if (info) {
     if (info.heavy) return {key: 'E', action: say('Отпустить мебель', 'Let go of the furniture')};
@@ -880,6 +889,7 @@ function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisScene=()=>({scene,renderer,camera});
+  window.nisFurniture=()=>sandbox?.reviewFurniture();
   window.nisCovers=()=>coverSpots.map(({inside, entry, threshold, exit}) => ({inside, entry, threshold, exit}));
   window.nisShot=(id,turn=0)=>{
     const s=map.spawns.find(item=>item.id===id);if(!s)return null;
@@ -993,12 +1003,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   };
   basketScore.hidden = options.mode !== 'solo';
   basketScore.textContent = '';
-  if (options.mode === 'solo') {
+  if (options.mode === 'solo' || options.mode === 'hunt') {
     coverSpots = findCoverSpots({meshes, camera, hit, scene});
     const physicsDoors = new Map(doors);
     prepareCoverSpots(coverSpots, physicsDoors);
     sandbox = schoolPhysics.createSchoolPhysics({
-      scene, meshes, doors: physicsDoors, camera, hit,
+      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
       onBasket: score => { baskets = score; showScore(); },
       onBin: score => {
         binShots = score;
@@ -1007,7 +1017,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         } catch {}
         showScore();
       },
-      onImpact: playImpact,
+      onImpact: (strength, pan, profile, point) => {
+        playImpact(strength, pan, profile);
+        hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
+      },
       onThrow: ({pan}) => playThrow(pan),
       onHit: strength => stagger(strength),
       onPlane: distance => solo?.recordPhysicalPlane(distance),
@@ -1505,7 +1518,7 @@ function frame(time) {
       if (touch && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
-        $('item-use').hidden = Boolean(cover || !held || held.mass > 5);
+        $('item-use').hidden = Boolean(cover || !held || held.heavy);
         $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
       }
     }
@@ -1531,7 +1544,7 @@ function frame(time) {
       if (solo.update(dt, camera, eye, clockDelta)) dirty = true;
     }
     if (hunt) {
-      if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw)) dirty = true;
+      if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion))) dirty = true;
       if (hunt.finished) {
         repairPanel.close();
         $('pad').hidden = true;

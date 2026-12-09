@@ -30,6 +30,7 @@ const sizeOf = box => ({x: box.max.x - box.min.x, y: box.max.y - box.min.y, z: b
 // family (the prop's material profile). limits(family) -> {min, max} for the whole piece.
 // Returns {pieces: [{parts: [...ids], hardware: [...ids], box}], rejected: [{ids, reason}]}.
 export function groupPieces(parts, {grow = .02, hardwareGrow = .008, limits, hardwareReach = 2} = {}) {
+  const byId = new Map(parts.map(part => [part.id, part]));
   const props = parts.filter(part => part.kind === 'prop');
   const hardware = parts.filter(part => part.kind === 'hardware');
   const root = new Map(props.map(part => [part.id, part.id]));
@@ -99,13 +100,17 @@ export function groupPieces(parts, {grow = .02, hardwareGrow = .008, limits, har
   const accepted = [], rejected = [];
   for (const piece of pieces) {
     const boxed = {min: {...piece.box.min}, max: {...piece.box.max}};
-    for (const id of piece.hardware) union(boxed, parts.find(part => part.id === id).box);
+    for (const id of piece.hardware) union(boxed, byId.get(id).box);
     piece.box = boxed;
-    const size = sizeOf(boxed), {min, max} = limits(piece.family);
+    const size = sizeOf(boxed);
+    const {min, max, minHeight = 0, minFootprint = 0, maxSpan = Infinity} = limits(piece.family);
+    const footprint = Math.min(size.x, size.z), span = Math.max(size.x, size.z);
     if (piece.shared) rejected.push({ids: piece.parts, hardware: piece.hardware, reason: 'shared'});
     else if (Math.max(size.x, size.y, size.z) > max) rejected.push({ids: piece.parts, hardware: piece.hardware, reason: 'large'});
     else if (Math.min(size.x, size.y, size.z) < min) rejected.push({ids: piece.parts, hardware: piece.hardware, reason: 'small'});
-    else accepted.push(piece);
+    else if (size.y < minHeight || footprint < minFootprint || span > maxSpan) {
+      rejected.push({ids: piece.parts, hardware: piece.hardware, reason: 'incomplete'});
+    } else accepted.push(piece);
   }
   return {pieces: accepted, rejected};
 }
