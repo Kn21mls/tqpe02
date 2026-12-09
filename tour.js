@@ -1440,57 +1440,100 @@ for (const button of document.querySelectorAll('#pad [data-key]')) {
   button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => keys.delete(button.dataset.key);
 }
 const movementNormal = new T.Matrix3();
-const slideNormal = new T.Vector3();
+const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
+const stepProbe = new T.Vector3();
+const maxStep = .24;
+const contactSkin = .005;
+const footProbeHeight = .10;
+const sweepOffsets = [-bodyRadius * .8, 0, bodyRadius * .8];
+
+function floorAt(x, feet, z, drop) {
+  return hit(origin.set(x, feet + maxStep + contactSkin, z), down, maxStep + contactSkin + drop);
+}
+
+function clearsRiser(contact, feet, heading, footOrigin) {
+  if (!grounded) return false;
+  // The capsule reaches a riser before its centre reaches the tread. Check
+  // for a surface just beyond the contact, then keep the actual feet on the
+  // tread under the centre until they cross the edge.
+  stepProbe.copy(contact.point).addScaledVector(heading, .035);
+  const tread = floorAt(stepProbe.x, feet, stepProbe.z, .02);
+  if (!tread?.face || tread.point.y <= contact.point.y) return false;
+  contactNormal.copy(tread.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(tread.object.matrixWorld));
+  if (contactNormal.y < .7) return false;
+  stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
+  return !hit(stepProbe, heading, contact.distance + .035);
+}
+
+function sweepBody(position, feet, rise, distance) {
+  let nearest = null;
+  for (const offset of sweepOffsets) {
+    const reach = Math.sqrt(bodyRadius ** 2 - offset ** 2);
+    for (const height of [footProbeHeight, eye * .56, eye + .055]) {
+      const walkingHeight = height === footProbeHeight ? height : rise + height;
+      movementProbe.set(position.x - dir.z * offset, feet + walkingHeight, position.z + dir.x * offset);
+      const contact = hit(movementProbe, dir, (nearest?.travel ?? distance) + reach);
+      if (!contact || (height === footProbeHeight && clearsRiser(contact, feet, dir, movementProbe))) continue;
+      const travel = Math.max(0, contact.distance - reach - contactSkin);
+      if (travel < (nearest?.travel ?? distance)) nearest = {contact, travel};
+    }
+  }
+  return nearest;
+}
 
 function move(dx, dz, allowSlide = true) {
   const position = camera.position;
   const distance = Math.hypot(dx, dz);
-  if (!distance) return;
+  if (distance < .00001) return;
   if (flying) {
     position.x += dx; position.z += dz; dirty = true;
     return;
   }
   const feet = position.y - eye;
   const x = position.x + dx, z = position.z + dz;
-  const floor = hit(origin.set(x, feet + .242, z), down, grounded ? .49 : 1.7);
-  const floorHeight = floor?.point.y;
-  if (multiplayer?.arena && !inSchoolLobby() && (!floor || !multiplayer.arena.contains(x, z, floorHeight))) return;
+  let floor = floorAt(x, feet, z, grounded ? maxStep : 1.45);
+  if (multiplayer?.arena && !inSchoolLobby() && (!floor || !multiplayer.arena.contains(x, z, floor.point.y))) return;
 
-  const rise = grounded && floor ? Math.max(0, floorHeight - feet) : 0;
+  const rise = grounded && floor ? Math.max(0, floor.point.y - feet) : 0;
+  if (rise > contactSkin && (!headClearance(rise) || !headClearance(rise, dx, dz))) return;
   dir.set(dx / distance, 0, dz / distance);
-  for (const offset of [-bodyRadius * .8, 0, bodyRadius * .8]) {
-    const reach = Math.sqrt(bodyRadius ** 2 - offset ** 2);
-    for (const height of [.12, eye * .56, eye + .055]) {
-      movementProbe.set(position.x - dir.z * offset, feet + rise + height, position.z + dir.x * offset);
-      const contact = hit(movementProbe, dir, distance + reach);
-      if (!contact) continue;
-      if (allowSlide && contact.face) {
-        slideNormal.copy(contact.face.normal).applyMatrix3(movementNormal.getNormalMatrix(contact.object.matrixWorld));
-        const length = Math.hypot(slideNormal.x, slideNormal.z);
-        if (length > .1) {
-          const nx = slideNormal.x / length, nz = slideNormal.z / length;
-          const into = dx * nx + dz * nz;
-          move(dx - into * nx, dz - into * nz, false);
-        }
-      }
-      return;
+  const block = sweepBody(position, feet, rise, distance);
+  let travelled = distance;
+  if (block) {
+    travelled = block.travel;
+    floor = floorAt(position.x + dir.x * travelled, feet, position.z + dir.z * travelled, maxStep);
+  }
+
+  if (travelled > 0) {
+    position.x += dir.x * travelled;
+    position.z += dir.z * travelled;
+    if (grounded && floor) position.y = floor.point.y + eye;
+    else if (grounded) {
+      grounded = false;
+      edgeGrace = .09;
+      vy = 0;
+      airTime = 0;
+    }
+    dirty = true;
+  }
+
+  if (allowSlide && block?.contact.face) {
+    const {contact} = block;
+    contactNormal.copy(contact.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(contact.object.matrixWorld));
+    const length = Math.hypot(contactNormal.x, contactNormal.z);
+    if (length > .1) {
+      const nx = contactNormal.x / length, nz = contactNormal.z / length;
+      const into = dx * nx + dz * nz;
+      const remainder = 1 - travelled / distance;
+      move((dx - into * nx) * remainder, (dz - into * nz) * remainder, false);
     }
   }
-  position.x = x; position.z = z;
-  if (grounded && floor) position.y = floorHeight + eye;
-  else if (grounded) {
-    grounded = false;
-    edgeGrace = .09;
-    vy = 0;
-    airTime = 0;
-  }
-  dirty = true;
 }
-function headClearance(rise) {
+function headClearance(rise, dx = 0, dz = 0) {
   const position = camera.position;
   for (const [x, z] of [[0, 0], [-bodyRadius, 0], [bodyRadius, 0], [0, -bodyRadius], [0, bodyRadius]]) {
-    movementProbe.set(position.x + x, position.y, position.z + z);
+    movementProbe.set(position.x + x + dx, position.y, position.z + z + dz);
     if (hit(movementProbe, up, rise + .12)) return false;
   }
   return true;

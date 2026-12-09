@@ -177,3 +177,48 @@ test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page},
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => !window.__nisDebug().hidden && window.nisScene().camera.near === .1);
 });
+
+test('walks up onto the school landing and runs back down without jumping', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
+  test.setTimeout(120000);
+  await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
+  await page.goto(gameUrl);
+  await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await page.click('#start-solo');
+  await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0);
+  await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
+
+  async function place(x, floor, yaw) {
+    await page.evaluate(async ({x, floor, yaw}) => {
+      const map = await fetch('/school-map.json').then(response => response.json());
+      const spawn = map.spawns.find(item => item.id === map.defaultSpawnId);
+      const spawnYaw = Math.atan2(-spawn.direction[0], -spawn.direction[2]);
+      window.nisShot(spawn.id, yaw - spawnYaw);
+      window.nisScene().camera.position.set(x, floor + 1.62, 31.57);
+    }, {x, floor, yaw});
+  }
+
+  await place(57.368, 3.46142578125, -Math.PI / 2);
+  await page.keyboard.down('KeyW');
+  try {
+    await page.waitForFunction(() => {
+      const {x, y} = window.nisScene().camera.position;
+      return x > 58 && y > 5.20 && y < 5.24;
+    }, null, {timeout: 5000});
+  } finally {
+    await page.keyboard.up('KeyW');
+  }
+
+  await place(58.12, 3.60009765625, Math.PI / 2);
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('KeyW');
+  try {
+    await page.waitForFunction(() => {
+      const {x, y} = window.nisScene().camera.position;
+      return x < 57.3 && y < 5.12 && y > 4.8;
+    }, null, {timeout: 5000});
+  } finally {
+    await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
+  }
+});
