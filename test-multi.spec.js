@@ -178,14 +178,14 @@ test('a locker is occupied and released on both lobby clients', async ({browser}
       if (routeA && routeB) { spot = candidate; break; }
     }
     expect(spot).toBeTruthy();
-    // The server accepts at most ~0.8 m per 100 ms tick while a pose is re-sent. Thin the
-    // dense arena path into acknowledged jumps so the test does not depend on render speed.
+    // Send short acknowledged increments within the authority's base movement tolerance.
+    // A larger jump depends on how long the authority went without an accepted pose.
     function walkSteps(points) {
       const out = [];
       let from = points[0];
       let index = 1;
       while (index < points.length) {
-        const limit = out.length ? 1.8 : .33;
+        const limit = .34;
         let best = -1;
         for (let i = index; i < points.length; i++) {
           const a = new Vector3().fromArray(from).setY(from[1] - .97);
@@ -211,7 +211,7 @@ test('a locker is occupied and released on both lobby clients', async ({browser}
     await test.step('reach and face the same locker on both clients', async () => {
       await Promise.all([a, b].map(async (page, index) => {
         const points = walkSteps(index ? routeB : routeA);
-        for (const [step, target] of points.entries()) {
+        for (const target of points) {
           await page.evaluate(target => {
             const {camera} = window.nisScene();
             camera.position.fromArray(target);
