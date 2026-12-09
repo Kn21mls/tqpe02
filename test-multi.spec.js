@@ -171,6 +171,48 @@ test('both network clients run the shared prop sandbox and reset it for the roun
   }
 });
 
+test('a networked fall freezes the body and both clients see it stand up', async ({browser}) => {
+  const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
+  test.skip(!roomOrigin, 'requires the local LAN room server');
+  test.setTimeout(240000);
+  const host = await browser.newContext({viewport: {width: 800, height: 560}});
+  const guest = await browser.newContext({viewport: {width: 800, height: 560}});
+  const errors = [];
+  try {
+    for (const context of [host, guest]) {
+      await context.addInitScript(() => localStorage.setItem('tapeSettings',
+        JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
+    }
+    const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
+    for (const page of [a, b]) page.on('pageerror', error => errors.push(error.message));
+    const lobby = new URL('/?debug=1#play', roomOrigin).href;
+    await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await a.locator('#mode-seek').click();
+    await a.locator('#create-room').click();
+    await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
+    const code = await a.locator('#school-room-code').textContent();
+    await b.locator('#room-code').fill(code);
+    await b.locator('#join-room-submit').click();
+    await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
+    for (const page of [a, b]) {
+      await page.waitForFunction(() => window.__nisDebug?.().pieces?.pieces > 50, null, {timeout: 60000});
+      await page.waitForFunction(() => window.nisRemoteStudents?.().length === 1, null, {timeout: 60000});
+    }
+    await a.keyboard.press('KeyX');
+    await a.waitForFunction(() => window.__nisDebug?.().ragdoll === true, null, {timeout: 20000});
+    await b.waitForFunction(() => window.nisRemoteStudents().some(student => student.tilt > .3),
+      null, {timeout: 20000});
+    await a.waitForTimeout(1700);
+    await a.keyboard.press('KeyX');
+    await a.waitForFunction(() => window.__nisDebug?.().ragdoll === false, null, {timeout: 20000});
+    await b.waitForFunction(() => window.nisRemoteStudents().every(student => student.tilt < .2),
+      null, {timeout: 20000});
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([host.close(), guest.close()]);
+  }
+});
+
 test('a locker is occupied and released on both lobby clients', async ({browser}) => {
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
   test.skip(!roomOrigin, 'requires the local LAN room server');

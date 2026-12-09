@@ -821,6 +821,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return false;
     }
     remoteStates.delete(item.id);
+    const previous = prop.remotePose;
+    if (previous?.state === item.state && previous.owner === item.owner &&
+        previous.p.every((value, index) => value === item.p[index]) &&
+        previous.q?.every((value, index) => value === item.q?.[index])) return false;
+    if (prop === held || prop === pushing?.prop) return false;
+    prop.remotePose = item;
     return item.state === 'idle' ? placeIdle(prop, item) : followRemote(prop, item);
   }
 
@@ -831,6 +837,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     for (const prop of props.values()) {
       if (!prop.entry?.id || !prop.body) continue;
       delete prop.remoteOwner;
+      delete prop.remotePose;
       wake(prop);
       prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       prop.body.recomputeMassPropertiesFromColliders();
@@ -1266,6 +1273,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (!prop?.body) return false;
       // A piece another player owns belongs to them until the authority releases it.
       if (prop.remoteOwner) return false;
+      delete prop.remotePose;
       flushSources();
       prop.body.wakeUp();
       if (prop.mass > 20) {

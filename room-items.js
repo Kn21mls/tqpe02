@@ -91,6 +91,10 @@ export function createRoomItems(hit) {
     const item = items.get(id);
 
     if (action === 'grab') {
+      if ([...items.values()].some(other => other.id !== id && other.owner === player.id)) {
+        reject(room, player, id, 'owner');
+        return false;
+      }
       if (item?.owner && item.owner !== player.id) {
         reject(room, player, id, 'busy');
         return false;
@@ -99,15 +103,15 @@ export function createRoomItems(hit) {
         reject(room, player, id, 'limit');
         return false;
       }
-      if (!near(player, pose.p, grabReach)) {
+      if (!near(player, item?.p ?? pose.p, grabReach)) {
         reject(room, player, id, 'reach');
         return false;
       }
       const next = item ?? {id};
-      Object.assign(next, {id, owner: player.id, state: message.heavy ? 'push' : 'held', p: pose.p, q: pose.q,
+      Object.assign(next, {id, owner: player.id, state: message.heavy ? 'push' : 'held', p: item?.p ?? pose.p, q: item?.q ?? pose.q,
         since: time, stepAt: time});
       items.set(id, next);
-      notify(room, {action: 'item', id, owner: player.id, state: next.state, p: pose.p, q: pose.q});
+      notify(room, {action: 'item', id, owner: player.id, state: next.state, p: next.p, q: next.q});
       return true;
     }
     if (!item || item.owner !== player.id) {
@@ -125,6 +129,11 @@ export function createRoomItems(hit) {
       return true;
     }
     if (action === 'drop') {
+      if (!near(player, pose.p, carryReach)) {
+        settle(item, time);
+        reject(room, player, id, 'reach');
+        return false;
+      }
       settle(item, time, pose.p);
       item.q = pose.q;
       notify(room, {action: 'item', id, owner: null, state: 'idle', p: item.p, q: item.q});

@@ -159,6 +159,16 @@ export function remoteEvent(event, self) {
     return;
   }
   if (event.from === self) return;
+  if (event.action === 'fall') {
+    multiplayer.students.fall?.(event.from);
+    dirty = true;
+    return;
+  }
+  if (event.action === 'stand') {
+    multiplayer.students.stand?.(event.from, event.pose);
+    dirty = true;
+    return;
+  }
   if (event.action === 'plane' && multiplayer.mode === 'free') solo?.remotePlane(event.from, event.position, event.direction);
   if (event.action === 'emote') multiplayer.students.emote(event.from, event.emote);
   dirty = true;
@@ -316,7 +326,7 @@ function updateMultiplayer(time, dt, force = false) {
   const {avatar, students, lastSent, sendPose} = multiplayer;
   const interval = students ? 50 : 100;
   const elapsed = time - lastSent;
-  if (!networkStopped() && (force || (!cover && !multiplayer.game?.myCover && elapsed >= interval))) {
+  if (!networkStopped() && !ragdollActive() && (force || (!cover && !multiplayer.game?.myCover && elapsed >= interval))) {
     const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
@@ -828,7 +838,7 @@ function interactPrompt() {
   if (info) {
     if (info.heavy) return {key: touch ? 'E' : say('ПКМ', 'RMB'), action: say('Отпустить мебель', 'Let go of the furniture')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
-    return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Удерживай для броска', 'Hold to throw')};
+    return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
   }
   const aimed = sandbox?.aim();
   if (aimed) {
@@ -1028,6 +1038,18 @@ function advanceCover(dt) {
 const riseOffset = new T.Vector3();
 let lastHead = new T.Vector3();
 function ragdollActive() { return Boolean(sandbox?.ragdollActive()); }
+// The authority freezes the capsule while the client tumbles the model, so a fall is a
+// room command, and standing up is accepted only in a free spot near the fall.
+function announceFall(yaw) {
+  const round = multiplayer?.game?.round;
+  if (!networkSchool() || !multiplayer?.command || !Number.isSafeInteger(round)) return;
+  multiplayer.command('fall', {round, yaw});
+}
+function announceStand(spot) {
+  const round = multiplayer?.game?.round;
+  if (!networkSchool() || !multiplayer?.command || !Number.isSafeInteger(round)) return;
+  multiplayer.command('stand', {round, pose: [spot.x, spot.y, spot.z, spot.yaw]});
+}
 function fallOver(strength = .6) {
   if (!sandbox || ragdollActive() || cover || flying || solo?.dancer) return false;
   const aim = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
@@ -1039,6 +1061,7 @@ function fallOver(strength = .6) {
     impulse: aim.multiplyScalar(-2.6 * strength).setY(1.2 * strength),
   });
   if (!started) return false;
+  announceFall(yaw);
   lastHead.copy(camera.position);
   dirty = true;
   return true;
@@ -1046,6 +1069,7 @@ function fallOver(strength = .6) {
 function getUp() {
   const spot = sandbox?.endRagdoll();
   if (!spot) return;
+  announceStand(spot);
   riseOffset.copy(lastHead).sub(new T.Vector3(spot.x, spot.y + eye, spot.z)).clampLength(0, 2.5);
   camera.position.set(spot.x, spot.y + eye, spot.z);
   yaw = spot.yaw;
@@ -1583,6 +1607,7 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
+const throwHoldMs = 180;
 let itemAction = null, interactionPointer = null;
 function cancelItemAction() {
   itemAction = null;
@@ -1597,13 +1622,14 @@ function startItemAction(event) {
   if (!held) {
     if (!sandbox.grab(false)) return;
     // This release belongs to the grab. Only another press can begin a throw.
-    if (sandbox.heldInfo()?.heavy) kind = 'push';
+    if (sandbox.heldInfo()?.heavy) kind = 'push-grab';
   } else if (held.heavy) kind = 'push';
   else if (sandbox.canDraw()) kind = 'draw';
+  else if (event.currentTarget.id !== 'item-use') kind = 'hold';
   else if (sandbox.charge(performance.now())) kind = 'throw';
   else return;
 
-  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind};
+  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at: performance.now()};
   solo?.cancelEmote();
   dirty = true;
   event.preventDefault();
@@ -1611,8 +1637,13 @@ function startItemAction(event) {
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  const {kind} = itemAction;
+  const {kind, at} = itemAction;
   itemAction = null;
+  if (!cancelled && kind === 'hold') {
+    if (performance.now() - at < throwHoldMs) sandbox?.drop();
+    else if (sandbox?.charge(at)) sandbox.throw(performance.now());
+  }
+  if (!cancelled && kind === 'push' && performance.now() - at < throwHoldMs) sandbox?.drop();
   if (kind === 'throw') {
     if (cancelled) sandbox?.cancelCharge();
     else sandbox?.throw(performance.now());
@@ -1620,6 +1651,11 @@ function finishItemAction(event, cancelled = false) {
   sandbox?.stopDrawing();
   $('throw-meter').hidden = true;
 }
+function advanceItemAction(time) {
+  if (itemAction?.kind !== 'hold' || time - itemAction.at < throwHoldMs) return;
+  if (sandbox?.charge(itemAction.at)) itemAction.kind = 'throw';
+}
+
 window.addEventListener('pointerup', event => finishItemAction(event));
 window.addEventListener('pointercancel', event => finishItemAction(event, true));
 $('viewport').oncontextmenu = event => { if (sandbox && active && !paused) event.preventDefault(); };
@@ -1955,7 +1991,8 @@ function frame(time) {
     advanceRemoteCovers(time);
     advanceCover(clockDelta);
     updateMovement(dt);
-    if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || (touch && useHeld))) dirty = true;
+    advanceItemAction(time);
+    if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || itemAction?.kind === 'push-grab' || (touch && useHeld))) dirty = true;
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
     if (ragdollActive()) {
       sandbox.ragdollPose(camera.position, camera.quaternion);

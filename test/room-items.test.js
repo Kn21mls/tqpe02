@@ -70,10 +70,25 @@ test('only one player can own a prop at a time', () => {
   assert.equal(host.event.owner, host.welcome.id);
   assert.equal(host.snapshot.game.items[0].owner, host.welcome.id);
 
+  host.send('item', {round: 0, action: 'grab', id: 'chair_beech@0,0:9', pose: prop()});
+  context.tick();
+  assert.equal(host.event.reason, 'owner');
+  assert.equal(host.snapshot.game.items.length, 1);
+
   guest.send('item', {round: 0, action: 'grab', id, pose: prop()});
   context.tick();
   assert.equal(guest.event.action, 'item-reject');
   assert.equal(guest.event.reason, 'busy');
+  assert.equal(guest.snapshot.game.items[0].owner, host.welcome.id);
+
+  const carried = [.55, 1.15, .8, 0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  host.send('item', {round: 0, action: 'hold', id, pose: carried});
+  context.tick();
+  assert.deepEqual(guest.snapshot.game.items[0].p, carried.slice(0, 3));
+  assert.ok(Math.abs(guest.snapshot.game.items[0].q[1] - Math.SQRT1_2) < 1e-9);
+  guest.send('item', {round: 0, action: 'throw', id, pose: carried, velocity: [2, 1, 0]});
+  context.tick();
+  assert.equal(guest.event.reason, 'owner');
   assert.equal(guest.snapshot.game.items[0].owner, host.welcome.id);
 
   host.send('item', {round: 0, action: 'drop', id, pose: prop()});

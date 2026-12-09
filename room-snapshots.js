@@ -3,6 +3,7 @@ export const compactSnapshots = 2;
 // Posture is optional presentation data on a server-accepted position.
 export const poseCrouched = 1;
 export const poseAirborne = 2;
+export const poseDown = 4;
 export function readPoseFlags(value) {
   return Number.isInteger(value) && value >= 0 && value <= (poseCrouched | poseAirborne) ? value : undefined;
 }
@@ -35,7 +36,8 @@ export function createSnapshotReader() {
       ...snapshot,
       players: roster.map(([id, name, role, team], index) => {
         const pose = snapshot.players[index];
-        const body = pose ? readPoseFlags(snapshot.bodies?.[index]) : undefined;
+        const body = pose && snapshot.bodies?.[index] === poseDown ? poseDown
+          : pose ? readPoseFlags(snapshot.bodies?.[index]) : undefined;
         return {id, name, role, team, pose, ...(body === undefined ? {} : {body})};
       })
     };

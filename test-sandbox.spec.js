@@ -167,6 +167,11 @@ test('a chair, sofa and classroom desk keep their components on the school map',
   await page.mouse.down();
   await page.mouse.up();
   await expectWhole(desk);
+  await expect(page.locator('#held-prop')).toHaveText('стол');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.locator('#held-prop')).toBeHidden();
+  await expect(page.locator('#throw-meter')).toBeHidden();
 });
 
 test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page}, testInfo) => {
