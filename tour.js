@@ -159,6 +159,16 @@ export function remoteEvent(event, self) {
     return;
   }
   if (event.from === self) return;
+  if (event.action === 'fall') {
+    multiplayer.students.fall?.(event.from);
+    dirty = true;
+    return;
+  }
+  if (event.action === 'stand') {
+    multiplayer.students.stand?.(event.from, event.pose);
+    dirty = true;
+    return;
+  }
   if (event.action === 'plane' && multiplayer.mode === 'free') solo?.remotePlane(event.from, event.position, event.direction);
   if (event.action === 'emote') multiplayer.students.emote(event.from, event.emote);
   dirty = true;
@@ -316,7 +326,7 @@ function updateMultiplayer(time, dt, force = false) {
   const {avatar, students, lastSent, sendPose} = multiplayer;
   const interval = students ? 50 : 100;
   const elapsed = time - lastSent;
-  if (!networkStopped() && (force || (!cover && !multiplayer.game?.myCover && elapsed >= interval))) {
+  if (!networkStopped() && !ragdollActive() && (force || (!cover && !multiplayer.game?.myCover && elapsed >= interval))) {
     const overshoot = students && !force && Number.isFinite(elapsed) ? Math.min(15, elapsed - interval) : 0;
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
@@ -1028,6 +1038,18 @@ function advanceCover(dt) {
 const riseOffset = new T.Vector3();
 let lastHead = new T.Vector3();
 function ragdollActive() { return Boolean(sandbox?.ragdollActive()); }
+// The authority freezes the capsule while the client tumbles the model, so a fall is a
+// room command, and standing up is accepted only in a free spot near the fall.
+function announceFall(yaw) {
+  const round = multiplayer?.game?.round;
+  if (!networkSchool() || !multiplayer?.command || !Number.isSafeInteger(round)) return;
+  multiplayer.command('fall', {round, yaw});
+}
+function announceStand(spot) {
+  const round = multiplayer?.game?.round;
+  if (!networkSchool() || !multiplayer?.command || !Number.isSafeInteger(round)) return;
+  multiplayer.command('stand', {round, pose: [spot.x, spot.y, spot.z, spot.yaw]});
+}
 function fallOver(strength = .6) {
   if (!sandbox || ragdollActive() || cover || flying || solo?.dancer) return false;
   const aim = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
@@ -1039,6 +1061,7 @@ function fallOver(strength = .6) {
     impulse: aim.multiplyScalar(-2.6 * strength).setY(1.2 * strength),
   });
   if (!started) return false;
+  announceFall(yaw);
   lastHead.copy(camera.position);
   dirty = true;
   return true;
@@ -1046,6 +1069,7 @@ function fallOver(strength = .6) {
 function getUp() {
   const spot = sandbox?.endRagdoll();
   if (!spot) return;
+  announceStand(spot);
   riseOffset.copy(lastHead).sub(new T.Vector3(spot.x, spot.y + eye, spot.z)).clampLength(0, 2.5);
   camera.position.set(spot.x, spot.y + eye, spot.z);
   yaw = spot.yaw;

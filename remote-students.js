@@ -2,7 +2,7 @@ import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeom
 import {createStudentModels, emoteDuration} from './student.js';
 import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
 import {createStudentActor} from './student-model.js';
-import {poseCrouched, poseAirborne} from './room-snapshots.js';
+import {poseCrouched, poseAirborne, poseDown} from './room-snapshots.js';
 
 // `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
 export function createRemoteStudents(scene, makeMonster, studentModel = null) {
@@ -84,6 +84,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           student.root.rotation.y = pose[3];
           changed = true;
         }
+        if (body & poseDown) student.fallUntil = performance.now() + 1900;
+        else if (student.fallUntil && student.fallUntil <= performance.now()) student.fallUntil = 0;
       }
       for (const [id, student] of students) {
         if (active.has(id)) continue;
@@ -96,6 +98,20 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       return changed;
     },
     monitorOf(id) { return students.get(id)?.monster; },
+    fall(id) {
+      const actor = students.get(id);
+      if (!actor || actor.monster) return;
+      actor.fallUntil = performance.now() + 1200;
+    },
+    stand(id, pose) {
+      const actor = students.get(id);
+      if (!actor) return;
+      actor.fallUntil = 0;
+      if (Array.isArray(pose) && pose.length === 4 && pose.every(Number.isFinite)) {
+        actor.root.position.fromArray(pose);
+        actor.root.rotation.y = pose[3];
+      }
+    },
     emote(id, emote) {
       const actor = students.get(id);
       if (!actor || actor.monster) return;
@@ -113,7 +129,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
     },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
-      return [...students].map(([id, {root, model}]) => ({id, position: root.position.toArray(), clip: model?.clip}));
+      return [...students].map(([id, {root, model, fallUntil}]) => ({id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now: performance.now(), falling: (fallUntil ?? 0) > performance.now(), clip: model?.clip}));
     },
     update(dt, now) {
       const time = playback.at(now);
@@ -124,6 +140,17 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         const body = track.sample(time, pose);
         target.fromArray(pose);
         const distance = root.position.distanceTo(target);
+        const down = (actor.fallUntil ?? 0) > now;
+        const tilt = down && !monster ? Math.PI / 2 : 0;
+        actor.tilt = (actor.tilt ?? 0) + (tilt - (actor.tilt ?? 0)) * Math.min(1, dt * 12);
+        root.rotation.z = actor.tilt;
+        if (down) {
+          // A networked tumble: hold the last accepted feet and lie the model down.
+          root.position.copy(target);
+          root.rotation.y = pose[3];
+          dirty = true;
+          continue;
+        }
         if (actor.model) {
           // Use horizontal motion for stride. Older room servers only report positions.
           const step = Math.max(dt, .001);

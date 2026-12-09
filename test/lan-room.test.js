@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Vector3} from 'three';
-import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched} from '../room-snapshots.js';
+import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched, poseDown} from '../room-snapshots.js';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolInteractions} from '../room-school.js';
@@ -562,4 +562,30 @@ test('the Hall Monitor can catch from a locker only after seeing the student ent
       assert.equal(guest.snapshot.game.capture, undefined);
     }
   }
+});
+
+test('the room freezes a fallen player and accepts only a clear stand nearby', () => {
+  const context = arenaContext('chaos');
+  const [host, guest] = begin(context);
+  const room = [...context.hub.rooms.values()][0];
+  const player = room.players.get(guest.welcome.id);
+  const time = guest.snapshot.serverTime;
+  player.pose = [0, 0, 3, 0];
+  player.poseAt = time;
+
+  assert.equal(room.rules.command(room, player, {type: 'fall', round: 1, yaw: 0}, time), true);
+  assert.equal(room.rules.acceptPose(room, player, [0, 0, 3.2, 0], time + 100), false,
+    'position updates stop while the body is down');
+  assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [0, 0, 3, 0]}, time + 500), false,
+    'a tumble cannot be cancelled before it settles');
+  assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [15, 0, 3, 0]}, time + 1300), false,
+    'a player cannot teleport far from where they fell');
+  context.tick();
+  const peer = host.snapshot.players.find(item => item.id === guest.welcome.id);
+  assert.equal(peer.body, poseDown, 'other clients are told to tumble the model');
+
+  assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [.2, 0, 3.2, .5]}, time + 1300), true);
+  assert.deepEqual(player.pose.slice(0, 3), [.2, 0, 3.2]);
+  assert.equal(room.rules.acceptPose(room, player, [.2, 0, 3.2, .5], time + 1400), false,
+    'chaos still has no movement during preparation');
 });

@@ -3,6 +3,7 @@ export const compactSnapshots = 2;
 // Posture is optional presentation data on a server-accepted position.
 export const poseCrouched = 1;
 export const poseAirborne = 2;
+export const poseDown = 4;
 export function readPoseFlags(value) {
   return Number.isInteger(value) && value >= 0 && value <= (poseCrouched | poseAirborne) ? value : undefined;
 }
