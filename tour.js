@@ -571,7 +571,7 @@ repairPanel.addEventListener('keydown', event => {
   if (!event.repeat && /^[1-3]$/.test(event.key)) repairPanel.querySelector('[data-switch="' + event.key + '"]').click();
 });
 
-export function useDoor() {
+export function useDoor(touchInteraction = false) {
   if (!active || paused || hunt?.finished || wheel.open || coverMotion) return;
   if (multiplayer?.mode === 'hunt' && multiplayer.caught && multiplayer.game?.phase === 'round') {
     multiplayer.viewIndex = (multiplayer.viewIndex ?? 0) + 1;
@@ -598,7 +598,7 @@ export function useDoor() {
     startLid(task);
     return;
   }
-  if (sandbox?.grab(false)) { solo?.cancelEmote(); dirty = true; return; }
+  if (touchInteraction && sandbox?.grab(false)) { solo?.cancelEmote(); dirty = true; return; }
   const spot = coverAhead();
   if (spot) {
     if (networkSchool()) {
@@ -705,23 +705,23 @@ function interactPrompt() {
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
-  const info = sandbox?.heldInfo();
-  if (info) {
-    if (info.heavy) return {key: 'E', action: say('Отпустить мебель', 'Let go of the furniture')};
-    if (info.mass > 5) return {key: 'E', action: say('Положить предмет', 'Put down the prop')};
-    if (sandbox.canDraw()) return {key: say('ПКМ', 'RMB'), action: say('Рисовать мелом', 'Draw with chalk')};
-    return {key: say('ЛКМ', 'LMB'), action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Удерживай для броска', 'Hold to throw')};
-  }
-  const aimed = sandbox?.aim();
-  if (aimed) {
-    return aimed.heavy
-      ? {key: 'E', action: say(`Толкнуть ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Push the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
-      : {key: 'E', action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
-  }
   const spot = coverAhead();
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
   if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
+  const primary = touch ? 'E' : say('ЛКМ', 'LMB');
+  const info = sandbox?.heldInfo();
+  if (info) {
+    if (info.heavy) return {key: touch ? 'E' : say('ПКМ', 'RMB'), action: say('Отпустить мебель', 'Let go of the furniture')};
+    if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Удерживай для броска', 'Hold to throw')};
+  }
+  const aimed = sandbox?.aim();
+  if (aimed) {
+    return aimed.heavy
+      ? {key: primary, action: say(`Толкнуть ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Push the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
+      : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
+  }
   return touch || !sandbox ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 
@@ -831,6 +831,7 @@ function enterCover(spot) {
   coverMotion = {from: camera.position.clone(), outside: entry, startYaw: yaw, elapsed: 0, leaving: false};
   wheel.close();
   cancelItemAction();
+  sandbox?.drop();
   solo?.cancelEmote();
   vy = 0;
   grounded = true;
@@ -1274,23 +1275,32 @@ function lock(){
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
-function rotate(x,y){
+function rotate(x,y,scale=1){
   if (ragdollActive()) return;
   if (coverMotion) return;
-  yaw -= x*.0023;
+  yaw -= x*.0023*scale;
   if (cover) {
     const delta = T.MathUtils.euclideanModulo(yaw - cover.yaw + Math.PI, Math.PI * 2) - Math.PI;
     yaw = cover.yaw + T.MathUtils.clamp(delta, -.55, .55);
   }
-  pitch = T.MathUtils.clamp(pitch-y*.0023,cover ? -.43 : -1.48,cover ? .32 : 1.48);
+  pitch = T.MathUtils.clamp(pitch-y*.0023*scale,cover ? -.43 : -1.48,cover ? .32 : 1.48);
   look();
 }
 $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || wheel.open) return;
-  if (event.pointerType !== 'touch' && sandbox && (document.pointerLockElement || event.button === 2 || sandbox.heldInfo())) {
-    if (event.button === 0) startItemAction(event, false);
-    if (event.button === 2) startItemAction(event, true);
-    if (itemAction || document.pointerLockElement) return;
+  if (event.pointerType !== 'touch' && sandbox) {
+    if (event.button === 0 && startItemAction(event)) {
+      lock();
+      return;
+    }
+    if (event.button === 2 && !cover && sandbox.heldInfo()) {
+      cancelItemAction();
+      sandbox.drop();
+      dirty = true;
+      event.preventDefault();
+      return;
+    }
+    if (document.pointerLockElement) return;
   }
   if (drag || event.button !== 0) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
@@ -1300,7 +1310,7 @@ $('viewport').onpointerdown = event => {
 };
 $('viewport').onpointermove = event => {
   if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
-  rotate(event.clientX - drag.x, event.clientY - drag.y);
+  rotate(event.clientX - drag.x, event.clientY - drag.y, event.pointerType === 'mouse' ? prefs.sensitivity / 100 : 1);
   drag.x = event.clientX;
   drag.y = event.clientY;
 };
@@ -1316,7 +1326,7 @@ document.onmousemove=e=>{
   const step=Math.hypot(e.movementX,e.movementY);
   const spike=step>200&&step>lastMouseStep*8+40;
   lastMouseStep=spike?lastMouseStep:step;
-  if(!spike)rotate(e.movementX,e.movementY);
+  if(!spike)rotate(e.movementX,e.movementY, prefs.sensitivity / 100);
 };
 document.addEventListener('pointerlockchange',()=>{lastMouseStep=0;});
 const movementKeys = new Set([
@@ -1330,19 +1340,33 @@ function cancelItemAction() {
   sandbox?.stopDrawing();
   $('throw-meter').hidden = true;
 }
-function startItemAction(event, secondary) {
-  if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive()) return;
-  if (secondary ? !sandbox.canDraw() : !sandbox.charge(performance.now())) return;
-  itemAction = {pointer: event.pointerId, button: event.button, secondary};
+function startItemAction(event) {
+  if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
+  const held = sandbox.heldInfo();
+  let kind;
+  if (!held) {
+    if (!sandbox.grab(false)) return;
+    // This release belongs to the grab. Only another press can begin a throw.
+    if (sandbox.heldInfo()?.heavy) kind = 'push';
+  } else if (held.heavy) kind = 'push';
+  else if (sandbox.canDraw()) kind = 'draw';
+  else if (sandbox.charge(performance.now())) kind = 'throw';
+  else return;
+
+  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind};
   solo?.cancelEmote();
+  dirty = true;
   event.preventDefault();
+  return true;
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  const {secondary} = itemAction;
+  const {kind} = itemAction;
   itemAction = null;
-  if (cancelled) sandbox?.cancelCharge();
-  else if (!secondary) sandbox?.throw(performance.now());
+  if (kind === 'throw') {
+    if (cancelled) sandbox?.cancelCharge();
+    else sandbox?.throw(performance.now());
+  }
   sandbox?.stopDrawing();
   $('throw-meter').hidden = true;
 }
@@ -1350,7 +1374,7 @@ window.addEventListener('pointerup', event => finishItemAction(event));
 window.addEventListener('pointercancel', event => finishItemAction(event, true));
 $('viewport').oncontextmenu = event => { if (sandbox && active && !paused) event.preventDefault(); };
 $('item-use').onpointerdown = event => {
-  startItemAction(event, Boolean(sandbox?.canDraw()));
+  startItemAction(event);
   if (itemAction) event.currentTarget.setPointerCapture(event.pointerId);
 };
 $('item-use').onlostpointercapture = event => finishItemAction(event, true);
@@ -1370,14 +1394,14 @@ $('use-door').onpointerdown = event => {
   interactionPointer = event.pointerId;
   event.currentTarget.setPointerCapture(event.pointerId);
   useHeld = true;
-  useDoor();
+  useDoor(true);
 };
 $('use-door').onpointerup = $('use-door').onpointercancel = $('use-door').onlostpointercapture = event => {
   if (event.pointerId !== interactionPointer) return;
   interactionPointer = null;
   useHeld = false;
 };
-$('use-door').onclick = event => { if (!event.detail) useDoor(); };
+$('use-door').onclick = event => { if (!event.detail) useDoor(true); };
 
 function pressMovement(key) {
   if (key === 'Space' && !keys.has(key)) jumpBuffer = .09;
@@ -1674,7 +1698,7 @@ function frame(time) {
     advanceRemoteCovers(time);
     advanceCover(clockDelta);
     updateMovement(dt);
-    if (sandbox?.update(dt, eye, useHeld)) dirty = true;
+    if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || (touch && useHeld))) dirty = true;
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
     if (ragdollActive()) {
       sandbox.ragdollPose(camera.position, camera.quaternion);
@@ -1696,7 +1720,7 @@ function frame(time) {
         $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
       }
     }
-    if (itemAction?.secondary && !cover && !wheel.open) {
+    if (itemAction?.kind === 'draw' && !cover && !wheel.open) {
       if (sandbox?.draw()) dirty = true;
     } else sandbox?.stopDrawing();
     updateHuntActions(dt);

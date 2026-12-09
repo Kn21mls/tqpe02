@@ -414,6 +414,8 @@
   <div id="options">
     <label>Качество изображения<select id="quality"><option value="low">низкое</option><option value="medium">среднее</option><option value="high">высокое</option></select></label>
     <label class="range">Угол обзора <output id="angle"></output><input id="fov" type="range" min="50" max="95"></label>
+    <label class="range">Чувствительность мыши <output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
+    <button id="sensitivity-reset" class="ghost" type="button">Сбросить чувствительность</button>
     <label class="check">Эффекты VHS <input id="effects" type="checkbox"></label>
     <label class="check">Звуки школы <input id="school-audio" type="checkbox"></label>
     <label class="check">Показывать FPS <input id="counter" type="checkbox"></label>

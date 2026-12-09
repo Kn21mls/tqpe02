@@ -870,11 +870,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const point = prop.body.translation();
     look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
     const distance = look.length();
-    if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2) || (!pushHeld && pushing.until <= 0)) {
+    if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2)) {
       pushing = null;
       return;
     }
-    if (distance < .001) return;
+    if (distance < .001 || (!pushHeld && pushing.until <= 0)) return;
 
     // A steady floor-level push must overcome contact friction. Cap the
     // acceleration and leave mass, collisions and gravity to Rapier.
@@ -1131,6 +1131,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       return {bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
+    drop: release,
     grab(gravity) {
       if (held || pushing) { release(); return true; }
       const aimed = aimedAt(gravity ? 4 : 1.9);

@@ -11,8 +11,12 @@ import {loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 
 const $ = id => document.getElementById(id);
-const prefs = {quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
+const defaultSensitivity = 100;
+const prefs = {sensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
+prefs.sensitivity = Number.isFinite(prefs.sensitivity)
+  ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
+  : defaultSensitivity;
 loadBindings(prefs.keys);
 
 let tour, entryButton, entryPlace;
@@ -552,20 +556,26 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
 function applySettings() {
   document.documentElement.classList.toggle('effects-off', !prefs.effects);
   $('angle').value = prefs.fov + '°';
+  $('sensitivity-value').value = prefs.sensitivity + '%';
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'counter', 'effects', 'school-audio']) {
+for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school-audio']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
   input.oninput = () => {
-    prefs[id] = input.type === 'checkbox' ? input.checked : input.value;
+    prefs[id] = input.type === 'checkbox' ? input.checked : input.type === 'range' ? input.valueAsNumber : input.value;
     if (id === 'school-audio' && input.checked) unlockSchoolAudio();
     applySettings();
     try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
   };
 }
+$('sensitivity-reset').onclick = () => {
+  const input = $('sensitivity');
+  input.valueAsNumber = defaultSensitivity;
+  input.oninput();
+};
 applySettings();
 
 if ('IntersectionObserver' in window) {

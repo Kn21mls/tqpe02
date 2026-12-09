@@ -6,6 +6,7 @@ const labels = {
     tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
     quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    sensitivity: 'Чувствительность мыши', sensitivityReset: 'Сбросить чувствительность',
     huntAction: 'активировать ближайший цветной щиток или открыть дверь',
     audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
     counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
@@ -13,8 +14,8 @@ const labels = {
     jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
     walk: 'или стрелки — ходьба', sprint: 'ускориться', space: 'Пробел',
     door: 'открыть или закрыть дверь перед собой', plane: 'бросить бумажный самолётик',
-    pickup: 'двери, предметы, вход и выход из укрытий', items: 'удерживай, чтобы выбрать предмет',
-    throwProp: 'удерживай для замаха, отпусти для броска', draw: 'рисовать мелом на доске',
+    pickup: 'двери, вход и выход из укрытий', items: 'удерживай, чтобы выбрать предмет',
+    throwProp: 'поднять или удерживать и отпустить для броска, мелом рисовать на доске', drop: 'отпустить предмет',
     flight: 'переключить полёт', up: 'подняться', descend: 'опуститься',
     rotate: 'повернуть удерживаемую мебель', holdDistance: 'отодвинуть или приблизить удерживаемое', scroll: 'Колесо',
     mouse: 'Двигай мышью для обзора. Когда курсор свободен, зажми левую кнопку и потяни.',
@@ -28,6 +29,7 @@ const labels = {
     tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
     quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    sensitivity: 'Mouse sensitivity', sensitivityReset: 'Reset sensitivity',
     huntAction: 'activate a nearby coloured panel or open a door',
     audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
     counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
@@ -35,8 +37,8 @@ const labels = {
     jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
     walk: 'or arrow keys to walk', sprint: 'sprint', space: 'Space',
     door: 'open or close the door in front of you', plane: 'throw a paper plane',
-    pickup: 'use doors, pick up props, enter or leave cover', items: 'hold to choose an item',
-    throwProp: 'hold to wind up, release to throw', draw: 'draw chalk on the board',
+    pickup: 'use doors, enter or leave cover', items: 'hold to choose an item',
+    throwProp: 'pick up or hold and release to throw, draw when aiming chalk at a board', drop: 'drop the held object',
     flight: 'toggle flight', up: 'ascend', descend: 'descend',
     rotate: 'turn the furniture you hold', holdDistance: 'move the held piece away or closer', scroll: 'Wheel',
     mouse: 'Move the mouse to look around. When the cursor is free, click and drag.',
@@ -81,10 +83,11 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('reset').textContent = text.reset;
   byId('reset').title = text.resetTitle;
 
-  for (const id of ['quality', 'fov', 'effects', 'counter', 'school-audio']) {
+  for (const id of ['quality', 'fov', 'sensitivity', 'effects', 'counter', 'school-audio']) {
     const label = byId(id).closest('label');
     label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }
+  byId('sensitivity-reset').textContent = text.sensitivityReset;
   for (const option of byId('quality').options) option.textContent = text[option.value];
   const padLabels = {
     KeyW: text.forward, KeyA: text.left, KeyS: text.back, KeyD: text.right,
@@ -99,7 +102,7 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   const label = id => bindingLabel(id, language);
   const special = multiplayer ? [] : hunt ? [shortcut(label('crouch') + ' / Ctrl', text.crouch)] : solo ? [
     shortcut(label('items'), text.items), shortcut(language === 'en' ? 'LMB' : 'ЛКМ', text.throwProp),
-    shortcut(language === 'en' ? 'RMB' : 'ПКМ', text.draw), shortcut(label('rotate'), text.rotate),
+    shortcut(language === 'en' ? 'RMB' : 'ПКМ', text.drop), shortcut(label('rotate'), text.rotate),
     shortcut(text.scroll, text.holdDistance), shortcut(label('crouch') + ' / Ctrl', text.crouch), shortcut(label('emote'), text.emote),
   ] : [
     shortcut(label('fly'), text.flight), shortcut(label('jump') + ' / ' + label('crouch'), text.up + ' / ' + text.descend),

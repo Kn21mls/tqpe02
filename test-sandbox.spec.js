@@ -134,19 +134,26 @@ test('a chair, sofa and classroom desk keep their components on the school map',
 
   const sofa = await aimAtFurniture('sofa');
   expect(sofa).toBeGreaterThanOrEqual(0);
-  await page.keyboard.down('KeyE');
+  await page.mouse.down();
   await page.waitForFunction(id => {
     const {visual, centre} = window.nisFurniture().entries[id];
     return visual && Math.hypot(visual.position.x - centre.x, visual.position.z - centre.z) > .15;
   }, sofa, {timeout: 5000});
-  await page.keyboard.up('KeyE');
-  await page.keyboard.press('KeyE');
+  await page.mouse.up();
+  await page.mouse.down({button: 'right'});
+  await page.mouse.up({button: 'right'});
+  await expect(page.locator('#held-prop')).toBeHidden();
 
   await expectWhole(sofa);
 
   const chair = await aimAtFurniture('chair');
   expect(chair).toBeGreaterThanOrEqual(0);
   await page.keyboard.press('KeyE');
+  await expect(page.locator('#held-prop')).toBeHidden();
+  await page.mouse.down();
+  await expect(page.locator('#held-prop')).toHaveText('стул');
+  await expect(page.locator('#throw-meter')).toBeHidden();
+  await page.mouse.up();
   await expect(page.locator('#held-prop')).toHaveText('стул');
   await page.mouse.down();
   await expect(page.locator('#throw-meter')).toBeVisible();
@@ -157,7 +164,8 @@ test('a chair, sofa and classroom desk keep their components on the school map',
 
   const desk = await aimAtFurniture('desk');
   expect(desk).toBeGreaterThanOrEqual(0);
-  await page.keyboard.press('KeyE');
+  await page.mouse.down();
+  await page.mouse.up();
   await expectWhole(desk);
 });
 
@@ -228,4 +236,20 @@ test('walks up onto the school landing and runs back down without jumping', asyn
     await page.keyboard.up('KeyW');
     await page.keyboard.up('ShiftLeft');
   }
+});
+
+test('mouse sensitivity is numeric, persistent and resettable', async ({page}) => {
+  await page.goto(gameUrl);
+  const sensitivity = page.locator('#sensitivity');
+  const readout = page.locator('#sensitivity-value');
+  await page.evaluate(() => document.querySelector('#settings').click());
+  await expect(sensitivity).toHaveValue('100');
+  await sensitivity.press('End');
+  await expect(readout).toHaveText('250%');
+  await page.reload();
+  await page.evaluate(() => document.querySelector('#settings').click());
+  await expect(sensitivity).toHaveValue('250');
+  await page.locator('#sensitivity-reset').click();
+  await expect(readout).toHaveText('100%');
+  expect(await page.evaluate(() => JSON.parse(localStorage.tapeSettings).sensitivity)).toBe(100);
 });
