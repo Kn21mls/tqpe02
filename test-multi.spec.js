@@ -128,10 +128,54 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
   }
 });
 
-test('a locker is occupied and released on both lobby clients', async ({browser}) => {
+test('both network clients run the shared prop sandbox and reset it for the round', async ({browser}) => {
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
   test.skip(!roomOrigin, 'requires the local LAN room server');
   test.setTimeout(180000);
+  const host = await browser.newContext({viewport: {width: 800, height: 560}});
+  const guest = await browser.newContext({viewport: {width: 800, height: 560}});
+  const errors = [];
+  try {
+    for (const context of [host, guest]) {
+      await context.addInitScript(() => localStorage.setItem('tapeSettings',
+        JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
+    }
+    const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
+    for (const page of [a, b]) page.on('pageerror', error => errors.push(error.message));
+    const lobby = new URL('/?debug=1#play', roomOrigin).href;
+    await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await a.locator('#mode-seek').click();
+    await a.locator('#create-room').click();
+    await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
+    const code = await a.locator('#school-room-code').textContent();
+    await b.locator('#room-code').fill(code);
+    await b.locator('#join-room-submit').click();
+    await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
+    for (const page of [a, b]) {
+      await page.waitForFunction(() => {
+        const debug = window.__nisDebug?.();
+        return debug && debug.pieces?.pieces > 50 && debug.cells > 0;
+      }, null, {timeout: 60000});
+      expect(await page.evaluate(() => window.nisSchoolRoom().itemReset)).toBe(0);
+    }
+    await expect(a.locator('#school-room-start')).toBeEnabled();
+    await a.locator('#school-room-start').click();
+    for (const page of [a, b]) {
+      await page.waitForFunction(() => window.nisSchoolRoom().round === 1 && window.nisSchoolRoom().itemReset === 1,
+        null, {timeout: 60000});
+      await page.waitForFunction(() => window.__nisDebug?.().pieces?.pieces > 50, null, {timeout: 60000});
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([host.close(), guest.close()]);
+  }
+});
+
+test('a locker is occupied and released on both lobby clients', async ({browser}) => {
+  const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
+  test.skip(!roomOrigin, 'requires the local LAN room server');
+  // Two full physics sandboxes and dozens of accepted lobby steps need more than three minutes.
+  test.setTimeout(300000);
   const [{prepareSourceArena}, {Vector3}, {createVisibility}] = await Promise.all([
     import('./tools/export_arena_collision.js'), import('three'), import('./room-arena.js'),
   ]);

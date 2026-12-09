@@ -109,6 +109,7 @@ export function remoteSnapshot(snapshot, self) {
   multiplayer.players = snapshot.players;
   multiplayer.self = self;
   if (game.schoolRevision !== undefined && !coverIndex) prepareSchoolCovers();
+  if (multiplayer.arena) syncNetworkItems(game);
   if (multiplayer.mode === 'hunt' && game.capture && !old?.capture && !multiplayer.caught) {
     beginNetworkCapture(game.capture, game.hunter);
   }
@@ -147,10 +148,53 @@ export function remoteSnapshot(snapshot, self) {
 }
 
 export function remoteEvent(event, self) {
-  if (!multiplayer?.students || event.from === self) return;
+  if (!multiplayer?.students) return;
+  // A refused grab is the authority telling this client to let go of a contested piece.
+  if (event.action === 'item-reject') {
+    if (event.from === self && sandbox?.rejectItem(event.id)) dirty = true;
+    return;
+  }
+  if (event.action === 'item') {
+    if (event.owner !== self && sandbox?.applyRemote(event)) dirty = true;
+    return;
+  }
+  if (event.from === self) return;
   if (event.action === 'plane' && multiplayer.mode === 'free') solo?.remotePlane(event.from, event.position, event.direction);
   if (event.action === 'emote') multiplayer.students.emote(event.from, event.emote);
   dirty = true;
+}
+
+let networkItemAt = 0;
+
+// The room snapshot restores props after a reconnect and clears them when a round begins.
+function syncNetworkItems(game) {
+  if (!sandbox) return;
+  if (game.itemReset !== multiplayer.itemReset) {
+    multiplayer.itemReset = game.itemReset ?? 0;
+    sandbox.resetProps();
+    networkItemAt = 0;
+    dirty = true;
+  }
+  for (const item of game.items ?? []) {
+    if (item.owner === multiplayer.self) continue;
+    if (sandbox.applyRemote(item)) dirty = true;
+  }
+}
+
+// The owner of a piece streams its pose at 10 Hz and reports grab, drop and throw once.
+function pumpNetworkItems(time) {
+  if (!multiplayer?.arena || !sandbox) return;
+  const round = multiplayer.game?.round;
+  if (!Number.isSafeInteger(round)) return;
+  for (const event of sandbox.drainNetworkEvents()) multiplayer.command('item', {...event, round});
+  const held = sandbox.networkState();
+  if (!held) {
+    networkItemAt = 0;
+    return;
+  }
+  if (time - networkItemAt < 100) return;
+  networkItemAt = time;
+  multiplayer.command('item', {action: 'hold', id: held.id, pose: held.pose, heavy: held.heavy, round});
 }
 
 // Caught players flip between the living students and, in the Hunt, the school cameras at each panel (D-003).
@@ -268,6 +312,7 @@ function stopMultiplayer() {
 }
 
 function updateMultiplayer(time, dt, force = false) {
+  pumpNetworkItems(time);
   const {avatar, students, lastSent, sendPose} = multiplayer;
   const interval = students ? 50 : 100;
   const elapsed = time - lastSent;
@@ -390,7 +435,8 @@ export async function prepare(options = {}) {
   loadingObserver = options.onLoading;
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
-  if (options.mode === 'solo' || options.mode === 'hunt') {
+  const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
+  if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     assets.push(import('./school-physics.js').then(async physics => {
       await physics.preparePhysics();
       schoolPhysics = physics;
@@ -1253,7 +1299,8 @@ function resetSchoolLobby() {
   multiplayer.coverEffects?.clear();
   multiplayer.schoolLobby = false;
   if (ragdollActive()) sandbox.endRagdoll();
-  stopLocalMode();
+  // The networked sandbox survives the lobby: the same props carry into the round.
+  stopLocalMode(true);
   closeRoundDoors();
   keys.clear();
   resetStick();
@@ -1264,17 +1311,19 @@ function resetSchoolLobby() {
   for (const id of ['item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
 }
 
-function stopLocalMode() {
+function stopLocalMode(keepPhysics = false) {
   captureView = null;
   wheel.close();
   cancelItemAction();
   clearCover();
   releaseCoverSpots(activeCovers, physicsDoors);
   activeCovers.clear();
-  physicsDoors = null;
-  sandbox?.dispose();
-  sandbox = null;
-  coverIndex = null;
+  if (!keepPhysics) {
+    physicsDoors = null;
+    sandbox?.dispose();
+    sandbox = null;
+    coverIndex = null;
+  }
   staggerTime = 0;
   emitPrompt(null);
   $('repair-panel').close();
@@ -1332,8 +1381,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   };
   basketScore.hidden = options.mode !== 'solo';
   basketScore.textContent = '';
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) prepareSchoolCovers();
-  if (options.mode === 'solo' || options.mode === 'hunt') {
+  // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
+  const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
+  if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
       onBasket: score => { baskets = score; showScore(); },
@@ -1357,7 +1408,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
     window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0});
   }
-  $('item-select').hidden = !sandbox;
+  $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
   $('item-select').textContent = say('Предметы', 'Items');
   $('throw-meter').setAttribute('aria-label', say('Сила броска', 'Throw power'));

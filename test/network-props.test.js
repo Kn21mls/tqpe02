@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Mesh, MeshBasicMaterial, BoxGeometry, PerspectiveCamera, Raycaster, Scene, Vector3} from 'three';
+import {createSchoolPhysics, preparePhysics, stablePropId} from '../school-physics.js';
+
+function room() {
+  const scene = new Scene();
+  const floorMaterial = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(24, .2, 24), floorMaterial);
+  floor.position.y = -.1;
+  const chairMaterial = new MeshBasicMaterial();
+  chairMaterial.name = 'chair_beech';
+  const chair = new Mesh(new BoxGeometry(.45, .85, .45), chairMaterial);
+  chair.position.set(0, .425, -1.3);
+  scene.add(floor, chair);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, chair];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.62, 0);
+  camera.lookAt(0, .425, -1.3);
+  camera.updateMatrixWorld(true);
+  const visual = () => scene.children.find(child => child !== floor && child !== chair && child.material === chairMaterial);
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera,
+    hit(position, direction, distance) {
+      ray.set(position, direction);
+      ray.far = distance;
+      return ray.intersectObjects(meshes, false)[0];
+    },
+  });
+  const run = (frames = 1) => { for (let i = 0; i < frames; i++) sandbox.update(1 / 60, 1.62, true); };
+  return {scene, meshes, chair, chairMaterial, camera, sandbox, visual, run};
+}
+
+test('piece IDs follow the map, not the session', () => {
+  const id = stablePropId('chair_beech', new Vector3(1, 2, 3));
+  assert.equal(id, stablePropId('chair_beech', new Vector3(1.000001, 2, 3)), 'tiny matrix noise keeps the ID');
+  assert.notEqual(id, stablePropId('chair_beech', new Vector3(1.5, 2, 3)), 'a different piece gets a different ID');
+  assert.notEqual(id, stablePropId('desk_laminate', new Vector3(1, 2, 3)));
+  assert.ok(id.length <= 40);
+  assert.match(id, /^chair_beech#/);
+});
+
+test('a grab reports its ID and pose, and a remote hold takes the piece over', async () => {
+  await preparePhysics();
+  const world = room();
+  try {
+    world.run(20);
+    const aimed = world.sandbox.aim();
+    assert.ok(aimed?.id, 'the aimed piece has a stable ID');
+    assert.equal(world.sandbox.grab(false), true);
+    const [grab] = world.sandbox.drainNetworkEvents();
+    assert.equal(grab.action, 'grab');
+    assert.equal(grab.id, aimed.id);
+    assert.equal(grab.heavy, false);
+    assert.equal(grab.pose.length, 7);
+
+    // The holder lets go; the room authority says another player took it.
+    world.sandbox.drop();
+    const [drop] = world.sandbox.drainNetworkEvents();
+    assert.equal(drop.action, 'drop');
+    assert.equal(drop.id, aimed.id);
+
+    const remote = {id: aimed.id, state: 'held', owner: 'peer', p: [.4, 1.2, -1.2], q: [0, 0, 0, 1]};
+    assert.equal(world.sandbox.applyRemote(remote), true);
+    world.run(2);
+    const visual = world.visual();
+    assert.ok(visual.position.distanceTo(new Vector3(.4, 1.2, -1.2)) < .05, 'the piece follows the owner: ' + visual.position.toArray());
+    world.camera.lookAt(.4, 1.2, -1.2);
+    world.camera.updateMatrixWorld(true);
+    world.run(2);
+    assert.equal(world.sandbox.aim()?.remote, true);
+    assert.equal(world.sandbox.grab(false), false, 'a remote-owned piece cannot be snatched');
+
+    assert.equal(world.sandbox.applyRemote({...remote, state: 'idle', owner: null, p: [.4, .425, -1.2]}), true);
+    world.run(10);
+    assert.ok(world.visual().position.y < .8, 'an idle piece returns to normal physics');
+  } finally {
+    world.sandbox.dispose();
+  }
+});
+
+test('a thrown piece reports its velocity, and a round reset returns every piece home', async () => {
+  await preparePhysics();
+  const world = room();
+  try {
+    world.run(20);
+    const id = world.sandbox.aim().id;
+    assert.equal(world.sandbox.grab(false), true);
+    world.sandbox.drainNetworkEvents();
+    world.camera.lookAt(0, .425, -6);
+    world.camera.updateMatrixWorld(true);
+    assert.equal(world.sandbox.charge(0), true);
+    world.sandbox.throw(800);
+    const [thrown] = world.sandbox.drainNetworkEvents();
+    assert.equal(thrown.action, 'throw');
+    assert.equal(thrown.id, id);
+    assert.ok(Math.hypot(...thrown.velocity) > 1, 'the authority receives a capped velocity');
+
+    world.sandbox.resetProps();
+    world.run(2);
+    assert.ok(world.visual().position.distanceTo(new Vector3(0, .425, -1.3)) < .08, 'the piece is back at its authored place');
+  } finally {
+    world.sandbox.dispose();
+  }
+});

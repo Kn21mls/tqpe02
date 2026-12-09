@@ -7,6 +7,20 @@ import {createItemMesh, schoolItems} from './school-items.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
+
+// Every client reads the same exported map, so a piece can be named by its material and its
+// authored centre. The rounded grid absorbs tiny matrix differences between browsers while
+// keeping neighbouring pieces of the same material apart.
+export function stablePropId(name, centre) {
+  const family = String(name || 'prop').replace(/[^a-z0-9_]+/gi, '_').slice(0, 28) || 'prop';
+  const text = `${name}|${Math.round(centre.x * 10)}|${Math.round(centre.y * 10)}|${Math.round(centre.z * 10)}`;
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${family}#${(hash >>> 0).toString(36)}`;
+}
 // Budgets: thrown items per room, furniture turned into visible rigid props at once, and the
 // distances (metres) for streaming 24 m cells and for switching furniture between frozen and live.
 const maxItems = 24, maxConverted = 160, cellSize = 24;
@@ -94,6 +108,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
+  // Networked pieces use stable IDs. Remote transforms are kept until the streamed cell that
+  // owns a piece has been converted locally, so nothing is lost while it is out of range.
+  const propById = new Map(), entryById = new Map(), remoteStates = new Map();
+  const networkEvents = [];
   const look = new Vector3(), target = new Vector3(), force = new Vector3(), velocity = new Vector3();
   const bounds = new Box3(), transform = new Matrix4();
   const doorSize = new Vector3(), doorScale = new Vector3();
@@ -211,6 +229,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const entry = {parts, box, size: box.getSize(new Vector3()), centre: box.getCenter(new Vector3()), restitution: profile.restitution, name};
     entry.mass = profile.mass(entry.size);
     entry.home = entry.centre.clone();
+    entry.id = stablePropId(name, entry.home);
+    entryById.set(entry.id, entry);
     let volume = 0;
     for (const part of parts) {
       const size = part.box.getSize(new Vector3());
@@ -526,6 +546,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     props.set(visual, prop);
     for (const child of children) propOf.set(child, prop);
     entry.prop = prop;
+    prop.id = entry.id;
+    propById.set(entry.id, prop);
+    const pending = remoteStates.get(entry.id);
+    if (pending) {
+      if (pending.state === 'idle') applyRemote(pending);
+      else followRemote(prop, pending);
+    }
     converted++;
     dirty = true;
   }
@@ -743,13 +770,100 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     .setTranslation(camera.position.x, camera.position.y - .72, camera.position.z));
   world.createCollider(RAPIER.ColliderDesc.capsule(.38, .26), player);
 
-  function release() {
+  function poseOf(prop) {
+    const p = prop.body.translation(), q = prop.body.rotation();
+    return [p.x, p.y, p.z, q.x, q.y, q.z, q.w];
+  }
+
+  // A remote owner follows the server pose. The body becomes kinematic so the local solver
+  // never fights the authority; its collisions still push loose furniture out of the way.
+  function followRemote(prop, item) {
+    if (!prop?.body || prop === held || prop === pushing?.prop) return false;
+    wake(prop);
+    liven(prop);
+    prop.remoteOwner = item.owner ?? true;
+    prop.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    prop.body.setTranslation({x: item.p[0], y: item.p[1], z: item.p[2]}, true);
+    const [x, y, z, w] = item.q ?? [0, 0, 0, 1];
+    prop.body.setRotation({x, y, z, w}, true);
+    prop.body.setLinvel({x: 0, y: 0, z: 0}, false);
+    prop.body.setAngvel({x: 0, y: 0, z: 0}, false);
+    dirty = true;
+    return true;
+  }
+
+  function placeIdle(prop, item) {
+    if (!prop?.body || prop === held || prop === pushing?.prop) return false;
+    delete prop.remoteOwner;
+    wake(prop);
+    prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    prop.body.recomputeMassPropertiesFromColliders();
+    prop.body.setTranslation({x: item.p[0], y: item.p[1], z: item.p[2]}, true);
+    if (item.q) {
+      const [x, y, z, w] = item.q;
+      prop.body.setRotation({x, y, z, w}, true);
+    }
+    prop.body.setLinvel({x: 0, y: 0, z: 0}, true);
+    prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
+    dirty = true;
+    return true;
+  }
+
+  function applyRemote(item) {
+    if (!item?.id || !Array.isArray(item.p)) return false;
+    let prop = propById.get(item.id);
+    if (!prop) {
+      const entry = entryById.get(item.id);
+      if (entry && !entry.dead && loaded.has(entry.cell)) prop = activate(entry);
+    }
+    if (!prop) {
+      remoteStates.set(item.id, item);
+      return false;
+    }
+    remoteStates.delete(item.id);
+    return item.state === 'idle' ? placeIdle(prop, item) : followRemote(prop, item);
+  }
+
+  function resetProps() {
+    if (held || pushing) release();
+    networkEvents.length = 0;
+    remoteStates.clear();
+    for (const prop of props.values()) {
+      if (!prop.entry?.id || !prop.body) continue;
+      delete prop.remoteOwner;
+      wake(prop);
+      prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      prop.body.recomputeMassPropertiesFromColliders();
+      prop.body.setTranslation(prop.home, true);
+      prop.body.setRotation({x: 0, y: 0, z: 0, w: 1}, true);
+      prop.body.setLinvel({x: 0, y: 0, z: 0}, true);
+      prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
+      prop.body.sleep();
+      prop.moved = false;
+      prop.calm = 0;
+    }
+    dirty = true;
+  }
+
+  function rejectItem(id) {
+    const prop = propById.get(id);
+    if (!prop || (prop !== held && prop !== pushing?.prop)) return false;
+    release();
+    return true;
+  }
+
+  function release(reason = null, velocity = null) {
+    const leaving = held ?? pushing?.prop ?? null;
     if (held?.item) {
       held.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       held.collider.setEnabled(true);
       held.body.recomputeMassPropertiesFromColliders();
       held.mesh.visible = true;
       meshes.push(held.mesh);
+    }
+    if (reason && leaving?.entry?.id && leaving.body) {
+      networkEvents.push({action: reason, id: leaving.id, pose: poseOf(leaving),
+        ...(velocity ? {velocity} : {})});
     }
     held = null;
     pushing = null;
@@ -935,7 +1049,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function startRagdoll({feet, yaw = 0, velocity: carried = null, impulse = null} = {}) {
     if (ragdoll) return false;
-    release();
+    release('drop');
     const facing = new Quaternion().setFromAxisAngle(up, yaw);
     const segments = new Map(), visuals = [];
     for (const [name, at, shape, colour, mass] of segmentSpec) {
@@ -1067,7 +1181,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       const item = schoolItems[id];
       if (!item || toss) return false;
       if (held?.item && !held.launched) discard(held);
-      else release();
+      else release('drop');
       while (pocket.length >= maxItems) discard(pocket[0]);
       prepareThrowArea();
       const prop = makeItem(id, item, camera.position);
@@ -1094,7 +1208,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     aim() {
       const aimed = aimedAt(1.9);
       const prop = aimed?.prop ?? aimed?.entry;
-      return prop ? {name: prop.name, mass: prop.mass, heavy: prop.mass > 20} : null;
+      return prop ? {name: prop.name, mass: prop.mass, heavy: prop.mass > 20,
+        id: prop.id ?? prop.entry?.id ?? null, remote: Boolean(prop.remoteOwner)} : null;
     },
     heldInfo() {
       if (!held) return pushing
@@ -1131,17 +1246,31 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       return {bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
-    drop: release,
+    // Network hooks: the owner streams this pose, everybody else applies the authority's copy.
+    networkState() {
+      const prop = held ?? pushing?.prop;
+      if (!prop?.entry?.id || !prop.body) return null;
+      return {id: prop.id, pose: poseOf(prop), heavy: Boolean(pushing)};
+    },
+    holdsItem(id) { return (held ?? pushing?.prop)?.id === id; },
+    drainNetworkEvents() { return networkEvents.splice(0); },
+    applyRemote,
+    resetProps,
+    rejectItem,
+    drop: () => release('drop'),
     grab(gravity) {
-      if (held || pushing) { release(); return true; }
+      if (held || pushing) { release('drop'); return true; }
       const aimed = aimedAt(gravity ? 4 : 1.9);
       const entry = aimed?.entry ?? aimed?.prop?.entry;
       const prop = entry ? activate(entry) : aimed?.prop;
       if (!prop?.body) return false;
+      // A piece another player owns belongs to them until the authority releases it.
+      if (prop.remoteOwner) return false;
       flushSources();
       prop.body.wakeUp();
       if (prop.mass > 20) {
         startPush(prop);
+        if (prop.entry?.id) networkEvents.push({action: 'grab', id: prop.id, pose: poseOf(prop), heavy: true});
         return true;
       }
       if (prop.item) {
@@ -1150,6 +1279,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       } else {
         carryDistance = prop.mass <= 5 ? 1.15 : 1.48;
         held = prop;
+        networkEvents.push({action: 'grab', id: prop.id, pose: poseOf(prop), heavy: false});
       }
       return true;
     },
@@ -1179,10 +1309,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       // Heavier pieces leave the hand slower: 5 kg or less gets the full 2-7 m/s.
       const speed = (2 + power * 5) * Math.sqrt(Math.min(1, 5 / held.mass));
+      const velocity = [look.x * speed, look.y * speed, look.z * speed];
       held.body.wakeUp();
       held.body.applyImpulse(look.multiplyScalar(speed * held.mass), true);
       onThrow?.({pan: panFor(held.body.translation()), speed});
-      release();
+      release('throw', velocity);
     },
     update(dt, eye, pushHeld = false) {
       accumulator = Math.min(accumulator + dt, .08);
@@ -1238,7 +1369,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           const obstacle = hit(camera.position, look, carryDistance + .14);
           if (obstacle && propOf.get(obstacle.object) !== held) blockedTime += timestep;
           else blockedTime = 0;
-          if (blockedTime > .4) release();
+          if (blockedTime > .4) release('drop');
           if (held) {
             target.copy(camera.position).addScaledVector(look, carryDistance);
             force.subVectors(target, held.body.translation()).multiplyScalar(78)

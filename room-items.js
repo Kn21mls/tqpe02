@@ -179,7 +179,9 @@ export function createRoomItems(hit) {
       if (landed || time - item.since > flightLifetime || position[1] < -40) {
         settle(item, time, position);
         notify(room, {action: 'item', id: item.id, owner: null, state: 'idle', p: item.p, q: item.q});
-      } else {
+      } else if (time - (item.notifyAt ?? 0) >= 100) {
+        // Ten events per second keep a flight smooth without flooding the socket.
+        item.notifyAt = time;
         notify(room, {action: 'item', id: item.id, owner: null, state: 'flying', p: item.p, q: item.q});
       }
     }
