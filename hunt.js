@@ -12,6 +12,7 @@ const patrolSpeed = 1.65;
 const checkSpeed = 2.4;
 const chaseSpeed = 4.6;
 const sightRange = 16;
+const up = new Vector3(0, 1, 0);
 const sightCone = Math.cos(50 * Math.PI / 180);   // 100° cone
 const senseRange = 1.5;                           // notices a player brushing past from any side
 const reaction = .5;
@@ -23,7 +24,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -42,6 +43,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
+  let watchedCover, capture;
   let heading = 0;   // where the monitor looks: the direction it last moved in
   const pressure = [];
 
@@ -105,6 +107,43 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     if (facingVector.dot(ray) < sightCone) return false;
     origin.copy(monitor.root.position).y += 1.46;
     return clearRay(origin, player);
+  }
+
+  function witnessCover(spot, player, eye) {
+    if (round.state.phase !== 'round' || capture) return false;
+    playerFeet.copy(player).y -= eye;
+    origin.copy(monitor.root.position).y += 1.46;
+    const distance = origin.distanceTo(player);
+    if (distance > sightRange || !clearRay(origin, player)) return false;
+    facingVector.set(-Math.sin(monitor.root.rotation.y), 0, -Math.cos(monitor.root.rotation.y));
+    ray.subVectors(playerFeet, monitor.root.position).setY(0).normalize();
+    if (distance > .25 && facingVector.dot(ray) < sightCone) return false;
+    if (!clearRay(origin, spot.entry)) return false;
+    watchedCover = spot;
+    lastSeen = arena.nearestNode(spot.entry.clone().addScaledVector(up, -1.62));
+    setMode('chase', lastSeen);
+    return true;
+  }
+
+  function beginCapture(spot) {
+    const gentle = reducedCapture();
+    capture = {spot, gentle, progress: 0, target: (spot?.inside ?? playerFeet).clone()};
+    watchedCover = null;
+    if (!spot) capture.target.y += 1.48;
+    onCapture?.(capture);
+  }
+
+  function animateCapture(dt) {
+    const {spot, target, gentle} = capture;
+    capture.progress = Math.min(1, capture.progress + dt / (gentle ? .5 : .86));
+    const p = capture.progress;
+    const reach = Math.min(1, Math.max(0, (p - (spot ? .20 : 0)) / .54));
+    monitor.capture?.(target, gentle ? reach * .44 : reach, Boolean(spot));
+    onCapture?.(capture);
+    if (p < 1) return true;
+    capture = null;
+    round.advance(0, true);
+    return false;
   }
 
   function speedFor() {
@@ -226,6 +265,10 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   return {
     contains: arena.contains,
+    get monitor() { return monitor.root; },
+    get capturing() { return Boolean(capture); },
+    witnessCover,
+    leaveCover(spot) { if (watchedCover === spot) watchedCover = null; },
     get finished() { return Boolean(round.state.result); },
     get mode() { return mode; },
     actionAt(position) {
@@ -252,23 +295,45 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       report(position);
       return true;
     },
-    update(dt, clockDelta, player, eye, speed, yaw = 0, hidden = false) {
+    update(dt, clockDelta, player, eye, speed, yaw = 0, hidden = false, entering = false) {
       facing = yaw;
       const state = round.state;
       if (state.result) return false;
-      let caught = false;
+      if (capture) {
+        if (!animateCapture(dt)) report(player);
+        return true;
+      }
       sparkUntil = Math.max(0, sparkUntil - clockDelta);
       if (state.phase === 'round') {
         modeTime += clockDelta;
         playerFeet.copy(player).y -= eye;
         const distance = monitor.root.position.distanceTo(playerFeet);
-        if (hidden) visiblePlayer = false;
-        think(clockDelta, player, distance, speed, hidden);
+        if (watchedCover) {
+          const spot = watchedCover;
+          origin.copy(monitor.root.position).y += 1.32;
+          if (hidden && origin.distanceTo(spot.entry) <= .85 && clearRay(origin, spot.entry)) beginCapture(spot);
+          else {
+            target.copy(spot.entry).y -= 1.62;
+            if (monitor.root.position.distanceTo(target) < 2.2 && arena.clearStep(monitor.root.position, target)) {
+              const distance = monitor.root.position.distanceTo(target);
+              const angle = Math.atan2(monitor.root.position.x - target.x, monitor.root.position.z - target.z);
+              const step = Math.min(Math.max(0, distance - .38), dt * chaseSpeed);
+              if (distance > .001) monitor.root.position.lerp(target, step / distance);
+              monitor.walk(dt, step, angle, true);
+            } else moveHunter(dt);
+          }
+          if (!capture) round.advance(clockDelta);
+          reportAt -= clockDelta;
+          if (reportAt <= 0 || round.state.result) { reportAt = .20; report(player); }
+          return true;
+        }
+        if (hidden || entering) visiblePlayer = false;
+        think(clockDelta, player, distance, speed, hidden || entering);
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
         if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
           destination = null;
-          const step = Math.min(distance, dt * chaseSpeed);
+          const step = Math.min(Math.max(0, distance - .55), dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);
           if (distance > .001) monitor.root.position.lerp(playerFeet, step / distance);
           heading = angle;
@@ -282,14 +347,14 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
           if (distance <= catchDistance) {
             origin.copy(monitor.root.position).y += 1.25;
             contact = clearRay(origin, player) ? contact + clockDelta : 0;
-            caught = contact >= .24;
+            if (contact >= .24) beginCapture(null);
           } else contact = 0;
         } else {
           contact = 0;
           moveHunter(dt);
         }
       }
-      round.advance(clockDelta, caught);
+      if (!capture) round.advance(clockDelta);
       reportAt -= clockDelta;
       const result = round.state.result;
       if (reportAt <= 0 || result !== previousResult) {

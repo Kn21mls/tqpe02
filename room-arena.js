@@ -105,6 +105,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
+      witnessed: new Map(), captures: new Map(),
     });
     school.reset(game);
     peers.forEach((player, index) => {
@@ -162,14 +163,36 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       playerPoint(from, hunter, 1.1);
       for (const id of targets) {
         const target = room.players.get(id);
-        if (target?.socket && target.pose && !school.ownCover(game, id) && from.distanceToSquared(playerPoint(to, target, 1.1)) < huntRules.catchDistance ** 2 && school.visible(game, from, to)) {
-          game.caught.add(id);
-          game.firstCaught ??= id;
-          if (target.lid) target.lid = null;
+        if (!target?.socket || !target.pose) continue;
+        const cover = school.ownCover(game, id);
+        if (cover) {
+          if (!isHunt || !game.witnessed?.has(id) || time - game.witnessed.get(id) < 1000) continue;
+          to.copy(school.coverEntry(game, id)).y += 1.1;
+        } else playerPoint(to, target, 1.1);
+        if (from.distanceToSquared(to) >= huntRules.catchDistance ** 2 || !school.visible(game, from, to)) continue;
+        game.caught.add(id);
+        game.firstCaught ??= id;
+        if (target.lid) target.lid = null;
+        if (isHunt) {
+          (game.captures ??= new Map()).set(id, {at: time, hunter: hunter.pose.slice(0, 3), target: target.pose.slice(0, 3), cover});
+          if (cover) school.release(game, target, time);
+          game.witnessed?.delete(id);
         }
       }
     }
     if (targets.every(id => game.caught.has(id))) finish(game, 'monster');
+  }
+
+  function witnessedEntry(game, hunter, student, time) {
+    if (!hunter?.socket || !hunter.pose || time - (hunter.poseAt ?? 0) > 500) return false;
+    playerPoint(from, hunter, 1.46);
+    playerPoint(to, student, 1.46);
+    const dx = to.x - from.x, dz = to.z - from.z;
+    const distance = Math.hypot(dx, dz);
+    const yaw = hunter.pose[3];
+    if (from.distanceToSquared(to) > 18 ** 2 ||
+        (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) < Math.cos(50 * Math.PI / 180) * distance) return false;
+    return school.visible(game, from, to);
   }
 
   function speedLimit(game, player, time) {
@@ -226,11 +249,16 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     create: () => ({phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set()}),
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
-    disconnected({game}, player, time) { school.release(game, player, time); },
+    disconnected({game}, player, time) {
+      school.release(game, player, time);
+      game.witnessed?.delete(player.id);
+    },
     removed({game}, player) {
       if (!game.roster.delete(player.id)) return;
       game.ready.delete(player.id);
       game.caught.delete(player.id);
+      game.witnessed?.delete(player.id);
+      game.captures?.delete(player.id);
       if (!['loading', 'prep', 'round'].includes(game.phase)) return;
       const opponentsRemain = isChaos
         ? new Set([...game.roster.values()].map(record => record.team)).size === 2
@@ -285,7 +313,15 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const interaction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
-      if (interaction !== null) return interaction;
+      if (interaction !== null) {
+        if (interaction && isHunt && game.phase === 'round') {
+          if (message.type === 'cover-enter') {
+            game.witnessed?.delete(player.id);
+            if (witnessedEntry(game, room.players.get(game.hunter), player, time)) (game.witnessed ??= new Map()).set(player.id, time);
+          } else if (message.type === 'cover-leave') game.witnessed?.delete(player.id);
+        }
+        return interaction;
+      }
       const record = game.roster.get(player.id);
       if (!record) return false;
       if (message.type === 'ready' && game.phase === 'loading') {
@@ -363,6 +399,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = school.forPlayer(game, self, time);
+      if (isHunt && self.id === game.hunter && extra.busyCovers) delete extra.busyCovers;
+      const capture = game.captures?.get(self.id);
+      if (capture && time <= capture.at + 1500) extra.capture = capture;
       if ((isChaos || isSeek) && game.phase === 'wait') extra.lobbySpawn = lobbySpawn(room, self);
       if (isHunt && record && game.phase === 'round') {
         const left = until => Math.max(0, Math.ceil(((until ?? 0) - time) / 1000));

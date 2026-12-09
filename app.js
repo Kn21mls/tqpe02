@@ -12,7 +12,7 @@ import {mountBindings} from './bindings-ui.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'school-audio': true};
+const prefs = {sensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
@@ -382,7 +382,7 @@ function updateModeCard() {
 
 let previousLanHud = {};
 function updateLanHud(snapshot, self) {
-  if (!huntHud || !snapshot.game?.phase) return;
+  if (!huntHud || !snapshot.game?.phase || tour?.capturePlaying()) return;
   const {game} = snapshot;
   const copy = gameCopy[gameLanguage];
   const role = game.caught.includes(self) ? 'spectator' : game.role;
@@ -560,7 +560,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school-audio']) {
+for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture']) {
   const input = $(id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];

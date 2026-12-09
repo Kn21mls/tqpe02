@@ -89,6 +89,7 @@ export function createSchoolInteractions(layout, hit) {
   return {
     reset(game) { if (enabled) game.school = fresh(); },
     ownCover,
+    coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
     visible,
     command(game, player, message, time, allowed) {

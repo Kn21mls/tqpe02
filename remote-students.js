@@ -95,6 +95,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       }
       return changed;
     },
+    monitorOf(id) { return students.get(id)?.monster; },
     emote(id, emote) {
       const actor = students.get(id);
       if (!actor || actor.monster) return;

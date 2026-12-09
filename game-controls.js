@@ -6,6 +6,7 @@ const labels = {
     tour: 'Прогулка', solo: 'Свободная игра', loading: 'Загрузка модели',
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
     quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
+    'reduced-capture': 'Снизить интенсивность сцен поимки',
     sensitivity: 'Чувствительность мыши', sensitivityReset: 'Сбросить чувствительность',
     huntAction: 'активировать ближайший цветной щиток или открыть дверь',
     audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
@@ -29,6 +30,7 @@ const labels = {
     tour: 'Walkthrough', solo: 'Free play', loading: 'Loading the model',
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
     quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
+    'reduced-capture': 'Reduce capture scene intensity',
     sensitivity: 'Mouse sensitivity', sensitivityReset: 'Reset sensitivity',
     huntAction: 'activate a nearby coloured panel or open a door',
     audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
@@ -83,7 +85,7 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('reset').textContent = text.reset;
   byId('reset').title = text.resetTitle;
 
-  for (const id of ['quality', 'fov', 'sensitivity', 'effects', 'counter', 'school-audio']) {
+  for (const id of ['quality', 'fov', 'sensitivity', 'effects', 'counter', 'school-audio', 'reduced-capture']) {
     const label = byId(id).closest('label');
     label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }

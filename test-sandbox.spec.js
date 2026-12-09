@@ -253,3 +253,42 @@ test('mouse sensitivity is numeric, persistent and resettable', async ({page}) =
   await expect(readout).toHaveText('100%');
   expect(await page.evaluate(() => JSON.parse(localStorage.tapeSettings).sensitivity)).toBe(100);
 });
+
+for (const witnessed of [true, false]) {
+  test(`a ${witnessed ? 'witnessed' : 'concealed'} locker entry in solo Hunt`, async ({page}, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
+    test.setTimeout(120000);
+    await page.addInitScript(() => localStorage.setItem('tapeSettings',
+      JSON.stringify({quality: 'low', effects: false, 'reduced-capture': true})));
+    await page.goto(gameUrl);
+    await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+    await page.click('#mode-hunt');
+    await page.click('#start-solo');
+    await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0);
+    await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
+    // Wait for the live round, then position the existing actors at a real locker.
+    await expect(page.locator('.hud-phase')).toContainText('До конца', {timeout: 25000});
+    const id = await page.evaluate(seen => {
+      const {camera} = window.nisScene(), monitor = window.nisHallMonitor();
+      const spot = window.nisCovers()[0];
+      const outward = spot.entry.clone().sub(spot.threshold).setY(0).normalize();
+      monitor.position.copy(spot.entry).addScaledVector(outward, .63);
+      monitor.position.y -= 1.62;
+      monitor.rotation.y = Math.atan2(outward.x, outward.z) + (seen ? 0 : Math.PI);
+      camera.position.copy(spot.entry);
+      camera.lookAt(spot.threshold);
+      camera.updateMatrixWorld(true);
+      return spot.id;
+    }, witnessed);
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__nisDebug().hidden);
+    if (witnessed) {
+      await expect.poll(() => page.evaluate(() => window.nisCapture())).toEqual({progress: 1, cover: id, gentle: true});
+      await expect(page.locator('.hud-results-panel')).toBeVisible();
+    } else {
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => window.nisCapture())).toBeNull();
+      expect(await page.evaluate(() => window.__nisDebug().hidden)).toBe(true);
+    }
+  });
+}

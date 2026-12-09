@@ -525,3 +525,39 @@ test('a server rejects a locker exit under a low obstruction and keeps the slot 
   assert.equal(leave([0, 0, -.06]), true);
   assert.equal(room.ownCover(game, player.id), undefined);
 });
+
+test('the Hall Monitor can catch from a locker only after seeing the student enter', () => {
+  for (const witnessed of [false, true]) {
+    const id = 'locker:school';
+    const context = arenaContext('hunt', {covers: [{id, entry: [4, 1.62, 3], threshold: [4, 1.25, 3.6]}]});
+    const [host, guest] = begin(context);
+    context.tick(20_000);
+    const room = [...context.hub.rooms.values()][0];
+    const hunter = room.players.get(host.welcome.id);
+    const student = room.players.get(guest.welcome.id);
+    assert.equal(host.snapshot.game.role, 'monitor');
+    hunter.pose = [4, 0, 0, witnessed ? Math.PI : 0];
+    hunter.poseAt = guest.snapshot.serverTime;
+    student.pose = [4, 0, 3, 0];
+    guest.send('cover-enter', {key: id, round: 1});
+    context.tick();
+    assert.equal(guest.snapshot.game.myCover, id);
+    assert.equal(guest.snapshot.game.caught.length, 0);
+
+    hunter.pose = [4, 0, 2.35, Math.PI];
+    context.tick(1000);
+    if (witnessed) {
+      assert.deepEqual(guest.snapshot.game.caught, [student.id]);
+      assert.equal(guest.snapshot.game.myCover, null);
+      assert.equal(guest.snapshot.game.capture.cover, id);
+      assert.equal(host.snapshot.game.capture, undefined);
+      assert.equal(guest.snapshot.game.winner, 'monster');
+      context.tick(1600);
+      assert.equal(guest.snapshot.game.capture, undefined);
+    } else {
+      assert.deepEqual(guest.snapshot.game.caught, []);
+      assert.equal(guest.snapshot.game.myCover, id);
+      assert.equal(guest.snapshot.game.capture, undefined);
+    }
+  }
+});

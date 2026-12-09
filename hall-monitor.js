@@ -50,6 +50,24 @@ export function createHallMonitor(template) {
         bend('shin.' + side, Math.max(0, sign * swing) * .61);
       }
     },
+    capture(target, reach, locker = false) {
+      root.rotation.y = Math.atan2(root.position.x - target.x, root.position.z - target.z);
+      model.position.y = -(locker ? .26 : .08) * reach;
+      bend('head', -.20 * reach);
+      bend('chest', (locker ? .54 : .33) * reach);
+      for (const side of ['L', 'R']) {
+        bend('upper_arm.' + side, -(side === 'R' ? 1.38 : 1.08) * reach);
+        bend('forearm.' + side, -.46 * reach);
+        bend('thigh.' + side, -.32 * reach);
+        bend('shin.' + side, .43 * reach);
+      }
+      root.updateMatrixWorld(true);
+    },
+    focus(point) {
+      const head = bones.get('head')?.bone;
+      if (head) return head.getWorldPosition(point);
+      return point.copy(root.position).add(new Vector3(0, 1.65, 0));
+    },
     dispose() {
       for (const skeleton of skeletons) skeleton.dispose();
     }
