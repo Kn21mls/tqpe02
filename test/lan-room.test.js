@@ -507,3 +507,21 @@ test('sequenced room commands apply once across reconnect and reject an old roun
   assert.equal(returning.frames.at(-1).accepted, false);
   assert.equal(applied, 1);
 });
+
+test('a server rejects a locker exit under a low obstruction and keeps the slot occupied', () => {
+  const room = createSchoolInteractions({covers: [
+    {id: 'locker:test', entry: [0, 1.62, 0], threshold: [0, 1, 1]},
+  ]}, (position, direction) => {
+    if (direction.y === -1) return {point: new Vector3(position.x, 0, position.z)};
+    if (direction.y === 1 && position.z < -.3) return {distance: .6};
+    return null;
+  });
+  const game = {};
+  const player = {id: 'a', pose: [0, 0, -.1, 0]};
+  assert.equal(room.command(game, player, {type: 'cover-enter', key: 'locker:test'}, 1000, true), true);
+  const leave = feet => room.command(game, player, {type: 'cover-leave', key: 'locker:test', feet}, 2000, true);
+  assert.equal(leave([0, 0, -.65]), false);
+  assert.equal(room.ownCover(game, player.id), 'locker:test');
+  assert.equal(leave([0, 0, -.06]), true);
+  assert.equal(room.ownCover(game, player.id), undefined);
+});

@@ -2,6 +2,7 @@ import {Box3, Matrix4, Ray, Vector3} from 'three';
 
 const eye = 1.62;
 const down = new Vector3(0, -1, 0);
+const up = new Vector3(0, 1, 0);
 
 export function createSchoolInteractions(layout, hit) {
   const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold}) => [id, {
@@ -110,6 +111,12 @@ export function createSchoolInteractions(layout, hit) {
         point.y = floor.point.y + walkHeight;
         target.copy(cover.entry).y += walkHeight;
         if (!visible(game, target, point)) return false;
+        // A valid floor and a clear centre line alone can still leave the head
+        // inside a table, overhang, or the edge of an open door.
+        for (const [x, z] of [[0, 0], [-.23, 0], [.23, 0], [0, -.23], [0, .23]]) {
+          target.set(point.x + x, floor.point.y + .06, point.z + z);
+          if (blocked(game, target, up, eye)) return false;
+        }
         player.pose = [point.x, floor.point.y, point.z, player.pose[3]];
         player.poseAt = time;
         return release(game, player, time);
