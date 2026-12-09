@@ -651,7 +651,10 @@ async function openTour(button, mode) {
   const card = gameActive ? entryCards[0] : entryCards.find(entry => entry.dataset.spawn === spawnId);
   $('tape-still').src = card.querySelector('img').src;
   $('tour').classList.remove('live-view');
-  $('load-meter').removeAttribute('value');
+  $('tour').toggleAttribute('data-room-entry', Boolean(networkRound));
+  const meter = $('load-meter');
+  meter.removeAttribute('value');
+
   $('place-name').textContent = networkMode ? copy[modeCards[networkMode].title] : multiplayer ? copy.roomTitle : solo ? copy.title : hunt ? copy.modeHunt : card.querySelector('strong').textContent;
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
@@ -663,7 +666,7 @@ async function openTour(button, mode) {
   $('snap').disabled = $('reset').disabled = true;
   resume.disabled = true;
   resume.hidden = false;
-  resume.textContent = gameActive ? copy.loading : 'Загрузка прогулки…';
+  resume.textContent = networkRound ? copy.roomEntryConnected : gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
   $('loading-tip').textContent = networkRound ? copy[modeCards[networkMode].intro] : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   $('leave').focus();
@@ -671,10 +674,23 @@ async function openTour(button, mode) {
     tour = await import('./tour.js');
     if (current !== session) return;
     tour.configure({...prefs, language: gameActive ? gameLanguage : 'ru'});
-    resume.textContent = gameActive ? copy.model : 'Загрузка модели…';
-    await tour.prepare(options);
+    function onLoading(stage, fraction) {
+      if (current !== session) return;
+      $('tour').dataset.loadingStage = stage;
+      const determinate = stage === 'geometry' && Number.isFinite(fraction);
+      if (determinate) meter.value = fraction;
+      else meter.removeAttribute('value');
+      const descriptions = {geometry: copy.model, scene: copy.roomEntryScene, arena: copy.roomEntryArena, spawn: copy.roomEntrySpawn};
+      resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
+    }
+    await tour.prepare({...options, onLoading});
     schoolPrepared = true;
     if (current !== session) return;
+    onLoading('spawn');
+    if (networkRound && !document.hidden) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (current !== session) return;
+    }
     if (hunt || networkRound) {
       stopHuntHud();
       huntHud = createHud($('tour'), {language: gameLanguage, roomSummary: networkRound ? $('school-room-match') : null, onResults(action) {

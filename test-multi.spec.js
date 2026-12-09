@@ -75,10 +75,28 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
     await context.addInitScript(() => localStorage.setItem('tapeSettings',
       JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
     const page = await context.newPage();
+    let unblockMap;
+    const mapReady = new Promise(resolve => { unblockMap = resolve; });
+    await page.route('**/maps/*.glb', async route => {
+      await mapReady;
+      await route.continue();
+    });
     await page.goto(new URL('/?debug=1#play', roomOrigin).href);
+    await page.evaluate(() => {
+      const tour = document.querySelector('#tour');
+      window.roomEntryStages = [];
+      new MutationObserver(() => window.roomEntryStages.push(tour.dataset.loadingStage))
+        .observe(tour, {attributeFilter: ['data-loading-stage']});
+    });
     await page.locator('#mode-seek').click();
     await page.locator('#create-room').click();
+    try {
+      await expect(page.locator('#tour')).toHaveAttribute('data-loading-stage', 'geometry', {timeout: 15000});
+      await expect(page.locator('#load-meter')).toBeVisible();
+      await expect(page.locator('#school-room-code')).toBeHidden();
+    } finally { unblockMap(); }
     await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
+    expect(await page.evaluate(() => [...new Set(window.roomEntryStages)])).toEqual(['geometry', 'scene', 'arena', 'spawn']);
     const code = await page.locator('#school-room-code').textContent();
     expect(code).toMatch(/^[A-F0-9]{10}$/);
     await page.locator('#school-room-code').click();

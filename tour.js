@@ -374,8 +374,20 @@ const wheel = createItemWheel($('item-wheel'), id => {
 let planeRecord = 0;
 const impactPoint = new T.Vector3();
 
-export function prepare(options = {}) {
+let loadingObserver;
+function loading(stage, fraction) { loadingObserver?.(stage, fraction); }
+
+// Let the loading state paint before beginning CPU work on the scene.
+function afterPaint() {
+  return new Promise(resolve => {
+    if (document.hidden) setTimeout(resolve, 0);
+    else requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+}
+
+export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
+  loadingObserver = options.onLoading;
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
   if (options.mode === 'solo' || options.mode === 'hunt') {
@@ -387,8 +399,35 @@ export function prepare(options = {}) {
   if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
     assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   }
-  return Promise.all(assets);
+  await Promise.all(assets);
+  if (options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free') {
+    loading('arena');
+    if (!huntArena || !schoolCovers) {
+      await afterPaint();
+      huntArena ??= prepareArena();
+      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene});
+    }
+  }
 }
+
+function prepareArena() {
+  const hinges = [...new Set(doors.values())].map(hinge => [hinge, hinge.rotation.y]);
+  for (const [hinge] of hinges) {
+    hinge.rotation.y = 0;
+    hinge.updateMatrix();
+    hinge.updateMatrixWorld(true);
+  }
+  try {
+    return buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+  } finally {
+    for (const [hinge, angle] of hinges) {
+      hinge.rotation.y = angle;
+      hinge.updateMatrix();
+      hinge.updateMatrixWorld(true);
+    }
+  }
+}
+
 async function load(){
   if(!renderer){
     renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -406,10 +445,7 @@ async function load(){
     const percent = Math.floor(fraction * 100);
     if (percent === lastProgress) return;
     lastProgress = percent;
-    $('load-meter').value = fraction;
-    $('resume').textContent = fraction < 1
-      ? (language === 'en' ? 'Loading · ' : 'Загрузка · ') + percent + '%'
-      : (language === 'en' ? 'Preparing 3D scene…' : 'Подготовка 3D-сцены…');
+    loading(fraction < 1 ? 'geometry' : 'scene', fraction);
   }
   async function loadGeometry() {
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
@@ -418,14 +454,33 @@ async function load(){
       if (event.total) updateProgress(Math.min(1, event.loaded / event.total));
     });
   }
+  loading('geometry');
   const [g,bake]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
   ]);
-  finishSurfaces(g.scene,renderer,bake);doors=installDoors(g.scene, {extended: true});scene.add(g.scene);g.scene.updateMatrixWorld(true);
-  g.scene.traverse(m=>{m.matrixAutoUpdate=false;if(m.isMesh){if(!m.geometry.boundsTree)computeBoundsTree.call(m.geometry);meshes.push(m);}});
+  loading('scene');
+  await afterPaint();
+  finishSurfaces(g.scene, renderer, bake);
+  doors = installDoors(g.scene, {extended: true});
+  g.scene.updateMatrixWorld(true);
+  const collisionMeshes = [];
+  g.scene.traverse(mesh => {
+    mesh.matrixAutoUpdate = false;
+    if (mesh.isMesh) collisionMeshes.push(mesh);
+  });
+  let frameEnd = performance.now() + 8;
+  for (const mesh of collisionMeshes) {
+    if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
+    if (performance.now() >= frameEnd) {
+      await afterPaint();
+      frameEnd = performance.now() + 8;
+    }
+  }
+  meshes.push(...collisionMeshes);
+  scene.add(g.scene);
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -1311,14 +1366,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'multiplayer') {
     let arena;
     if (options.networkMode && options.networkMode !== 'free') {
-      huntArena = buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+      huntArena ??= prepareArena();
       arena = huntArena;
     }
     startMultiplayer(options, arena);
   }
   if (options.mode === 'hunt') {
     try {
-      huntArena = buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+      huntArena ??= prepareArena();
       // A player's first solo round gets three extra seconds of head start.
       let firstRound = false;
       try {

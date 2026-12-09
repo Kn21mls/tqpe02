@@ -737,3 +737,9 @@ html.effects-off{scroll-behavior:auto}
   #school-room{gap:4px 7px;top:60px;max-width:calc(100% - 16px)}
   #school-room-status{flex-basis:100%}
 }
+
+#tour[data-room-entry]:not(.live-view) #school-room{visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+  #tour[data-room-entry].live-view #school-room{animation:room-hud-in 260ms var(--ease-out) both}
+}
+@keyframes room-hud-in{from{opacity:0}to{opacity:1}}
