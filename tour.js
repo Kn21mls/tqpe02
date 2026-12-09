@@ -1146,6 +1146,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisSchoolRoom=()=>multiplayer?.game;
   window.nisNetworkPose=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.pose ?? null;
   window.nisHallMonitor=()=>hunt?.monitor;
+  window.nisObserver=()=>solo?.observer;
   window.nisMonitorView=()=>monitorView?.actor.root;
   window.nisCapture=()=>captureView ? {
     progress: captureView.shot.progress, cover: captureView.shot.spot?.id, gentle: captureView.shot.gentle,
@@ -1306,6 +1307,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     }
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby,
+      onObserverStep: position => playBotStep(position),
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;

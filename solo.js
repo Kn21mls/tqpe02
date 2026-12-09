@@ -6,7 +6,7 @@ import {paperPlaneGeometry} from './school-items.js';
 
 const forward = new Vector3(0, 0, -1);
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null}) {
+export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep}) {
   const actors = new Group();
   const models = createStudentModels();
   // The emote dancer uses the skinned student when it has loaded, the procedural rig otherwise.
@@ -14,7 +14,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);
-  const presence = observer ? createUnknownStudent(actors, models.create(), hit) : null;
+  const presence = observer ? createUnknownStudent(actors, models.create(), hit, {onStep: onObserverStep}) : null;
   const planeMaterial = new MeshBasicMaterial({color: 0xdddddd, side: DoubleSide});
   const plane = new Mesh(paperPlaneGeometry(), planeMaterial);
   plane.visible = false;
@@ -98,6 +98,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       }
       startFlight(flight, new Vector3().fromArray(position), new Vector3().fromArray(direction).normalize());
     },
+    get observer() { return presence?.root; },
     get dancer() { return dancer.root.visible ? dancer.root : null; },
     startEmote(id, position, yaw) {
       if (!emoteIds.includes(id)) return false;
