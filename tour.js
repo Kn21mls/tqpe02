@@ -1214,6 +1214,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
   window.nisSchoolRoom=()=>multiplayer?.game;
+  window.nisNetworkBody=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.body;
   window.nisNetworkPose=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.pose ?? null;
   window.nisHallMonitor=()=>hunt?.monitor;
   window.nisObserver=()=>solo?.observer;
@@ -1430,7 +1431,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, canStand: sandbox?.ragdollReady() ?? false});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

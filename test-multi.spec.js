@@ -202,9 +202,10 @@ test('a networked fall freezes the body and both clients see it stand up', async
     await a.waitForFunction(() => window.__nisDebug?.().ragdoll === true, null, {timeout: 20000});
     await b.waitForFunction(() => window.nisRemoteStudents().some(student => student.tilt > .3),
       null, {timeout: 20000});
-    await a.waitForTimeout(1700);
+    await a.waitForFunction(() => window.__nisDebug().canStand, null, {timeout: 20000});
     await a.keyboard.press('KeyX');
     await a.waitForFunction(() => window.__nisDebug?.().ragdoll === false, null, {timeout: 20000});
+    await a.waitForFunction(() => (window.nisNetworkBody() & 4) === 0, null, {timeout: 12000});
     await b.waitForFunction(() => window.nisRemoteStudents().every(student => student.tilt < .2),
       null, {timeout: 20000});
     expect(errors).toEqual([]);
