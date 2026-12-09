@@ -61,8 +61,53 @@ let flying=false;
 const probe=new T.Vector3();
 function headroom(x,y,z){probe.set(x,y,z);const f=hit(probe,down,14);if(!f)return false;if(y-f.point.y<=2.6)return true;return !hit(probe,up,2.5);}
 function setFlying(on){flying=on;vy=0;airTime=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
+const freeDirection = new T.Vector3();
+let walkPose = null;
+const freeCamButton = $('freeCam');
+function setFreeCam(on, restore = true) {
+  if (on) {
+    walkPose = {
+      position: camera.position.clone(), yaw, pitch, flying, vy, grounded, airTime,
+    };
+  } else {
+    if (restore && walkPose) {
+      camera.position.copy(walkPose.position);
+      ({ yaw, pitch } = walkPose);
+      setFlying(walkPose.flying);
+      ({ vy, grounded, airTime } = walkPose);
+      look();
+    }
+    walkPose = null;
+  }
+  keys.clear();
+  freeCamButton.setAttribute('aria-pressed', String(on));
+  freeCamButton.textContent = on ? 'Free Cam · Вкл' : 'Free Cam';
+  $('flyBadge').hidden = on || !flying;
+  $('padFly').hidden = on;
+  $('padDown').hidden = !on && !flying;
+  $('pad').querySelector('[data-key=Space]').setAttribute('aria-label', on || flying ? 'Вверх' : 'Прыжок / вверх');
+  dirty = true;
+}
+function toggleFreeCam() {
+  if (active && !paused && !$('panel').open) setFreeCam(!walkPose);
+}
+freeCamButton.onclick = () => {
+  toggleFreeCam();
+  freeCamButton.blur();
+};
+function moveFreeCam(forward, strafe, dt) {
+  const rise = Number(keys.has('Space')) - Number(keys.has('KeyC'));
+  if (!forward && !strafe && !rise) return;
+  // Forward follows the view, while up and down follow the world's vertical axis.
+  freeDirection.set(strafe, 0, -forward).applyQuaternion(camera.quaternion);
+  freeDirection.y += rise;
+  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 12 : 5;
+  camera.position.addScaledVector(freeDirection.normalize(), speed * dt);
+  dirty = true;
+}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 function spawn(){
+  if (walkPose) setFreeCam(false, false);
   const v=views.find(p=>p.name===selected)||views[0];camera.position.fromArray(v.position);
   const floor=hit(camera.position,down,2.5);if(floor)camera.position.y=floor.point.y+eye;
   const [x,y,z]=v.direction;yaw=Math.atan2(-x,-z);pitch=Math.asin(y);vy=0;grounded=true;airTime=0;if(flying)setFlying(false);look();
@@ -76,7 +121,7 @@ async function start(name){
 }
 $('leave').onclick=()=>{++serial;active=false;keys.clear();drag=null;if(document.pointerLockElement)document.exitPointerLock();renderer?.setAnimationLoop(null);$('tour').hidden=true;$('home').hidden=false;$('enter').focus();};
 function pause(){paused=true;keys.clear();drag=null;if(document.pointerLockElement)document.exitPointerLock();$('resume').textContent='Продолжить прогулку';$('resume').hidden=false;}
-$('snap').onclick=()=>{const y=camera.position.y;$('leave').onclick();prefillPlace(selected,y);};
+$('snap').onclick=()=>{if(!active)return;const y=camera.position.y;$('leave').onclick();prefillPlace(selected,y);};
 $('reset').onclick=()=>{if(active)spawn();};
 function lock(){if(!touch&&!document.pointerLockElement){try{renderer.domElement.requestPointerLock?.()?.catch(()=>{});}catch{}}}
 $('resume').onclick=()=>{if(!active){start(selected);return;}paused=false;$('resume').hidden=true;lock();};
@@ -86,7 +131,7 @@ $('viewport').onpointerdown=e=>{if(!active||paused)return;drag=[e.clientX,e.clie
 $('viewport').onpointermove=e=>{if(drag&&!paused&&!document.pointerLockElement){rotate(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];}};
 $('viewport').onpointerup=$('viewport').onpointercancel=()=>drag=null;
 document.onmousemove=e=>{if(active&&!paused&&document.pointerLockElement)rotate(e.movementX,e.movementY);};
-window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyF'){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
+window.addEventListener('keydown',e=>{if(!active||paused||$('panel').open)return;if(e.code==='Escape'){pause();return;}if(e.code==='KeyG'){e.preventDefault();if(!e.repeat)toggleFreeCam();return;}if(e.code==='KeyF'&&!walkPose){e.preventDefault();if(!e.repeat)setFlying(!flying);return;}if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyC'].includes(e.code)){e.preventDefault();keys.add(e.code);}});
 window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{if(active)pause();});
 $('padFly').onpointerdown=e=>{e.preventDefault();setFlying(!flying);};
 for(const b of $('pad').querySelectorAll('[data-key]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.key);}
@@ -126,9 +171,13 @@ function frame(time){
   if(!paused){
     const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
     const s=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
-    const step=(keys.has('ShiftLeft')||keys.has('ShiftRight')?(flying?7:4.5):(flying?3.5:2.6))*dt/(Math.hypot(f,s)||1);
-    move((s*Math.cos(yaw)-f*Math.sin(yaw))*step,0);move(0,(-s*Math.sin(yaw)-f*Math.cos(yaw))*step);
-    vertical(dt);
+    if (walkPose) {
+      moveFreeCam(f, s, dt);
+    } else {
+      const step=(keys.has('ShiftLeft')||keys.has('ShiftRight')?(flying?7:4.5):(flying?3.5:2.6))*dt/(Math.hypot(f,s)||1);
+      move((s*Math.cos(yaw)-f*Math.sin(yaw))*step,0);move(0,(-s*Math.sin(yaw)-f*Math.cos(yaw))*step);
+      vertical(dt);
+    }
   }
   if(dirty){renderer.render(scene,camera);dirty=false;}frames++;if(time-last>650){$('fps').textContent=Math.round(frames*1000/(time-last))+' FPS';last=time;frames=0;}
 }

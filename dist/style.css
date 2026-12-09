@@ -208,9 +208,9 @@ body:has(#tour:not([hidden])) .screen-fx{display:none}
 .tour-osd{position:absolute;inset:0;pointer-events:none;z-index:3}
 .tour-osd .rec{position:absolute;top:70px;left:44px}
 .tour-osd .timecode{position:absolute;bottom:40px;right:48px}
-.tourbar{position:absolute;top:16px;left:16px;right:16px;display:flex;align-items:center;gap:8px;pointer-events:none;z-index:4}
+.tourbar{position:absolute;top:16px;left:16px;right:16px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;pointer-events:none;z-index:4}
 .tourbar>*{pointer-events:auto;font:9px var(--pix);text-transform:uppercase;background:#050705d9;color:var(--ink);border:1px solid var(--line2);padding:10px 12px}
-.tourbar button:hover{border-color:var(--acid);color:var(--acid)}
+.tourbar button:hover,.tourbar button[aria-pressed="true"]{border-color:var(--acid);color:var(--acid)}
 .tourbar b{color:var(--acid);font-weight:400}
 #snap{margin-left:auto;color:var(--acid);border-color:var(--acid)}
 #resume{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4}
