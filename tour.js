@@ -365,7 +365,7 @@ export function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) {
+  if (options.mode === 'solo' || options.mode === 'hunt') {
     assets.push(import('./school-physics.js').then(async physics => {
       await physics.preparePhysics();
       schoolPhysics = physics;
@@ -1001,6 +1001,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
   window.nisSchoolRoom=()=>multiplayer?.game;
+  window.nisNetworkPose=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.pose ?? null;
   window.nisCovers=()=>(coverIndex?.all() ?? []).map(({id, inside, entry, threshold, exit}) => ({id, inside, entry, threshold, exit}));
   window.nisShot=(id,turn=0)=>{
     const s=map.spawns.find(item=>item.id===id);if(!s)return null;
@@ -1133,8 +1134,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   };
   basketScore.hidden = options.mode !== 'solo';
   basketScore.textContent = '';
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) {
-    prepareSchoolCovers();
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby) prepareSchoolCovers();
+  if (options.mode === 'solo' || options.mode === 'hunt') {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
       onBasket: score => { baskets = score; showScore(); },
@@ -1151,10 +1152,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => playThrow(pan),
       onHit: strength => stagger(strength),
-      onPlane: options.schoolLobby ? undefined : distance => solo?.recordPhysicalPlane(distance),
+      onPlane: distance => solo?.recordPhysicalPlane(distance),
     });
   }
-  if (sandbox && typeof location !== 'undefined' && location.search.includes('debug')) {
+  if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
     window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0});
   }
@@ -1628,7 +1629,7 @@ function frame(time) {
 
     streamCovers(time);
     advanceRemoteCovers(time);
-    advanceCover(dt);
+    advanceCover(clockDelta);
     updateMovement(dt);
     if (sandbox?.update(dt, eye, useHeld)) dirty = true;
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);

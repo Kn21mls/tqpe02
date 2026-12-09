@@ -148,30 +148,73 @@ test('a locker is occupied and released on both lobby clients', async ({browser}
     const spots = [...interactions.covers].sort((left, right) =>
       first.position.distanceToSquared(new Vector3().fromArray(left.entry)) -
       first.position.distanceToSquared(new Vector3().fromArray(right.entry)));
-    const spot = spots.find(candidate => route(fromA, candidate) && route(fromB, candidate));
+    let spot, routeA, routeB;
+    for (const candidate of spots) {
+      routeA = route(fromA, candidate);
+      routeB = route(fromB, candidate);
+      if (routeA && routeB) { spot = candidate; break; }
+    }
     expect(spot).toBeTruthy();
-    await Promise.all([a, b].map((page, index) => page.evaluate(async ({points, threshold}) => {
-      const {camera} = window.nisScene();
-      for (const next of points) {
-        const target = camera.position.clone().fromArray(next);
-        while (camera.position.distanceTo(target) > .07) {
-          camera.position.lerp(target, Math.min(1, .15 / camera.position.distanceTo(target)));
-          camera.updateMatrixWorld(true);
-          await new Promise(resolve => setTimeout(resolve, 58));
+    // The server accepts at most ~0.8 m per 100 ms tick while a pose is re-sent. Thin the
+    // dense arena path into acknowledged jumps so the test does not depend on render speed.
+    function walkSteps(points) {
+      const out = [];
+      let from = points[0];
+      let index = 1;
+      while (index < points.length) {
+        const limit = out.length ? 1.8 : .33;
+        let best = -1;
+        for (let i = index; i < points.length; i++) {
+          const a = new Vector3().fromArray(from).setY(from[1] - .97);
+          const b = new Vector3().fromArray(points[i]).setY(points[i][1] - .97);
+          if (a.distanceTo(b) > limit || !visible(a, b)) break;
+          best = i;
         }
+        if (best < 0) {
+          const next = points[index];
+          const a = new Vector3().fromArray(from).setY(from[1] - .97);
+          const b = new Vector3().fromArray(next).setY(next[1] - .97);
+          const t = limit / a.distanceTo(b);
+          from = from.map((value, axis) => value + (next[axis] - value) * t);
+          out.push(from);
+          continue;
+        }
+        from = points[best];
+        out.push(from);
+        index = best + 1;
       }
-      camera.lookAt(...threshold);
-      camera.updateMatrixWorld(true);
-    }, {points: route(index ? fromB : fromA, spot), threshold: spot.threshold})));
+      return out;
+    }
+    await test.step('reach and face the same locker on both clients', async () => {
+      await Promise.all([a, b].map(async (page, index) => {
+        const points = walkSteps(index ? routeB : routeA);
+        for (const [step, target] of points.entries()) {
+          await page.evaluate(target => {
+            const {camera} = window.nisScene();
+            camera.position.fromArray(target);
+            camera.updateMatrixWorld(true);
+          }, target);
+          await page.waitForFunction(([x, y, z]) => {
+            const pose = window.nisNetworkPose();
+            return Boolean(pose) && Math.hypot(pose[0] - x, pose[1] - (y - 1.62), pose[2] - z) < .09;
+          }, target, {timeout: 20000, polling: 100});
+        }
+        await page.evaluate(threshold => {
+          const {camera} = window.nisScene();
+          camera.lookAt(...threshold);
+          camera.updateMatrixWorld(true);
+        }, spot.threshold);
+      }));
+    });
     await expect(a.locator('#interact-text')).toContainText('Спрятаться');
     await a.keyboard.press('KeyE');
-    await a.waitForFunction(id => window.nisSchoolRoom().myCover === id && window.__nisDebug().hidden, spot.id);
-    await b.waitForFunction(id => window.nisSchoolRoom().busyCovers?.includes(id), spot.id);
+    await a.waitForFunction(id => window.nisSchoolRoom().myCover === id && window.__nisDebug().hidden, spot.id, {timeout: 30000});
+    await b.waitForFunction(id => window.nisSchoolRoom().busyCovers?.includes(id), spot.id, {timeout: 30000});
     await expect(b.locator('#interact-text')).toHaveText('Укрытие занято');
     await expect(a.locator('#school-room-code')).toHaveText(code);
     await a.keyboard.press('KeyE');
-    await a.waitForFunction(() => !window.__nisDebug().hidden && !window.nisSchoolRoom().myCover);
-    await b.waitForFunction(id => !window.nisSchoolRoom().busyCovers?.includes(id), spot.id);
+    await a.waitForFunction(() => !window.__nisDebug().hidden && !window.nisSchoolRoom().myCover, null, {timeout: 30000});
+    await b.waitForFunction(id => !window.nisSchoolRoom().busyCovers?.includes(id), spot.id, {timeout: 30000});
   } finally {
     await Promise.all([host.close(), guest.close()]);
   }
