@@ -186,10 +186,14 @@ function syncNetworkItems(game) {
     networkItemAt = 0;
     dirty = true;
   }
+  const carriers = new Set();
   for (const item of game.items ?? []) {
+    if (item.owner && item.state === 'held') carriers.add(item.owner);
     if (item.owner === multiplayer.self) continue;
     if (sandbox.applyRemote(item)) dirty = true;
   }
+  // Everyone sees who is holding a piece: the student's arms come up in front of the chest.
+  multiplayer.students?.setCarrying(carriers);
 }
 
 // The owner of a piece streams its pose at 10 Hz and reports grab, drop and throw once.

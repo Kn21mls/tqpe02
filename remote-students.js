@@ -17,6 +17,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const teams = {blue: new MeshBasicMaterial({color: 0x476db8}), red: new MeshBasicMaterial({color: 0xa24546})};
   const linen = new MeshBasicMaterial({color: 0xdedede});
   const students = new Map();
+  let carrying = new Set();
   const playback = createSnapshotClock();
   let dancers;
   scene.add(shells);
@@ -35,7 +36,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       const root = new Group();
       root.add(model.root);
       shells.add(root);
-      const actor = {root, model, track: createPoseTrack(), role, team, speed: 0};
+      const actor = {root, model, id, track: createPoseTrack(), role, team, speed: 0};
       students.set(id, actor);
       return actor;
     }
@@ -127,6 +128,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       actor.root.add(actor.dancer.root);
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
+    // Ids of the players the server says are holding a piece.
+    setCarrying(ids) { carrying = ids; },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
       return [...students].map(([id, {root, model, fallUntil}]) => ({id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now: performance.now(), falling: (fallUntil ?? 0) > performance.now(), clip: model?.clip}));
@@ -166,6 +169,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           actor.model.update(dt, {
             speed: actor.speed < .08 ? 0 : actor.speed,
             crouched: Boolean(body & poseCrouched),
+            carry: carrying.has(actor.id),
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
           });
