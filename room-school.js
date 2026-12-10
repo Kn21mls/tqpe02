@@ -1,6 +1,16 @@
 import {Box3, Matrix4, Ray, Vector3} from 'three';
 
 const eye = 1.62;
+// How far a prop reaches from its centre: the server knows a piece by its stable id, whose prefix
+// is the material, and never trusts a size sent by a client.
+function propRadius(id) {
+  const family = String(id).split('#')[0];
+  if (/desk|table/.test(family)) return .75;
+  if (/leather|sofa/.test(family)) return .95;
+  if (/chair/.test(family)) return .35;
+  if (/cabinet|cooler/.test(family)) return .45;
+  return .22;
+}
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
 
@@ -55,6 +65,21 @@ export function createSchoolInteractions(layout, hit) {
       probe.copy(origin).addScaledVector(heading, distance);
     }
     return distance < length;
+  }
+
+  // A barricade: a prop standing where the leaf would swing keeps that door shut. Only props at
+  // rest or being pushed count; a carried one moves with its player.
+  const inLeaf = new Vector3();
+  function propBlocksDoor(game, key, side) {
+    const door = doors.get(key), pose = door?.poses.get(side);
+    if (!pose || !game.items?.size) return false;
+    for (const item of game.items.values()) {
+      if (item.state !== 'idle' && item.state !== 'push') continue;
+      inLeaf.fromArray(item.p).applyMatrix4(pose.inverse);
+      const radius = propRadius(item.id);
+      if (door.box.clone().expandByScalar(radius * .85).containsPoint(inLeaf)) return true;
+    }
+    return false;
   }
 
   function visible(game, from, to) {
@@ -140,7 +165,9 @@ export function createSchoolInteractions(layout, hit) {
       const heading = target.subVectors(center, point);
       const range = heading.length();
       if (range > .35 && hit(point, heading.divideScalar(range), range - .27)) return false;
-      if (!state.doors.delete(message.key)) state.doors.set(message.key, message.side === -1 ? -1 : 1);
+      const side = message.side === -1 ? -1 : 1;
+      if (!state.doors.has(message.key) && propBlocksDoor(game, message.key, side)) return false;
+      if (!state.doors.delete(message.key)) state.doors.set(message.key, side);
       state.revision++;
       return true;
     },

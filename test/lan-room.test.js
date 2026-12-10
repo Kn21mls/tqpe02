@@ -611,3 +611,20 @@ test('an occupied desk cannot be grabbed, and a moved desk cannot be entered', (
   assert.equal(guest.snapshot.game.items[0].owner, guest.welcome.id);
   assert.equal(guest.snapshot.game.myCover, null);
 });
+
+test('a barricade of furniture keeps a door shut on the side it would swing into', () => {
+  const door = {key: 'hall', center: [.5, 1, 0], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    min: [0, 0, -.02], max: [1, 2, .02]};
+  const room = createSchoolInteractions({doors: [door]}, () => null);
+  const player = {id: 'host', pose: [.4, 0, -.8, 0]};
+  const game = {items: new Map([['desk_laminate_001#abc', {id: 'desk_laminate_001#abc', state: 'idle', p: [.5, .4, -.85]}]])};
+  const open = (side, time) => room.command(game, player, {type: 'door', key: door.key, side}, time, true);
+  assert.equal(open(1, 200), false, 'the desk stands where the leaf swings');
+  assert.deepEqual(room.snapshot(game).doorsOpen, []);
+  assert.equal(open(-1, 400), true, 'the other side is clear');
+  assert.equal(open(-1, 600), true, 'closing a door is never refused');
+  game.items.get('desk_laminate_001#abc').state = 'held';
+  assert.equal(open(1, 800), true, 'a carried desk moves with its player and does not barricade');
+  game.items.clear();
+  assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
+});
