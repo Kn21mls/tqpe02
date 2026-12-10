@@ -24,6 +24,7 @@ export const propProfiles = [
   {id: 'sofa', test: /^(leather_(black|black2|red|green)|sofa_yellow)$/, min: .3, max: 3.2, minHeight: .45, minFootprint: .65, mass: () => 40, restitution: .08},
   {id: 'box', test: /^(f3_cabinet_blue|cooler_white)$/, min: .2, max: 1.4, mass: () => 9, restitution: .12},
   {id: 'bottle', test: /^f3_cooler_bottle$/, min: .1, max: .6, mass: () => .6, restitution: .2},
+  {id: 'laptop', test: /^laptop_(body|screen|screen_blue)$/, min: .015, max: .6, mass: () => 1.8, restitution: .1},
 ];
 // Legs and frames. A frame joins the one piece it touches; if it touches two, both stay put.
 export const hardwareMaterials = /^(steel_black(\.001)?|steel_legs|steel|folding_leg|f3_frame_black|aluminium(\.001)?)$/;
