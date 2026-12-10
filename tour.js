@@ -19,6 +19,7 @@ import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createStudentBody} from './student-body.js';
+import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
@@ -404,6 +405,8 @@ joystick.onpointermove = moveStick;
 joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture = event => {
   if (event.pointerId === stickPointer) resetStick();
 };
+// The right thumb stick turns the view at a steady speed; a swipe on the scene still works too.
+const lookStick = createStick($('look-stick'), {canStart: () => active && !paused});
 $('touch-crouch').onclick = () => {
   if (!active || paused || !usesStamina() || hunt?.finished) return;
   touchCrouch = !touchCrouch;
@@ -676,7 +679,7 @@ function startRepair(task, round = null) {
   $('repair-close').textContent = english ? 'Close' : 'Закрыть';
   keys.clear();
   velocity.set(0, 0);
-  resetStick();
+  resetStick();lookStick.reset();
   panel.showModal();
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -1345,7 +1348,7 @@ function resetSchoolLobby() {
   stopLocalMode(true);
   closeRoundDoors();
   keys.clear();
-  resetStick();
+  resetStick();lookStick.reset();
   useHeld = false;
   stamina = 100;
   exhausted = false;
@@ -1522,7 +1525,7 @@ export function leave() {
   if (document.pointerLockElement) document.exitPointerLock();
   renderer?.setAnimationLoop(null);
   $('pad').hidden = true;
-  resetStick();
+  resetStick();lookStick.reset();
   setFlying(false);
 }
 export function pause() {
@@ -1532,7 +1535,7 @@ export function pause() {
   keys.clear();
   velocity.set(0, 0);
   jumpBuffer = 0;
-  resetStick();
+  resetStick();lookStick.reset();
   wheel.close();
   cancelItemAction();
   useHeld = false;
@@ -1602,7 +1605,7 @@ $('viewport').onpointerdown = event => {
 };
 $('viewport').onpointermove = event => {
   if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
-  rotate(event.clientX - drag.x, event.clientY - drag.y, event.pointerType === 'mouse' ? prefs.sensitivity / 100 : 1);
+  rotate(event.clientX - drag.x, event.clientY - drag.y, (event.pointerType === 'mouse' ? prefs.sensitivity : prefs.touchSensitivity ?? 100) / 100);
   drag.x = event.clientX;
   drag.y = event.clientY;
 };
@@ -1688,7 +1691,7 @@ function showItems(touchInput) {
   keys.clear();
   useHeld = false;
   velocity.set(0, 0);
-  resetStick();
+  resetStick();lookStick.reset();
   emitPrompt(null);
   wheel.show(language === 'en' ? 'en' : 'ru', touchInput);
 }
@@ -1996,6 +1999,10 @@ function frame(time) {
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
+  if (lookStick.active && active && !paused) {
+    const [turnX, turnY] = lookDelta(lookStick.value.x, lookStick.value.y, dt, prefs.touchSensitivity ?? 100);
+    if (turnX || turnY) rotate(turnX, turnY, 1);
+  }
   if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed)) dirty = true;
   if (hunt?.capturing) {
     hunt.update(dt, clockDelta, camera.position, eye, 0, yaw);

@@ -13,10 +13,13 @@ import {mountBindings} from './bindings-ui.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
+  : defaultSensitivity;
+prefs.touchSensitivity = Number.isFinite(prefs.touchSensitivity)
+  ? Math.max(25, Math.min(250, Math.round(prefs.touchSensitivity / 5) * 5))
   : defaultSensitivity;
 loadBindings(prefs.keys);
 
@@ -561,11 +564,12 @@ function applySettings() {
   document.documentElement.classList.toggle('effects-off', !prefs.effects);
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
+  $('touch-sensitivity-value').value = prefs.touchSensitivity + '%';
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture']) {
-  const input = $(id);
+for (const id of ['quality', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture']) {
+  const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
   input.oninput = () => {
@@ -576,9 +580,11 @@ for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school
   };
 }
 $('sensitivity-reset').onclick = () => {
-  const input = $('sensitivity');
-  input.valueAsNumber = defaultSensitivity;
-  input.oninput();
+  for (const id of ['sensitivity', 'touchSensitivity']) {
+    const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
+    input.valueAsNumber = defaultSensitivity;
+    input.oninput();
+  }
 };
 applySettings();
 
