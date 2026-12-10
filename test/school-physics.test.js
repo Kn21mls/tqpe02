@@ -533,3 +533,52 @@ test('a hit wakes only the fixed furniture struck by the projectile', async () =
     sandbox.dispose();
   }
 });
+
+test('a forgotten spawned item is removed after the idle time once it is out of view, school furniture never is', async () => {
+  await preparePhysics();
+  let now = 0;
+  const scene = new Scene();
+  const material = new MeshBasicMaterial();
+  const floor = new Mesh(new BoxGeometry(60, .2, 60), material);
+  floor.position.y = -.1;
+  const deskMaterial = new MeshBasicMaterial();
+  deskMaterial.name = 'desk_laminate';
+  const desk = new Mesh(new BoxGeometry(1.4, .75, .7), deskMaterial);
+  desk.position.set(0, .375, -2);
+  scene.add(floor, desk);
+  scene.updateMatrixWorld(true);
+  const meshes = [floor, desk];
+  const ray = new Raycaster();
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.6, 0);
+  camera.lookAt(0, 1.6, -10);
+  camera.updateMatrixWorld(true);
+  const sandbox = createSchoolPhysics({
+    scene, meshes, doors: new Map(), camera, cleanupAfter: 5000, clock: () => now,
+    hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
+  });
+  const run = (frames, step) => { for (let i = 0; i < frames; i++) { now += step; sandbox.update(1 / 60, 1.6); } };
+  try {
+    // One apple on the floor behind the player, one in front of the camera; a third is carried.
+    sandbox.spawnItem('apple', new Vector3(0, .5, 3));
+    sandbox.spawnItem('apple', new Vector3(0, .5, -5));
+    assert.equal(sandbox.stats().temporary, 2);
+    run(120, 25);                                    // they land and settle
+    run(40, 50);                                     // 2 s more: still within the idle time
+    assert.equal(sandbox.stats().temporary, 2, 'nothing goes early');
+    run(60, 200);                                    // well past 5 s idle
+    assert.equal(sandbox.stats().temporary, 1, 'the one behind the player is gone, the visible one stays');
+    run(10, 61000);                                  // a minute longer in view: it shrinks away
+    run(30, 100);
+    assert.equal(sandbox.stats().temporary, 0, 'even a visible forgotten item is eventually shrunk away');
+    assert.ok(meshes.includes(desk) && scene.children.includes(desk), 'school furniture is never removed');
+    // A held item is never removed, however long it is held.
+    assert.ok(sandbox.equip('tennis'));
+    run(60, 20000);
+    assert.equal(sandbox.stats().temporary, 1, 'the held item stays');
+  } finally {
+    sandbox.dispose();
+    material.dispose();
+    floor.geometry.dispose();
+  }
+});

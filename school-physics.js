@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
@@ -59,7 +59,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -823,6 +823,39 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     prop.body.setLinearDamping(prop.item?.drag ?? .18);
   }
 
+  // ---- Cleanup of temporary objects. Only things the player spawned (wheel items, spawnItem) are
+  // temporary; school furniture, the ball and hoop, and anything held are never touched. An item
+  // that has not moved for `cleanupAfter` ms goes once it is out of view; one that stays in view
+  // is shrunk away after a further minute, so a forgotten pile never keeps costing frames.
+  const view = new Matrix4(), frustum = new Frustum(), probeSphere = {center: new Vector3(), radius: .35};
+  const fading = new Map();
+  let sweepClock = 0;
+  function sweepTemporary(now) {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const prop of [...pocket]) {
+      if (prop === held) { prop.idleSince = now; continue; }
+      if (fading.has(prop) || !prop.body) continue;
+      const v = prop.body.linvel();
+      if (prop.idleSince == null || Math.hypot(v.x, v.y, v.z) > .12) { prop.idleSince = now; continue; }
+      const idleFor = now - prop.idleSince;
+      if (idleFor < cleanupAfter) continue;
+      const at = prop.body.translation();
+      probeSphere.center.set(at.x, at.y, at.z);
+      if (!frustum.intersectsSphere(probeSphere)) discard(prop);
+      else if (idleFor >= cleanupAfter + 60000) fading.set(prop, now);
+    }
+  }
+  function fadeTemporary(now) {
+    for (const [prop, since] of [...fading]) {
+      const k = 1 - (now - since) / 400;
+      if (prop === held || !pocket.includes(prop)) { fading.delete(prop); continue; }
+      if (k <= .05) { fading.delete(prop); discard(prop); dirty = true; continue; }
+      prop.mesh.scale.setScalar(k);
+      dirty = true;
+    }
+  }
+
   function discard(prop) {
     if (prop === held) release();
     finishPlane(prop);
@@ -1156,7 +1189,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           restless = Math.max(restless, Math.hypot(v.x, v.y, v.z), Math.hypot(a.x, a.y, a.z));
         }
       }
-      return {bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
+      return {temporary: pocket.length, bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
     // Network hooks: the owner streams this pose, everybody else applies the authority's copy.
     networkState() {
@@ -1263,6 +1296,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             onThrow?.({pan: panFor(prop.body.translation()), speed});
           }
         }
+      }
+      if (pocket.length || fading.size) {
+        const stamp = clock();
+        fadeTemporary(stamp);
+        if (stamp - sweepClock >= 1000) { sweepClock = stamp; sweepTemporary(stamp); }
       }
       streamClock -= dt;
       if (streamClock <= 0) {
