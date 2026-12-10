@@ -25,10 +25,11 @@ const oneShot = new Set(['jump', 'land', 'reach']);
 const fade = .2;
 
 // speed (m/s on the floor), then the pose flags. Returns the clip that should be playing.
-export function chooseClip({speed = 0, crouched = false, air = false, carry = false, landing = false, emote = null}) {
+export function chooseClip({speed = 0, crouched = false, air = false, carry = false, landing = false, reach = false, emote = null}) {
   if (emote && emoteClips[emote]) return emoteClips[emote];
   if (air) return 'jump';
   if (landing) return 'land';
+  if (reach && !crouched && speed < 3.1) return 'reach';
   if (crouched) return speed > .12 ? 'crouch_walk' : 'crouch_idle';
   if (speed > 3.1) return 'run';
   if (speed > .12) return 'walk';

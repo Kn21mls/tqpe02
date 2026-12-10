@@ -18,6 +18,7 @@ import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
+import {createStudentBody} from './student-body.js';
 import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
@@ -524,6 +525,16 @@ async function load(){
   ]);
   loading('scene');
   await afterPaint();
+  if (studentModel && !player.skinned) {
+    // The skinned student replaces the procedural body; a failed build keeps the old one.
+    try {
+      const body = createStudentBody(studentModel);
+      scene.remove(player.root);
+      player = body;
+      player.skinned = true;
+      scene.add(player.root);
+    } catch {}
+  }
   finishSurfaces(g.scene, renderer, bake);
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
