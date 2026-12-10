@@ -995,7 +995,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       body.setAngvel({x: (Math.random() - .5) * 3, y: (Math.random() - .5) * 2, z: (Math.random() - .5) * 3}, true);
     }
     player.setEnabled(false);
-    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, quaternion: new Quaternion(), ready: false};
+    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, startedAt: performance.now(), quaternion: new Quaternion(), ready: false};
     return true;
   }
 
@@ -1011,7 +1011,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
     }
     ragdoll.calm = fastest < .45 ? ragdoll.calm + dt : 0;
-    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2);
+    // Settled, or long enough: by simulated time, or by the clock so a slow device is not stuck on the floor.
+    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2 || performance.now() - ragdoll.startedAt > 4500);
     dirty = true;
   }
 

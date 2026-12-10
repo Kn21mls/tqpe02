@@ -20,7 +20,8 @@ import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {validateSchoolMap} from '../school-map.js';
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/\/$/, '');
+// Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
+const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');
 const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
 const geometryPath = resolve(dist, map.geometry.url);
 const {hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap();
@@ -132,7 +133,7 @@ const server = createServer(async (req, res) => {
     const etag = '"' + details.size.toString(16) + '-' + Math.floor(details.mtimeMs).toString(16) + variant + '"';
     const headers = {
       'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': file.startsWith(dist + '/maps/') ? 'public,max-age=86400,immutable' : 'no-cache',
+      'Cache-Control': file.startsWith(dist + sep + 'maps' + sep) ? 'public,max-age=86400,immutable' : 'no-cache',
       'ETag': etag,
     };
     if (schoolGeometry) {
