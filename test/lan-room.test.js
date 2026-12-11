@@ -1297,3 +1297,18 @@ test('replacing a live furniture driver releases its old grip without discarding
   context.tick();
   assert.deepEqual(activeItem().p, next.slice(0,3), 'surviving helper can drive a subsequent normal hold step');
 });
+
+test('Seek consumes a decoy without publishing sound through a sealed partition', () => {
+  const ctx = arenaContext('seek');
+  const [seeker, hider] = begin(ctx, {seekTools: true});
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(p => p.id === hider.welcome.id).pose;
+  hider.send('pose', {pose:[...pose.slice(0, 3), Math.PI]});
+  hider.send('seek-decoy', {round: 1});
+  ctx.tick(3000);
+  assert.equal(hider.snapshot.game.seekDecoy, false, 'the toss was accepted and consumed');
+  assert.equal(hider.frames.some(frame => frame.action === 'seek-decoy'), false);
+  assert.equal(seeker.frames.some(frame => frame.action === 'seek-decoy'), false);
+  assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+});
