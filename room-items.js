@@ -40,7 +40,7 @@ function safeVelocity(value) {
   return Array.isArray(value) && value.length === 3 && finite(value) ? value.slice() : null;
 }
 
-export function createRoomItems(hit, visible, ownCover, canReceiveItem, {onImpact} = {}) {
+export function createRoomItems(hit, visible, ownCover, canReceiveItem, {onImpact, gripPhase = phase => ['wait','prep','round'].includes(phase)} = {}) {
   const origin = new Vector3(), heading = new Vector3(), down = new Vector3(0, -1, 0);
   const sweepFrom = new Vector3(), sweepTo = new Vector3(), sweep = new Vector3();
   const anchor = new Vector3(), eye = new Vector3(), rotation = new Quaternion();
@@ -135,7 +135,7 @@ export function createRoomItems(hit, visible, ownCover, canReceiveItem, {onImpac
   }
   function prune(room, item, time) {
     if (!item.grips) return false;
-    if (room.game.phase && !['wait','prep','round'].includes(room.game.phase)) {
+    if (room.game.phase && !gripPhase(room.game.phase)) {
       settle(item, time);
       return true;
     }

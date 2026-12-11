@@ -11,6 +11,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
   const pullAfter = new WeakMap();
   const make = (room, team, at, archive) => createOperatorsRound(team, at, {
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
+    props:school?.furniture && (() => school.furniture.props(room)),
+    propVisible:school?.furniture && ((camera,item) => school.furniture.visible(room,camera,item)),
   });
   const refresh = (room, at) => {
     const round = rounds.get(room);
@@ -20,6 +22,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       const lens = cameraPose(member.pose, member.body, member.id, member.cameraPitch);
       if (lens) round.pose(member.id, lens, at, member.poseAt, school && [member.pose[1], member.body ?? 0]);
     }
+    school?.furniture?.tick(room,at);
     round.tick(at);
     room.game.phase = round.phase === 'review' ? 'final' : round.phase;
     return round;
@@ -74,6 +77,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
+      if (message.type === 'item' && school?.furniture) return school.furniture.command(room,player,message,at);
       if (school && message.type === 'emote') {
         const record = school.emote?.(room, player, message, at);
         if (!record) return false;
@@ -110,7 +114,10 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       return !!action && round.command(player.id, action, at, action === 'play' ? message.clip : message.target);
     },
     tick: refresh,
-    disconnected(room, player, at) { rounds.get(room)?.disconnect(player.id, at); },
+    disconnected(room, player, at) {
+      rounds.get(room)?.disconnect(player.id, at);
+      school?.furniture?.release(room,player,at);
+    },
     snapshot: ({game}) => ({phase: school && game.phase === 'filming' ? 'round' : game.phase, round: game.round, caught: []}),
     snapshotFor(room, player, snapshot, at) {
       const view = rounds.get(room)?.snapshot(player.id);

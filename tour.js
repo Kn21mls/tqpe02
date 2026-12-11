@@ -134,6 +134,7 @@ export function remoteSnapshot(snapshot, self) {
   if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
     multiplayer.operatorsReplay.dispose();
     multiplayer.operatorsReplay = null;
+    multiplayer.operatorsReplayFrame = null;
     multiplayer.operatorsPlaybackFrames = 0;
     dirty = true;
   }
@@ -1663,6 +1664,7 @@ export function setOperatorsReplayFrame(frame) {
   if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
   if (!multiplayer.operatorsReplay) return;
   multiplayer.operatorsReplay.setFrame(frame);
+  multiplayer.operatorsReplayFrame = frame;
   dirty = true;
 }
 
@@ -1672,7 +1674,10 @@ function renderFrame() {
     const wasVisible = player.root.visible;
     player.root.visible = false;
     try {
-      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => {
+        if (sandbox) sandbox.withOperatorsReplayProps(multiplayer.operatorsReplayFrame,()=>renderSchoolView(replay));
+        else renderSchoolView(replay);
+      });
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
     } finally { player.root.visible = wasVisible; }
     return;

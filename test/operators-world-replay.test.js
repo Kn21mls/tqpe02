@@ -72,3 +72,21 @@ test('the authored student rig anchors to accepted replay feet, not the lens mar
   assert.equal(layer.children.includes(actor),false,'clip switch discards old rig');
   replay.dispose();
 });
+
+test('replay draw scopes accepted prop visibility and transforms and restores live state after renderer errors', async () => {
+  const {withOperatorsPropView}=await import('../operators-prop-view.js');
+  const sofa=new Scene(), other=new Scene();
+  sofa.position.set(7,1,3);
+  other.position.set(9,1,2);
+  const mesh=id=>({sofa,other})[id];
+  const frame={objects:[['sofa',[1,2,3],[0,0,0,1]]],objectIds:['sofa','other','unknown']};
+  assert.throws(()=>withOperatorsPropView(frame,mesh,()=>{
+    assert.deepEqual(sofa.position.toArray(),[1,2,3]);
+    assert.equal(sofa.visible,true);
+    assert.equal(other.visible,false);
+    throw Error('render interrupted');
+  }),/render interrupted/);
+  assert.deepEqual(sofa.position.toArray(),[7,1,3]);
+  assert.deepEqual(other.position.toArray(),[9,1,2]);
+  assert.equal(other.visible,true);
+});

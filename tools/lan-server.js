@@ -14,6 +14,7 @@ import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
+import {scanSchoolProps} from '../school-props.js';
 import {describeSchool} from './export_arena_collision.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
@@ -60,8 +61,10 @@ const rules = {
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = Object.keys(modes);
 const operatorsPreview = process.env.NIS_PLAYTEST_OPERATORS === '1' && !process.env.NIS_DEV_ROOM_SOCKET_URL;
+const authoredFurniture = operatorsPreview && process.env.NIS_PLAYTEST_OPERATORS_FURNITURE === '1'
+  ? scanSchoolProps(sourceMeshes).entries : undefined;
 const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions})} : modes});
+  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture})} : modes});
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
