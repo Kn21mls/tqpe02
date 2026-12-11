@@ -30,3 +30,9 @@ The injected verifier now returns `{id, subject, expiresAt}` rather than a bare 
 Profile reads check the verified fresh lease and revocation state; unknown, expired, revoked, unavailable or malformed data returns no view. A legitimate, newly issued lease for the same subject can view previously earned progress; revoking a lease does not wipe that account. An active room bound to an expired or revoked lease can still settle its independent temporary slot receipt, but cannot credit the account. There is no retroactive grant. Same-subject renewal is permitted only before the first round, with the existing out-of-band lobby hook. Old stored bare-subject bindings cannot credit profiles without that fresh authorized binding.
 
 This fixture assumes a single trusted writer, stable absolute time and unique lease IDs. Durable revocation markers are not a production retention design. No real authentication, token route, room packet or public authority integration was added.
+
+### Additive profile fields
+
+`stats.chaos.recordedOutcomes` lists only actual contributed wins, losses and draws captured after the new outcome counters became available. The previous `eligibleRounds` and `wins` retain their historical totals. Do not compute a lifetime win percentage using these different denominators, or assume missing past categories can be reconstructed. No points or outcomes are awarded to idle guests.
+
+`entitlementIds` is an allowlisted list of **symbolic design keys**, currently `emote.chaos-signal` after a verified Chaos victory and `cosmetic.chaos-relay-mark` after unlocking Relay Anchor. No equipment selection, artwork or extra XP is added. Consumers must not trust, persist or echo these fields as a new grant. Other modes still await authority-owned contribution evidence. No promise of multi-writer or production correctness is made by the single-writer fixtures.

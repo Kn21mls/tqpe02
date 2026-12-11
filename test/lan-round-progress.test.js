@@ -509,7 +509,8 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
     version:1,catalogVersion:1,scope:'test-account',xp:30,level:2,
     achievements:['chaos-panelist','chaos-round-winner','chaos-relay-anchor'],
     unlockedTitles:['chaos-panelist','chaos-winner','chaos-veteran','chaos-relay-anchor'],
-    stats:{chaos:{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3}},
+    entitlementIds:['emote.chaos-signal','cosmetic.chaos-relay-mark'],
+    stats:{chaos:{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3,recordedOutcomes:{wins:3,losses:0,draws:0}}},
     records:{chaos:{bestRelayClears:2}},
   });
   assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
@@ -678,4 +679,56 @@ test('authority verification errors fail closed and never fall back to a blank p
     db:{read(){throw new Error('unexpected protected read');}}});
   assert.equal(service.readTestProfile({}),undefined);
   assert.equal(service.revokeTestSession({}),false);
+});
+
+test('account outcome statistics distinguish contributed wins, losses and draws without awarding idle or old history', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const hostLease=before.issue('test:a'), guestLease=before.issue('test:b');
+  const {host,guest,hub,begin,final,advance}=fixture(false,{storage:before.progress});
+  assert.ok(hub.bindTestProfile(host.socket,hostLease));
+  assert.ok(hub.bindTestProfile(guest.socket,guestLease));
+
+  function travel(peer,to) {
+    const initial=peer===host ? 0 : 1;
+    for (let i=initial+1;i<=to;i++) {
+      advance(350);
+      peer.send('pose',{pose:[0,0,i*1.3,0]});
+    }
+  }
+  begin(1);
+  settlePanel(host);
+  travel(guest,2);
+  guest.send('panel',{round:1,index:1});
+  final();
+  assert.equal(host.latest.game.winner,'draw');
+  const stat=progress=>progress.stats.chaos.recordedOutcomes;
+  assert.deepEqual(stat(before.progress.readTestProfile(hostLease)),{wins:0,losses:0,draws:1});
+  assert.deepEqual(stat(before.progress.readTestProfile(guestLease)),{wins:0,losses:0,draws:1});
+  assert.deepEqual(before.progress.readTestProfile(guestLease).entitlementIds,[]);
+
+  // Clear only one side's new optional counters to represent a historical store.
+  const old=lab.read();
+  delete old.accounts.get('test:b').outcomes;
+  lab.seedLegacy(old);
+
+  begin(2);
+  settlePanel(host,2);
+  guest.send('panel',{round:2,index:0}); // guest is spawned at this checkpoint
+  advance(350);
+  host.send('pose',{pose:[0,0,2.6,0]});
+  host.send('panel',{round:2,index:1});
+  final();
+  assert.equal(host.latest.game.winner,'blue');
+
+  const after=lab.authority();
+  const winner=after.progress.readTestProfile(after.issue('test:a'));
+  const loser=after.progress.readTestProfile(after.issue('test:b'));
+  assert.equal(winner.xp,15);
+  assert.equal(loser.xp,10);
+  assert.deepEqual(stat(winner),{wins:1,losses:0,draws:1});
+  assert.deepEqual(stat(loser),{wins:0,losses:1,draws:0});
+  assert.equal(loser.stats.chaos.eligibleRounds,2);
+  assert.deepEqual(winner.entitlementIds,['emote.chaos-signal']);
+  assert.deepEqual(loser.entitlementIds,[]);
+  assert.deepEqual(after.progress.readTestProfile(after.issue('test:idle')).entitlementIds,[]);
 });
