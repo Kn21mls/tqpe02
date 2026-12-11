@@ -836,7 +836,7 @@ function startLid(task, round = null) {
   if (lid?.task === task) return;
   lid = {task, round, elapsed: 0, noise: .5, needed: round === null ? huntRules.lidSeconds : lidSecondsFor(togetherAt(task))};
   if (round !== null) multiplayer.command('lid', {index: task, round});
-  else hunt?.noise(feet(), huntRules.lidNoise);
+  else hunt?.panelLidNoise(camera.position, task);
 }
 
 function updateHuntActions(dt) {
@@ -856,7 +856,7 @@ function updateHuntActions(dt) {
       lid.noise -= dt;
       if (lid.round === null && lid.noise <= 0) {
         lid.noise = .5;
-        hunt?.noise(feet(), huntRules.lidNoise);
+        hunt?.panelLidNoise(camera.position, lid.task);
       }
       if (lid.elapsed >= lid.needed) {
         const {task, round} = lid;
@@ -1061,7 +1061,6 @@ export function useDoor(touchInteraction = false, itemPress = null) {
       doorSwings.toggle(hinge, direction);
       playWorldDoor(hinge, Math.abs(hinge.rotation.y) < 0.2);
     }
-    hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
 function hit(p,d,far){return nearestMeshHit(p,d,far);}
@@ -1103,6 +1102,10 @@ function schoolSoundAt(point, limit = spatialRange) {
   // Avoid counting the source's contact surface or a wall on the far side of it.
   const blocked = range > .35 && Boolean(hit(camera.position, audioRay.divideScalar(range), range - .30));
   return {point, blocked};
+}
+
+function hearMovedDoor(hinge) {
+  hunt?.noise(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95), huntRules.doorNoise);
 }
 
 function playWorldDoor(hinge, open) {
@@ -2785,7 +2788,8 @@ function frame(time) {
     const [turnX, turnY] = lookDelta(lookStick.value.x, lookStick.value.y, dt, prefs.touchSensitivity ?? 100);
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
-  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed)) dirty = true;
+  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed,
+    hunt ? hearMovedDoor : undefined)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
   if (hunt?.capturing) {

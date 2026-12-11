@@ -236,3 +236,44 @@ test('after losing a student, the solo Warden searches the last seen corridor be
   assert.equal(hunt.mode, 'patrol', 'the search still expires');
   hunt.dispose();
 });
+
+test('solo Warden abandons a stuck sound check but accepts a real panel clue and makes progress on an open route', () => {
+  const start = {position: new Vector3(0, 0, 0)};
+  const length = 9;
+  const panel = {position: new Vector3(length, 0, 0)};
+  const near = {position: new Vector3(2, 0, 0)};
+  const byDistance = [start, near, panel];
+  let source;
+  const nearestNode = p => {
+    source = p.toArray();
+    return byDistance.reduce((a, b) =>
+      p.distanceToSquared(a.position) < p.distanceToSquared(b.position) ? a : b);
+  };
+  let blocked = true;
+  const arena = {first: start, hunterStart: start, taskNodes: [panel], nearestNode,
+    route: (from, to) => from === to ? [] : [to]};
+  const hunt = createHuntSession({scene:new Scene(), arena, headStart:0,
+    hit: () => blocked ? {distance: .2} : null, monitor: {root:new Group(), walk(){}, dispose(){}}});
+  const safe = new Vector3(-4, 1.62, 0);
+  const run = (elapsed, player = safe, speed = 0, hidden = true) => {
+    for (let i = 0; i < Math.round(elapsed / .05); i++) hunt.update(.05, .05, player, 1.62, speed, 0, hidden);
+  };
+  run(.4, near.position.clone().setY(1.62), 4.3, true);
+  assert.equal(hunt.mode, 'patrol', 'covered animation is not audible running');
+  assert.equal(hunt.noise(near.position, 8), true);
+  run(2.15);
+  assert.equal(hunt.mode, 'patrol', 'blocked sound check expires');
+  assert.deepEqual(hunt.monitor.position.toArray(), [0, 0, 0]);
+  blocked = false;
+  assert.equal(hunt.panelLidNoise(safe, 0), false, 'an invalid interaction emits no sound');
+  assert.equal(hunt.panelLidNoise(panel.position.clone().setY(1.62), 0), false, 'lid has its own range, not the player sound radius');
+  assert.equal(hunt.noise(panel.position, 12), true);
+  run(2.2);
+  assert.equal(hunt.mode, 'check', 'legitimate long routes do not expire while progressing');
+  run(2.0);
+  assert.equal(hunt.mode, 'search', 'search begins only after actual arrival at the sound');
+  assert.ok(hunt.monitor.position.distanceTo(panel.position) < .01);
+  assert.equal(hunt.panelLidNoise(new Vector3(length + .4, 1.62, 0), 0), true);
+  assert.deepEqual(source, [length, .92, 0], 'accepted clue stays at the box, not the student');
+  hunt.dispose();
+});
