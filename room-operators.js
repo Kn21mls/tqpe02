@@ -18,7 +18,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     for (const member of room.players.values()) {
       if (!member.socket || !member.pose || at - member.poseAt > 500) continue;
       const lens = cameraPose(member.pose, member.body, member.id, member.cameraPitch);
-      if (lens) round.pose(member.id, lens, at, member.poseAt);
+      if (lens) round.pose(member.id, lens, at, member.poseAt, school && [member.pose[1], member.body ?? 0]);
     }
     round.tick(at);
     room.game.phase = round.phase === 'review' ? 'final' : round.phase;
@@ -64,6 +64,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       if (school && message.type === 'door') {
         if (!school.door(room, player, message, at)) return false;
         rounds.get(room)?.captureDoors(at);
+        const position = school.doorEvent?.(message.key);
+        if (position) refresh(room, at)?.signal('door', position, at);
         return true;
       }
       const round = refresh(room, at);

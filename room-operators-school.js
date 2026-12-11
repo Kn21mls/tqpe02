@@ -17,6 +17,8 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
   }
   if (starts.length < 4) throw new Error('Operators preview requires four safe navigation starts');
   const motion = new WeakMap();
+  const doorCenters = new Map((interactions?.doors ?? []).map(({key,center}) => [key,center]));
+
 
   function start(room, player) {
     if (!player.operatorsSpawn) {
@@ -77,6 +79,10 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         motion.set(player, state);
       },
       doors: room => school.snapshot(room.game).doorsOpen,
+      doorEvent(key) {
+        const center = doorCenters.get(key);
+        return center ? [...center] : null;
+      },
       door(room, player, message, at) {
         if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;
         return true;

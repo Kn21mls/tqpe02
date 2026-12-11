@@ -123,3 +123,24 @@ test('private replay stores authoritative door states as bounded time changes', 
   assert.deepEqual(sampleOperatorsClip(clip,300).doors,[['door.1',-1]]);
   assert.deepEqual(sampleOperatorsClip(clip,600).doors,[]);
 });
+
+test('clip tracks only visible actors and authentic feet/posture independently of the eye trajectory', () => {
+  const r = createOperatorsRound(['a','b','c'],start,{visible:(_,point)=>point[0]<.9});
+  r.pose('a',camera,start);
+  r.pose('b',friend,start,start,[0,0]);
+  r.pose('c',[1,1.6,-2,0],start,start,[0,0]);
+  r.command('a','record',start);
+  r.pose('a',camera,start+250);
+  r.pose('b',[.25,1.26,-2,0],start+250,start+250,[.34,2]);
+  r.pose('c',[1,1.6,-2,0],start+250,start+250,[0,0]);
+  r.tick(start+250);
+  r.finish(start+620);
+  const clip=r.clip('a',1);
+  const [id,cam,motion]=sampleOperatorsClip(clip,125).actors[0];
+  assert.equal(id,'b');
+  assert.equal(cam[0],.125);
+  assert.equal(motion.feet,.17);
+  assert.equal(motion.speed,1);
+  assert.equal(sampleOperatorsClip(clip,250).actors[0][2].flags,2);
+  assert.equal(sampleOperatorsClip(clip,250).actors.length,1);
+});

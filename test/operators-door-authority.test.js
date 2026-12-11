@@ -27,16 +27,18 @@ test('only accepted school door commands enter the private clip, not edit claims
   const pose = (p,value) => p.send('pose',{pose:value,body:0,pitch:0});
   const pa=a.snap.game.lobbySpawn, pb=b.snap.game.lobbySpawn;
   pose(a,pa); pose(b,pb);
+  const looking = pa.slice(); looking[3] = Math.atan2(pa[0]-gate.center[0],pa[2]-gate.center[2]);
+  step(40); pose(a,looking);
   a.send('start');
   a.send('operators-record');
   step(180);
   a.send('door',{key:'not-real',side:1});
   assert.equal(a.out.at(-1).error,'room-action');
   step(140);
-  pose(a,pa);
+  pose(a,looking);
   a.send('door',{key:'demo-gate',side:-1});
   step(180);
-  pose(a,pa);
+  pose(a,looking);
   a.send('door',{key:'demo-gate',side:1});
   step(180);
   pose(a,pa);
@@ -47,4 +49,6 @@ test('only accepted school door commands enter the private clip, not edit claims
   assert.deepEqual(clip.doorTrack.map(entry=>entry.delta),[[],[['demo-gate',-1]],[['demo-gate',0]]]);
   assert.deepEqual(sampleOperatorsClip(clip,400).doors,[['demo-gate',-1]]);
   assert.deepEqual(sampleOperatorsClip(clip,600).doors,[]);
+  assert.deepEqual(clip.events.map(e=>e.kind),['door']);
+  assert.equal(clip.score,4,'one accepted in-frame door action, repeats suppressed');
 });

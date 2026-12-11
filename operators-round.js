@@ -5,7 +5,7 @@ export const operatorsRules = Object.freeze({
   sampleMs: 125, maxClips: 6, handoffMetres: 2.5, signalRange: 18,
 });
 const maxDoors = 96, maxDoorChanges = 32;
-const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12});
+const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4});
 const round3 = n => Math.round(n * 1000) / 1000;
 const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
   p.every(n => Number.isFinite(n) && Math.abs(n) <= 1000);
@@ -120,7 +120,10 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     if (!camera || (active.frames.length && elapsed - active.frames.at(-1).at < operatorsRules.sampleMs)) return;
     const actors = team.filter(id => id !== holder).flatMap(id => {
       const pose = livePose(id);
-      return pose && inFrame(camera, pose) ? [[id, pose]] : [];
+      if (!pose || !inFrame(camera, pose)) return [];
+      const motion = poses.get(id)?.motion;
+      return [motion ? [id, pose, motion] : [id, pose]];
+
     });
     active.frames.push({at: elapsed, camera, actors});
   };
@@ -137,10 +140,14 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       return true;
     },
     tick(stamp) { if (advance(stamp)) sample(); },
-    pose(id, pose, stamp, observedAt = stamp) {
+    pose(id, pose, stamp, observedAt = stamp, motion) {
       if (!team.includes(id) || !validPose(pose) || !Number.isFinite(observedAt) || observedAt > stamp ||
           stamp - observedAt > 500 || !advance(stamp) || phase !== 'filming') return false;
-      poses.set(id, {pose: copyPose(pose), at: observedAt});
+      // Optional accepted body feet and coarse animation bits; never a rig track.
+      const safeMotion = Array.isArray(motion) && motion.length === 2 && Number.isFinite(motion[0]) &&
+        Math.abs(motion[0]) <= 1000 && Number.isInteger(motion[1]) && motion[1] >= 0 && motion[1] <= 3
+        ? [round3(motion[0]), motion[1]] : undefined;
+      poses.set(id, {pose: copyPose(pose), at: observedAt, motion:safeMotion});
       return true;
     },
     disconnect(id, stamp) {
@@ -227,7 +234,7 @@ export function sampleOperatorsClip(clip, position) {
   function lerp(a, b) {
     return a.map((n, i) => i === 3 ? angle(0, n + ratio * angle(n, b[i])) : n + ratio * (b[i] - n));
   }
-  const future = new Map(after.actors);
+  const future = new Map(after.actors.map(([id, pose, motion]) => [id, {pose, motion}]));
   let doors;
   if (clip.doorTrack?.length) {
     const state = new Map();
@@ -242,9 +249,17 @@ export function sampleOperatorsClip(clip, position) {
     if (known) doors = [...state];
   }
   return {
-    at, camera: lerp(before.camera, after.camera),
+    at, clipId:clip.id, camera: lerp(before.camera, after.camera),
     doors,
-    actors: before.actors.map(([id, pose]) => [id, future.has(id) ? lerp(pose, future.get(id)) : [...pose]]),
+    actors: before.actors.map(([id, pose, motion]) => {
+      const next = future.get(id);
+      const local = next ? lerp(pose, next.pose) : [...pose];
+      if (!motion) return [id, local];
+      const elapsed = (after.at - before.at) / 1000;
+      const nextFeet = next?.motion?.[0] ?? motion[0];
+      const speed = elapsed > 0 && next ? Math.min(7,Math.hypot(next.pose[0]-pose[0],next.pose[2]-pose[2]) / elapsed) : 0;
+      return [id, local, {feet:motion[0] + (nextFeet-motion[0])*ratio, flags:motion[1], speed}];
+    }),
     events: clip.events.filter(event => event.at <= at).map(event => ({...event, position: [...event.position]})),
   };
 }

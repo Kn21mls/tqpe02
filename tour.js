@@ -1611,7 +1611,7 @@ function renderSchoolView(view, exposure = 1) {
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
-  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene);
+  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
   if (!multiplayer.operatorsReplay) return;
   multiplayer.operatorsReplay.setFrame(frame);
   dirty = true;
