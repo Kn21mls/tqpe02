@@ -1,5 +1,6 @@
 import {gpuTimer, sampleWindow, stallJournal} from './perf-metrics.js';
 import {perfRouteId} from './perf-route.js';
+import {createStartupTrace} from './perf-startup.js';
 
 const build = typeof NIS_BUILD_IDENTITY === 'undefined' ? null : NIS_BUILD_IDENTITY;
 
@@ -8,11 +9,11 @@ export function createPerfDiagnostics() {
     'rafMs', 'renderIntervalMs', 'cpuUpdateMs', 'cpuRenderSubmitMs', 'sandboxUpdateMs',
     'gpuRenderMs', 'drawCalls', 'triangles', 'cpuRenderPrepareMs', 'cpuRenderSceneMs', 'cpuRenderCompositeMs',
   ].map(key => [key, sampleWindow()]));
-  let previousFrame, previousRender, callbackStart, renderStart, sessionStart, firstSubmitAt, textAt = 0;
+  let previousFrame, previousRender, callbackStart, renderStart, sessionStart, textAt = 0;
   let cpuRecorded = false, activeSampleMs = 0, lastRafGap, lastPhysics, currentUpdate, programsBefore, lastSubmission;
   let currentView, lastPasses;
   let sessionGraphics, settingsChanged = false, routeStatus = null, routeAction;
-  const stalls = stallJournal(), routeViews = new Map();
+  const stalls = stallJournal(), routeViews = new Map(), startup = createStartupTrace();
   const previousStats = {};
   let stageStart, stageName, startAt, loaded, mode = null, renderedFrames = 0;
   let gpu, glLost = false;
@@ -37,7 +38,6 @@ export function createPerfDiagnostics() {
   routeButton.onclick = () => routeAction?.();
   panel.append(readout, download, reset, routeButton);
   document.body.append(panel);
-  const isMeasuring = () => !document.hidden;
   const clearIntervals = () => { previousFrame = previousRender = lastSubmission = undefined; };
   const round = ms => Math.round(ms * 1000) / 1000;
   function resetFrames() {
@@ -53,7 +53,10 @@ export function createPerfDiagnostics() {
     stalls.clear();
     sessionStart = performance.now();
   }
-  document.addEventListener('visibilitychange', clearIntervals);
+  document.addEventListener('visibilitychange', () => {
+    clearIntervals();
+    startup.visibilityChanged(document.hidden);
+  });
   reset.onclick = () => { if (routeStatus?.status !== 'running') { routeStatus = null; resetFrames(); } };
   let adaptiveGpu = false;
   const snapshot = () => {
@@ -61,6 +64,7 @@ export function createPerfDiagnostics() {
     const rate = metric => metric?.mean > 0 ? 1000 / metric.mean : null;
     const memory = performance.memory;
     const nav = performance.getEntriesByType('navigation')[0];
+    const firstRender = startup.snapshot();
     const interestingResource = entry => {
       const path = new URL(entry.name).pathname;
       return /\.(?:gltf|glb|wasm|ktx2|webp|png|jpe?g|js|json)$/i.test(path);
@@ -70,12 +74,16 @@ export function createPerfDiagnostics() {
       activeSampleMs: round(activeSampleMs),
       cameraRoute: routeStatus && {...routeStatus, views: Object.fromEntries([...routeViews].map(([id, row]) => [id, {
         draws: row.draws.summary(), triangles: row.tris.summary(), cpuSubmitMs: row.submit.summary(),
+        cpuRenderPrepareMs: row.prepare.summary(), cpuRenderSceneMs: row.scene.summary(),
+        cpuRenderCompositeMs: row.composite.summary(),
       }]))}, player: pose(),
       graphics: {start: sessionGraphics ?? null, end: graphics(), changed: settingsChanged},
       stalls: stalls.snapshot(),
       renderedFrames, rafFps: rate(measurements.rafMs), renderedFrameRate: rate(measurements.renderIntervalMs),
       ...measurements, gpuTimerAvailable: Boolean(gpu) && !glLost,
-      load: loaded ?? null, navigation: nav ? {domContentLoadedMs: nav.domContentLoadedEventEnd} : null,
+      load: loaded ? {...loaded, firstRender,
+        firstSubmitToNextCallbackMs: firstRender?.firstActiveCallbackMs ?? null} : null,
+      navigation: nav ? {domContentLoadedMs: nav.domContentLoadedEventEnd} : null,
       resourceTiming: performance.getEntriesByType('resource').filter(interestingResource).slice(-120).map(entry => ({
         path: new URL(entry.name).pathname, ms: entry.duration, transferBytes: entry.transferSize,
         encodedBytes: entry.encodedBodySize, decodedBytes: entry.decodedBodySize,
@@ -132,6 +140,8 @@ export function createPerfDiagnostics() {
       });
     },
     beginLoad() {
+      startup.reset();
+      loaded = undefined;
       startAt = stageStart = performance.now();
       stageName = 'prepare';
       for (const key of Object.keys(phases)) delete phases[key];
@@ -143,6 +153,10 @@ export function createPerfDiagnostics() {
       stageName = name;
       stageStart = now;
     },
+    beginInitialRender(renderer) {
+      startup.begin(performance.now(), document.hidden, renderer.info.programs?.length ?? null);
+    },
+    endInitialRender(renderer) { startup.end(performance.now(), renderer.info.programs?.length ?? null); },
     ready(gameMode) {
       this.stage('gameplay');
       loaded = {firstRenderSubmittedMs: startAt === undefined ? null : performance.now() - startAt, stagesMs: {...phases}};
@@ -150,10 +164,11 @@ export function createPerfDiagnostics() {
       mode = gameMode;
       routeStatus = null;
       resetFrames();
-      firstSubmitAt = performance.now();
     },
     beginFrame(time, paused) {
-      if (!isMeasuring() || paused || ['finished', 'interrupted'].includes(routeStatus?.status)) {
+      const hidden = document.hidden;
+      if (hidden || paused || ['finished', 'interrupted'].includes(routeStatus?.status)) {
+        if (startup.waiting) startup.callback(performance.now(), {hidden, paused});
         clearIntervals();
         callbackStart = undefined;
         return;
@@ -163,10 +178,7 @@ export function createPerfDiagnostics() {
       lastPhysics = null;
       currentView = undefined;
       if (sessionGraphics === undefined) sessionGraphics = graphics();
-      if (firstSubmitAt !== undefined) {
-        loaded.firstSubmitToNextCallbackMs = callbackStart - firstSubmitAt;
-        firstSubmitAt = undefined;
-      }
+      if (startup.waiting) startup.callback(callbackStart, {hidden, paused});
       lastRafGap = previousFrame === undefined ? null : time - previousFrame;
       if (lastRafGap !== null) {
         metrics.rafMs.push(lastRafGap);
@@ -183,7 +195,10 @@ export function createPerfDiagnostics() {
       metrics.sandboxUpdateMs.push(ms);
       lastPhysics = ms;
     },
-    renderPasses(row) { if (callbackStart !== undefined) lastPasses = row; },
+    renderPasses(row) {
+      startup.passes(row);
+      if (callbackStart !== undefined) lastPasses = row;
+    },
     beforeRender(renderer, time, view) {
       if (callbackStart === undefined || glLost) return false;
       const updateMs = performance.now() - callbackStart;
@@ -219,7 +234,8 @@ export function createPerfDiagnostics() {
       metrics.drawCalls.push(info.render.calls);
       metrics.triangles.push(info.render.triangles);
       if (currentView) {
-        if (!routeViews.has(currentView)) routeViews.set(currentView, {draws: sampleWindow(1200), tris: sampleWindow(1200), submit: sampleWindow(1200)});
+        if (!routeViews.has(currentView)) routeViews.set(currentView, Object.fromEntries(
+          ['draws', 'tris', 'submit', 'prepare', 'scene', 'composite'].map(key => [key, sampleWindow(1200)])));
         const row = routeViews.get(currentView);
         row.draws.push(info.render.calls); row.tris.push(info.render.triangles); row.submit.push(submitMs);
       }

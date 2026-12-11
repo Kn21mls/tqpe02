@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createNightOutput} from '../night-output.js';
 import {renderQuality} from '../render-quality.js';
 
-function fixture(onPassTiming) {
+function fixture(onPassTiming, options) {
   const scene = {}, view = {}, calls = [];
   const renderer = {
     toneMappingExposure: .8,
@@ -13,7 +13,7 @@ function fixture(onPassTiming) {
     setRenderTarget(target) { this.target = target; },
     render(scene, view) { calls.push({scene, view, target: this.target, tone: this.toneMappingExposure}); },
   };
-  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming)};
+  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming, options)};
 }
 
 test('Potato is opt-in and cuts sized buffers without changing the other presets', () => {
@@ -84,4 +84,21 @@ test('optional pass diagnostics isolate target preparation, scene submit and ful
   renderer.render = () => { throw new Error('renderer lost'); };
   assert.throws(() => output.render(scene, view), /renderer lost/);
   assert.equal(timings.length, 2, 'failed submissions do not emit timings');
+});
+
+test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alternate output', () => {
+  const {scene, view, calls, output} = fixture(undefined, {potatoComposite: true});
+  output.configure('potato', true);
+  output.render(scene, view, .77);
+  assert.equal(calls.length, 2);
+  const [game, composite] = calls;
+  assert.equal(game.scene, scene);
+  assert.equal(game.view, view);
+  assert.deepEqual([game.target.width, game.target.height, game.target.samples], [576, 324, 0]);
+  assert.equal(composite.target, null);
+  const material = composite.scene.children[0].material;
+  assert.equal(material.defines.SOFT_BLOOM, undefined);
+  assert.equal(material.uniforms.effect.value, 0);
+  assert.equal(material.uniforms.exposure.value, .77);
+  assert.equal(renderQuality('potato').scale, .45);
 });

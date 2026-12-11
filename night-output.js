@@ -91,7 +91,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
 }
 
 // Optional CPU-side render submission breakdown; does not wait for the GPU.
-export function createNightOutput(renderer, onPassTiming) {
+export function createNightOutput(renderer, onPassTiming, {potatoComposite = false} = {}) {
   const size = new T.Vector2();
   const target = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
@@ -149,8 +149,9 @@ export function createNightOutput(renderer, onPassTiming) {
   return {
     configure(quality, effects) {
       const profile = renderQuality(quality);
-      const releaseTarget = !direct && profile.direct;
-      direct = profile.direct;
+      const nextDirect = profile.direct && !potatoComposite;
+      const releaseTarget = !direct && nextDirect;
+      direct = nextDirect;
       const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
       if (bloom !== Boolean(material.defines.SOFT_BLOOM)) {
         material.defines = bloom ? {SOFT_BLOOM: 1} : {};
@@ -161,7 +162,7 @@ export function createNightOutput(renderer, onPassTiming) {
         target.samples = samples;
         target.dispose();
       }
-      material.uniforms.effect.value = effects ? 1 : 0;
+      material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
     },
     render(scene, view, exposure = 1) {
       const started = onPassTiming ? performance.now() : 0;

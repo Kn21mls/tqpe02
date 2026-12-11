@@ -1,4 +1,6 @@
+import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
+import {comparePotatoOutput} from './perf-output-probe.js';
 import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps} from './school-props.js';
 import {loadArenaNavigation} from './arena-navigation.js';
@@ -433,7 +435,7 @@ $('touch-crouch').onclick = () => {
 };
 let prefs, adaptiveResolution;
 const qualityPosition = new T.Vector3();
-let qualityYaw, qualityPitch, qualityLastRender, qualitySampling = false;
+let qualityYaw, qualityPitch, qualityLastRender, adaptiveCpuMs, qualitySampling = false;
 const viewportSize = new T.Vector2();
 function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.quality).scale) {
   dirty = true;
@@ -446,6 +448,9 @@ export function configure(settings){
   if (prefs && ['quality', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
     perfDiagnostics?.graphicsChanged();
     stopPerfRoute('interrupted');
+    adaptiveResolution?.clear();
+    qualitySampling = false;
+    adaptiveCpuMs = undefined;
   }
   prefs=settings;
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
@@ -464,7 +469,12 @@ export function configure(settings){
     resize(adaptiveResolution?.scale ?? profile.scale);
   }
 }
-window.addEventListener('resize', () => resize());
+window.addEventListener('resize', () => {
+  adaptiveResolution?.clear();
+  qualitySampling = false;
+  adaptiveCpuMs = undefined;
+  resize();
+});
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
 let cover = null, coverMotion = null;
@@ -481,9 +491,12 @@ const impactPoint = new T.Vector3();
 
 const perfDiagnostics = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   && new URLSearchParams(location.search).get('perf') === '1' ? createPerfDiagnostics() : null;
+const potatoCompositeProbe = Boolean(perfDiagnostics) && comparePotatoOutput(location.hostname, location.search);
+const potatoOutput = () => prefs?.quality === 'potato' ? (potatoCompositeProbe ? 'offscreen' : 'direct') : null;
 perfDiagnostics?.setDetails(() => ({
-  quality: prefs?.quality, effects: prefs?.effects,
-  adaptiveResolution: adaptiveResolution ? {available: adaptiveResolution.available, scale: adaptiveResolution.scale} : null,
+  quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(),
+  adaptiveResolution: adaptiveResolution ? {available: adaptiveResolution.available, scale: adaptiveResolution.scale,
+    policy: adaptiveResolution.policy, probing: adaptiveResolution.probing} : null,
   buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
   webglObjects: renderer ? {...renderer.info.memory, programs: renderer.info.programs?.length ?? null} : null,
   physics: sandbox?.stats() ?? null,
@@ -494,7 +507,8 @@ perfDiagnostics?.setDetails(() => ({
   return {
     preset: prefs.quality, fov: camera.fov, cameraFar: camera.far,
     effectsRequested: Boolean(prefs.effects), cssEffectsEnabled: Boolean(prefs.effects && !profile.direct),
-    directOutput: Boolean(profile.direct), adaptive: Boolean(profile.adaptive),
+    directOutput: Boolean(profile.direct && !potatoCompositeProbe), potatoOutput: potatoOutput(),
+    adaptive: Boolean(profile.adaptive),
     pixelRatio: renderer.getPixelRatio(),
     buffer: [renderer.domElement.width, renderer.domElement.height],
     canvasCss: [renderer.domElement.clientWidth, renderer.domElement.clientHeight],
@@ -620,7 +634,7 @@ async function load(){
       qualitySampling = false;
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
-    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined, {potatoComposite: potatoCompositeProbe});camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
@@ -671,6 +685,7 @@ async function load(){
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
   await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
+  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors);
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
 }
@@ -1328,6 +1343,17 @@ function showCapture(monitor, shot) {
   dirty = true;
 }
 
+let mapRenderRanges;
+function renderSchoolView(view, exposure = 1) {
+  const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  try {
+    ranges?.begin(view);
+    nightOutput.render(scene, view, exposure);
+  } finally {
+    ranges?.end();
+  }
+}
+
 function renderFrame() {
   const nameplates = multiplayer?.nameplates;
   if (perfRouteRun?.view) {
@@ -1335,7 +1361,7 @@ function renderFrame() {
     perfRouteCamera.copy(camera, false);
     perfRouteCamera.position.fromArray(view.position);
     perfRouteCamera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
-    nightOutput.render(scene, perfRouteCamera);
+    renderSchoolView(perfRouteCamera);
     return;
   }
   if (captureView) {
@@ -1346,7 +1372,7 @@ function renderFrame() {
     if (shot.spot) emoteFocus.y = Math.min(emoteFocus.y, shot.spot.threshold.y + .24);
     emoteCamera.lookAt(emoteFocus);
     emoteCamera.quaternion.slerp(rotation, 1 - T.MathUtils.smoothstep(shot.progress, 0, shot.gentle ? .85 : .42));
-    nightOutput.render(scene, emoteCamera, camera.near < .05 ? .77 : 1);
+    renderSchoolView(emoteCamera, camera.near < .05 ? .77 : 1);
     return;
   }
   const dancer = solo?.dancer;
@@ -1363,7 +1389,7 @@ function renderFrame() {
         && !monitorView && !ragdollActive()) {
       nameplates.render(camera, id => multiplayer.students.positionOf(id));
     } else nameplates?.hide();
-    nightOutput.render(scene, camera, camera.near < .05 ? .77 : 1);
+    renderSchoolView(camera, camera.near < .05 ? .77 : 1);
     camera.rotation.z = 0;
     camera.position.sub(riseOffset);
     camera.position.y -= visualOffset;
@@ -1385,7 +1411,7 @@ function renderFrame() {
   const nearest = hit(emoteFocus, emoteOffset, reach);
   emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.08, (nearest?.distance ?? reach) - .14));
   emoteCamera.lookAt(emoteFocus);
-  nightOutput.render(scene, emoteCamera);
+  renderSchoolView(emoteCamera);
 }
 const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
@@ -1724,7 +1750,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
   }
-  nightOutput.render(scene, camera);
+  perfDiagnostics?.beginInitialRender(renderer);
+  renderSchoolView(camera);
+  perfDiagnostics?.endInitialRender(renderer);
   dirty = false;
   active = true;
   paused = false;
@@ -2235,6 +2263,8 @@ function playGroundStep(strength) {
 }
 
 function frame(time) {
+  const cadenceStart = adaptiveResolution?.policy === 'cadence' && active && !paused && !document.hidden
+    ? performance.now() : null;
   if (perfRouteRun) {
     perfRouteRun.start ??= time;
     perfRouteRun.view = perfRouteRun.route(time - perfRouteRun.start);
@@ -2348,11 +2378,11 @@ function frame(time) {
       const moved = !perfRouteRun && qualitySampling && time - qualityLastRender < 200 && (qualityPosition.distanceToSquared(camera.position) > .002 ** 2
         || Math.abs(yaw - qualityYaw) > .002 || Math.abs(pitch - qualityPitch) > .002);
       if (play && moved) {
-        adaptive.begin(clockDelta * 1000, time);
-        if (renderer.getPixelRatio() !== adaptive.scale) renderer.setPixelRatio(adaptive.scale);
+        adaptive.begin(time - qualityLastRender, time, adaptiveCpuMs);
       } else if (qualitySampling) {
         adaptive.clear();
       }
+      if (renderer.getPixelRatio() !== adaptive.scale) resize(adaptive.scale);
       qualitySampling = play;
       qualityLastRender = time;
       qualityPosition.copy(camera.position);
@@ -2364,6 +2394,7 @@ function frame(time) {
     finally {
       adaptive?.end();
       if (measured) perfDiagnostics.afterRender(renderer);
+      adaptiveCpuMs = cadenceStart === null ? undefined : performance.now() - cadenceStart;
     }
     dirty = false;
   }

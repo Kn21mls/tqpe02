@@ -1049,7 +1049,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
     const distance = look.length();
     if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2)) {
-      pushing = null;
+      release('drop');
       return;
     }
     if (distance < .001 || (!pushHeld && pushing.until <= 0)) return;

@@ -73,3 +73,57 @@ test('async timing does not end an external query and drops disjoint samples', (
   controller.clear();
   assert.deepEqual(deleted, [1, 2, 3]);
 });
+
+function withoutGpu() {
+  let now = 0;
+  const state = createAdaptiveResolution({getExtension: () => null, isContextLost: () => false},
+    () => assert.fail('a cadence estimate is not a GPU sample'));
+  const feed = (frameMs, cpuMs, count) => {
+    for (let i = 0; i < count; i++) state.begin(frameMs, now += frameMs, cpuMs);
+  };
+  return {state, feed};
+}
+
+test('without GPU queries, only sustained moving-frame misses can start a reversible lower buffer', () => {
+  const {state, feed} = withoutGpu();
+  assert.equal(state.policy, 'cadence');
+  assert.equal(state.available, false);
+  feed(17, 4, 320);
+  feed(34, 19, 320); // CPU-bound; no speculative resolution reduction.
+  feed(42, 4, 32);
+  assert.equal(state.scale, .65);
+  feed(17, 4, 32);
+  feed(42, 4, 64);
+  assert.equal(state.scale, .55);
+  assert.equal(state.probing, true);
+  feed(42, 4, 40);
+  assert.equal(state.scale, .65, 'same cadence: revert the probe');
+  assert.equal(state.probing, false);
+  feed(42, 4, 100);
+  assert.equal(state.scale, .65, 'failed oracle is not retried immediately');
+});
+
+test('cadence fallback keeps a beneficial lower buffer, then recovers quality with headroom', () => {
+  const {state, feed} = withoutGpu();
+  feed(33, 5, 64);
+  feed(17, 4, 40);
+  assert.equal(state.scale, .55);
+  assert.equal(state.probing, false);
+  feed(17, 4, 650);
+  assert.equal(state.scale, .65);
+  assert.equal(state.probing, false);
+});
+
+test('pause or a sparse giant callback cancels any unvalidated resize trial', () => {
+  for (const finish of [
+    (state, _feed) => state.clear(),
+    (_state, feed) => feed(354, 4, 1),
+  ]) {
+    const {state, feed} = withoutGpu();
+    feed(34, 5, 64);
+    assert.equal(state.probing, true);
+    finish(state, feed);
+    assert.equal(state.scale, .65);
+    assert.equal(state.probing, false);
+  }
+});

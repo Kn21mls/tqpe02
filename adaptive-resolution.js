@@ -27,18 +27,70 @@ export function createScaleController() {
   };
 }
 
+// No GPU timer: cadence is a heuristic, not a measurement of GPU time.
+// Try a smaller buffer only after sustained misses with enough measured CPU
+// headroom. Keep it only when frame intervals improve on the subsequent sample.
+export function createCadenceFallback() {
+  const window = 32, settle = 8, cooldown = 8000;
+  const samples = [];
+  let current = initial, trial = null, slow = 0, fast = 0, allowedAt = 0;
+  const percentile = (key, p) => samples.map(row => row[key]).sort((a, b) => a - b)[Math.ceil(window * p) - 1];
+  function invalidate() {
+    samples.length = slow = fast = 0;
+    if (trial) current = trial.from;
+    trial = null;
+  }
+  return {
+    get scale() { return scales[current]; },
+    get probing() { return Boolean(trial); },
+    clear: invalidate,
+    sample(frameMs, cpuMs, now) {
+      if (!Number.isFinite(frameMs) || !Number.isFinite(cpuMs) || frameMs < 4 || frameMs > 140 || cpuMs < 0) {
+        invalidate();
+        return;
+      }
+      if (!trial && now < allowedAt) return;
+      if (trial && trial.skip > 0) { trial.skip--; return; }
+      samples.push({frameMs, cpuMs});
+      if (samples.length < window) return;
+      const cadence = percentile('frameMs', .8), cpu = percentile('cpuMs', .8);
+      samples.length = 0;
+      if (trial) {
+        const improved = trial.direction < 0
+          ? cadence <= trial.cadence - Math.max(2, trial.cadence * .12)
+          : cadence <= Math.min(20.5, trial.cadence + 2) && cpu <= 12;
+        if (!improved) current = trial.from;
+        trial = null;
+        allowedAt = now + cooldown;
+        return;
+      }
+      slow = cadence >= 24 && cpu <= 12 ? slow + 1 : 0;
+      fast = cadence <= 18.5 && cpu <= 10 ? fast + 1 : 0;
+      const direction = slow >= 2 && current > 0 ? -1 : fast >= 4 && current < initial ? 1 : 0;
+      if (!direction) return;
+      trial = {from: current, direction, cadence, skip: settle};
+      current += direction;
+      slow = fast = 0;
+      allowedAt = now + cooldown;
+    },
+  };
+}
+
 export function createAdaptiveResolution(gl, onSample) {
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const controller = createScaleController(), pending = [];
+  const controller = createScaleController(), fallback = timer ? null : createCadenceFallback(), pending = [];
   let active, nextSample = 0;
   function clearPending() {
     for (const entry of pending.splice(0)) gl.deleteQuery(entry.query);
   }
   return {
-    get scale() { return controller.scale; },
+    get scale() { return fallback?.scale ?? controller.scale; },
+    get policy() { return fallback ? 'cadence' : 'gpu-timer'; },
+    get probing() { return fallback?.probing ?? false; },
     get available() { return Boolean(timer) && !gl.isContextLost(); },
-    begin(rafMs, now) {
-      if (!timer || gl.isContextLost()) return;
+    begin(rafMs, now, previousCpuMs) {
+      if (gl.isContextLost()) return;
+      if (!timer) { fallback.sample(rafMs, previousCpuMs, now); return; }
       if (gl.getParameter(timer.GPU_DISJOINT_EXT)) {
         clearPending();
         controller.clear();
@@ -71,6 +123,7 @@ export function createAdaptiveResolution(gl, onSample) {
       if (active) this.end();
       clearPending();
       controller.clear();
+      fallback?.clear();
     },
   };
 }
