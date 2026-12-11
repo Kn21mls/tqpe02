@@ -1,6 +1,7 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {createRoomItems} from './room-items.js';
+import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
@@ -49,6 +50,49 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (starts.length === 12) break;
   }
   const stations = arena.taskNodes.map(node => node.position.clone().add(new Vector3(0, panelHeight, 0)));
+
+  const carryFrom = new Vector3(), carryTo = new Vector3(), carryGround = new Vector3();
+  const carryOffsets = [[0, 0], [.23, 0], [-.23, 0], [0, .23], [0, -.23]];
+  function clearCarryPath(game, a, b, dx, dz, height) {
+    carryFrom.set(a[0] + dx, a[1] + height, a[2] + dz);
+    carryTo.set(b[0] + dx, b[1] + height, b[2] + dz);
+    return school.visible(game, carryFrom, carryTo);
+  }
+  function carryLanding(game, point) {
+    const [x, y, z] = point;
+    const floor = hit(carryGround.set(x, y + .27, z), down, .55);
+    if (!floor || Math.abs(floor.point.y - y) > .23 || !arena.contains(x, z, floor.point.y)) return null;
+    const feet = [x, floor.point.y, z];
+    for (const [dx, dz] of carryOffsets) {
+      carryFrom.set(x + dx, feet[1] + .04, z + dz);
+      carryTo.set(x + dx, feet[1] + eyeHeight, z + dz);
+      if (!school.visible(game, carryFrom, carryTo)) return null;
+    }
+    return feet;
+  }
+  const eyeHeight = 1.62;
+  const carry = createRoomCarry({
+    available: game => isChaos && game.phase === 'round',
+    actorEligible: (game, player) => player?.bodyCarry && shoveParticipant(game, player) &&
+      ![...(game.items?.values() ?? [])].some(item => item.owner === player.id),
+    targetEligible: (game, player) => player?.bodyCarry && player.socket && game.ready.has(player.id) &&
+      !game.caught.has(player.id) && Boolean(game.fallen?.get(player.id)?.shove),
+    visible: (game, actor, feet) => supportedFeet(actor) && Boolean(carryLanding(game, feet)) &&
+      clearCarryPath(game, actor, feet, 0, 0, .85),
+    advance(game, actor, pose, oldFeet) {
+      const dx = pose[0] - actor.pose[0], dz = pose[2] - actor.pose[2];
+      if (Math.hypot(dx, dz) > .60 || !supportedFeet(pose)) return null;
+      if (Math.hypot(dx, dz) < .001) return oldFeet;
+      const feet = carryLanding(game, [oldFeet[0] + dx, oldFeet[1], oldFeet[2] + dz]);
+      if (!feet || !clearCarryPath(game, pose, feet, 0, 0, .85)) return null;
+      for (const [x, z] of carryOffsets) {
+        if (!clearCarryPath(game, oldFeet, feet, x, z, .42) ||
+            !clearCarryPath(game, oldFeet, feet, x, z, 1.15)) return null;
+      }
+      return feet;
+    },
+  });
+
 
   function lobbySpawn(room, player) {
     if (!player.lobbySpawn) {
@@ -128,7 +172,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // fall to older clients that cannot start their local body from authority.
     return isChaos && game.phase === 'round' && Number.isFinite(game.until) &&
       time >= game.until - roundTime + shoveSpawnGrace && time < game.until &&
-      shoveParticipant(game, actor) && time >= (actor.nextShoveAt ?? 0);
+      shoveParticipant(game, actor) && !carry.carrying(game, actor.id) && time >= (actor.nextShoveAt ?? 0);
   }
 
   function shoveParticipant(game, player) {
@@ -179,6 +223,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     const {game} = room;
     if (game.fallen?.has(player.id) || !player.pose || (player.nextFallAt ?? 0) > time || game.caught.has(player.id)) return false;
     if (game.phase !== 'wait' && game.phase !== 'prep' && game.phase !== 'round') return false;
+    carry.clearPlayer(game, player.id);
     if (school.ownCover(game, player.id)) school.release(game, player, time);
     items.release(game, player.id, time);
     const fall = {at: time, until: time + 1200, feet: player.pose.slice(0, 3), yaw: Number.isFinite(message.yaw) ? message.yaw : player.pose[3]};
@@ -194,7 +239,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   function standUp(room, player, message, time) {
     const {game} = room;
     const fall = game.fallen?.get(player.id);
-    if (!fall || time + 100 < fall.until) return false;
+    if (!fall || carry.carriedBy(game, player.id) || time + 100 < fall.until) return false;
     const pose = message.pose;
     if (!Array.isArray(pose) || pose.length !== 4 || !pose.every(Number.isFinite)) return false;
     const [x, y, z, yaw] = pose;
@@ -207,6 +252,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     to.set(x, floor.point.y + 1.2, z);
     if (!school.visible(game, from, to)) return false;
     game.fallen.delete(player.id);
+    carry.clearPlayer(game, player.id);
     player.pose = [x, floor.point.y, z, yaw];
     player.body = 0;
     if (isChaos && fall.shove) player.shoveProtectedUntil = time + shoveRecoveryGrace;
@@ -233,7 +279,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
-      fallen: new Map(),
+      fallen: new Map(), carry: null,
     });
     school.reset(game);
     items.reset(game);
@@ -249,7 +295,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       player.body = undefined;
       player.poseAt = time;
       Object.assign(player, {lid: null, rushUntil: 0, nextRushAt: 0, nextListenAt: 0, nextMarkAt: 0, nextSparkAt: 0,
-        noiseAt: -Infinity, noisePos: null, nextShoveAt: 0, shoveProtectedUntil: 0});
+        noiseAt: -Infinity, noisePos: null, nextShoveAt: 0, shoveProtectedUntil: 0, nextCarryOfferAt: 0});
     });
     return true;
   }
@@ -326,6 +372,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   }
 
   function speedLimit(game, player, time) {
+    if (carry.carrying(game, player.id)) return 2.8;
     if (!isHunt || player.id !== game.hunter) return 6.8;
     // The Hall Monitor walks at one steady pace; «Рывок» briefly lifts it. 15 % slack for jitter.
     const rushing = (player.rushUntil ?? 0) + 300 > time;
@@ -380,6 +427,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
+      if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
       // clear an existing forced fall, so keep its accepted feet and recover.
       if (player.bodyShove || !room.game.fallen?.get(player.id)?.shove) return;
@@ -390,6 +438,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (player.pose) broadcastBody(room, player, {type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
     },
     disconnected({game}, player, time) {
+      carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       school.release(game, player, time);
       items.release(game, player.id, time);
@@ -397,6 +446,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.witnessed?.delete(player.id);
     },
     removed({game}, player) {
+      carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       // Expiring a restored ticket can remove a cover holder without a live disconnect.
       // There is no player at the cover to animate opening it now.
@@ -417,6 +467,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     tick(room, time) {
       items.tick(room, time);
       evaluate(room, time);
+      carry.maintain(room, time);
       proximity?.tick(room, time, school.coverEntry);
       rps.tick(room, time);
       mimic?.tick(room, time);
@@ -452,7 +503,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
       from.y += .7;
       to.y += .7;
-      return school.visible(game, from, to);
+      if (!school.visible(game, from, to)) return false;
+      carry.follow(room, player, pose, time);
+      return true;
     },
     command(room, player, message, time) {
       const {game} = room;
@@ -462,9 +515,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (message.type === 'fall') return fallDown(room, player, message, time);
       if (message.type === 'stand') return standUp(room, player, message, time);
       if (message.type === 'shove') return shove(room, player, message, time);
+      if (message.type === 'carry') return carry.command(room, player, message, time);
       // A fallen player has no movement and has released their held props and
       // cover. Delay new world actions until a stand is accepted by authority.
-      if (game.fallen?.has(player.id)) return false;
+      if (game.fallen?.has(player.id) || carry.carrying(game, player.id)) return false;
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;
@@ -557,11 +611,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           : fallen ? [...fallen.feet, fallen.yaw] : peer.pose;
         if (pose && !seekCanSeePose(game, self, peer.id, pose)) pose = null;
         const {body, ...player} = peer;
-        const flags = fallen && !caught && time < fallen.until + 600 ? poseDown : body;
+        const flags = fallen && !caught && (fallen.shove || time < fallen.until + 600) ? poseDown : body;
         return {...player, pose, ...(pose && flags !== undefined ? {body: flags} : {}),
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
-      const extra = school.forPlayer(game, self, time);
+      const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
       if (canShove(game, self, time)) {
         extra.shoveAvailable = true;
         extra.shoveTargets = [...room.players.values()].filter(target =>

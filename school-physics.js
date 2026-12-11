@@ -1158,6 +1158,29 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
+  // A consenting carried player follows the room authority's accepted ground
+  // anchor without running contact physics through nearby furniture.
+  function moveRagdollAnchor(feet, carrying) {
+    if (!ragdoll) return false;
+    const entering = carrying && !ragdoll.carrying;
+    const dx = feet[0] - ragdoll.feet.x, dy = feet[1] - ragdoll.feet.y, dz = feet[2] - ragdoll.feet.z;
+    const pelvis = ragdoll.segments.get('pelvis').body.translation();
+    const offsetX = entering ? ragdoll.feet.x - pelvis.x : 0;
+    const offsetZ = entering ? ragdoll.feet.z - pelvis.z : 0;
+    for (const {body} of ragdoll.segments.values()) {
+      if (carrying) body.setEnabled(false);
+      const at = body.translation();
+      body.setTranslation({x: at.x + dx + offsetX, y: at.y + dy, z: at.z + dz + offsetZ}, false);
+      body.setLinvel({x: 0, y: 0, z: 0}, false);
+      body.setAngvel({x: 0, y: 0, z: 0}, false);
+      if (!carrying) body.setEnabled(true);
+    }
+    ragdoll.feet.fromArray(feet);
+    ragdoll.carrying = carrying;
+    dirty = true;
+    return true;
+  }
+
   function stepRagdoll(dt) {
     if (!ragdoll) return;
     ragdoll.time += dt;
@@ -1235,7 +1258,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       streamClock = 0;
     },
-    startRagdoll, ragdollPose, endRagdoll,
+    startRagdoll, ragdollPose, endRagdoll, moveRagdollAnchor,
     ragdollStandingSpot: () => ragdoll?.ready ? standingSpot() : null,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
