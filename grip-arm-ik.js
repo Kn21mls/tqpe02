@@ -24,7 +24,7 @@ export function createGripArmIK(root) {
   const axis = new Vector3(), desired = new Vector3(), side = new Vector3();
   const parentRotation = new Quaternion(), original = new Quaternion(), swing = new Quaternion();
   const rootRotation = new Quaternion();
-  let applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceFound = false;
+  let applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceWeight = 0;
 
   function restore() {
     if (!applied) return;
@@ -50,7 +50,7 @@ export function createGripArmIK(root) {
     bone.updateWorldMatrix(false, true);
   }
 
-  function solve({upper, lower, hand, sign}, effort) {
+  function solve({upper, lower, hand, sign}, effort, blend) {
     upper.getWorldPosition(shoulder);
     lower.getWorldPosition(elbow);
     hand.getWorldPosition(wrist);
@@ -73,19 +73,19 @@ export function createGripArmIK(root) {
     pole.normalize();
     worldElbow.copy(shoulder).addScaledVector(direction, h)
       .addScaledVector(pole, Math.sqrt(Math.max(0, a * a - h * h)));
-    orient(upper, shoulder, elbow, worldElbow, weight);
+    orient(upper, shoulder, elbow, worldElbow, blend);
     // The lower limb follows the blended real elbow, not the ideal location.
     lower.getWorldPosition(elbow);
     hand.getWorldPosition(wrist);
-    orient(lower, elbow, wrist, aim, weight);
+    orient(lower, elbow, wrist, aim, blend);
   }
 
   return {
     restore,
-    reset() { restore(); weight = 0; previousId = null; },
+    reset() { restore(); weight = braceWeight = 0; previousId = null; },
     pose(grip, dt) {
       restore();
-      let active = validPoint(grip?.world);
+      let active = validPoint(grip?.world), braceFound = false;
       if (active) {
         local.fromArray(grip.world);
         root.worldToLocal(local);
@@ -103,7 +103,10 @@ export function createGripArmIK(root) {
             if (tangent.dot(side) < 0) tangent.negate();
           }
           tangent.normalize();
-          if (grip.id !== previousId) primary = local.x < 0 ? -1 : 1;
+          if (grip.id !== previousId) {
+            primary = local.x < 0 ? -1 : 1;
+            braceWeight = 0;
+          }
           previousId = grip.id;
           measuredBrace = Boolean(grip.brace);
           const other = primary > 0 ? grip.brace?.right : grip.brace?.left;
@@ -113,8 +116,12 @@ export function createGripArmIK(root) {
       }
       const step = Number.isFinite(dt) ? MathUtils.clamp(dt, 0, .05) : 0;
       weight = MathUtils.damp(weight, Number(active), active ? 24 : 20, step);
+      // A measured edge can lose its support in one update. Ease only the
+      // offhand away from the last measured point; the active lead remains locked.
+      braceWeight = measuredBrace
+        ? MathUtils.damp(braceWeight, Number(braceFound), braceFound ? 24 : 20, step) : 0;
       if (weight < .015) {
-        weight = 0;
+        weight = braceWeight = 0;
         previousId = null;
         return false;
       }
@@ -122,15 +129,18 @@ export function createGripArmIK(root) {
       for (const arm of arms) {
         arm.u.copy(arm.upper.quaternion);
         arm.l.copy(arm.lower.quaternion);
-        // Lead wrist tracks the exact grip. If the local geometry probe found
-        // no safe adjacent face, leave the free wrist in its authored pose.
+        // Only an actual measured brace may override the offhand when a
+        // geometry probe is available. Legacy remote hints retain their fallback.
         aim.copy(contact);
+        let blend = weight;
         if (arm.sign !== primary) {
-          if (measuredBrace && !braceFound) continue;
-          if (braceFound) aim.copy(realBrace);
-          else aim.addScaledVector(tangent, arm.sign * .18);
+          if (measuredBrace) {
+            if (braceWeight < .015) continue;
+            aim.copy(realBrace);
+            blend *= braceWeight;
+          } else aim.addScaledVector(tangent, arm.sign * .18);
         }
-        solve(arm, effort);
+        solve(arm, effort, blend);
       }
       applied = true;
       return true;
