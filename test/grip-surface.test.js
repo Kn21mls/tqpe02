@@ -13,7 +13,10 @@ function slab(width, x = 0, z = 0) {
 
 test('a brace follows the real topological surface rather than hanging past an edge', () => {
   const probe = createGripSurfaceProbe(), surface = slab(.56);
-  const both = probe([surface], new Vector3(0, 0, .1), forward, right);
+  const normals = {left: null, right: null};
+  const both = probe([surface], new Vector3(0, 0, .1), forward, right, null, normals);
+  assert.deepEqual(normals.left.toArray(), [0, 0, 1]);
+  assert.deepEqual(normals.right.toArray(), [0, 0, 1]);
   assert.ok(both.left.distanceTo(new Vector3(.18, 0, .1)) < .00001);
   assert.ok(both.right.distanceTo(new Vector3(-.18, 0, .1)) < .00001);
   const edge = probe([surface], new Vector3(.25, 0, .1), forward, right);

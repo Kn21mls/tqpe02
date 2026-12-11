@@ -1243,7 +1243,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const rotation = prop.body.rotation();
     const local = new Vector3().copy(point).sub(prop.body.translation())
       .applyQuaternion(gripRotation.set(rotation.x, rotation.y, rotation.z, rotation.w).invert());
-    let normal, brace;
+    let normal, brace, braceNormals;
     if (contact?.face?.normal) {
       transform.copy(contact.object.matrixWorld);
       if (contact.instanceId != null && contact.object.isInstancedMesh) {
@@ -1261,11 +1261,14 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       prop.mesh.position.copy(prop.body.translation());
       prop.mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
       prop.mesh.updateMatrixWorld(true);
-      brace = findGripBrace(prop.parts, point, braceNormal, braceRight);
-      for (const side of ['left', 'right']) if (brace[side])
+      braceNormals = {left: null, right: null};
+      brace = findGripBrace(prop.parts, point, braceNormal, braceRight, null, braceNormals);
+      for (const side of ['left', 'right']) if (brace[side]) {
         brace[side].sub(prop.body.translation()).applyQuaternion(gripRotation);
+        braceNormals[side]?.applyQuaternion(gripRotation);
+      }
     }
-    pushing = {prop, local, normal, brace, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
+    pushing = {prop, local, normal, brace, braceNormals, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
       link: createGripLink(point), helper, cooperative, helpers: new Map(), unsupported: 0, blocked: 0, surface: 'hard', impact: 0};
     if (!helper) {
       prop.body.enableCcd(true);
@@ -1276,13 +1279,17 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function gripContact() {
     if (!pushing) return null;
-    const {prop, local, link, normal, brace} = pushing;
+    const {prop, local, link, normal, brace, braceNormals} = pushing;
     const world = worldGripPoint().toArray();
     const measurement = point => point && braceWorld.copy(point).applyQuaternion(gripRotation)
       .add(prop.body.translation()).toArray();
     return {id: prop.id, local: local.toArray(), world,
       normal: normal && gripMotion.copy(normal).applyQuaternion(gripRotation).toArray(),
       ...(brace ? {brace: {left:measurement(brace.left),right:measurement(brace.right)}} : {}),
+      ...(braceNormals ? {braceNormals: {
+        left: braceNormals.left && braceWorld.copy(braceNormals.left).applyQuaternion(gripRotation).toArray(),
+        right: braceNormals.right && braceWorld.copy(braceNormals.right).applyQuaternion(gripRotation).toArray(),
+      }} : {}),
       effort: link.effort, stretch: link.stretch};
   }
 
