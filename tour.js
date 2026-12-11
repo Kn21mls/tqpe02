@@ -47,10 +47,12 @@ import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
 import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
-import {prepareStudentModel} from './student-model.js';
+import {createHeadroomProbe} from './stance-headroom.js';
+import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
+import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabViews,requestedLightLab} from './school-light-lab.js';
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
@@ -797,6 +799,7 @@ async function load(){
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
+  if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked',locker:lightLabRequest === 'locker-baked'});
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -1661,7 +1664,11 @@ function showCapture(monitor, shot) {
 }
 
 let mapRenderRanges;
-function renderSchoolView(view, exposure = 1) {
+const lightLabRequest = requestedLightLab(location.hostname, location.search);
+let lightLab, lightLabActor, lightLabCamera;
+const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
+function renderSchoolView(view, exposure = 1, labCapture) {
+  const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
@@ -1672,7 +1679,48 @@ function renderSchoolView(view, exposure = 1) {
     glass?.end();
     ranges?.end();
   }
+  return probe;
 }
+
+// Reproducible local captures rotate a second camera, never the real player or their controls.
+if (lightLabRequest) window.nisLightLabShot = (name, mode, off = null) => {
+  if (!active || !lightLab || !inLightLab() || !Object.hasOwn(lightLabViews,name) ||
+    !lightLabModes.includes(mode) || ![null,0,1,2].includes(off)) return null;
+  const {position,target,pupil,region} = lightLabViews[name];
+  if (pupil && !studentModel) return null;
+  lightLabCamera ??= new T.PerspectiveCamera();
+  lightLabCamera.copy(camera,false);
+  lightLabCamera.position.fromArray(position);
+  lightLabCamera.lookAt(...target);
+  if (pupil && !lightLabActor) {
+    lightLabActor = createStudentActor(studentModel, {seed:0});
+    lightLabActor.root.traverse(mesh => {
+      if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = true;
+    });
+    scene.add(lightLabActor.root);
+    lightLabActor.root.position.fromArray(pupil);
+    lightLabActor.root.rotation.y = Math.PI;
+  }
+  if (lightLabActor) lightLabActor.root.visible = Boolean(pupil);
+  const visible = player.root.visible, autoReset = renderer.info.autoReset;
+  player.root.visible = false;
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  try {
+    const lighting = renderSchoolView(lightLabCamera, 1, {zone:region,mode,off});
+    return {url:renderer.domElement.toDataURL('image/png'),calls:renderer.info.render.calls,
+      triangles:renderer.info.render.triangles,buffer:[renderer.domElement.width,renderer.domElement.height],
+      fov:lightLabCamera.fov,exposure:renderer.toneMappingExposure,position,target,quality:prefs.quality,
+      effects:prefs.effects, map:map.geometry.sha256, lighting};
+  } finally {
+    if (lightLabActor) lightLabActor.root.visible = false;
+    player.root.visible = visible;
+    renderer.info.reset();
+    renderer.info.autoReset = autoReset;
+    lightLab.configure(camera, lightLabRequest);
+    dirty = true;
+  }
+};
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
@@ -2632,6 +2680,7 @@ for (const button of document.querySelectorAll('#pad [data-key]')) {
 const movementNormal = new T.Matrix3();
 const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
+const headroom = createHeadroomProbe(movementProbe, up, bodyRadius, hit);
 const stepProbe = new T.Vector3();
 const maxStep = .24;
 const contactSkin = .005;
@@ -2728,12 +2777,7 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   }
 }
 function headClearance(rise, dx = 0, dz = 0) {
-  const position = camera.position;
-  for (const [x, z] of [[0, 0], [-bodyRadius, 0], [bodyRadius, 0], [0, -bodyRadius], [0, bodyRadius]]) {
-    movementProbe.set(position.x + x + dx, position.y, position.z + z + dz);
-    if (hit(movementProbe, up, rise + .12)) return false;
-  }
-  return true;
+  return headroom.clear(camera.position, rise, dx, dz);
 }
 function vertical(dt,sprint){
   const p=camera.position;
@@ -2778,10 +2822,10 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   if (usesStamina()) {
     const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
-    const rise = nextEye - eye;
-    if (Math.abs(rise) > .001 && (rise < 0 || headClearance(rise))) {
+    const rise = headroom.stanceStep(camera.position, nextEye - eye);
+    if (rise !== 0) {
       camera.position.y += rise;
-      eye = nextEye;
+      eye += rise;
       dirty = true;
     }
   }
