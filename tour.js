@@ -1621,23 +1621,25 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   const basketScore = $('basket-score');
+  const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
     const parts = [];
-    if (baskets) parts.push((language === 'en' ? 'Baskets: ' : 'Попадания: ') + baskets);
+    if (basketRecord?.best) parts.push(say('Баскетбол: ', 'Basketball: ') + baskets +
+      ' (' + say('рекорд', 'best') + ' ' + basketRecord.best + ')');
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
     basketScore.textContent = parts.join(' · ');
   };
   basketScore.hidden = options.mode !== 'solo';
-  basketScore.textContent = '';
+  showScore();
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
-      onBasket: score => { baskets = score; showScore(); },
+      onBasket: score => { baskets = score; basketRecord?.note(score); showScore(); },
       onBin: score => {
         binShots = score;
         try {
