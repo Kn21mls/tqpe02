@@ -10,10 +10,13 @@ export function createOperatorsHud(parent, command, onFrame) {
   const actions = document.createElement('div');
   const clips = document.createElement('div');
   const playback = document.createElement('output');
+  const target = document.createElement('p');
+  target.id = 'operators-team-target';
+  target.hidden = true;
   const result = document.createElement('p');
   result.id = 'operators-team-result';
   result.hidden = true;
-  root.append(summary, actions, result, clips, playback);
+  root.append(summary, target, actions, result, clips, playback);
   parent.append(root);
   let room, own, labels = 'ru', state, key, currentClip, request, animation, clock;
   const say = (ru, en) => labels === 'en' ? en : ru;
@@ -57,6 +60,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         room = own = state = key = currentClip = request = null;
         playback.textContent = '';
         result.hidden = true;
+        target.hidden = true;
         return;
       }
       if (room && room.game?.round !== snapshot.game?.round) {
@@ -73,7 +77,7 @@ export function createOperatorsHud(parent, command, onFrame) {
       state = room.game?.operators;
       clock = performance.now();
       const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.result]);
+        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
       if (key !== nextKey) {
         key = nextKey;
         actions.replaceChildren();
@@ -91,16 +95,23 @@ export function createOperatorsHud(parent, command, onFrame) {
           if (state.handoff?.to === self) button(actions, 'accept-button', say('Принять (J)', 'Accept (J)'), () => fire('accept'));
           if (room.owner === self) button(actions, 'review-button', say('К просмотру', 'Review footage'), () => fire('review'));
         }
+        target.hidden = !state?.target;
+        if (state?.target) {
+          target.textContent = say('Цель команды: ', 'Team target: ') + state.target.amount +
+            say(' условных просмотров', ' simulated views');
+        }
         result.hidden = !state?.result;
         if (state?.result) {
           const stats = state.result;
           result.textContent = say('Итог команды: ', 'Team result: ') + stats.score + say(' очк. · ', ' pt · ') +
             stats.originalEvents + say(' новых событий · ', ' original events · ') +
             stats.simulatedViews + say(' условных просм. · ', ' simulated views · ') +
-            stats.teamRequesters + say(' игроков открыли клипы', ' team members opened clips');
+            stats.teamRequesters + say(' игроков открыли клипы', ' team members opened clips') + ' · ' +
+            (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed'));
         }
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {
-          button(actions,'rematch-button',say('Новый раунд','Rematch'),()=>fire('rematch'));
+          button(actions,'rematch-button',state.result?.targetReached === false
+            ? say('Повторить попытку','Retry target') : say('Новый раунд','Rematch'),()=>fire('rematch'));
         }
         for (const clip of state?.clips ?? []) {
           button(clips, 'clip-' + clip.id, '#' + clip.id + ' · ' + clip.score + ' · ' + clip.views + say(' просм.', ' views'),

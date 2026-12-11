@@ -190,9 +190,31 @@ test('team result is viewer-independent after review and never exposes requester
   const a = r.snapshot('a'), b = r.snapshot('b');
   assert.deepEqual(a.result,b.result);
   assert.deepEqual(a.result,{clips:1,score:4,simulatedViews:a.clips[0].views,originalEvents:1,
-    repeatedEvents:0,teamRequesters:2,bestClip:1});
+    repeatedEvents:0,teamRequesters:2,bestClip:1,targetReached:false});
   assert.equal(r.snapshot('outsider'),null);
   assert.ok(!JSON.stringify(a.result).includes('"a"'));
   assert.ok(!('frames' in a.clips[0]));
   assert.equal(createOperatorsRound(['a','b','c'],start,{archive:r.checkpoint()}).snapshot('b').result.teamRequesters,2);
+});
+
+test('crew target is static at filming and sealed views, not replay requests, decide success', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  assert.deepEqual(r.snapshot('a').target,{kind:'simulatedViews',amount:160});
+  assert.equal(r.snapshot('a').result,undefined);
+  assert.equal(createOperatorsRound(['a','b','c'],start).snapshot('b').target.amount,320);
+  assert.equal(createOperatorsRound(['a','b','c','d'],start).snapshot('d').target.amount,500);
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  assert.ok(r.signal('stunt',[0,1.4,-4],start));
+  r.pose('a',camera,start+400); r.tick(start+400);
+  r.finish(start+620);
+  const before=r.snapshot('b').result;
+  assert.equal(before.targetReached,true);
+  assert.ok(r.command('a','play',start+630,1));
+  for (let i=0;i<5;i++) r.reviewRequest('a',1);
+  assert.equal(r.snapshot('b').result.simulatedViews,before.simulatedViews);
+  assert.equal(r.snapshot('b').result.targetReached,true);
+  const restored = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  assert.deepEqual(restored.snapshot('a').target,r.snapshot('a').target);
+  assert.deepEqual(restored.snapshot('a').result,r.snapshot('a').result);
 });
