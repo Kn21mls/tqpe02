@@ -986,6 +986,96 @@ test('Seek checks authored cover only after a reachable, aimed inspection by the
   assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: true});
   ctx.tick();
   assert.equal(seeker.snapshot.game.winner, 'monster');
+  assert.equal(seeker.snapshot.game.coverMotions[0][0], occupied.id, 'explicit inspection still animates on a winning search');
   assert.equal(hider.snapshot.game.myCover, null);
   assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+});
+
+test('Seek withholds item event and snapshot updates behind the wall even when the hider can see their item', () => {
+  const ctx = arenaContext('seek');
+  const [seeker,hider] = begin(ctx);
+  const key = 'bench_fixture';
+  const pose = [0,.8,1.3,0,0,0,1];
+  const change = (action, p = pose) => hider.send('item',{action,id:key,pose:p,round:1});
+  const events = peer => peer.frames.filter(frame => frame.type === 'event' && frame.action === 'item' && frame.id===key);
+  const records = peer => peer.snapshot.game.items?.filter(item => item.id===key) ?? [];
+  change('grab');
+  ctx.tick(50);
+  assert.equal(events(hider).length,1);
+  assert.equal(records(hider).length,1);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  ctx.tick(15_050);
+  change('hold',[.2,.9,1.4,0,0,0,1]);
+  ctx.tick();
+  assert.equal(records(hider)[0].owner,hider.welcome.id);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  change('drop',[.2,.5,1.4,0,0,0,1]);
+  ctx.tick();
+  assert.equal(records(hider)[0].owner,null);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  // Set up authorized visibility while remaining outside catch distance.
+  const room = ctx.hub.rooms.get(seeker.welcome.code);
+  room.players.get(seeker.welcome.id).pose = [0,0,-1.8,Math.PI];
+  change('grab');
+  ctx.tick();
+  assert.equal(events(seeker).length,1);
+  assert.equal(records(seeker)[0].id,key);
+  change('drop');
+  ctx.tick();
+  assert.equal(events(seeker).length,2);
+  assert.equal(records(seeker)[0].owner,null);
+});
+
+test('Seek entering confirmed cover releases ownership and no seeker sees hidden grip data', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  const ctx = arenaContext('seek',{covers:[locker],doors:[]});
+  const [seeker,hider] = begin(ctx);
+  hider.send('item',{action:'grab',id:'bench_fixture',pose:[0,.6,1.55,0,0,0,1],round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.items[0].owner,hider.welcome.id);
+  hider.send('cover-enter',{key:locker.id,round:1});
+  ctx.tick(15_050);
+  assert.equal(hider.snapshot.game.myCover,locker.id);
+  assert.equal(hider.snapshot.game.items[0].owner,null);
+  assert.deepEqual(seeker.snapshot.game.items,[]);
+  assert.equal(seeker.snapshot.players.find(p=>p.id===hider.welcome.id).pose,null);
+});
+
+test('Seek never exposes an unsearched locker animation to the seeker, even from clear line of sight', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  for (const phase of ['prep','round']) {
+    const ctx = arenaContext('seek',{covers:[locker],doors:[]},false);
+    const [seeker,hider] = begin(ctx);
+    if (phase==='round') ctx.tick(15_050);
+    hider.send('cover-enter',{key:locker.id,round:1});
+    ctx.tick();
+    assert.equal(seeker.snapshot.game.phase,phase);
+    assert.equal(hider.snapshot.game.myCover,locker.id);
+    assert.equal(hider.snapshot.game.coverMotions[0][0],locker.id);
+    assert.equal(seeker.snapshot.game.busyCovers,undefined);
+    assert.equal(seeker.snapshot.game.coverMotions,undefined);
+    assert.equal(seeker.snapshot.players.find(p=>p.id===hider.welcome.id).pose,null);
+  }
+});
+
+test('Seek decoy does not send a spatial cue to a seeker on another floor', () => {
+  const ctx = arenaContext('seek',undefined,false);
+  const [seeker,hider] = begin(ctx);
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(p=>p.id===hider.welcome.id).pose;
+  hider.send('pose',{pose:[...pose.slice(0,3),Math.PI]});
+  hider.send('seek-decoy',{round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.seekDecoy,false);
+  const room = ctx.hub.rooms.get(seeker.welcome.code);
+  room.players.get(seeker.welcome.id).pose = [4,3.6,0,0];
+  ctx.tick(3000);
+  assert.equal(seeker.frames.some(frame=>frame.action==='seek-decoy'),false);
+  // Suppressed playback is consumed, not replayed after returning downstairs.
+  room.players.get(seeker.welcome.id).pose = [4,0,0,0];
+  ctx.tick(100);
+  assert.equal(seeker.frames.some(frame=>frame.action==='seek-decoy'),false);
 });

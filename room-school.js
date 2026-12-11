@@ -154,7 +154,7 @@ export function createSchoolInteractions(layout, hit) {
       if (-Math.sin(yaw) * dx - Math.cos(yaw) * dz < Math.hypot(dx, dz) * .55) return null;
       const state = school(game);
       motion(state, key, time);
-      return {occupant: state.occupants.get(key)};
+      return {occupant: state.occupants.get(key), until: state.motions.get(key)};
     },
     coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
