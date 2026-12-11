@@ -49,6 +49,7 @@ import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
+import {createFloorGlossLab, glossLabAvailable, glossLabRequested, glossLabViews} from './floor-gloss-lab.js';
 import {createNightOutput} from './night-output.js';
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
@@ -594,6 +595,15 @@ const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(loca
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
+const optFloorGloss = glossLabRequested(location.hostname, location.search);
+let glossModel, glossLab, glossShotCamera;
+function setFloorGloss(enabled) {
+  if (!glossModel) return;
+  if (enabled) glossLab ??= createFloorGlossLab(glossModel);
+  glossLab?.setEnabled(enabled);
+}
+const allowedFloorGloss = () => glossLabAvailable(potatoGlassSoloFree, multiplayer, prefs?.quality);
+
 const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
@@ -784,6 +794,7 @@ async function load(){
     } catch {}
   }
   finishSurfaces(g.scene, renderer, bake);
+  if (optFloorGloss && map.geometry.sha256 === profiledMapGeometry) glossModel = g.scene;
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
@@ -1659,7 +1670,8 @@ function showCapture(monitor, shot) {
 }
 
 let mapRenderRanges;
-function renderSchoolView(view, exposure = 1) {
+function renderSchoolView(view, exposure = 1, gloss = true) {
+  if (glossModel) setFloorGloss(gloss && allowedFloorGloss());
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
@@ -1671,6 +1683,34 @@ function renderSchoolView(view, exposure = 1) {
     ranges?.end();
   }
 }
+
+if (optFloorGloss) window.nisFloorGlossShot = (viewName, enabled) => {
+  if (!glossModel || !active || !allowedFloorGloss() || !Object.hasOwn(glossLabViews, viewName)) return null;
+  const [position,target] = glossLabViews[viewName];
+  glossShotCamera ??= new T.PerspectiveCamera();
+  glossShotCamera.copy(camera,false);
+  glossShotCamera.position.fromArray(position);
+  glossShotCamera.lookAt(...target);
+  const wasVisible = player.root.visible, autoReset = renderer.info.autoReset;
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  player.root.visible = false;
+  try {
+    renderSchoolView(glossShotCamera,1,enabled === true);
+    return {url:renderer.domElement.toDataURL('image/png'), enabled, viewName,
+      position,target,quality:prefs.quality,effects:prefs.effects,
+      map:map.geometry.sha256, fov:glossShotCamera.fov,
+      width:renderer.domElement.width,height:renderer.domElement.height,
+      calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
+      textures:renderer.info.memory.textures};
+  } finally {
+    setFloorGloss(true);
+    player.root.visible = wasVisible;
+    renderer.info.reset();
+    renderer.info.autoReset = autoReset;
+    dirty = true;
+  }
+};
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
