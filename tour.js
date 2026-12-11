@@ -826,6 +826,7 @@ function schoolSoundAt(point, limit = spatialRange) {
 }
 
 function playWorldDoor(hinge, open) {
+  solo?.noteActivity();
   if (!schoolAudioRunning()) return;
   const source = schoolSoundAt(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95));
   if (source) playDoor(open, 0, source);
@@ -1446,7 +1447,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby,
+      scene, hit, studentModel, observer: !options.schoolLobby, directed: options.mode === 'solo' && !options.lan && !options.networkMode,
       onObserverStep: position => playBotStep(position),
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
@@ -1487,11 +1488,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
+        if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
-      onThrow: ({pan}) => playThrow(pan),
+      onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
       onPlane: distance => solo?.recordPhysicalPlane(distance),
     });
@@ -2108,7 +2110,9 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      if (solo.update(dt, camera, eye, clockDelta)) dirty = true;
+      const observerEligible = !cover && !coverMotion && !flying && !ragdollActive() &&
+        !itemAction && !wheel.open && velocity.lengthSq() < .12;
+      if (solo.update(dt, camera, eye, clockDelta, observerEligible)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;
