@@ -995,3 +995,49 @@ test('Wave 8 retains Grip2 for a new guest but never assigns delivery to a legac
     }
   }
 });
+
+test('Chaos keeps a delivery rejoin playable across browser versions without invalidating the ticket', () => {
+  const ctx = arenaContext('chaos', undefined, false);
+  const host = ctx.peer(undefined, undefined, {chaosDelivery:true});
+  const {code} = host.welcome;
+  const guest = ctx.peer(code, undefined, {chaosDelivery:true});
+  const {ticket, id} = guest.welcome;
+  for (const round of [1, 2]) {
+    host.send('start');
+    for (const peer of [host, guest]) peer.send('ready', {round});
+    ctx.tick();
+    ctx.tick(3010);
+    ctx.tick(60_000);
+  }
+
+  host.send('start');
+  ctx.tick();
+  assert.equal(host.snapshot.game.phase, 'loading');
+  assert.equal(Number.isInteger(host.snapshot.game.chaosDelivery), true);
+  const unsupported = ctx.peer(code, ticket);
+  assert.equal(unsupported.frames[0].error, 'room-in-progress');
+  assert.equal(guest.socket.readyState, 1); // Reject before replacing a good connection.
+
+  for (const peer of [host, guest]) peer.send('ready', {round:3});
+  ctx.tick();
+  ctx.tick(3010);
+  guest.lose();
+  const incompatible = ctx.peer(code, ticket);
+  assert.equal(incompatible.welcome, undefined);
+  assert.equal(incompatible.frames[0].error, 'room-in-progress');
+  const rejoined = ctx.peer(code, ticket, {chaosDelivery:true});
+  assert.equal(rejoined.welcome.id, id);
+  ctx.tick(500);
+  assert.equal(rejoined.snapshot.game.phase, 'round');
+  assert.equal(Number.isInteger(rejoined.snapshot.game.chaosDelivery), true);
+
+  ctx.tick(60_000);
+  const legacy = ctx.peer(code, ticket);
+  assert.equal(legacy.welcome.id, id, 'a legacy client can return at results');
+  host.send('start');
+  for (const peer of [host, legacy]) peer.send('ready', {round:4});
+  ctx.tick();
+  ctx.tick(3010);
+  assert.equal(legacy.snapshot.game.phase, 'round');
+  assert.equal(legacy.snapshot.game.chaosDelivery, undefined);
+});

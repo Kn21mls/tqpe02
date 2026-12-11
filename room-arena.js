@@ -489,6 +489,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     create: () => ({phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set(), fallen: new Map()}),
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
+    // An older build has no way to deliver a crate. Don't replace a live
+    // game connection or consume a reconnect slot until results or lobby.
+    rejoinAllowed: ({game}, options) => !game.chaosDelivery || options.chaosDelivery === true ||
+      game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
       if (room.game.items && [...room.game.items.values()].some(item =>
         item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
