@@ -801,3 +801,48 @@ test('a barricade of furniture keeps a door shut on the side it would swing into
   game.items.clear();
   assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });
+
+test('Chaos rematch runs separate team checkpoints in order through physical panel reach', () => {
+  const ctx = arenaContext('chaos');
+  const [host, guest] = begin(ctx);
+  ctx.tick(3010);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, undefined);
+  guest.send('panel', {round: 1, index: 0});
+  ctx.tick(50);
+  assert.equal(guest.snapshot.game.red, 1);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 1});
+  for (const peer of [host, guest]) peer.send('ready', {round: 2});
+  ctx.tick(50);
+  ctx.tick(3010);
+  const press = (peer, index) => {
+    ctx.advance(250);
+    peer.send('panel', {round: 2, index});
+    ctx.tick(50);
+  };
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(guest.snapshot.game.done, [1, 2]);
+  press(guest, 0);
+  press(guest, 0);
+  press(guest, 1); // correct sequence, but still too far away
+  assert.equal(guest.snapshot.game.red, 1);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 1);
+  assert.equal(host.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(host.snapshot.game.done, [1, 2]);
+  press(host, 0);
+  assert.equal(host.snapshot.game.blue, 1); // no shared recharge lock
+  for (const z of [2.1, 2.9, 3.7, 4.5, 5.2]) {
+    ctx.advance(130);
+    guest.send('pose', {pose: [0, 0, z, 0]});
+  }
+  press(guest, 1);
+  assert.equal(host.snapshot.game.red, 2);
+  assert.deepEqual(guest.snapshot.game.done, [0, 1]);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 2});
+  ctx.tick();
+  assert.equal(host.snapshot.game.chaosCheckpoint, undefined);
+  assert.equal(host.snapshot.game.red, 0);
+});
