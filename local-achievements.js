@@ -3,7 +3,10 @@ const prefix = 'nis-local-earned-v1:';
 const xpPerRank = 30;
 const finiteCount = value => Number.isInteger(value) && value > 0 && value <= 999;
 const realTime = value => Number.isSafeInteger(value) && value > 0 && value <= 8.64e15;
+export const planeAchievementMinMeters = 1;
 const catalogue = Object.freeze({
+  plane: Object.freeze({id:'first-glide', xp:10, ru:'Первый полёт', en:'First glide',
+    qualifies: distance => Number.isFinite(distance) && distance >= planeAchievementMinMeters && distance < 120}),
   basket: Object.freeze({id:'first-basket', xp:10, ru:'Первый бросок в кольцо', en:'First basket',
     qualifies: (score) => finiteCount(score)}),
   bottle: Object.freeze({id:'first-flip', xp:10, ru:'Первый переворот', en:'First bottle flip',

@@ -53,3 +53,14 @@ test('disabled storage keeps session awards but does not claim durable or online
   assert.equal(progress.observe('basket',2),null);
   assert.equal(createLocalAchievements({storage}).snapshot().xp,0);
 });
+
+test('a paper plane earns its once-only starter award after a completed physical glide', () => {
+  const storage=store(), live=createLocalAchievements({storage,clock:()=>8000});
+  for (const distance of [undefined,null,0,.5,.999,Infinity,120,{distance:4},'8']) {
+    assert.equal(live.observe('plane',distance),null);
+  }
+  assert.equal(live.observe('plane',1.25)?.id,'first-glide');
+  assert.equal(live.observe('plane',8),null);
+  assert.equal(live.snapshot().xp,10);
+  assert.deepEqual(createLocalAchievements({storage}).snapshot(),live.snapshot());
+});

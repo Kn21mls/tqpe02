@@ -1782,6 +1782,7 @@ function noteLocalAchievement(event, evidence) {
   if (!earned) return;
   newestLocalAward = earned;
   publishLocalProgress();
+  return earned;
 }
 
 const obstacleButton = document.createElement('button');
@@ -2167,7 +2168,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
-      onPlane: distance => solo?.recordPhysicalPlane(distance),
+      onPlane: distance => {
+        solo?.recordPhysicalPlane(distance);
+        if (noteLocalAchievement('plane', distance)) showScore();
+      },
     });
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
