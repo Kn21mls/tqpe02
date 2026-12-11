@@ -1,6 +1,7 @@
 import {Vector3} from 'three';
 
-const width = .24;
+// Match the actual player capsule in school-physics.js.
+const width = .26;
 const down = new Vector3(0,-1,0), up = new Vector3(0,1,0);
 const side = new Vector3(), f = new Vector3(), t = new Vector3(), ray = new Vector3();
 
