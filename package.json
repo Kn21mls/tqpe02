@@ -2,7 +2,8 @@
   "name": "tape-02",
   "private": true,
   "scripts": {
-    "build": "esbuild app.js mod.js --bundle --external:./room-qr.js --splitting --format=esm --chunk-names=\"chunks/[name]-[hash]\" --minify --outdir=dist --legal-comments=eof && esbuild ui-kit.js room-qr.js --bundle --format=esm --minify --outdir=dist --legal-comments=eof",
+    "build": "node tools/build-site.mjs",
+    "check:dist": "node tools/build-site.mjs --check",
     "start": "python3 server.py",
     "test:api": "node test/api.test.js",
     "check:map": "node tools/school_map.js verify",
