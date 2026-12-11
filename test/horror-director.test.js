@@ -91,10 +91,10 @@ test('a background render cannot spend a foreground opportunity or emit an anoma
   const camera = new PerspectiveCamera(72, 16 / 9, .1, 100);
   camera.position.y = 1.52;
   camera.updateMatrixWorld();
-  let lightSteps = 0;
+  let lightSteps = 0, lightResets = 0;
   const play = createSoloSession({
     scene, directorRandom: () => 0,
-    corridorCue: {update() { lightSteps++; return false; }, tryCue: () => false, reset() {}},
+    corridorCue: {update() { lightSteps++; return false; }, tryCue: () => false, reset() { lightResets++; }},
     hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
   });
   play.update(.02, camera, 1.52, 41);
@@ -105,6 +105,7 @@ test('a background render cannot spend a foreground opportunity or emit an anoma
   play.update(.02, camera, 1.52, 45, true, false, false, false);
   assert.equal(play.observer.visible, false);
   assert.equal(lightSteps, 1);
+  assert.equal(lightResets, 1, 'a hidden frame restores the lights and ballast');
   play.update(.02, camera, 1.52, 3.99);
   assert.equal(play.observer.visible, false);
   play.update(.02, camera, 1.52, .02);

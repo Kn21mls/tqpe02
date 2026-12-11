@@ -5,14 +5,25 @@ export const corridorFade = {value: Array.from({length: 3}, () => new Vector4(0,
 const floorGap = .45, ageLimit = 16, spacing = 1.8, segmentLimit = 9;
 const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;
 const obstructionPollInterval = .24;
+const humRadius = 9;
 
-export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true) {
+export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true, onLampLoss) {
   const trail = [];
   const gaze = new Vector3(), probe = new Vector3(), origin = new Vector3(), last = new Vector3();
   const midpoint = new Vector3();
+  const audible = [];
+  let lampLoss = 0, audioCheckAt = 0;
+  function soundLoss(value) {
+    const band = Math.round(value * 16) / 16;
+    if (lampLoss === band) return;
+    lampLoss = band;
+    onLampLoss?.(band);
+  }
   let clock = 0, poll = 0, hasLast = false, event = null, started = 0, checkObstructionAt = 0;
   function reset() {
     event = null;
+    audible.length = 0;
+    soundLoss(0);
     hasLast = false;
     trail.length = 0;
     for (const slot of output.value) slot.set(0, 0, 0, 0);
@@ -56,14 +67,26 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
           return true;
         }
       }
-      let active = false;
+      if (onLampLoss && clock >= audioCheckAt) {
+        audioCheckAt = clock + obstructionPollInterval;
+        for (let i = 0; i < event.length; i++) {
+          audible[i] = segmentClear(camera.position, event[i]);
+        }
+      }
+      let active = false, nearbyLoss = 0;
       for (let i = 0; i < event.length; i++) {
         const elapsed = clock - started - delay * i;
         const t = Math.max(0, Math.min(1, elapsed / fadeOut, (recoverAt + fadeIn - elapsed) / fadeIn));
-        output.value[i].w = t * t * (3 - 2 * t);
+        const dim = t * t * (3 - 2 * t);
+        output.value[i].w = dim;
+        if (audible[i]) {
+          const distance = Math.hypot(camera.position.x - event[i].x, camera.position.z - event[i].z);
+          nearbyLoss = Math.max(nearbyLoss, dim * Math.max(0, 1 - distance / humRadius));
+        }
         active ||= elapsed < recoverAt + fadeIn;
       }
       if (!active) reset();
+      else soundLoss(nearbyLoss);
       return true;
     },
     tryCue(camera) {
@@ -97,7 +120,7 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
       if (!corridorAt(p, gaze) || !corridorAt(midpoint, gaze)) return false;
       origin.copy(p);
       event = events;
-      started = clock;
+      started = audioCheckAt = clock;
       checkObstructionAt = started + obstructionPollInterval;
       for (let i = 0; i < event.length; i++) {
         const {x, y, z} = event[i];

@@ -4,6 +4,9 @@ import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
 let context, bus, exterior, hum, steps;
+const ballastLevel = .021;
+let lampLoss = 0;
+const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
 let enabled = false, insideCover = false, enclosed = false, reverb;
 const effects = createVoiceBudget();
 const furnitureCues = createFurnitureAudioCues();
@@ -23,7 +26,7 @@ function setup() {
   const harmonic = context.createOscillator();
   harmonic.frequency.value = 200.6;
   hum = context.createGain();
-  hum.gain.value = 0.021;
+  hum.gain.value = ballastGain();
   const overtone = context.createGain();
   overtone.gain.value = 0.12;
   harmonic.connect(overtone).connect(hum);
@@ -65,6 +68,14 @@ export function setSchoolAudio(active) {
   if (enabled && !active) { effects.clear(); furnitureCues.clear(); }
   enabled = active;
   bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
+}
+
+// Fade only the fluorescent ballast, never footsteps, cover filtering, impacts or the master bus.
+export function setCorridorLampLoss(loss) {
+  const next = Number.isFinite(loss) ? Math.min(1, Math.max(0, loss)) : 0;
+  if (next === lampLoss) return;
+  lampLoss = next;
+  if (hum) hum.gain.setTargetAtTime(ballastGain(), context.currentTime, .16);
 }
 
 export function setCoverAudio(covered) {

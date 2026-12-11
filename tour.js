@@ -28,7 +28,7 @@ import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectiv
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -2064,7 +2064,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     const corridorCue = directed ? createCorridorLightCue(position => {
       const ceiling = hit(position, up, 2.1);
       if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
-    }, corridorFade, walledCorridor, clearCorridorSegment) : null;
+    }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss) : null;
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
