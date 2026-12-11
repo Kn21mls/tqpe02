@@ -13,7 +13,7 @@ test('solo obstacle course uses real controls and stores a completed route', asy
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
   await page.click('#start-solo');
   await page.waitForSelector('#tour.live-view', {timeout:120000});
-  await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0, null, {timeout:120000});
+  await page.waitForFunction(() => Boolean(window.nisScene?.()?.camera), null, {timeout:120000});
   await page.locator('#viewport canvas').click({position: {x:40, y:80}});
   await page.waitForFunction(() => document.pointerLockElement !== null);
   await page.waitForTimeout(250);
