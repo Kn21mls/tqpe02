@@ -1,27 +1,21 @@
 import {test, expect} from '@playwright/test';
 
-test('multi-context desktop and mobile', async ({browser}) => {
-  const ctx1 = await browser.newContext({viewport: {width: 1280, height: 720}});
-  const ctx2 = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
-  const page1 = await ctx1.newPage();
-  const page2 = await ctx2.newPage();
-  await page1.goto('http://127.0.0.1:8080/');
-  await page2.goto('http://127.0.0.1:8080/');
-  await expect(page1.locator('#mode-free')).toBeVisible();
-  await expect(page2.locator('#mode-free')).toBeVisible();
-  await ctx1.close();
-  await ctx2.close();
-});
+test('lobby switches from Free Play to the School Chaos card', async ({page}) => {
+  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+  const response = await page.goto(new URL('/#play', origin).href);
+  expect(response?.ok()).toBe(true);
 
-test('firefox and webkit', async ({browser}, testInfo) => {
-  // Just verify browsers are available
-  const browsers = ['chromium', 'firefox', 'webkit'];
-  for (const b of browsers) {
-    const bw = await testInfo.project.use(b) || await testInfo.project.use(b);
-  }
-  expect(true).toBe(true);
-});
+  const free = page.locator('#mode-free');
+  const chaos = page.locator('#mode-chaos');
+  const solo = page.locator('#start-solo');
+  await expect(free).toHaveAttribute('aria-pressed', 'true');
+  await expect(solo).toBeVisible();
 
+  await chaos.click();
+  await expect(chaos).toHaveAttribute('aria-pressed', 'true');
+  await expect(free).toHaveAttribute('aria-pressed', 'false');
+  await expect(solo).toBeHidden();
+});
 
 test('two School Chaos players see each other crouch and jump', async ({browser}) => {
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
@@ -47,6 +41,10 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     expect(code).toMatch(/^[A-F0-9]{10}$/);
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
+    await expect(b.locator('#school-room-code')).toHaveText(code, {timeout: 60000});
+    for (const page of [a, b]) {
+      await expect(page.locator('#school-room-status')).toContainText(/2\/\d+/);
+    }
     await expect(a.locator('#school-room-start')).toBeEnabled();
     await a.locator('#school-room-start').click();
     for (const page of [a, b]) {
@@ -175,39 +173,53 @@ test('a networked fall freezes the body and both clients see it stand up', async
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
   test.skip(!roomOrigin, 'requires the local LAN room server');
   test.setTimeout(240000);
-  const host = await browser.newContext({viewport: {width: 800, height: 560}});
-  const guest = await browser.newContext({viewport: {width: 800, height: 560}});
-  const errors = [];
+  const host = await browser.newContext({viewport: {width: 400, height: 300}});
+  const guest = await browser.newContext({viewport: {width: 400, height: 300}});
+  const errors = [], guestEvents = [];
   try {
     for (const context of [host, guest]) {
       await context.addInitScript(() => localStorage.setItem('tapeSettings',
-        JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));
+        JSON.stringify({quality: 'potato', effects: false, 'school-audio': false})));
     }
     const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
     for (const page of [a, b]) page.on('pageerror', error => errors.push(error.message));
+    b.on('websocket', socket => socket.on('framereceived', ({payload}) => {
+      if (typeof payload !== 'string') return;
+      const message = JSON.parse(payload);
+      if (message.type === 'event' && ['fall', 'stand'].includes(message.action)) guestEvents.push(message);
+    }));
     const lobby = new URL('/?debug=1#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
-    await a.locator('#mode-seek').click();
+    for (const page of [a, b]) await page.locator('#mode-seek').click();
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
-    const code = await a.locator('#school-room-code').textContent();
+    const code = (await a.locator('#school-room-code').textContent()).trim();
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
     for (const page of [a, b]) {
-      await page.waitForFunction(() => window.__nisDebug?.().pieces?.pieces > 50, null, {timeout: 60000});
-      await page.waitForFunction(() => window.nisRemoteStudents?.().length === 1, null, {timeout: 60000});
+      await page.waitForFunction(() => window.__nisDebug?.().pieces?.pieces > 50 &&
+        window.nisScene?.().renderer.info.render.calls > 0 &&
+        window.nisRemoteStudents?.()[0]?.clip === 'idle', null, {timeout: 60000, polling: 100});
     }
+    const pose = await a.evaluate(() => window.nisNetworkPose().slice(0, 3));
+    const wait = (page, predicate) => page.waitForFunction(predicate, null, {timeout: 20000, polling: 100});
+    await a.bringToFront();
     await a.keyboard.press('KeyX');
-    await a.waitForFunction(() => window.__nisDebug?.().ragdoll === true, null, {timeout: 20000});
-    await b.waitForFunction(() => window.nisRemoteStudents().some(student => student.tilt > .3),
-      null, {timeout: 20000});
-    await a.waitForFunction(() => window.__nisDebug().canStand, null, {timeout: 20000});
+    await wait(a, () => window.__nisDebug().ragdoll);
+    // The skinned rig falls at its joints; root tilt belongs to the old procedural rig.
+    await wait(b, () => window.nisRemoteStudents().some(student => student.clip === 'fall'));
+    const fallen = await b.evaluate(() => window.nisRemoteStudents()[0]);
+    expect(Math.hypot(...fallen.position.map((value, axis) => value - pose[axis]))).toBeLessThan(.01);
+    expect(guestEvents).toEqual([expect.objectContaining({action: 'fall', from: fallen.id})]);
+    expect(Math.hypot(...guestEvents[0].feet.map((value, axis) => value - pose[axis]))).toBeLessThan(.01);
+    await wait(a, () => window.__nisDebug().canStand);
     await a.keyboard.press('KeyX');
-    await a.waitForFunction(() => window.__nisDebug?.().ragdoll === false, null, {timeout: 20000});
-    await a.waitForFunction(() => (window.nisNetworkBody() & 4) === 0, null, {timeout: 12000});
-    await b.waitForFunction(() => window.nisRemoteStudents().every(student => student.tilt < .2),
-      null, {timeout: 20000});
+    await wait(a, () => !window.__nisDebug().ragdoll);
+    await expect.poll(() => guestEvents.map(event => [event.action, event.from]), {timeout: 12000})
+      .toEqual([['fall', fallen.id], ['stand', fallen.id]]);
+    await wait(b, () => window.nisRemoteStudents().some(student => student.clip === 'getup'));
+    await wait(b, () => window.nisRemoteStudents().every(student => student.clip === 'idle' && !student.falling));
     expect(errors).toEqual([]);
   } finally {
     await Promise.all([host.close(), guest.close()]);

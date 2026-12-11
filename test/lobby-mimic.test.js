@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Group, Scene, Vector3} from 'three';
+import {createArenaRoomRules} from '../room-arena.js';
+import {createRoomHub} from '../room-hub.js';
+import {createSnapshotReader, compactSnapshots, poseAirborne} from '../room-snapshots.js';
+import {createMimicActor} from '../mimic-actor.js';
+import {mimicDelayMs, mimicDurationMs, readMimicCue} from '../mimic-cue.js';
+
+const version = 'd'.repeat(64);
+const point = (x, z) => ({position: new Vector3(x, 0, z)});
+
+function fixture({mode = 'chaos', enabled = true, roll = 0, nodes = [point(0, 0), point(0, 3), point(1, 5), point(4, 4)]} = {}) {
+  let now = 1000, draws = 0, wall = null;
+  const hit = (origin, direction, range) => {
+    if (direction.y === -1 && origin.y <= range) return {point: new Vector3(origin.x, 0, origin.z)};
+    if (wall == null) return null;
+    const along = (wall - origin.x) / direction.x;
+    return along > 0 && along < range ? {distance: along} : null;
+  };
+  const arena = {nodes, hunterStart: point(0, 8), taskNodes: nodes.slice(0, 3), contains: () => true};
+  const layout = {covers: [{id: 'locker.demo', entry: [0, 1.62, 3], threshold: [0, 1.62, 3.25]}], doors: []};
+  const rules = createArenaRoomRules(mode, arena, hit, layout, {playtestMimic: enabled, mimicRandom: () => { draws++; return roll; }});
+  const hub = createRoomHub({mapVersion: version, modes: {[mode]: rules}, now: () => now});
+  function peer(code, format) {
+    const frames = [], read = createSnapshotReader();
+    const socket = {readyState: 1, bufferedAmount: 0, send(raw) {
+      const value = JSON.parse(raw);
+      frames.push(value.type === 'snapshot' ? read(value) : value);
+    }};
+    const send = (type, value) => hub.receive(socket, {type, ...value});
+    send('enter', {name: 'PrivateName', mode, version, code, format});
+    return {
+      send, welcome: frames[0], get snapshot() { return frames.findLast(frame => frame.type === 'snapshot'); },
+      get mimics() { return frames.flatMap(frame => frame?.game?.mimic ?? []); },
+      leave() { hub.drop(socket); },
+    };
+  }
+  const witness = peer(undefined, compactSnapshots);
+  const source = peer(witness.welcome.code, undefined);
+  const other = peer(witness.welcome.code, compactSnapshots);
+  const room = hub.rooms.get(witness.welcome.code);
+  witness.send('pose', {pose: [0, 0, 0, Math.PI]});
+  source.send('pose', {pose: [0, 0, 3, 0]});
+  other.send('pose', {pose: [1, 0, 5, Math.PI]});
+  const tick = (ms = 500) => { now += ms; hub.tick(); };
+  tick(0);
+  const emote = (id = 'wave') => { source.send('emote', {round: 0, emote: id, text: 'private chat', nickname: 'PrivateName', mic: 'never'}); tick(); };
+  return {witness, source, other, room, tick, emote, get time() { return now; }, get draws() { return draws; },
+    obstruction(at) { wall = at; },
+  };
+}
+
+test('opt-in replay is one witnessed emote, personalized through compact and ordinary sockets', () => {
+  const f = fixture();
+  f.emote();
+  assert.equal(f.draws, 0, 'initial quiet period');
+  f.tick(mimicDelayMs);
+  f.emote('unknown-clip');
+  assert.equal(f.draws, 0, 'only catalog emotes survive authority');
+  f.emote();
+  const payload = f.witness.snapshot.game.mimic;
+  assert.ok(payload);
+  assert.deepEqual(Object.keys(payload).sort(), ['appearance', 'emote', 'pose', 'until']);
+  assert.deepEqual(payload.pose, [4, 0, 4, 0]);
+  assert.equal(payload.emote, 'wave');
+  assert.equal(payload.appearance, Number.parseInt(f.source.welcome.id.slice(0, 2), 16) % 12);
+  assert.doesNotMatch(JSON.stringify(payload), /PrivateName|nickname|chat|mic|never/);
+  assert.equal(f.source.snapshot.game.mimic, undefined);
+  assert.equal(f.other.snapshot.game.mimic, undefined);
+  assert.equal(f.witness.snapshot.players.length, 3, 'not a roster entry');
+  f.tick(mimicDurationMs);
+  assert.equal(f.witness.snapshot.game.mimic, undefined);
+  f.emote();
+  assert.equal(f.draws, 1);
+});
+
+test('unflagged rooms, every incompatible mode and unseen sources never roll', () => {
+  for (const options of [{enabled: false}, {mode: 'hunt'}, {mode: 'seek'}]) {
+    const f = fixture(options);
+    f.tick(mimicDelayMs);
+    f.emote();
+    assert.equal(f.draws, 0);
+    assert.equal(f.witness.snapshot.game.mimic, undefined);
+  }
+  const behind = fixture();
+  behind.tick();
+  behind.witness.send('pose', {pose: [0, 0, 0, 0]});
+  behind.tick(mimicDelayMs);
+  behind.emote();
+  assert.equal(behind.draws, 0);
+  const airborne = fixture();
+  airborne.tick();
+  airborne.source.send('pose', {pose: [0, 0, 3, 0], body: poseAirborne});
+  airborne.tick(mimicDelayMs);
+  airborne.emote();
+  assert.equal(airborne.draws, 0);
+  const hidden = fixture();
+  hidden.source.send('cover-enter', {round: 0, key: 'locker.demo'});
+  hidden.tick(mimicDelayMs);
+  assert.equal(hidden.witness.snapshot.players.find(p => p.id === hidden.source.welcome.id).pose, null);
+  hidden.emote();
+  assert.equal(hidden.draws, 0);
+});
+
+test('unsafe map, missed roll or an obstruction cannot yield retries or linger', () => {
+  const failed = fixture({roll: .99});
+  failed.tick(mimicDelayMs);
+  failed.emote();
+  failed.emote();
+  assert.equal(failed.draws, 1);
+  assert.equal(failed.witness.snapshot.game.mimic, undefined);
+
+  const obstructedPlacement = fixture();
+  obstructedPlacement.obstruction(2);
+  obstructedPlacement.tick(mimicDelayMs);
+  obstructedPlacement.emote();
+  assert.equal(obstructedPlacement.draws, 1);
+  assert.equal(obstructedPlacement.witness.snapshot.game.mimic, undefined);
+
+  for (const interrupted of [f => f.obstruction(2), f => f.source.leave(),
+    f => f.source.send('fall', {round: 0}),
+    f => f.source.send('cover-enter', {round: 0, key: 'locker.demo'}), f => f.witness.send('start')]) {
+    const f = fixture();
+    f.tick(mimicDelayMs);
+    f.emote();
+    assert.ok(f.witness.snapshot.game.mimic);
+    interrupted(f);
+    f.tick();
+    assert.equal(f.witness.snapshot.game.mimic, undefined);
+  }
+});
+
+test('the replay reader and rendering lifecycle discard excess data, stale frames and invalid clips', () => {
+  const scene = new Scene(), calls = [];
+  const replay = createMimicActor(scene, {}, (_model, appearance) => ({
+    root: new Group(),
+    update(_dt, {emote}) { calls.push({appearance, emote}); },
+    dispose() { calls.push('disposed'); },
+  }));
+  const cue = {pose: [4, 0, 5, .1], appearance: 5, emote: 'clap', until: 3040, chat: 'never'};
+  assert.deepEqual(readMimicCue(cue, 1000), {pose: cue.pose, appearance: 5, emote: 'clap', until: 3040});
+  assert.equal(readMimicCue({...cue, emote: 'injected'}, 1000), null);
+  assert.equal(readMimicCue({...cue, pose: [4, 0, 5, Infinity]}, 1000), null);
+  assert.equal(replay.sync(cue, 1000, 120), true);
+  assert.deepEqual(scene.children[0].position.toArray(), [4, 0, 5]);
+  assert.deepEqual(calls[0], {appearance: {seed: 5}, emote: 'clap'});
+  assert.equal(replay.sync(null, 999, 125), false);
+  assert.equal(replay.update(160, .04), true);
+  assert.equal(replay.update(2161, .04), true);
+  assert.equal(replay.sync(cue, 3100, 2200), false);
+  assert.equal(scene.children.length, 0);
+  assert.equal(calls.at(-1), 'disposed');
+});

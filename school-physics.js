@@ -1,9 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
-import {computeBoundsTree} from 'three-mesh-bvh';
+import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
+import {createWallTennis, tennisContact} from './wall-tennis.js';
+import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
+import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
+import {nearestChalkStroke} from './chalk-eraser.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -27,27 +31,54 @@ function trianglesInZone(geometry, matrix, zone, alreadyLoaded) {
   const index = geometry.index;
   const triangle = new Triangle();
   const vertices = [], indices = [], remap = new Map();
-  function append(i) {
+  function appendVertex(id, point) {
+    let mapped = remap.get(id);
+    if (mapped === undefined) {
+      mapped = vertices.length / 3;
+      if (!point) point = triangle.a.fromBufferAttribute(position, id).applyMatrix4(matrix);
+      remap.set(id, mapped);
+      vertices.push(point.x, point.y, point.z);
+    }
+    indices.push(mapped);
+  }
+
+  function corner(id, out) {
+    const mapped = remap.get(id);
+    return mapped === undefined
+      ? out.fromBufferAttribute(position, id).applyMatrix4(matrix)
+      : out.fromArray(vertices, mapped * 3);
+  }
+
+  function append(i, contained = false) {
     const a = index ? index.getX(i) : i;
     const b = index ? index.getX(i + 1) : i + 1;
     const c = index ? index.getX(i + 2) : i + 2;
-    triangle.a.fromBufferAttribute(position, a).applyMatrix4(matrix);
-    triangle.b.fromBufferAttribute(position, b).applyMatrix4(matrix);
-    triangle.c.fromBufferAttribute(position, c).applyMatrix4(matrix);
-    if (!zone.intersectsTriangle(triangle) || alreadyLoaded?.intersectsTriangle(triangle)) return;
-    for (const [id, point] of [[a, triangle.a], [b, triangle.b], [c, triangle.c]]) {
-      if (!remap.has(id)) {
-        remap.set(id, vertices.length / 3);
-        vertices.push(point.x, point.y, point.z);
-      }
-      indices.push(remap.get(id));
+    if (contained && !alreadyLoaded) {
+      // A world-space node box fully inside the cell also contains every triangle
+      // below it. Copy unique vertices, but skip per-triangle clipping and transforms.
+      appendVertex(a);
+      appendVertex(b);
+      appendVertex(c);
+      return;
     }
+    corner(a, triangle.a);
+    corner(b, triangle.b);
+    corner(c, triangle.c);
+    if ((!contained && !zone.intersectsTriangle(triangle)) || alreadyLoaded?.intersectsTriangle(triangle)) return;
+    appendVertex(a, triangle.a);
+    appendVertex(b, triangle.b);
+    appendVertex(c, triangle.c);
   }
+
   if (geometry.boundsTree) {
     const nodeBounds = new Box3();
     geometry.boundsTree.shapecast({
-      intersectsBounds: box => zone.intersectsBox(nodeBounds.copy(box).applyMatrix4(matrix)),
-      intersectsTriangle: (_triangle, index) => { append(index * 3); return false; },
+      intersectsBounds(box) {
+        nodeBounds.copy(box).applyMatrix4(matrix);
+        if (zone.containsBox(nodeBounds)) return CONTAINED;
+        return zone.intersectsBox(nodeBounds);
+      },
+      intersectsTriangle: (_triangle, index, contained) => { append(index * 3, contained); return false; },
     });
   } else {
     for (let i = 0; i + 2 < (index?.count ?? position.count); i += 3) append(i);
@@ -59,7 +90,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -86,10 +117,62 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
+  const tennis = activities ? createWallTennis(onTennis) : null;
+  const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
+  const schoolStatics = tennis ? new Set() : null;
+  let tennisBall;
+  const beforeTennis = new Vector3();
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
   const chalk = new LineBasicMaterial({color: 0xf1deac});
-  let stroke;
+  let stroke, chalkDirty = false, lastEraseAt = -Infinity;
+  const chalkBoards = activities && mapVersion ? indexChalkBoards(meshes) : null;
+  const chalkStorage = chalkBoards && createChalkStorage(mapVersion, chalkBoards.boards, getChalkStorage);
+
+  function addStroke(board, points = []) {
+    const line = new Line(new BufferGeometry().setFromPoints(points), chalk);
+    const next = {board, line, points};
+    strokes.push(next);
+    scene.add(line);
+    if (strokes.length > maxChalkStrokes) {
+      const old = strokes.shift().line;
+      scene.remove(old);
+      old.geometry.dispose();
+    }
+    return next;
+  }
+  for (const saved of chalkStorage?.load() ?? []) {
+    addStroke(saved.board, saved.points.map(point => new Vector3().fromArray(point)));
+  }
+
+  function stopDrawing() {
+    stroke = null;
+    if (!chalkDirty) return;
+    chalkDirty = false;
+    chalkStorage?.save(strokes, chalkBoards.signatureOf);
+  }
+
+  function eraserContact() {
+    if (!activities || held?.name !== 'eraser') return null;
+    const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
+    return isChalkBoard(contact?.object) ? contact : null;
+  }
+
+  function erase() {
+    const contact = eraserContact();
+    if (!contact) return false;
+    const time = clock();
+    if (time - lastEraseAt < 80) return false;
+    lastEraseAt = time;
+    const index = nearestChalkStroke(strokes, contact.object, contact.point);
+    if (index < 0) return false;
+    const [removed] = strokes.splice(index, 1);
+    if (stroke === removed) stroke = null;
+    scene.remove(removed.line);
+    removed.line.geometry.dispose();
+    chalkDirty ||= Boolean(chalkStorage);
+    return true;
+  }
 
   function panFor(point) {
     camera.updateMatrixWorld();
@@ -102,25 +185,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function draw() {
     camera.getWorldDirection(look);
     const contact = hit(camera.position, look, 1.9);
-    if (!contact || !/chalkboard|whiteboard/.test(contact.object.material?.name)) {
-      stroke = null;
+    if (!isChalkBoard(contact?.object)) {
+      stopDrawing();
       return false;
     }
     const point = contact.point.clone().addScaledVector(look, -.007);
     if (stroke?.points.at(-1).distanceToSquared(point) < .0004) return false;
-    if (!stroke || stroke.board !== contact.object || stroke.points.length >= 96 ||
+    if (!stroke || stroke.board !== contact.object || stroke.points.length >= maxChalkPoints ||
         stroke.points.at(-1).distanceToSquared(point) > .09) {
-      const line = new Line(new BufferGeometry(), chalk);
-      stroke = {board: contact.object, line, points: []};
-      strokes.push(line);
-      scene.add(line);
-      if (strokes.length > 256) {
-        const old = strokes.shift();
-        scene.remove(old);
-        old.geometry.dispose();
-      }
+      stroke = addStroke(contact.object);
     }
     stroke.points.push(point);
+    chalkDirty ||= Boolean(chalkStorage);
     stroke.line.geometry.dispose();
     stroke.line.geometry = new BufferGeometry().setFromPoints(stroke.points);
     return true;
@@ -298,7 +374,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
     }
     for (const descriptor of cached.statics) {
-      cell.statics.push(world.createCollider(descriptor));
+      const collider = world.createCollider(descriptor);
+      cell.statics.push(collider);
+      schoolStatics?.add(collider.handle);
       yield;
     }
     for (const {hinge, descriptor} of cached.leaves) {
@@ -345,7 +423,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function removeCellGeometry({statics, doors}) {
-    for (const collider of statics) world.removeCollider(collider, false);
+    for (const collider of statics) {
+      schoolStatics?.delete(collider.handle);
+      world.removeCollider(collider, false);
+    }
     for (const {collider} of doors) world.removeCollider(collider, false);
   }
 
@@ -759,6 +840,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function release(reason = null, velocity = null) {
     const leaving = held ?? pushing?.prop ?? null;
+    if (reason === 'drop' && leaving && leaving === tennisBall) tennis.drop();
     if (held?.item) {
       held.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       held.collider.setEnabled(true);
@@ -771,6 +853,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         ...(velocity ? {velocity} : {})});
     }
     held = null;
+    if (pushing?.prop.body) pushing.prop.body.enableCcd(false);
     pushing = null;
     chargeAt = null;
     toss = null;
@@ -781,10 +864,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function makeItem(id, item, position) {
     const mesh = createItemMesh(id);
     const [x, y, z] = item.size;
-    const shape = id === 'tennis' || id === 'apple' || id === 'paper'
-      ? RAPIER.ColliderDesc.ball(x / 2)
-      : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
-    const prop = addProp(mesh, position, shape, item.mass, item.bounce, id, item);
+    const flips = bottleFlip && id === 'bottle';
+    const shape = flips ? RAPIER.ColliderDesc.cylinder(y / 2, x / 2)
+      : id === 'tennis' || id === 'apple' || id === 'paper'
+        ? RAPIER.ColliderDesc.ball(x / 2)
+        : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
+    const prop = addProp(mesh, position, shape, item.mass, flips ? .04 : item.bounce, id, item);
+    if (flips) {
+      // A flat base carries most of the bottle's mass. Damping dissipates the
+      // initial spin without any prescribed orientation or landing snap.
+      prop.collider.setMassProperties(item.mass, {x: 0, y: -.05, z: 0},
+        {x: .00006, y: .000013, z: .00006}, {x: 0, y: 0, z: 0, w: 1});
+      prop.body.recomputeMassPropertiesFromColliders();
+      prop.body.setAngularDamping(9);
+    }
     pocket.push(prop);
     return prop;
   }
@@ -823,8 +916,74 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     prop.body.setLinearDamping(prop.item?.drag ?? .18);
   }
 
+  // ---- Cleanup of temporary objects. Only things the player spawned (wheel items, spawnItem) are
+  // temporary; school furniture, the ball and hoop, and anything held are never touched. An item
+  // that has not moved for `cleanupAfter` ms goes once it is out of view; one that stays in view
+  // is shrunk away after a further minute, so a forgotten pile never keeps costing frames.
+  const view = new Matrix4(), frustum = new Frustum(), probeSphere = {center: new Vector3(), radius: .35};
+  const fading = new Map();
+  let sweepClock = 0;
+  function sweepTemporary(now) {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const prop of [...pocket]) {
+      if (prop === held) { prop.idleSince = now; continue; }
+      if (fading.has(prop) || !prop.body) continue;
+      const v = prop.body.linvel();
+      if (prop.idleSince == null || Math.hypot(v.x, v.y, v.z) > .12) { prop.idleSince = now; continue; }
+      const idleFor = now - prop.idleSince;
+      if (idleFor < cleanupAfter) continue;
+      const at = prop.body.translation();
+      probeSphere.center.set(at.x, at.y, at.z);
+      if (!frustum.intersectsSphere(probeSphere)) discard(prop);
+      else if (idleFor >= cleanupAfter + 60000) fading.set(prop, now);
+    }
+  }
+  function fadeTemporary(now) {
+    for (const [prop, since] of [...fading]) {
+      const k = 1 - (now - since) / 400;
+      if (prop === held || !pocket.includes(prop)) { fading.delete(prop); continue; }
+      if (k <= .05) { fading.delete(prop); discard(prop); dirty = true; continue; }
+      prop.mesh.scale.setScalar(k);
+      dirty = true;
+    }
+  }
+
+  function cancelBottleFlip(prop) {
+    const result = bottleFlip?.cancel(prop);
+    if (result) onBottleFlip?.(result);
+  }
+
+  function stepBottleFlip() {
+    const prop = bottleFlip?.active();
+    if (!prop) return;
+    const v = prop.body.linvel(), a = prop.body.angvel();
+    const speed = Math.hypot(v.x, v.y, v.z), spin = Math.hypot(a.x, a.y, a.z);
+    let supported = false;
+    if (speed <= .11 && spin <= .22 && prop.body.isEnabled()) {
+      const q = prop.body.rotation();
+      const up = Math.abs(bottleUpright(q));
+      const [, height] = prop.item.size;
+      const reach = up * height / 2 + Math.sqrt(Math.max(0, 1 - up ** 2)) * prop.item.size[0] / 2;
+      const contact = world.castRayAndGetNormal(new RAPIER.Ray(prop.body.translation(), down), reach + .012,
+        true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, prop.collider, player);
+      // The low speed, flat surface under the bottle and dwell time jointly
+      // distinguish a landing from a peak, graze, or one-frame bounce.
+      supported = Boolean(contact && contact.timeOfImpact > 0 && Math.abs(contact.normal.y) >= .7);
+    }
+    const result = bottleFlip.update(timestep, {
+      upright: bottleUpright(prop.body.rotation()), supported, speed, spin,
+    });
+    if (result) onBottleFlip?.(result);
+  }
+
   function discard(prop) {
+    cancelBottleFlip(prop);
     if (prop === held) release();
+    if (prop === tennisBall) {
+      tennisBall = null;
+      tennis.discard();
+    }
     finishPlane(prop);
     props.delete(prop.mesh);
     propOf.delete(prop.mesh);
@@ -837,6 +996,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function placeInHand(prop) {
+    cancelBottleFlip(prop);
     held = prop;
     const index = meshes.indexOf(prop.mesh);
     if (index !== -1) meshes.splice(index, 1);
@@ -876,33 +1036,59 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function startPush(prop) {
     const point = prop.body.translation();
-    pushing = {
-      prop, until: .45,
-      pulling: Math.hypot(point.x - camera.position.x, point.z - camera.position.z) > 2.6,
-    };
+    const separation = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
+    pushing = {prop, reach: Math.min(4.2, Math.max(2.9, separation + 1.15))};
+    prop.body.enableCcd(true);
     prop.body.wakeUp();
   }
 
-  function moveHeavyFurniture(pushHeld) {
-    const {prop, pulling} = pushing;
-    pushing.until -= timestep;
+  function supportedHeavy(prop) {
+    // Use actual solver contacts, not a ray through the centre of a desk:
+    // compound feet may support a desk where its centre is over empty space.
+    let supported = false;
+    for (const collider of prop.colliders) {
+      world.contactPairsWith(collider, other => {
+        const body = other.parent();
+        if (supported || (body && !body.isFixed())) return;
+        world.contactPair(collider, other, (manifold, flipped) => {
+          const up = manifold.normal().y * (flipped ? 1 : -1);
+          if (up <= .60) return;
+          // Geometric contacts are available even when this Rapier build
+          // exposes an empty solver-contact list after a substep.
+          for (let i = 0; i < manifold.numContacts(); i++) {
+            if (manifold.contactDist(i) <= .012) { supported = true; return; }
+          }
+        });
+      });
+      if (supported) break;
+    }
+    return supported;
+  }
+
+  function moveHeavyFurniture(intent) {
+    const {prop, reach} = pushing;
     const point = prop.body.translation();
-    look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
-    const distance = look.length();
-    if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2)) {
-      pushing = null;
+    const distance = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
+    if (!intent || distance > reach || Math.abs(point.y - camera.position.y) > 2.5) {
+      release('drop');
       return;
     }
-    if (distance < .001 || (!pushHeld && pushing.until <= 0)) return;
+    const {forward, strafe, yaw} = intent;
+    if (![forward, strafe, yaw].every(Number.isFinite)) return;
+    const input = Math.min(1, Math.hypot(forward, strafe));
+    if (input < .03 || !supportedHeavy(prop)) return;
 
-    // A steady floor-level push must overcome contact friction. Cap the
-    // acceleration and leave mass, collisions and gravity to Rapier.
-    look.multiplyScalar((pulling ? -1 : 1) / distance);
+    // Same yaw basis as player movement: W forward, S backward, A/D strafe.
+    // Keep the body dynamic; only the horizontal motor applies an impulse.
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    look.set(strafe * cos - forward * sin, 0, -strafe * sin - forward * cos).normalize();
+    const weight = Math.max(1, prop.mass / 24);
+    const speed = 1.32 * input / weight ** .10;
+    const acceleration = 17 / weight ** .30;
     const current = prop.body.linvel();
-    const speed = look.x * current.x + look.z * current.z;
-    if (speed >= 1.25) return;
-    const acceleration = Math.min(12, 7.5 + (1.25 - speed) * 4);
-    prop.body.applyImpulse(look.multiplyScalar(acceleration * prop.mass * timestep), true);
+    if (Math.abs(current.y) > .45) return;
+    force.set((look.x * speed - current.x) * 42, 0, (look.z * speed - current.z) * 42);
+    prop.body.applyImpulse(force.clampLength(0, acceleration).multiplyScalar(prop.mass * timestep), true);
   }
 
   // The door leaf must not sweep through furniture. The weight threshold keeps the ball harmless.
@@ -995,7 +1181,30 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       body.setAngvel({x: (Math.random() - .5) * 3, y: (Math.random() - .5) * 2, z: (Math.random() - .5) * 3}, true);
     }
     player.setEnabled(false);
-    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, quaternion: new Quaternion(), ready: false};
+    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, startedAt: performance.now(), quaternion: new Quaternion(), ready: false};
+    return true;
+  }
+
+  // A consenting carried player follows the room authority's accepted ground
+  // anchor without running contact physics through nearby furniture.
+  function moveRagdollAnchor(feet, carrying) {
+    if (!ragdoll) return false;
+    const entering = carrying && !ragdoll.carrying;
+    const dx = feet[0] - ragdoll.feet.x, dy = feet[1] - ragdoll.feet.y, dz = feet[2] - ragdoll.feet.z;
+    const pelvis = ragdoll.segments.get('pelvis').body.translation();
+    const offsetX = entering ? ragdoll.feet.x - pelvis.x : 0;
+    const offsetZ = entering ? ragdoll.feet.z - pelvis.z : 0;
+    for (const {body} of ragdoll.segments.values()) {
+      if (carrying) body.setEnabled(false);
+      const at = body.translation();
+      body.setTranslation({x: at.x + dx + offsetX, y: at.y + dy, z: at.z + dz + offsetZ}, false);
+      body.setLinvel({x: 0, y: 0, z: 0}, false);
+      body.setAngvel({x: 0, y: 0, z: 0}, false);
+      if (!carrying) body.setEnabled(true);
+    }
+    ragdoll.feet.fromArray(feet);
+    ragdoll.carrying = carrying;
+    dirty = true;
     return true;
   }
 
@@ -1011,7 +1220,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
     }
     ragdoll.calm = fastest < .45 ? ragdoll.calm + dt : 0;
-    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2);
+    // Settled, or long enough: by simulated time, or by the clock so a slow device is not stuck on the floor.
+    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2 || performance.now() - ragdoll.startedAt > 4500);
     dirty = true;
   }
 
@@ -1046,9 +1256,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw};
   }
 
-  function endRagdoll() {
+  function endRagdoll(acceptedSpot) {
     if (!ragdoll) return null;
-    const spot = standingSpot();
+    const spot = acceptedSpot ?? standingSpot();
     for (const {body, mesh} of ragdoll.segments.values()) {
       scene.remove(mesh);
       mesh.geometry.dispose();
@@ -1075,21 +1285,29 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       streamClock = 0;
     },
-    startRagdoll, ragdollPose, endRagdoll,
+    startRagdoll, ragdollPose, endRagdoll, moveRagdollAnchor,
+    ragdollStandingSpot: () => ragdoll?.ready ? standingSpot() : null,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },
-    stopDrawing() { stroke = null; },
+    stopDrawing,
+    canErase: () => Boolean(eraserContact()),
+    erase,
     draw,
     doorBlocked,
     equip(id) {
       const item = schoolItems[id];
       if (!item || toss) return false;
+      if (id === 'tennis' && tennisBall) discard(tennisBall);
       if (held?.item && !held.launched) discard(held);
       else release('drop');
       while (pocket.length >= maxItems) discard(pocket[0]);
       prepareThrowArea();
       const prop = makeItem(id, item, camera.position);
+      if (tennis && id === 'tennis') {
+        tennisBall = prop;
+        tennis.select();
+      }
       placeInHand(prop);
       return true;
     },
@@ -1114,7 +1332,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     canDraw() {
       if (held?.name !== 'chalk') return false;
       const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
-      return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '');
+      return isChalkBoard(contact?.object);
     },
     aim() {
       const aimed = aimedAt(1.9);
@@ -1128,6 +1346,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         : null;
       return {
         name: held.name, mass: held.mass, heavy: false, charging: chargeAt != null && !toss,
+        bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
       };
     },
@@ -1155,7 +1374,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           restless = Math.max(restless, Math.hypot(v.x, v.y, v.z), Math.hypot(a.x, a.y, a.z));
         }
       }
-      return {bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
+      return {temporary: pocket.length, bodies: props.size, physicsBodies: world.bodies.len(), sleeping, awake, awakeFurniture, frozen, restless: +restless.toFixed(3), cells: loaded.size, furniture: converted, pieces: {...pieceStats}, ragdoll: Boolean(ragdoll), holding: held?.name ?? pushing?.prop.name ?? null};
     },
     // Network hooks: the owner streams this pose, everybody else applies the authority's copy.
     networkState() {
@@ -1187,6 +1406,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       if (prop.item) {
         finishPlane(prop);
+        if (prop === tennisBall) tennis.retrieve();
         placeInHand(prop);
       } else {
         carryDistance = prop.mass <= 5 ? 1.15 : 1.48;
@@ -1227,7 +1447,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       onThrow?.({pan: panFor(held.body.translation()), speed});
       release('throw', velocity);
     },
-    update(dt, eye, pushHeld = false) {
+    update(dt, eye, heavyIntent = null) {
       accumulator = Math.min(accumulator + dt, .08);
       dirty = false;
       stepRagdoll(dt);
@@ -1255,13 +1475,26 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
             prop.mesh.visible = true;
             prop.launched = true;
+            const flip = bottleFlip && prop.name === 'bottle' ? bottleFlipLaunch(heading, toss.power) : null;
             release();
-            heading.y += prop.name === 'plane' ? .06 : .12;
-            prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
-            if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            if (flip) {
+              prop.body.setLinvel(flip.linear, true);
+              prop.body.setAngvel(flip.angular, true);
+              onBottleFlip?.(bottleFlip.start(prop));
+            } else {
+              heading.y += prop.name === 'plane' ? .06 : .12;
+              prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
+              if (prop === tennisBall) tennis.launch();
+              if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            }
             onThrow?.({pan: panFor(prop.body.translation()), speed});
           }
         }
+      }
+      if (pocket.length || fading.size) {
+        const stamp = clock();
+        fadeTemporary(stamp);
+        if (stamp - sweepClock >= 1000) { sweepClock = stamp; sweepTemporary(stamp); }
       }
       streamClock -= dt;
       if (streamClock <= 0) {
@@ -1275,7 +1508,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       player.setNextKinematicTranslation(target);
       let awakened = 0;
       while (accumulator >= timestep) {
-        if (pushing) moveHeavyFurniture(pushHeld);
+        if (pushing) moveHeavyFurniture(heavyIntent);
         if (held && !held.item) {
           camera.getWorldDirection(look);
           const obstacle = hit(camera.position, look, carryDistance + .14);
@@ -1296,7 +1529,23 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           prop.speed = Math.hypot(v.x, v.y, v.z);
         }
         for (const prop of props.values()) if (prop.launch && prop.body) glide(prop, timestep);
+        const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
+        if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
         world.step();
+        stepBottleFlip();
+        if (tennisFlight) {
+          const after = tennisBall.body.linvel();
+          let impact = null;
+          world.contactPairsWith(tennisBall.collider, other => {
+            if (!schoolStatics.has(other.handle)) return;
+            world.contactPair(tennisBall.collider, other, manifold => {
+              const contact = tennisContact(manifold.normal(), beforeTennis, after);
+              // A floor contact at the same time as a wall is not a valid return.
+              if (contact === 'ground' || !impact) impact = contact;
+            });
+          });
+          tennis.impact(impact);
+        }
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;
           const v = prop.body.linvel();
@@ -1410,6 +1659,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return dirty;
     },
     dispose() {
+      stopDrawing();
       release();
       endRagdoll();
       for (const prop of [...pocket]) discard(prop);
@@ -1422,7 +1672,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         mesh.geometry = original;
       }
       for (const geometry of collisionOf.values()) geometry.dispose();
-      for (const line of strokes) { scene.remove(line); line.geometry.dispose(); }
+      for (const {line} of strokes) { scene.remove(line); line.geometry.dispose(); }
       for (const material of new Set(fixtures.map(fixture => fixture.material))) material.dispose();
       for (const fixture of fixtures) {
         scene.remove(fixture);

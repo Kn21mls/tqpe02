@@ -35,7 +35,7 @@ function setup(mode, rules) {
   };
 }
 
-function arenaContext(mode, layout) {
+function arenaContext(mode, layout, divider = true) {
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
     nodes, hunterStart: {position: new Vector3(4, 0, 0)},
@@ -45,7 +45,7 @@ function arenaContext(mode, layout) {
   function hit(point, direction, range) {
     if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
     const wall = (2 - point.x) / direction.x;
-    return wall > 0 && wall < range ? {distance: wall} : null;
+    return divider && wall > 0 && wall < range ? {distance: wall} : null;
   }
   return setup(mode, createArenaRoomRules(mode, arena, hit, layout));
 }
@@ -355,6 +355,28 @@ test('Hide and Seek keeps hiders behind the wall private and only reports their 
   assert.equal(guest.snapshot.game.winner, 'students');
 });
 
+test('a locker contributes to the seeker count without exposing its permanent occupancy', () => {
+  const locker = {id: 'locker:private', entry: [0, 1.62, 1.3], threshold: [0, 1.15, 1.6]};
+  const context = arenaContext('seek', {covers: [locker], doors: []}, false);
+  const [seeker, hider] = begin(context);
+  hider.send('cover-enter', {round: 1, key: locker.id});
+  context.tick();
+  assert.equal(hider.snapshot.game.myCover, locker.id);
+  assert.equal(seeker.snapshot.game.nearby, null);
+  context.tick(15_020);
+  assert.equal(seeker.snapshot.game.nearby, 1);
+  const hidden = seeker.snapshot.players.find(peer => peer.id === hider.welcome.id);
+  assert.equal(hidden.pose, null);
+  assert.equal(hidden.body, undefined);
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+  assert.equal(seeker.snapshot.game.coverMotions, undefined);
+  assert.equal(JSON.stringify(seeker.snapshot).includes(locker.id), false);
+  assert.equal(hider.snapshot.game.nearby, null);
+  hider.lose();
+  context.tick(1_000);
+  assert.equal(seeker.snapshot.game.nearby, 0);
+});
+
 test('waiting in school keeps gameplay idle and reserves each locker for one player', () => {
   const locker = {id: 'locker:a', entry: [0, 1.62, .65], threshold: [0, 1.15, .94]};
   const door = {key: 'hall', center: [0, 1, 1.7], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1.7, 1],
@@ -488,6 +510,52 @@ test('a replacement authority restores players, map pin, active round and scores
   assert.equal(expired.hub.restore(checkpoint), false);
 });
 
+for (const cover of [
+  {id: 'locker:restore', entry: [0, 1.62, 0], threshold: [0, 1.15, .55]},
+  {id: 'under:wood_desk#restore', prop: 'wood_desk#restore', entry: [0, 1.62, 0], threshold: [0, .48, .55]},
+]) {
+  test('expired restored seat releases ' + cover.id + ' without a new animation', () => {
+    const layout = {covers: [cover]};
+    const before = arenaContext('chaos', layout);
+    const holder = before.peer(), other = before.peer(holder.welcome.code);
+    const {code} = holder.welcome;
+    const original = before.hub.rooms.get(code);
+    for (const player of original.players.values()) player.pose = [0, 0, 0, 0];
+    holder.send('cover-enter', {key: cover.id, round: 0});
+    before.tick();
+    assert.equal(holder.snapshot.game.myCover, cover.id);
+
+    // Save an occupied room before a transport disconnect handler can clear it.
+    const checkpoint = before.hub.checkpoint(code);
+    const recovered = arenaContext('chaos', layout);
+    recovered.tick(checkpoint.savedAt - 1000 + 500);
+    assert.equal(recovered.hub.restore(checkpoint), true);
+    const guest = recovered.peer(code, other.welcome.ticket, {format: compactSnapshots});
+    assert.equal(guest.welcome.id, other.welcome.id);
+    const room = recovered.hub.rooms.get(code);
+    assert.equal(room.game.school.occupants.get(cover.id), holder.welcome.id);
+
+    recovered.tick(reconnectGrace);
+    assert.equal(room.players.has(holder.welcome.id), false);
+    assert.equal(room.game.school.occupants.has(cover.id), false);
+    assert.equal(room.game.school.hiding.has(holder.welcome.id), false);
+    assert.equal(room.game.school.motions.has(cover.id), false);
+
+    // Another player can use the same physical cover after the old seat expires.
+    guest.send('cover-enter', {key: cover.id, round: 0});
+    recovered.tick();
+    assert.equal(room.game.school.occupants.get(cover.id), guest.welcome.id);
+    assert.equal(room.game.school.hiding.get(guest.welcome.id), cover.id);
+    if (cover.prop) {
+      guest.send('cover-leave', {key: cover.id, feet: [0, 0, -.6], round: 0});
+      recovered.tick(250);
+      guest.send('item', {action: 'grab', id: cover.prop, pose: [0, .4, .55, 0, 0, 0, 1], round: 0});
+      recovered.tick();
+      assert.equal(room.game.items.get(cover.prop).owner, guest.welcome.id);
+    }
+  });
+}
+
 test('sequenced room commands apply once across reconnect and reject an old round', () => {
   let applied = 0;
   const context = setup('hunt', {
@@ -564,6 +632,69 @@ test('the Hall Monitor can catch from a locker only after seeing the student ent
   }
 });
 
+test('Seek sends fall and stand poses only to recipients entitled to see the hider', () => {
+  const context = arenaContext('seek');
+  let [seeker, hider] = begin(context);
+  const room = context.hub.rooms.get(seeker.welcome.code);
+  const hiderId = hider.welcome.id;
+  const hiderPose = [0, 0, 1.3, 0];
+  const player = room.players.get(hiderId);
+  player.pose = hiderPose.slice();
+  const events = peer => peer.frames.filter(f => f.type === 'event' && f.from === hiderId && ['fall', 'stand'].includes(f.action));
+  const view = peer => peer.snapshot.players.find(p => p.id === hiderId);
+  const fall = () => hider.send('fall', {round: 1, yaw: 0});
+  const raise = () => hider.send('stand', {round: 1, pose: hiderPose});
+
+  // Prep is private even if the seeker happens to be on the same side.
+  room.players.get(seeker.welcome.id).pose = [0, 0, 0, 0];
+  fall();
+  context.tick();
+  assert.equal(view(seeker).pose, null);
+  assert.equal(view(hider).body, poseDown);
+  assert.deepEqual(events(seeker), []);
+  assert.equal(events(hider).at(-1).action, 'fall');
+  context.tick(1300);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker), []);
+  assert.equal(events(hider).at(-1).action, 'stand');
+
+  context.tick(15_010);
+  assert.equal(seeker.snapshot.game.phase, 'round');
+  const seekerId = seeker.welcome.id;
+  room.players.get(seekerId).pose = [4, 0, 1.3, 0]; // behind the test wall x=2
+  fall();
+  context.tick();
+  assert.equal(view(seeker).pose, null);
+  assert.deepEqual(events(seeker), []);
+  // The same seeker reconnects while the hider is down. Neither the first
+  // fresh snapshot nor the later stand event should disclose that hider.
+  const {code, ticket} = seeker.welcome;
+  seeker.lose();
+  seeker = context.peer(code, ticket);
+  context.tick(1300);
+  assert.equal(seeker.welcome.id, seekerId);
+  assert.equal(view(seeker).pose, null);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker), []);
+  assert.equal(view(seeker).body, undefined);
+
+  context.tick(500);
+  room.players.get(seekerId).pose = [0, 0, 0, 0];
+  fall();
+  context.tick();
+  assert.deepEqual(view(seeker).pose, hiderPose);
+  assert.equal(view(seeker).body, poseDown);
+  assert.deepEqual(events(seeker).at(-1).feet, hiderPose.slice(0, 3));
+  context.tick(1300);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker).map(f => f.action), ['fall', 'stand']);
+  assert.deepEqual(events(seeker).at(-1).pose, hiderPose);
+  assert.equal(view(seeker).body, 0);
+});
+
 test('the room freezes a fallen player and accepts only a clear stand nearby', () => {
   const context = arenaContext('chaos');
   const [host, guest] = begin(context);
@@ -590,6 +721,48 @@ test('the room freezes a fallen player and accepts only a clear stand nearby', (
     'chaos still has no movement during preparation');
 });
 
+test('fallen players release props and cannot interact until the authority accepts recovery', () => {
+  for (const mode of ['chaos', 'seek']) {
+    const door = {key: 'hall', center: [.75, 1, 1],
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+      min: [0, 0, -.02], max: [1.5, 2, .02]};
+    const cover = {id: 'locker:test', entry: [0, 1.62, 0], threshold: [0, 1, .7]};
+    const context = arenaContext(mode, {doors: [door], covers: [cover]});
+    const owner = context.peer(undefined, undefined, {commandAcks: true});
+    const guest = context.peer(owner.welcome.code, undefined, {commandAcks: true});
+    context.tick();
+    const room = context.hub.rooms.get(owner.welcome.code);
+    for (const player of room.players.values()) player.pose = [0, 0, 0, 0];
+
+    const id = 'chair_wood#test';
+    const grab = {action: 'grab', id, pose: [0, .4, -1.2, 0, 0, 0, 1]};
+    let seq = 0;
+    function command(peer, type, data) {
+      const request = ++seq;
+      peer.send(type, {...data, round: 0, seq: request});
+      return peer.frames.findLast(frame => frame.type === 'command-ack' && frame.seq === request)?.accepted;
+    }
+
+    assert.equal(command(owner, 'item', grab), true);
+    assert.equal(command(owner, 'fall', {yaw: 0}), true);
+    context.tick();
+    assert.equal(guest.snapshot.game.items[0].owner, null, mode);
+    assert.equal(command(owner, 'stand', {pose: [0, 0, 0, 0]}), false, 'too early');
+    assert.equal(command(owner, 'item', grab), false, 'cannot reacquire a prop while down');
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), false, 'cannot toggle the door while down');
+    assert.equal(command(owner, 'cover-enter', {key: cover.id}), false, 'cannot hide while down');
+    assert.equal(command(guest, 'item', grab), true, 'other players can take the released prop');
+
+    context.tick(3000);
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), false, 'elapsed animation does not authorize new actions');
+    assert.equal(command(owner, 'stand', {pose: [0, 0, 0, 0]}), true);
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), true, 'accepted recovery restores interactions');
+    context.tick();
+    assert.deepEqual(guest.snapshot.game.doorsOpen, [[door.key, 1]]);
+    assert.equal(guest.snapshot.game.items[0].owner, guest.welcome.id);
+  }
+});
+
 test('an occupied desk cannot be grabbed, and a moved desk cannot be entered', () => {
   const prop = 'wood_desk#test';
   const id = 'under:' + prop;
@@ -610,4 +783,21 @@ test('an occupied desk cannot be grabbed, and a moved desk cannot be entered', (
   context.tick();
   assert.equal(guest.snapshot.game.items[0].owner, guest.welcome.id);
   assert.equal(guest.snapshot.game.myCover, null);
+});
+
+test('a barricade of furniture keeps a door shut on the side it would swing into', () => {
+  const door = {key: 'hall', center: [.5, 1, 0], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    min: [0, 0, -.02], max: [1, 2, .02]};
+  const room = createSchoolInteractions({doors: [door]}, () => null);
+  const player = {id: 'host', pose: [.4, 0, -.8, 0]};
+  const game = {items: new Map([['desk_laminate_001#abc', {id: 'desk_laminate_001#abc', state: 'idle', p: [.5, .4, -.85]}]])};
+  const open = (side, time) => room.command(game, player, {type: 'door', key: door.key, side}, time, true);
+  assert.equal(open(1, 200), false, 'the desk stands where the leaf swings');
+  assert.deepEqual(room.snapshot(game).doorsOpen, []);
+  assert.equal(open(-1, 400), true, 'the other side is clear');
+  assert.equal(open(-1, 600), true, 'closing a door is never refused');
+  game.items.get('desk_laminate_001#abc').state = 'held';
+  assert.equal(open(1, 800), true, 'a carried desk moves with its player and does not barricade');
+  game.items.clear();
+  assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });

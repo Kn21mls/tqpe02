@@ -1,3 +1,5 @@
+import {renderQuality} from './render-quality.js';
+import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
@@ -6,18 +8,23 @@ import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-ma
 import {createRoom} from './multiplayer.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
-import {gameCopy} from './game-copy.js';
+import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
+import {createRpsHud} from './rps-hud.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
   : defaultSensitivity;
+prefs.touchSensitivity = Number.isFinite(prefs.touchSensitivity)
+  ? Math.max(25, Math.min(250, Math.round(prefs.touchSensitivity / 5) * 5))
+  : defaultSensitivity;
+prefs['potato-output'] = resolvePotatoOutput(prefs['potato-output']);
 loadBindings(prefs.keys);
 
 let tour, entryButton, entryPlace;
@@ -30,6 +37,11 @@ let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
 let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0;
+const rpsHud = createRpsHud($('school-room'), (action, data) => room?.command('rps', {action, ...data}));
+function renderRps(snapshot = roomSnapshot, self = roomSelf) {
+  rpsHud.update({snapshot, self, language: gameLanguage,
+    active: area === 'multiplayer' && roomStatus === 'room-lan-ready'});
+}
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
   if (!roomService) return;
@@ -56,6 +68,7 @@ function roomAvailabilityHint(copy, mode) {
 }
 
 function renderRoom() {
+  renderRps();
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
   const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free';
@@ -230,6 +243,7 @@ async function startRoom(code) {
       if (area === 'multiplayer') {
         tour?.remoteSnapshot(snapshot, self);
         updateLanHud(snapshot, self);
+        renderRps(snapshot, self);
       } else if ((code && roomMode === 'free') || snapshot.game?.lobbySpawn || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
         enterLanView();
       }
@@ -431,10 +445,10 @@ function updateLanHud(snapshot, self) {
   }
   const owner = snapshot.owner === self;
   const canRematch = owner && snapshot.players.length >= 2;
-  if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch)) {
+  if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch || game.resultReason !== previousLanHud.resultReason)) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
-    huntHud.showResults({title: copy.lanWinners[game.winner], rows});
+    huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows});
     const again = huntHud.element.querySelector('.hud-results-actions button');
     if (again) {
       again.hidden = !owner;
@@ -521,6 +535,7 @@ function applyLanguage() {
   }
   renderRoom();
   $('game-language').value = gameLanguage;
+  $('player-nameplates-label').textContent = language === 'en' ? 'Show player names' : 'Показывать ники игроков';
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : 'К обзору';
@@ -557,15 +572,24 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   status.classList.toggle('in-flight', inFlight);
 }
 
+const potatoOutputInput = document.createElement('select');
+potatoOutputInput.id = 'potato-output';
+potatoOutputInput.append(new Option('Прямой (по умолчанию)', 'direct'),
+  new Option('Через буфер (эксперимент)', 'offscreen'));
+const potatoOutputLabel = document.createElement('label');
+potatoOutputLabel.append('Рендер в Potato ', potatoOutputInput);
+$('quality').closest('label').after(potatoOutputLabel);
 function applySettings() {
-  document.documentElement.classList.toggle('effects-off', !prefs.effects);
+  potatoOutputInput.disabled = prefs.quality !== 'potato';
+  document.documentElement.classList.toggle('effects-off', !prefs.effects || renderQuality(prefs.quality).direct);
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
+  $('touch-sensitivity-value').value = prefs.touchSensitivity + '%';
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture']) {
-  const input = $(id);
+for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture', 'player-nameplates']) {
+  const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
   input.oninput = () => {
@@ -576,9 +600,11 @@ for (const id of ['quality', 'fov', 'sensitivity', 'counter', 'effects', 'school
   };
 }
 $('sensitivity-reset').onclick = () => {
-  const input = $('sensitivity');
-  input.valueAsNumber = defaultSensitivity;
-  input.oninput();
+  for (const id of ['sensitivity', 'touchSensitivity']) {
+    const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
+    input.valueAsNumber = defaultSensitivity;
+    input.oninput();
+  }
 };
 applySettings();
 

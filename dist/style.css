@@ -419,6 +419,8 @@ h4{font:500 12px var(--f-mono);color:var(--paper-2);text-transform:uppercase;let
 #tour{position:relative;height:calc(100dvh - var(--hdr));background:#020302;overflow:hidden}
 #viewport{position:relative;isolation:isolate;overflow:hidden;width:100%;height:100%}
 #viewport canvas{width:100%;height:100%;display:block;touch-action:none}
+.player-nameplates{position:absolute;inset:0;pointer-events:none}
+.player-nameplates span{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis;padding:2px 4px;background:rgba(11,12,10,.72);color:var(--lamp);font:500 12px/1.2 var(--f-mono)}
 #tour.live-view #viewport::after{content:"";position:absolute;top:50%;left:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;
   background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);pointer-events:none}
 .tape-preview{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#070806;transition:opacity 300ms var(--ease-out),visibility 0s 300ms}
@@ -532,11 +534,16 @@ body:has(#tour:not([hidden])) .osd{background:#0b0c0a;border-bottom-color:rgba(2
 #fps{position:absolute;right:30px;top:80px;z-index:4;font:20px/1 var(--f-osd);background:rgba(11,12,10,.7);color:var(--lamp);padding:5px 8px 4px}
 #pad{position:absolute;inset:0;z-index:5;pointer-events:none}
 #tour:has(#resume:not([hidden])) #pad{visibility:hidden}
-#pad button,#joystick{pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}
+#pad button,#joystick,#look-stick{pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}
 #joystick{position:absolute;bottom:max(28px,env(safe-area-inset-bottom));left:18px;width:clamp(92px,26vw,120px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
   background:radial-gradient(circle,rgba(11,12,10,.25) 0 54%,rgba(11,12,10,.6) 55%);border:1px solid rgba(244,246,234,.42);box-shadow:inset 0 0 0 7px rgba(244,246,234,.05)}
+#look-stick{position:absolute;bottom:max(28px,env(safe-area-inset-bottom));right:18px;width:clamp(92px,26vw,120px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle,rgba(11,12,10,.18) 0 54%,rgba(11,12,10,.5) 55%);border:1px solid rgba(244,246,234,.34);box-shadow:inset 0 0 0 7px rgba(244,246,234,.04)}
+#look-stick>span{width:40%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff,var(--paper-2));box-shadow:0 0 14px rgba(244,246,234,.25);pointer-events:none}
 #joystick>span{width:40%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff,var(--lamp-2));box-shadow:0 0 16px rgba(172,229,0,.4);pointer-events:none}
-.touch-actions{position:absolute;right:14px;bottom:max(24px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,auto);justify-items:end;gap:6px}
+.touch-actions{position:absolute;right:calc(clamp(92px,26vw,120px) + 32px);bottom:max(24px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,auto);justify-items:end;gap:6px}
+/* Portrait phones: the buttons go above the look stick instead of beside it, clear of the move stick. */
+@media (max-width:620px){.touch-actions{right:14px;bottom:calc(max(28px,env(safe-area-inset-bottom)) + clamp(92px,26vw,120px) + 12px)}}
 #pad button{min-width:58px;min-height:52px;padding:8px 13px;border-radius:12px;background:rgba(11,12,10,.7);border:1px solid rgba(244,246,234,.42);color:var(--lamp);
   font:500 12.5px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
 #pad button:active{background:rgba(244,246,234,.22)}

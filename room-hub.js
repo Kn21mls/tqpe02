@@ -72,12 +72,15 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.socket = socket;
     player.panelRepair = options.panelRepair === true;
     player.huntLid = options.huntLid === true;
+    player.bodyShove = options.shove === true;
+    player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
     const commandAcks = options.commandAcks === true && Number.isSafeInteger(room.game.round);
     clients.set(socket, {room, player, writeSnapshot, commandAcks, requiresEpoch: options.ownerEpoch === true});
     welcome(socket, room, player, commandAcks);
+    room.rules.attached?.(room, player, now());
   }
 
   function newRoom(mode, options, restored) {
@@ -89,8 +92,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     const limit = options.capacity === 8 ? Math.min(8, capacity) : capacity;
     const room = {code, mode, rules, capacity: limit, public: options.public === true,
       firstCaughtLeads: options.firstCaughtLeads === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
-    room.broadcast = payload => {
-      for (const {socket} of connected(room)) send(socket, payload);
+    room.broadcast = (payload, accepts) => {
+      for (const player of connected(room)) {
+        if (!accepts || accepts(player)) send(player.socket, payload);
+      }
     };
     room.game = restored?.game ?? rules.create(room);
     if (restored) {

@@ -23,3 +23,9 @@ test('every emote the game offers has a clip, and the feet do not slide', () => 
   assert.equal(clipRate('run', 20), 1.5, 'clamped');
   assert.equal(clipRate('idle', 3), 1);
 });
+
+test('a reach shows the reach clip unless the student is running or crouching', async () => {
+  assert.equal(chooseClip({reach: true}), 'reach');
+  assert.equal(chooseClip({reach: true, speed: 4}), 'run');
+  assert.equal(chooseClip({reach: true, crouched: true}), 'crouch_idle');
+});

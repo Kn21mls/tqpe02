@@ -7,10 +7,11 @@ const labels = {
     reset: '↺ К началу', resetTitle: 'Вернуться в точку входа',
     quality: 'Качество изображения', fov: 'Угол обзора', effects: 'Эффекты VHS',
     'reduced-capture': 'Снизить интенсивность сцен поимки',
-    sensitivity: 'Чувствительность мыши', sensitivityReset: 'Сбросить чувствительность',
+    sensitivity: 'Чувствительность мыши', 'touch-sensitivity': 'Чувствительность касаний', sensitivityReset: 'Сбросить чувствительность',
     huntAction: 'активировать ближайший цветной щиток или открыть дверь',
     audio: 'Звуки школы', crouch: 'присесть', emote: 'выполнить выбранную эмоцию',
-    counter: 'Показывать FPS', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
+    counter: 'Показывать FPS', adaptive: 'Адаптивное', potato: 'Potato (без VHS)',
+    'potato-output': 'Рендер в Potato', direct: 'Прямой (по умолчанию)', offscreen: 'Через буфер (эксперимент)', low: 'Низкое', medium: 'Среднее', high: 'Высокое',
     forward: 'Вперёд', left: 'Влево', back: 'Назад', right: 'Вправо',
     jump: 'Прыжок', jumpOrUp: 'Прыжок или подъём', fly: 'Полёт', down: 'Вниз',
     walk: 'или стрелки — ходьба', sprint: 'ускориться', space: 'Пробел',
@@ -31,10 +32,11 @@ const labels = {
     reset: '↺ Start point', resetTitle: 'Return to the starting point',
     quality: 'Image quality', fov: 'Field of view', effects: 'VHS effects',
     'reduced-capture': 'Reduce capture scene intensity',
-    sensitivity: 'Mouse sensitivity', sensitivityReset: 'Reset sensitivity',
+    sensitivity: 'Mouse sensitivity', 'touch-sensitivity': 'Touch sensitivity', sensitivityReset: 'Reset sensitivity',
     huntAction: 'activate a nearby coloured panel or open a door',
     audio: 'School sounds', crouch: 'crouch', emote: 'play the selected emote',
-    counter: 'Show FPS', low: 'Low', medium: 'Medium', high: 'High',
+    counter: 'Show FPS', adaptive: 'Adaptive', potato: 'Potato (no VHS)',
+    'potato-output': 'Potato rendering', direct: 'Direct (default)', offscreen: 'Offscreen (experimental)', low: 'Low', medium: 'Medium', high: 'High',
     forward: 'Forward', left: 'Left', back: 'Back', right: 'Right',
     jump: 'Jump', jumpOrUp: 'Jump or ascend', fly: 'Fly', down: 'Descend',
     walk: 'or arrow keys to walk', sprint: 'sprint', space: 'Space',
@@ -85,12 +87,17 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('reset').textContent = text.reset;
   byId('reset').title = text.resetTitle;
 
-  for (const id of ['quality', 'fov', 'sensitivity', 'effects', 'counter', 'school-audio', 'reduced-capture']) {
+  for (const id of ['quality', 'fov', 'sensitivity', 'touch-sensitivity', 'effects', 'counter', 'school-audio', 'reduced-capture']) {
     const label = byId(id).closest('label');
     label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }
   byId('sensitivity-reset').textContent = text.sensitivityReset;
   for (const option of byId('quality').options) option.textContent = text[option.value];
+  const potatoOutput = byId('potato-output');
+  if (potatoOutput) {
+    potatoOutput.closest('label').firstChild.textContent = text['potato-output'] + ' ';
+    for (const option of potatoOutput.options) option.textContent = text[option.value];
+  }
   const padLabels = {
     KeyW: text.forward, KeyA: text.left, KeyS: text.back, KeyD: text.right,
     Space: solo ? text.jump : text.jumpOrUp, KeyC: text.down,

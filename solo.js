@@ -1,12 +1,16 @@
 import {DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
 import {createStudentModels, emoteDuration, emoteIds} from './student.js';
 import {createStudentActor} from './student-model.js';
+import {createHorrorDirector} from './horror-director.js';
 import {createUnknownStudent} from './unknown-student.js';
 import {paperPlaneGeometry} from './school-items.js';
 
 const forward = new Vector3(0, 0, -1);
+export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
+  mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep}) {
+export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, directed = true, directorRandom, corridorCue}) {
+  const lights = directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
   // The emote dancer uses the skinned student when it has loaded, the procedural rig otherwise.
@@ -14,7 +18,14 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);
-  const presence = observer ? createUnknownStudent(actors, models.create(), hit, {onStep: onObserverStep}) : null;
+  const presence = observer ? createUnknownStudent(actors, models.create(), hit, {onStep: onObserverStep, directed}) : null;
+  // Camera and eligibility are provided by the existing Free Play update, never a timer.
+  let observerCamera, observerEye;
+  const director = presence && directed ? createHorrorDirector({
+    random: directorRandom,
+    tryCue: () => (lights && (directorRandom ?? Math.random)() < .30 && lights.tryCue(observerCamera)) ||
+      presence.requestAppearance(observerCamera, observerEye),
+  }) : null;
   const planeMaterial = new MeshBasicMaterial({color: 0xdddddd, side: DoubleSide});
   const plane = new Mesh(paperPlaneGeometry(), planeMaterial);
   plane.visible = false;
@@ -70,6 +81,8 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     return Boolean(collision || flight.time >= 5);
   }
   return {
+    resetCorridor() { lights?.reset(); },
+    noteActivity() { director?.noteActivity(); },
     recordPhysicalPlane(distance) {
       if (distance == null) {
         throws++;
@@ -111,7 +124,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       return true;
     },
     cancelEmote,
-    update(dt, camera, eye, observationDelta = dt) {
+    update(dt, camera, eye, observationDelta = dt, observerEligible = true, walking = false, corridorBlocked = false) {
       let changed = plane.visible;
       if (plane.visible && updateFlight(local, dt)) finishFlight();
       for (const [id, flight] of remote) {
@@ -127,10 +140,18 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
         else dancer.emote(dance, danceElapsed);
         changed = true;
       }
-      return presence?.update(observationDelta, camera, eye) || changed;
+      const lightingChanged = lights?.update(observationDelta, camera, walking, corridorBlocked);
+      const observerChanged = presence?.update(observationDelta, camera, eye);
+      observerCamera = camera;
+      observerEye = eye;
+      const cue = director?.update(observationDelta, Boolean(camera && observerEligible &&
+        !plane.visible && !physicalFlights && !dance && !presence.root.visible));
+      return Boolean(observerChanged || cue || changed || lightingChanged);
     },
     dispose() {
       scene.remove(actors);
+      director?.dispose();
+      lights?.reset();
       presence?.dispose();
       dancer.dispose?.();
       models.dispose();
