@@ -1101,6 +1101,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function placeInHand(prop) {
     cancelBottleFlip(prop);
+    // A visible item can still be rescued during its cleanup fade. Reunite
+    // the visual with the unchanged full-size collider before it can be dropped.
+    if (fading.delete(prop)) prop.mesh.scale.setScalar(1);
+    prop.idleSince = clock();
     held = prop;
     const index = meshes.indexOf(prop.mesh);
     if (index !== -1) meshes.splice(index, 1);
