@@ -21,7 +21,7 @@ import {createObstacleTrial, findObstacleCourse, createObstacleProbe} from './ob
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
-import {repairSequence as panelSequence} from './panel-repair.js';
+import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectives.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
@@ -61,7 +61,7 @@ let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate, captureView, monitorView;
 const monitorEye = 1.89;
-let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null;
+let repairTask = -1, repairObjective = null, repairInputs = [], repairCircuit = 0, repairRound = null;
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
@@ -901,13 +901,24 @@ function startRepair(task, round = null) {
   if (panel.open) return;
   repairTask = task;
   repairRound = round;
-  repairSequence = panelSequence(round === null ? Math.floor(Math.random() * 6) : round + task);
-  repairProgress = 0;
-  $('repair-code').textContent = repairSequence.join(' · ');
-  $('repair-progress').textContent = '0 / 3';
+  repairObjective = huntObjective(round ?? hunt.objectiveSeed, task,
+    round === null || multiplayer.game.huntTaskSet === 1);
+  repairInputs = [];
+  repairCircuit = repairObjective.initial ?? 0;
   const english = language === 'en';
-  $('repair-title').textContent = english ? 'Repair the panel' : 'Почини щиток';
-  $('repair-hint').textContent = english ? 'Press the switches in the shown order.' : 'Нажми переключатели в указанном порядке.';
+  const copy = {
+    sequence: english ? ['Repair the panel', 'Press the switches in the shown order.']
+      : ['Почини щиток', 'Нажми переключатели в указанном порядке.'],
+    balance: english ? ['Balance the grid', '1 flips A+B, 2 flips A+B+C, 3 flips B+C. Turn all three circuits on.']
+      : ['Восстанови цепь', '1 меняет A+B, 2 меняет A+B+C, 3 меняет B+C. Включи все три линии.'],
+    diagnose: english ? ['Isolate the fault', 'Select the single line outside the safe range of 210–250 V.']
+      : ['Отключи неисправную линию', 'Выбери одну линию с напряжением за пределами 210–250 В.'],
+  }[repairObjective.kind];
+  $('repair-title').textContent = copy[0];
+  $('repair-hint').textContent = copy[1];
+  $('repair-code').textContent = repairObjective.kind === 'sequence' ? repairObjective.sequence.join(' · ')
+    : repairObjective.kind === 'diagnose' ? repairObjective.readings.map((v, i) => (i + 1) + ': ' + v + ' V').join(' · ') : '';
+  updateRepairProgress();
   $('repair-close').textContent = english ? 'Close' : 'Закрыть';
   keys.clear();
   velocity.set(0, 0);
@@ -924,19 +935,33 @@ function sparkPanel() {
   else multiplayer?.command('spark', {index: repairTask, round: repairRound});
   $('repair-hint').textContent = gameCopy[language].huntSpark;
 }
+function updateRepairProgress() {
+  const on = language === 'en' ? 'ON' : 'ВКЛ';
+  const off = language === 'en' ? 'OFF' : 'ВЫКЛ';
+  $('repair-progress').textContent = repairObjective.kind === 'balance'
+    ? ['A', 'B', 'C'].map((label, i) => label + ': ' + ((repairCircuit & (1 << i)) ? on : off)).join(' · ')
+    : repairInputs.length + ' / ' + (repairObjective.kind === 'sequence' ? 3 : 1);
+}
+
 for (const button of repairPanel.querySelectorAll('[data-switch]')) {
   button.onclick = () => {
     const target = repairRound === null ? hunt?.taskAt(camera.position) : networkPanel();
-    if (target !== repairTask) return repairPanel.close();
-    if (Number(button.dataset.switch) === repairSequence[repairProgress]) repairProgress++;
-    else {
-      repairProgress = 0;
+    if (target !== repairTask || !repairObjective) return repairPanel.close();
+    const input = Number(button.dataset.switch);
+    const {kind} = repairObjective;
+    const wrongSequence = kind === 'sequence' && input !== repairObjective.sequence[repairInputs.length];
+    repairInputs.push(input);
+    if (kind === 'balance') repairCircuit = toggleCircuit(repairCircuit, input);
+    const solved = solvesHuntObjective(repairObjective, repairInputs);
+    if (wrongSequence || (kind === 'diagnose' && !solved) || (repairInputs.length === 12 && !solved)) {
+      repairInputs = [];
+      repairCircuit = repairObjective.initial ?? 0;
       sparkPanel();
     }
-    $('repair-progress').textContent = repairProgress + ' / 3';
-    if (repairProgress === repairSequence.length) {
+    updateRepairProgress();
+    if (solved) {
       if (repairRound === null) hunt.repair(camera.position, repairTask);
-      else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairSequence});
+      else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairInputs});
       repairPanel.close();
       dirty = true;
     }

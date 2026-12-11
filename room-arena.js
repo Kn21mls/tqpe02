@@ -8,6 +8,7 @@ import {createSeekProximity} from './seek-proximity.js';
 import {poseAirborne, poseDown} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
+import {huntObjective, solvesHuntObjective} from './hunt-objectives.js';
 import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
 
 export const panelHeight = .92;
@@ -342,6 +343,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
+      huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: isChaos && panels >= 2 && (game.round + 1) % 2 === 0,
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
@@ -688,7 +690,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         const duration = player.lid.duration ?? huntRules.lidSeconds;
         if (time - player.lid.since < seconds(duration) - 150) return false;
       }
-      if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
+      if (game.huntTaskSet === 1) {
+        // A legacy client restored into the same slot cannot waive an active objective.
+        if (!player.huntTasks || !game.ready.has(player.id) || school.ownCover(game, player.id) ||
+            !solvesHuntObjective(huntObjective(game.round, panel), message.switches)) return false;
+      } else if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
       game.done.add(panel);
       player.lid = null;
       return true;
@@ -698,6 +704,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         ...school.snapshot(game),
         ...items.snapshot(game),
         round: game.round, phase: game.phase, winner: game.winner, hunter: game.hunter,
+        ...(isHunt && game.huntTaskSet === 1 ? {huntTaskSet: 1} : {}),
         ...(game.phase === 'final' && game.resultReason ? {resultReason: game.resultReason} : {}),
         seconds: game.until && ['loading', 'prep', 'round'].includes(game.phase) ? Math.max(0, Math.ceil((game.until - time) / 1000)) : 0,
         done: isChaos ? game.panelUntil?.flatMap((until, index) => until > time ? [index] : []) ?? [] : [...(game.done ?? [])],

@@ -4,6 +4,7 @@ import {Matrix4, Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
+import {huntObjective, solvesHuntObjective} from '../hunt-objectives.js';
 
 const version = '4'.repeat(64);
 
@@ -273,4 +274,29 @@ test('Hunt grants a private fixed lid assist only from an eligible teammate at t
   worker.send('panel', {index: 1});
   context.tick(50);
   assert.deepEqual(worker.snapshot.game.done, [0, 1]);
+});
+
+test('a mixed-capability Hunt retains legacy switches; a current room validates the seeded circuit objective', () => {
+  const legacy = huntRoom();
+  const owner = legacy.peer();
+  const older = legacy.peer(owner.welcome.code, {panelRepair: true, huntLid: true});
+  legacy.start([owner, older]);
+  assert.equal(older.snapshot.game.huntTaskSet, undefined);
+
+  const current = huntRoom();
+  const warden = current.peer();
+  const student = current.peer(warden.welcome.code, {panelRepair: true, huntLid: true, huntTasks: true});
+  current.start([warden, student]);
+  assert.equal(student.snapshot.game.huntTaskSet, 1);
+  const task = huntObjective(1, 0);
+  assert.equal(task.kind, 'balance');
+  student.send('lid', {index: 0});
+  current.tick(2050);
+  student.send('panel', {index: 0, switches: []});
+  assert.equal(student.error, 'room-action');
+  current.tick(250);
+  const candidates = [[1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3]];
+  student.send('panel', {index: 0, switches: candidates.find(input => solvesHuntObjective(task, input))});
+  current.tick(50);
+  assert.deepEqual(student.snapshot.game.done, [0]);
 });
