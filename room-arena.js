@@ -765,6 +765,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (duel) extra.rps = duel;
       }
       if ((seeker || (isHunt && self.id === game.hunter)) && extra.busyCovers) delete extra.busyCovers;
+      // Occupancy filtering also has to hide transient entry/exit animation.
+      // This release has no seeker-issued inspect command to animate instead.
+      if (seeker) delete extra.coverMotions;
       if (self.id === game.hunter && game.lastAttackAt != null && time <= game.lastAttackAt + 1000) {
         extra.attackAt = game.lastAttackAt;
       }

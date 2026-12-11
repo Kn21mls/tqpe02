@@ -1094,3 +1094,21 @@ test('Seek entering confirmed cover releases ownership and no seeker sees hidden
   assert.deepEqual(seeker.snapshot.game.items,[]);
   assert.equal(seeker.snapshot.players.find(p=>p.id===hider.welcome.id).pose,null);
 });
+
+test('Seek conceals hider entry and exit animations from the seeker', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  const ctx = arenaContext('seek', {covers:[locker],doors:[]}, false);
+  const [seeker,hider] = begin(ctx);
+  hider.send('cover-enter',{key:locker.id,round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.myCover,locker.id);
+  assert.equal(hider.snapshot.game.coverMotions?.[0]?.[0],locker.id);
+  assert.equal(seeker.snapshot.game.coverMotions,undefined);
+  assert.equal(seeker.snapshot.game.busyCovers,undefined);
+  ctx.tick(15_050);
+  hider.send('cover-leave',{key:locker.id,feet:[0,0,.6],round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.myCover,null);
+  assert.equal(hider.snapshot.game.coverMotions?.[0]?.[0],locker.id);
+  assert.equal(seeker.snapshot.game.coverMotions,undefined);
+});
