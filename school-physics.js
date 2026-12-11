@@ -114,7 +114,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   hand.add(sleeve, palm);
   hand.visible = false;
   camera.add(hand);
-  let held, pushing, carryDistance, chargeAt, toss, blockedTime = 0, accumulator = 0;
+  let held, pushing, coasting, carryDistance, chargeAt, toss, blockedTime = 0, accumulator = 0;
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
@@ -792,8 +792,51 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
+  function cancelNetworkCoast(reconcile = true) {
+    const pending = coasting;
+    coasting = null;
+    const item = pending?.accepted;
+    if (!reconcile || !item || !pending.prop.body) return false;
+    const current = poseOf(pending.prop);
+    if (item.p.every((v, i) => Math.abs(v - current[i]) < .001) &&
+        item.q?.every((v, i) => Math.abs(v - current[i + 3]) < .001)) return false;
+    return placeIdle(pending.prop, item);
+  }
+
+  function networkCoast() {
+    if (!coasting) return null;
+    const {prop, until, initial, accepted} = coasting;
+    if (!prop.body || prop.remoteOwner || clock() >= until) {
+      cancelNetworkCoast();
+      return null;
+    }
+    if (!accepted) return null; // Wait for the authoritative ownerless state.
+    const pose = poseOf(prop);
+    const qDot = Math.abs(pose[3] * initial[3] + pose[4] * initial[4] + pose[5] * initial[5] + pose[6] * initial[6]);
+    if (Math.hypot(pose[0] - initial[0], pose[2] - initial[2]) > .23 ||
+        Math.abs(pose[1] - initial[1]) > .07 || qDot < Math.cos(.8 / 2)) {
+      cancelNetworkCoast();
+      return null;
+    }
+    return {id: prop.id, pose, heavy: true};
+  }
+
   function applyRemote(item, self) {
     if (!item?.id || !Array.isArray(item.p)) return false;
+    if (coasting?.prop.id === item.id) {
+      if (item.owner !== coasting.driver && (item.owner || item.state !== 'idle')) {
+        // A fresh authority takes over immediately, even during our release.
+        cancelNetworkCoast(false);
+      } else if (item.state === 'idle' && !item.owner) {
+        if (clock() < coasting.until) {
+          coasting.accepted = item;
+          // Preserve the ongoing Rapier motion now. The confirmed state is
+          // cached for reconciling once the small release allowance expires.
+          return false;
+        }
+        cancelNetworkCoast(false);
+      }
+    }
     if (self && item.owner === self && item.id !== pushing?.prop.id) return false;
     let prop = propById.get(item.id);
     if (!prop) {
@@ -819,6 +862,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function resetProps() {
+    cancelNetworkCoast(false);
     if (held || pushing) release();
     networkEvents.length = 0;
     remoteStates.clear();
@@ -841,14 +885,24 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function rejectItem(id) {
+    if (coasting?.prop.id === id) { cancelNetworkCoast(); return true; }
     const prop = propById.get(id);
     if (!prop || (prop !== held && prop !== pushing?.prop)) return false;
     release();
     return true;
   }
 
-  function release(reason = null, velocity = null) {
+  function release(reason = null, velocity = null, orderly = false) {
     const leaving = held ?? pushing?.prop ?? null;
+    const coast = reason === 'drop' && orderly && pushing?.cooperative && !pushing.helper &&
+      pushing.crewCount === 1 && pushing.driver && !ragdoll && leaving?.body && leaving.entry?.id;
+    if (coast) {
+      const v = leaving.body.linvel(), a = leaving.body.angvel();
+      if (Math.hypot(v.x, v.z) > .045 || Math.abs(a.y) > .05) {
+        coasting = {prop: leaving, driver: pushing.driver, until: clock() + 450,
+          initial: poseOf(leaving), accepted: null};
+      }
+    }
     if (reason === 'drop' && leaving && leaving === tennisBall) tennis.drop();
     if (held?.item) {
       held.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -859,7 +913,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
     if (reason && leaving?.entry?.id && leaving.body) {
       networkEvents.push({action: reason, id: leaving.id, pose: poseOf(leaving),
-        ...(velocity ? {velocity} : {})});
+        ...(velocity ? {velocity} : {}),
+        ...(coast && coasting?.prop === leaving ? {coast:true} : {})});
     }
     held = null;
     // Preserve CCD after release: the piece may still carry horizontal momentum.
@@ -1067,7 +1122,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     if (!self || !Array.isArray(item.grips) && item.state === 'push') return;
     const mine = item.grips?.find(g => g.id === self);
     if (item.owner === self) {
-      if (mine) grab.helperAck = true;
+      if (mine) {
+        grab.helperAck = true;
+        grab.crewCount = item.grips.length;
+        grab.driver = self;
+      }
       if (grab.helper) {
         // Transfer the sole simulation from the last verified authority pose.
         // The helper was a spectator until this transition.
@@ -1109,7 +1168,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
   }
 
-  function startPush(prop, point, helper, contact) {
+  function startPush(prop, point, helper, contact, cooperative) {
     if (!(point && Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z))) return false;
     const separation = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
     if (separation > gripReach) return false;
@@ -1127,7 +1186,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         .applyQuaternion(gripRotation);
     }
     pushing = {prop, local, normal, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
-      link: createGripLink(point), helper, helpers: new Map(), unsupported: 0, blocked: 0, surface: 'hard', impact: 0};
+      link: createGripLink(point), helper, cooperative, helpers: new Map(), unsupported: 0, blocked: 0, surface: 'hard', impact: 0};
     if (!helper) {
       prop.body.enableCcd(true);
       prop.body.wakeUp();
@@ -1306,6 +1365,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function startRagdoll({feet, yaw = 0, velocity: carried = null, impulse = null} = {}) {
     if (ragdoll) return false;
+    cancelNetworkCoast();
     release('drop');
     const facing = new Quaternion().setFromAxisAngle(up, yaw);
     const segments = new Map(), visuals = [];
@@ -1557,8 +1617,14 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     applyRemote,
     resetProps,
     rejectItem,
-    drop: () => release('drop'),
+    networkCoast,
+    cancelNetworkCoast,
+    drop(orderly = false) {
+      if (!orderly && coasting) cancelNetworkCoast();
+      release('drop', null, orderly);
+    },
     grab(gravity, cooperative = false) {
+      cancelNetworkCoast();
       if (held || pushing) { release('drop'); return true; }
       const aimed = aimedAt(gravity ? 4 : 1.9);
       const entry = aimed?.entry ?? aimed?.prop?.entry;
@@ -1570,7 +1636,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       flushSources();
       prop.body.wakeUp();
       if (prop.mass > 20) {
-        if (!startPush(prop, aimed.point, Boolean(prop.remoteOwner), aimed.contact)) return false;
+        if (!startPush(prop, aimed.point, Boolean(prop.remoteOwner), aimed.contact, cooperative)) return false;
         if (prop.entry?.id) networkEvents.push({action: 'grab', id: prop.id, pose: poseOf(prop), heavy: true, contact: pushing.local.toArray()});
         return true;
       }
@@ -1622,6 +1688,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       dirty = false;
       stepRagdoll(dt);
       const now = performance.now();
+      if (coasting && clock() >= coasting.until) cancelNetworkCoast();
       if (held?.item) {
         if (toss) toss.elapsed += dt;
         const clearance = moveHand(now);
@@ -1795,6 +1862,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         }
         if (position.y < worldFloor - 2) {
           if (held === prop || pushing?.prop === prop) release();
+          if (coasting?.prop === prop) cancelNetworkCoast(false);
           body.setTranslation(prop.home, true);
           body.setRotation({x: 0, y: 0, z: 0, w: 1}, true);
           body.setLinvel({x: 0, y: 0, z: 0}, true);
@@ -1837,6 +1905,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     },
     dispose() {
       stopDrawing();
+      cancelNetworkCoast(false);
       release();
       endRagdoll();
       for (const prop of [...pocket]) discard(prop);

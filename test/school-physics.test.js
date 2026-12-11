@@ -174,7 +174,7 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
   assert.deepEqual(scene.children, [floor, desk]);
 });
 
-function pushPullFixture({wall = false, height = .375, grab = true} = {}) {
+function pushPullFixture({wall = false, height = .375, grab = true, cooperative = false, clock} = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(), ray = new Raycaster();
   const floor = new Mesh(new BoxGeometry(20,.2,20), new MeshBasicMaterial());
   floor.position.y = -.1;
@@ -193,8 +193,8 @@ function pushPullFixture({wall = false, height = .375, grab = true} = {}) {
     ray.set(p,dir); ray.far=length;
     return ray.intersectObjects(meshes,false)[0];
   };
-  const sandbox = createSchoolPhysics({scene,meshes,camera,doors:new Map(),hit,activities:false});
-  if (grab) assert.equal(sandbox.grab(false),true);
+  const sandbox = createSchoolPhysics({scene,meshes,camera,doors:new Map(),hit,activities:false,clock});
+  if (grab) assert.equal(sandbox.grab(false, cooperative),true);
   const visual = meshes.find(mesh => mesh !== desk && mesh.material === material);
   if (grab) assert.ok(visual);
   function run(frames, intent, walk = [0,0]) {
@@ -308,6 +308,53 @@ test('a helper never streams a pose until a validated handoff gives them the bod
     const pose = guest.sandbox.networkState().pose;
     assert.ok(Math.abs(pose[0] - moved.p[0]) < .0001, 'new driver starts from accepted handoff pose');
   } finally { owner.sandbox.dispose(); guest.sandbox.dispose(); }
+});
+
+test('an orderly last grip release submits real coast only after idle confirmation; a new holder cancels it', async () => {
+  await preparePhysics();
+  let time = 0;
+  const {sandbox,run} = pushPullFixture({cooperative:true,clock:() => time});
+  try {
+    const state = sandbox.networkState();
+    const object = {id:state.id, owner:'driver', state:'push', p:state.pose.slice(0,3), q:state.pose.slice(3)};
+    const local = sandbox.gripContact().local;
+    sandbox.applyRemote({...object, grips:[{id:'driver', local}]},'driver');
+    run(40,{active:true},[0,-.7]);
+    sandbox.drop(true);
+    const drop = sandbox.drainNetworkEvents().at(-1);
+    assert.equal(drop.coast,true);
+    assert.equal(sandbox.networkState(),null);
+    assert.equal(sandbox.networkCoast(),null,'never settles before normal drop is accepted');
+    const idle = {...object, owner:null, state:'idle', p:drop.pose.slice(0,3), q:drop.pose.slice(3)};
+    sandbox.applyRemote(idle,'driver');
+    time += 32;
+    run(2,{active:false});
+    const coast = sandbox.networkCoast();
+    assert.ok(drop.pose[2]-coast.pose[2] > .006,'idle echo does not erase real release momentum');
+    sandbox.applyRemote({...idle, owner:'guest', state:'push'},'driver');
+    assert.equal(sandbox.networkCoast(),null,'new owner cancels an in-flight tail');
+  } finally {sandbox.dispose();}
+});
+
+test('cooperative release expires and forced drops never claim a coast', async () => {
+  await preparePhysics();
+  for (const orderly of [true,false]) {
+    let time = 0;
+    const {sandbox,run} = pushPullFixture({cooperative:true,clock:() => time});
+    try {
+      const state = sandbox.networkState(), local = sandbox.gripContact().local;
+      const object = {id:state.id, owner:'driver', state:'push', p:state.pose.slice(0,3), q:state.pose.slice(3)};
+      sandbox.applyRemote({...object, grips:[{id:'driver',local}]},'driver');
+      run(40,{active:true},[0,-.7]);
+      sandbox.drop(orderly);
+      const drop = sandbox.drainNetworkEvents().at(-1);
+      assert.equal(drop.coast,orderly ? true : undefined);
+      sandbox.applyRemote({...object, owner:null, state:'idle', p:drop.pose.slice(0,3), q:drop.pose.slice(3)},'driver');
+      assert.equal(Boolean(sandbox.networkCoast()),orderly);
+      time = 451;
+      assert.equal(sandbox.networkCoast(),null);
+    } finally {sandbox.dispose();}
+  }
 });
 
 test('the heavy link cannot propel a desk before its feet have a floor contact', async () => {

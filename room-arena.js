@@ -427,7 +427,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
-      if (!player.grip2 && room.game.items && [...room.game.items.values()].some(item => item.grips?.has(player.id)))
+      if (room.game.items && [...room.game.items.values()].some(item =>
+        item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and

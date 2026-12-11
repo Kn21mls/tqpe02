@@ -314,3 +314,72 @@ test('2.0 checks a fixed local contact, prevents impossible grabs, overlong driv
   assert.equal(b.snapshot.game.items[0].state,'idle');
   assert.deepEqual(b.snapshot.game.items[0].p,prop().slice(0,3));
 });
+
+test('only the last orderly 2.0 driver can coast, bounded by total travel, floor height, time and new grabs', () => {
+  const c=setup(), a=c.peer(null,null,true), b=c.peer(a.welcome.code,null,true);
+  stand(c,a,[0,0,0,0]); stand(c,b,[0,0,1.7,0]);
+  const id='desk_laminate#coast';
+  const send=(p, action, x=0, extra={})=>p.send('item',{id,action,round:0,heavy:true,pose:[x,1,.8,0,0,0,1],...extra});
+  const state=p=>p.snapshot.game.items[0];
+  send(a,'grab',0,{contact:[0,0,-.3]});
+  send(b,'grab',0,{contact:[0,0,.3]});
+  send(a,'drop',0,{coast:true});
+  send(a,'settle',.1);
+  c.tick();
+  assert.equal(state(b).owner,b.welcome.id,'handoff does not open a coast lease');
+  assert.equal(state(b).p[0],0);
+  send(b,'drop',0,{coast:true});
+  send(a,'settle',.08);
+  send(b,'settle',.15);
+  c.tick();
+  assert.equal(state(a).owner,null);
+  assert.equal(state(a).state,'idle');
+  assert.equal(state(a).p[0],.15);
+  assert.equal(state(a).coast,undefined,'lease is never in public snapshots');
+  send(b,'settle',0); // 0.15 m out and another 0.15 m back; net zero is not free
+  send(b,'settle',.17);
+  c.tick();
+  assert.equal(state(a).p[0],.15,'overtravel revokes the tail');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  send(b,'settle',.16,{pose:[.16,1.081,.8,0,0,0,1]});
+  c.tick();
+  assert.equal(state(a).p[0],.15,'vertical cap');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  c.tick(550);
+  send(b,'settle',.16);
+  c.tick();
+  assert.equal(state(a).p[0],.15,'time cap');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  send(a,'grab',.15,{contact:[0,0,-.3]});
+  send(b,'settle',.18);
+  c.tick();
+  assert.equal(state(a).owner,a.welcome.id);
+  assert.equal(state(a).p[0],.15,'fresh grab revokes previous tail');
+});
+
+test('2.0 coast cannot cross wall or survive blocked sweep, disconnect, fall or reconnect', () => {
+  const c=setup('chaos',(point,dir,reach)=>{
+    if (!dir.x) return null;
+    const distance=(.1-point.x)/dir.x;
+    return distance>0&&distance<reach ? {distance,point:point.clone().addScaledVector(dir,distance)} : null;
+  });
+  const a=c.peer(null,null,true), observer=c.peer(a.welcome.code);
+  stand(c,a,[0,0,0,0]); stand(c,observer,[0,0,3,0]);
+  const id='desk_laminate#coast-wall';
+  const send=(p, action, x=0, coast=true)=>p.send('item',{id,action,round:0,heavy:true,coast,contact:[0,0,-.3],pose:[x,1,.8,0,0,0,1]});
+  send(a,'grab'); send(a,'drop',0,false); send(a,'settle',.03); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'forced drop does not grant a tail');
+  send(a,'grab'); send(a,'drop'); send(a,'settle',.15); send(a,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'wall crossing revokes lease');
+  send(a,'grab'); send(a,'drop'); a.lose();
+  const back=c.peer(a.welcome.code,a.welcome.ticket,true);
+  send(back,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'disconnect and reconnect do not restore a coast lease');
+  send(back,'grab'); send(back,'drop');
+  back.send('fall',{round:0});
+  send(back,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'fall revokes lease');
+});

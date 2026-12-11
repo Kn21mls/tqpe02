@@ -22,7 +22,7 @@ Do not merge to production until a separate acceptance decision.
 ## Preview limitations
 
 - The hosted frontend preview is suitable for Free Play. Cooperative rooms require the **same** branch's LAN authority or a compatible Worker. The public Worker is not part of this preview release. An old authority negotiates no cooperative grips.
-- Solo furniture keeps its Rapier momentum after releasing. The room authority still stores the last validated pose when the final grip is released; it does not yet stream the coast after that point. Handoff to a remaining grip keeps the validated pose and does not clear their contact.
+- Solo furniture keeps Rapier momentum after release. For cooperative rooms, the last driver can stream a short, collision-checked Rapier coast after orderly release (up to 500 ms and 24 cm of horizontal travel). The driver has no grip during this window. A fresh grab, interruption, invalid movement or timeout ends the coast. Handoff to a remaining grip keeps the validated pose and does not clear their contact.
 - Actual-map physical and socket checks do not replace two rendered players or a physical phone. The room authority checks ownership, bounded motion, reach and obstructions; full compound colliders stay in the one driver's Rapier simulation.
 
 For the physical fixture: `node tools/check-pushpull-glb.mjs`. For the two-client protocol fixture, start LAN on port 4691 and run `node tools/check-grip-authority.mjs`. It can also be pointed to a local workerd on loopback. See [the combined playtest route](PLAYTEST_PUSH_PULL_2.md).

@@ -16,6 +16,9 @@ const gripSpeed = 1.45;
 const gripKeepReach = 2.25;
 const stepExpiry = 235;
 const locationBound = 1.8;
+const coastDuration = 500;
+const coastTravel = .24;
+const coastHeight = .08;
 const idle = Object.freeze({owner: null, state: 'idle'});
 
 function finite(values) {
@@ -89,7 +92,7 @@ export function createRoomItems(hit, visible, ownCover) {
   }
 
   function heavyPath(room, player, item, point) {
-    if (item.state !== 'push') return true;
+    if (item.state !== 'push' && !item.coast) return true;
     if (Math.abs(point[1] - item.p[1]) > .60 || crossesPeer(room, player, item, point)) return false;
     sweepFrom.fromArray(item.p);
     sweepTo.fromArray(point);
@@ -187,6 +190,7 @@ export function createRoomItems(hit, visible, ownCover) {
   function settle(item, time, position = item.p) {
     Object.assign(item, idle, {p: position.slice(), since: time, v: null});
     delete item.grips;
+    delete item.coast;
     return item;
   }
 
@@ -194,6 +198,7 @@ export function createRoomItems(hit, visible, ownCover) {
   function release(game, playerId, time, room) {
     let changed = false;
     for (const item of table(game).values()) {
+      if (item.coast?.owner === playerId) { delete item.coast; changed = true; }
       if (item.grips?.has(playerId)) {
         detachGrip(room ?? {game}, item, playerId, time);
         if (room) { room.lobbyDirty = true; report(room, item); }
@@ -228,6 +233,27 @@ export function createRoomItems(hit, visible, ownCover) {
       return true;
     }
     if (!pose) return false;
+
+    if (action === 'settle') {
+      // The last orderly driver can stream a short Rapier coast, but has
+      // neither ownership nor grip. A fresh grab revokes the tail immediately.
+      const lease = item?.coast;
+      if (!player.grip2 || !lease || lease.owner !== player.id || item.owner || item.state !== 'idle') return false;
+      if (time >= lease.until) { delete item.coast; return false; }
+      const dx = pose.p[0] - item.p[0], dz = pose.p[2] - item.p[2];
+      const distance = Math.hypot(dx, dz);
+      const d = Math.abs(pose.q.reduce((dot, v, i) => dot + v * lease.q[i], 0));
+      if (lease.travel + distance > coastTravel || Math.abs(pose.p[1] - lease.y) > coastHeight ||
+          2 * Math.acos(Math.min(1,d)) > .85 || !heavyPath(room, player, item, pose.p)) {
+        delete item.coast;
+        return false;
+      }
+      lease.travel += distance;
+      item.p = pose.p;
+      item.q = pose.q;
+      report(room, item);
+      return true;
+    }
 
     if (action === 'grab') {
       if (room.game.school?.occupants.has('under:' + id)) {
@@ -265,6 +291,9 @@ export function createRoomItems(hit, visible, ownCover) {
         return false;
       }
       if (local) next.grips = new Map([[player.id, {local, dx:0, dz:0, stamp:0}]]);
+      for (const other of items.values()) {
+        if (other === next || other.coast?.owner === player.id) delete other.coast;
+      }
       Object.assign(next, {id, heavy, owner: player.id, state: heavy ? 'push' : 'held', p: item?.p ?? pose.p, q: item?.q ?? pose.q,
         since: time, stepAt: time});
       items.set(id, next);
@@ -300,6 +329,9 @@ export function createRoomItems(hit, visible, ownCover) {
         // Hand off the last accepted transform, not the old driver's
         // unverified release packet, so the new simulation never teleports.
         detachGrip(room, item, player.id, time);
+        if (!item.owner && message.coast === true) item.coast = {
+          owner: player.id, until: time + coastDuration, travel: 0, y: item.p[1], q: item.q.slice(),
+        };
         report(room, item);
         return true;
       }
@@ -332,6 +364,8 @@ export function createRoomItems(hit, visible, ownCover) {
     if (!items?.size) return;
     for (const item of items.values()) {
       if (item.grips && prune(room, item, time)) report(room, item);
+      if (item.coast && (time >= item.coast.until || !room.players?.get(item.coast.owner)?.socket ||
+          (room.game.phase && !['wait','prep','round'].includes(room.game.phase)))) delete item.coast;
       if (item.state !== 'flying') continue;
       const dt = Math.min(Math.max((time - (item.stepAt ?? time)) / 1000, .02), .12);
       item.stepAt = time;

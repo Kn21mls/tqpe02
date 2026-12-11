@@ -227,7 +227,7 @@ export function remoteEvent(event, self) {
   dirty = true;
 }
 
-let networkItemAt = 0;
+let networkItemAt = 0, networkCoastSentAt = 0, networkCoastId = null;
 
 // The room snapshot restores props after a reconnect and clears them when a round begins.
 function syncNetworkItems(game) {
@@ -263,6 +263,15 @@ function pumpNetworkItems(time) {
   const round = multiplayer.game?.round;
   if (!Number.isSafeInteger(round)) return;
   for (const event of sandbox.drainNetworkEvents()) multiplayer.command('item', {...event, round});
+  const coast = multiplayer.game?.grip2 === true ? sandbox.networkCoast?.() : null;
+  if (coast?.id !== networkCoastId) {
+    networkCoastSentAt = time;
+    networkCoastId = coast?.id;
+  }
+  if (coast && time - networkCoastSentAt >= 85) {
+    networkCoastSentAt = time;
+    multiplayer.command('item', {action:'settle', ...coast, round});
+  }
   const held = sandbox.networkState();
   if (!held) {
     networkItemAt = 0;
@@ -2120,13 +2129,14 @@ function gripFurniture() {
   const item = sandbox?.heldInfo();
   return item?.heavy ? item : null;
 }
-function endFurnitureGrip() {
+function endFurnitureGrip(orderly = false) {
+  if (!orderly) sandbox?.cancelNetworkCoast?.();
   if (itemAction?.kind !== 'furniture') return;
   itemAction = null;
-  if (sandbox?.heldInfo()?.heavy) sandbox.drop();
+  if (sandbox?.heldInfo()?.heavy) sandbox.drop(orderly);
   dirty = true;
 }
-export {endFurnitureGrip as releaseFurnitureGrip};
+export function releaseFurnitureGrip() { endFurnitureGrip(); }
 function readMoveInput() {
   moveInput.forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
   moveInput.strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
@@ -2165,7 +2175,7 @@ function startItemAction(event) {
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  if (itemAction.kind === 'furniture') { endFurnitureGrip(); return; }
+  if (itemAction.kind === 'furniture') { endFurnitureGrip(!cancelled); return; }
   const {kind, at, charging} = itemAction;
   itemAction = null;
   if (cancelled) {
