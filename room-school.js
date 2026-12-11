@@ -146,6 +146,16 @@ export function createSchoolInteractions(layout, hit) {
   return {
     reset(game) { if (enabled) game.school = fresh(); },
     ownCover,
+    inspect(game, player, key, time) {
+      const cover = covers.get(key);
+      if (!player.pose || !cover || game.items?.has(cover.prop) || !nearEntry(game, player, cover)) return null;
+      const [x, , z, yaw] = player.pose;
+      const dx = cover.threshold.x - x, dz = cover.threshold.z - z;
+      if (-Math.sin(yaw) * dx - Math.cos(yaw) * dz < Math.hypot(dx, dz) * .55) return null;
+      const state = school(game);
+      motion(state, key, time);
+      return {occupant: state.occupants.get(key)};
+    },
     coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
     visible,

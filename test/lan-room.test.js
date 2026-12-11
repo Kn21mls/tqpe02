@@ -801,3 +801,45 @@ test('a barricade of furniture keeps a door shut on the side it would swing into
   game.items.clear();
   assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });
+
+test('Seek checks authored cover only after a reachable, aimed inspection by the seeker', () => {
+  const occupied = {id: 'locker:private', entry: [0,1.62,1.3], threshold: [0,1.15,1.6]};
+  const empty = {id: 'locker:empty', entry: [0,1.62,2.1], threshold: [0,1.15,2.4]};
+  const ctx = arenaContext('seek', {covers: [occupied, empty], doors: []}, false);
+  const [seeker, hider] = begin(ctx);
+  const inspect = (player, key) => player.send('seek-inspect', {round: 1, key});
+  const result = peer => peer.frames.findLast(frame => frame.type === 'event' && frame.action === 'seek-inspect');
+  hider.send('cover-enter', {round: 1, key: occupied.id});
+  ctx.tick(15_050);
+  inspect(seeker, occupied.id);
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+  inspect(hider, empty.id);
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  for (const x of [3,2,1,0]) {
+    ctx.advance(210);
+    seeker.send('pose', {pose: [x,0,.5,Math.PI]});
+  }
+  ctx.advance(900);
+  inspect(seeker, empty.id); // still too far
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,0]});
+  ctx.advance(900);
+  inspect(seeker, occupied.id); // facing away
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,Math.PI]});
+  ctx.advance(900);
+  inspect(seeker, empty.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: false});
+  assert.equal(result(hider), undefined);
+  inspect(seeker, occupied.id); // cooldown
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  ctx.advance(900);
+  inspect(seeker, occupied.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: true});
+  ctx.tick();
+  assert.equal(seeker.snapshot.game.winner, 'monster');
+  assert.equal(hider.snapshot.game.myCover, null);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+});

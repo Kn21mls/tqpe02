@@ -196,6 +196,10 @@ export function remoteSnapshot(snapshot, self) {
 
 export function remoteEvent(event, self) {
   if (!multiplayer?.students) return;
+  if (event.action === 'seek-inspect' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round) {
+    toast(event.found ? 'seekInspectFound' : 'seekInspectEmpty');
+    return;
+  }
   // A refused grab is the authority telling this client to let go of a contested piece.
   if (event.action === 'item-reject') {
     if (event.from === self && sandbox?.rejectItem(event.id)) dirty = true;
@@ -916,6 +920,13 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     return;
   }
   const spot = coverAhead();
+  if (spot && multiplayer?.game?.role === 'seeker') {
+    if (clearCoverEntry(spot, camera.position, hit)) {
+      updateMultiplayer(performance.now(), 0, true);
+      multiplayer.command('seek-inspect', {key: spot.id, round: multiplayer.game.round});
+    }
+    return;
+  }
   if (touchInteraction && spot?.type !== 'desk' && sandbox) {
     const heavy = sandbox.heldInfo()?.heavy || (!sandbox.heldInfo() && sandbox.aim()?.heavy);
     // Touch uses the same sustained grip as the mouse, never a synthetic click toggle.
@@ -1057,6 +1068,7 @@ function interactPrompt(shoveTarget) {
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const spot = coverAhead();
+  if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
@@ -1099,7 +1111,8 @@ function updatePropReadout() {
 }
 
 function coverAhead() {
-  if (cover || !coverIndex || ['seeker', 'monitor'].includes(multiplayer?.game?.role)) return null;
+  const match = multiplayer?.game;
+  if (cover || !coverIndex || match?.role === 'monitor' || (match?.role === 'seeker' && match.phase !== 'round')) return null;
   camera.getWorldDirection(doorDirection);
   return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
@@ -2582,7 +2595,7 @@ function frame(time) {
       $('use-door').hidden = Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot);
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
         : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
-          : spot ? say('Укрытие', 'Hide') : say('Дверь', 'Door');
+          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door');
     }
     if (solo) {
       camera.updateMatrixWorld();
