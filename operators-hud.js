@@ -55,13 +55,20 @@ export function createOperatorsHud(parent, command, onFrame) {
         playback.textContent = '';
         return;
       }
+      if (room && room.game?.round !== snapshot.game?.round) {
+        onFrame?.(null);
+        currentClip = request = null;
+        playback.textContent = '';
+        if (animation) cancelAnimationFrame(animation);
+        animation = 0;
+      }
       room = snapshot;
       own = self;
       labels = language;
       state = room.game?.operators;
       clock = performance.now();
       const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.length]);
+        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers])]);
       if (key !== nextKey) {
         key = nextKey;
         actions.replaceChildren();
@@ -79,9 +86,13 @@ export function createOperatorsHud(parent, command, onFrame) {
           if (state.handoff?.to === self) button(actions, 'accept-button', say('Принять (J)', 'Accept (J)'), () => fire('accept'));
           if (room.owner === self) button(actions, 'review-button', say('К просмотру', 'Review footage'), () => fire('review'));
         }
+        if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {
+          button(actions,'rematch-button',say('Новый раунд','Rematch'),()=>fire('rematch'));
+        }
         for (const clip of state?.clips ?? []) {
           button(clips, 'clip-' + clip.id, '#' + clip.id + ' · ' + clip.score + ' · ' + clip.views + say(' просм.', ' views'),
             () => fire('play', {clip:clip.id}));
+          clips.lastElementChild.title = say('Запросили клип: ', 'Opened by team members: ') + (clip.reviewers ?? 0);
         }
       }
       const id = state?.view?.clip;

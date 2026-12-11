@@ -103,6 +103,27 @@ try {
   for (let retry=0; welcomes[1].length < 2 && retry<100; retry++) await wait(50);
   assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
   assert.deepEqual((await op(b)).view,saved);
+  if (process.env.NIS_OPERATORS_REMATCH === '1') {
+    await a.locator('#operators-rematch-button').click();
+    for (const page of [a,b]) {
+      await page.waitForFunction(() => window.nisSchoolRoom()?.round === 2 && window.nisSchoolRoom()?.operators?.phase === 'filming');
+      assert.equal(await page.locator('#operators-clip-1').count(),0);
+      assert.equal(await page.locator('#operators-hud output').textContent(),'');
+      assert.equal(await page.evaluate(()=>window.__nisDebug().operatorsPlaybackFrames),0);
+    }
+    await a.locator('#operators-record-button').click();
+    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 650);
+    await a.locator('#operators-record-button').click();
+    await a.locator('#operators-review-button').click();
+    await a.locator('#operators-clip-1').click();
+    for (const [i,page] of [a,b].entries()) {
+      await page.waitForFunction(() => window.__nisDebug()?.operatorsPlaybackFrames > 0);
+      assert.match(await page.locator('#operators-clip-1').textContent(),/#1 · 0 ·/);
+      assert.equal(clips[i].at(-1).score,0);
+      assert.deepEqual(clips[i].at(-1).events,[]);
+    }
+    console.log('PASS: ordinary host Rematch starts a new round for both rendered clients, old replay removed, reused clip ID safely records and renders distinct footage.');
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
 } catch(error) {

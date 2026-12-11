@@ -131,6 +131,12 @@ export function remoteSnapshot(snapshot, self) {
   const ownPose = ownPlayer?.pose;
   if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
+  if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
+    multiplayer.operatorsReplay.dispose();
+    multiplayer.operatorsReplay = null;
+    multiplayer.operatorsPlaybackFrames = 0;
+    dirty = true;
+  }
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
     resetToNetworkSpawn(game.spawn);

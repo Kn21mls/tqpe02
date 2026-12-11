@@ -23,6 +23,10 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   const poses = new Map();
   const clips = [];
   const lastSignal = new Map();
+  const covered = new Set();
+  const opened = new Map();
+  const originalityKey = event => [event.kind, ...event.position.map(value=>Math.floor(value / .75)),
+    event.animation?.emote ?? ''].join(':');
   let holder = ids[0], phase = 'filming', active = null, time = now, view = null;
   let handoff = null;
   const deadline = now + operatorsRules.roundMs;
@@ -41,6 +45,12 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     time = archive.time;
     phase = archive.phase;
     clips.push(...structuredClone(archive.clips));
+    for (const clip of clips) for (const event of clip.events) covered.add(originalityKey(event));
+    for (const pair of Array.isArray(archive.opened) ? archive.opened.slice(0,operatorsRules.maxClips) : []) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [id, members] = pair;
+      if (clips.some(clip=>clip.id===id) && Array.isArray(members)) opened.set(id,new Set(members.slice(0,team.length).filter(id=>team.includes(id))));
+    }
     view = archive.view ? {...archive.view} : null;
     // No archived peer had a live socket. Resume filming with explicit
     // fresh claim; a pending transfer and unfinished take are not restored.
@@ -55,7 +65,12 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     const {frames, events, doorTrack} = active;
     const duration = Math.round(stamp - active.start);
     if (frames.length >= 2 && duration >= 500) {
-      const score = events.reduce((sum, event) => sum + weights[event.kind], 0);
+      let score = 0;
+      for (const event of events) {
+        const key = originalityKey(event);
+        event.original = !covered.has(key);
+        if (event.original) { covered.add(key); score += weights[event.kind]; }
+      }
       const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
       clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
         ...(doorTrack.length && {doorTrack})});
@@ -131,7 +146,8 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   return {
     get phase() { return phase; },
     checkpoint() {
-      return structuredClone({version:operatorsRules.version, phase, time, clips, view});
+      return structuredClone({version:operatorsRules.version, phase, time, clips, view,
+        opened:[...opened].map(([id,members])=>[id,[...members]])});
     },
     finish(stamp) {
       if (!advance(stamp) || phase !== 'filming') return false;
@@ -221,9 +237,15 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
-        clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => summary) : [],
+        clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary, reviewers:opened.get(summary.id)?.size ?? 0})) : [],
         view,
       });
+    },
+    reviewRequest(id, clipId) {
+      if (phase !== 'review' || view?.clip !== clipId || !team.includes(id)) return;
+      const members = opened.get(clipId) ?? new Set();
+      members.add(id);
+      opened.set(clipId,members);
     },
     clip(id, clipId) {
       if (!team.includes(id) || phase !== 'review') return null;

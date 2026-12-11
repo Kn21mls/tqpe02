@@ -144,3 +144,32 @@ test('clip tracks only visible actors and authentic feet/posture independently o
   assert.equal(sampleOperatorsClip(clip,250).actors[0][2].flags,2);
   assert.equal(sampleOperatorsClip(clip,250).actors.length,1);
 });
+
+test('the same approved event spot cannot inflate originality/views, even after an archive resumes', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  const record = (stamp, kind, position) => {
+    r.pose('a',camera,stamp);
+    assert.ok(r.command('a','record',stamp));
+    assert.ok(r.signal(kind,position,stamp));
+    r.pose('a',camera,stamp+250); r.tick(stamp+250);
+    r.pose('a',camera,stamp+510); r.tick(stamp+510);
+    r.command('a','stop',stamp+600);
+  };
+  record(start,'door',[0,1.2,-4]);
+  record(start+3000,'door',[.1,1.25,-3.99]);
+  record(start+6000,'stunt',[.1,1.25,-3.99]);
+  r.finish(start+6700);
+  assert.deepEqual(r.snapshot('b').clips.map(clip=>clip.score),[4,0,20]);
+  assert.equal(r.clip('b',2).events[0].original,false,'same category in the accepted cell is a retained but unscored event');
+  assert.equal(r.snapshot('b').clips[1].views,0);
+  r.reviewRequest('a',1);
+  assert.equal(r.snapshot('b').clips[0].reviewers,0,'opening requests only count after shared selection');
+  assert.ok(r.command('b','play',start+6800,1));
+  r.reviewRequest('outsider',1);
+  r.reviewRequest('a',1); r.reviewRequest('a',1); r.reviewRequest('b',1);
+  const before = r.snapshot('b').clips[0];
+  assert.equal(before.reviewers,2);
+  const rr = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  rr.reviewRequest('b',1);
+  assert.deepEqual(rr.snapshot('b').clips[0],before,'reconnect/re-request does not add an extra person or views');
+});

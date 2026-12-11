@@ -53,10 +53,23 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     },
     joinAllowed: ({game, players}) => game.phase === 'wait' && players.size < operatorsRules.maxPlayers,
     command(room, player, message, at) {
-      if (message.type === 'start') {
-        if (room.game.phase !== 'wait' || room.owner !== player.id) return false;
+      if (typeof message.type === 'string' && message.type.startsWith('operators-') &&
+          message.round !== undefined && message.round !== room.game.round) return false;
+      if (message.type === 'start' || message.type === 'operators-rematch') {
+        const rematch = message.type === 'operators-rematch';
+        if (room.game.phase !== (rematch ? 'final' : 'wait') || room.owner !== player.id ||
+            (rematch && message.round !== room.game.round)) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
+        if (rematch) {
+          for (const record of room.players.values()) {
+            pullAfter.delete(record);
+            record.pose = null;
+            record.poseAt = -Infinity;
+            record.cameraPitch = undefined;
+          }
+          school?.rematch?.(room);
+        }
         rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at));
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
@@ -87,6 +100,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         const clip = round.clip(player.id, message.clip);
         if (!clip) return false;
         pullAfter.set(player, at + 1000);
+        round.reviewRequest(player.id, message.clip);
         room.broadcast({type: 'event', action: 'operators-clip', round: room.game.round, clip},
           member => member.id === player.id);
         return true;

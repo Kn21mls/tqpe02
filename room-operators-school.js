@@ -90,6 +90,14 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
           animation:{id:player.id, emote:message.emote},
         };
       },
+      rematch(room) {
+        school.reset(room.game);
+        for (const player of room.players.values()) {
+          motion.delete(player);
+          player.nextOperatorsEmote = 0;
+          player.nextSchoolActionAt = 0;
+        }
+      },
       doors: room => school.snapshot(room.game).doorsOpen,
       doorEvent(key) {
         const center = doorCenters.get(key);
