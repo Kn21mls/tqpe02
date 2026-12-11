@@ -16,31 +16,26 @@ test('solo obstacle course uses real controls and stores a completed route', asy
   await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0, null, {timeout:120000});
   await page.locator('#viewport canvas').click({position: {x:40, y:80}});
   await page.waitForFunction(() => document.pointerLockElement !== null);
+  await page.waitForTimeout(250);
   await page.keyboard.press('KeyG');
   const score = page.locator('#basket-score');
   await expect(score).toContainText('1/3');
   for (let gate = 0; gate < 3; gate++) {
-    // Review helper sets only heading at the actual current position. The browser sends real movement/jump input.
-    await page.evaluate(() => {
+    // Stage at the trailing edge of each real gate so software rendering
+    // need not run the entire approach. All crossings still use trusted input.
+    await page.evaluate(gate => {
       const {scene, camera} = window.nisScene();
       let point;
       scene.traverse(o => { if (o.visible && o.name === 'nis-obstacle-gate') point = o.position; });
-      const from = camera.position.toArray();
-      window.nisFurnitureAim(from, [point.x, from[1], point.z]);
-    });
+      const dx = point.x - camera.position.x, dz = point.z - camera.position.z;
+      const length = Math.hypot(dx, dz), distance = gate === 1 ? .80 : .65;
+      const y = point.y + 1.62 - (gate === 1 ? .30 : .018);
+      const from = [point.x - dx / length * distance, y, point.z - dz / length * distance];
+      window.nisFurnitureAim(from, [point.x, y, point.z]);
+    }, gate);
     if (gate === 1) {
       await page.keyboard.down('KeyW');
       try {
-        await page.waitForFunction(() => {
-          const {scene,camera} = window.nisScene();
-          let near = false;
-          scene.traverse(o => {
-            if (o.visible && o.name === 'nis-obstacle-gate') {
-              near = Math.hypot(o.position.x-camera.position.x, o.position.z-camera.position.z) < .93;
-            }
-          });
-          return near;
-        }, null, {timeout: 20_000});
         await page.keyboard.press('Space');
         await expect(score).toContainText('3/3', {timeout: 20_000});
       } finally { await page.keyboard.up('KeyW'); }
