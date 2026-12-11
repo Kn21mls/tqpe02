@@ -9,6 +9,7 @@ import {loadArenaNavigation} from './arena-navigation.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
+import {createMimicActor} from './mimic-actor.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession, directorMode} from './solo.js';
@@ -88,6 +89,12 @@ export function remoteSnapshot(snapshot, self) {
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
   if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.mode === 'chaos') {
+    const replay = snapshot?.game?.phase === 'wait' ? snapshot.game.mimic : null;
+    if (replay && studentModel) multiplayer.mimic ??= createMimicActor(scene, studentModel);
+    if (multiplayer.mimic?.sync(replay, serverTime, now)) dirty = true;
+    if (!snapshot && multiplayer.mimic?.dispose()) dirty = true;
+  }
   if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
     // Trust only the server-filtered snapshot, never remembered player coordinates.
     multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
@@ -342,6 +349,7 @@ function stopMultiplayer() {
   repairPanel.close();
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
+  multiplayer.mimic?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -2261,6 +2269,7 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
+  if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
     const [turnX, turnY] = lookDelta(lookStick.value.x, lookStick.value.y, dt, prefs.touchSensitivity ?? 100);

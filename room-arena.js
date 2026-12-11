@@ -2,6 +2,7 @@ import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomRps} from './room-rps.js';
+import {createLobbyMimic} from './room-mimic.js';
 import {poseDown} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
@@ -23,11 +24,14 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const school = createSchoolInteractions(layout, hit);
+  const mimic = isChaos && playtestMimic ? createLobbyMimic({
+    arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
+  }) : null;
   const items = createRoomItems(hit);
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
@@ -348,6 +352,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       items.tick(room, time);
       evaluate(room, time);
       rps.tick(room, time);
+      mimic?.tick(room, time);
     },
     acceptPose(room, player, pose, time) {
       const {game} = room;
@@ -396,6 +401,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;
         room.broadcast({type: 'event', action: 'emote', from: player.id, emote: message.emote});
+        mimic?.observe(room, player, message.emote, time);
         return true;
       }
       const lobby = game.phase === 'wait' && (isChaos || isSeek);
@@ -494,6 +500,8 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = school.forPlayer(game, self, time);
+      const replay = mimic?.view(room, self, time);
+      if (replay) extra.mimic = replay;
       if (rpsEligible(room, self)) {
         extra.rpsAvailable = true;
         const duel = rps.view(room, self, time);
