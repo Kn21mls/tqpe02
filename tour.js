@@ -505,7 +505,8 @@ function prepareArena() {
 
 async function load(){
   if(!renderer){
-    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
+    // Night output handles scene antialiasing offscreen; the canvas only blits a fullscreen quad.
+    renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
     scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
