@@ -1,3 +1,4 @@
+import {createMapInstanceCulling} from './map-instance-culling.js';
 import {BufferGeometry, Frustum, Matrix4, Mesh, Object3D} from 'three';
 
 // These static, opaque materials are independently identified in the packed
@@ -52,7 +53,8 @@ export function visibleIndexRange(chunks, planes, triangleCount, result, size = 
   return result;
 }
 
-export function createMapRenderRanges(meshes, doors) {
+export function createMapRenderRanges(meshes, doors, {instanceCulling = false} = {}) {
+  const culling = instanceCulling ? createMapInstanceCulling(meshes, doors) : null;
   const entries = [];
   for (const source of meshes) {
     const geometry = source.geometry, material = source.material, index = geometry?.index;
@@ -84,6 +86,7 @@ export function createMapRenderRanges(meshes, doors) {
   const range = {start: 0, count: 0};
   return {
     begin(camera) {
+      culling?.begin(camera);
       camera.updateWorldMatrix(true, false);
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       outer.setFromProjectionMatrix(clip);
@@ -115,6 +118,7 @@ export function createMapRenderRanges(meshes, doors) {
     end() {
       for (const {source, proxy} of used) { source.visible = true; proxy.visible = false; }
       used.length = 0;
+      culling?.end();
     },
   };
 }

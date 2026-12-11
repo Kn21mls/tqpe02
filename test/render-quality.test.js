@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createNightOutput} from '../night-output.js';
 import {renderQuality} from '../render-quality.js';
 
-function fixture(onPassTiming, options) {
+function fixture(onPassTiming) {
   const scene = {}, view = {}, calls = [];
   const renderer = {
     toneMappingExposure: .8,
@@ -13,7 +13,7 @@ function fixture(onPassTiming, options) {
     setRenderTarget(target) { this.target = target; },
     render(scene, view) { calls.push({scene, view, target: this.target, tone: this.toneMappingExposure}); },
   };
-  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming, options)};
+  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming)};
 }
 
 test('Potato is opt-in and cuts sized buffers without changing the other presets', () => {
@@ -87,8 +87,8 @@ test('optional pass diagnostics isolate target preparation, scene submit and ful
 });
 
 test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alternate output', () => {
-  const {scene, view, calls, output} = fixture(undefined, {potatoComposite: true});
-  output.configure('potato', true);
+  const {scene, view, calls, output} = fixture();
+  output.configure('potato', true, 'offscreen');
   output.render(scene, view, .77);
   assert.equal(calls.length, 2);
   const [game, composite] = calls;
@@ -101,4 +101,13 @@ test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alter
   assert.equal(material.uniforms.effect.value, 0);
   assert.equal(material.uniforms.exposure.value, .77);
   assert.equal(renderQuality('potato').scale, .45);
+  output.configure('potato', true, 'direct');
+  output.render(scene, view, .77);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].target, null);
+  assert.equal(calls[2].scene, scene);
+  output.configure('potato', true, 'offscreen');
+  output.render(scene, view, .77);
+  assert.equal(calls.length, 5);
+  assert.deepEqual([calls[3].target.width, calls[3].target.height], [576, 324]);
 });

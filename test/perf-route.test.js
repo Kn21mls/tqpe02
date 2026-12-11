@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createPerfRoute, perfRouteLength} from '../perf-route.js';
+import {perfRouteCoverage, createPerfRoute, perfRouteLength} from '../perf-route.js';
 import {stallJournal} from '../perf-metrics.js';
 
 const {spawns} = JSON.parse(readFileSync(new URL('../dist/school-map.json', import.meta.url)));
@@ -35,4 +35,12 @@ test('long-frame journal bounds recent records but retains counts and category m
   });
   journal.clear();
   assert.deepEqual(journal.snapshot(), {counts: {}, worst: {}, recent: []});
+});
+
+test('a timer-finished route is incomplete if a stalled renderer skipped any view', () => {
+  const views = ['atrium', 'glass-gallery', 'lounge', 'physics-room', 'information-centre', 'ground-floor'];
+  assert.deepEqual(perfRouteCoverage(new Set(views)), {completeCoverage: true, missingViewIds: []});
+  assert.deepEqual(perfRouteCoverage(new Set(views.filter(id => id !== 'glass-gallery'))), {
+    completeCoverage: false, missingViewIds: ['glass-gallery'],
+  });
 });

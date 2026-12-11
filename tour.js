@@ -1,6 +1,8 @@
+import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
-import {comparePotatoOutput} from './perf-output-probe.js';
+import {lanPerfMetaName, perfAccess} from './perf-access.js';
+import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
 import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps} from './school-props.js';
 import {loadArenaNavigation} from './arena-navigation.js';
@@ -22,6 +24,7 @@ import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
+import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-timing.js';
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
@@ -445,7 +448,7 @@ function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.qualit
     scale, Number(prefs?.fov ?? camera.fov));
 }
 export function configure(settings){
-  if (prefs && ['quality', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
+  if (prefs && ['quality', 'potato-output', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
     perfDiagnostics?.graphicsChanged();
     stopPerfRoute('interrupted');
     adaptiveResolution?.clear();
@@ -454,7 +457,7 @@ export function configure(settings){
   }
   prefs=settings;
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
-  nightOutput?.configure(prefs.quality, prefs.effects);
+  nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
   updateAudio();
   if(renderer){
     const profile = renderQuality(prefs.quality);
@@ -489,12 +492,20 @@ const wheel = createItemWheel($('item-wheel'), id => {
 let planeRecord = 0;
 const impactPoint = new T.Vector3();
 
-const perfDiagnostics = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
-  && new URLSearchParams(location.search).get('perf') === '1' ? createPerfDiagnostics() : null;
-const potatoCompositeProbe = Boolean(perfDiagnostics) && comparePotatoOutput(location.hostname, location.search);
-const potatoOutput = () => prefs?.quality === 'potato' ? (potatoCompositeProbe ? 'offscreen' : 'direct') : null;
+const perfDiagnostics = perfAccess(location.hostname, location.search,
+  document.querySelector(`meta[name="${lanPerfMetaName}"][content="1"]`) !== null)
+  ? createPerfDiagnostics() : null;
+const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
+const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
+const potatoGlassOptIn = potatoGlassRequested(location.search);
+const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
+const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
+  prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
+let potatoGlass, potatoGlassSoloFree = false;
+const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
-  quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(),
+  quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
+  potatoGeometry: potatoGeometryActive(),
   adaptiveResolution: adaptiveResolution ? {available: adaptiveResolution.available, scale: adaptiveResolution.scale,
     policy: adaptiveResolution.policy, probing: adaptiveResolution.probing} : null,
   buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
@@ -507,7 +518,8 @@ perfDiagnostics?.setDetails(() => ({
   return {
     preset: prefs.quality, fov: camera.fov, cameraFar: camera.far,
     effectsRequested: Boolean(prefs.effects), cssEffectsEnabled: Boolean(prefs.effects && !profile.direct),
-    directOutput: Boolean(profile.direct && !potatoCompositeProbe), potatoOutput: potatoOutput(),
+    directOutput: potatoOutput() === 'direct', potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
+    potatoGeometry: potatoGeometryActive(),
     adaptive: Boolean(profile.adaptive),
     pixelRatio: renderer.getPixelRatio(),
     buffer: [renderer.domElement.width, renderer.domElement.height],
@@ -634,7 +646,7 @@ async function load(){
       qualitySampling = false;
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
-    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined, {potatoComposite: potatoCompositeProbe});camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
@@ -685,7 +697,8 @@ async function load(){
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
   await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
-  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors);
+  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: potatoGeometryProbe});
+  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
 }
@@ -1346,10 +1359,13 @@ function showCapture(monitor, shot) {
 let mapRenderRanges;
 function renderSchoolView(view, exposure = 1) {
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
     ranges?.begin(view);
+    glass?.begin();
     nightOutput.render(scene, view, exposure);
   } finally {
+    glass?.end();
     ranges?.end();
   }
 }
@@ -1591,6 +1607,7 @@ function walledCorridor(point, forward) {
 }
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   perfDiagnostics?.stage('enter');
+  potatoGlassSoloFree = options.mode === 'solo';
   stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
@@ -1773,6 +1790,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   return selected.name;
 }
 export function leave() {
+  potatoGlassSoloFree = false;
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
   active = false;
@@ -1894,7 +1912,6 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
-const throwHoldMs = 180;
 let itemAction = null, interactionPointer = null;
 function cancelItemAction() {
   itemAction = null;
@@ -1905,6 +1922,7 @@ function cancelItemAction() {
 function startItemAction(event) {
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
+  const at = itemPointerTime(event.timeStamp, performance.now());
   let kind;
   if (!held) {
     if (!sandbox.grab(false)) return;
@@ -1914,10 +1932,10 @@ function startItemAction(event) {
   else if (sandbox.canDraw()) kind = 'draw';
   else if (sandbox.canErase()) kind = 'erase';
   else if (event.currentTarget.id !== 'item-use') kind = 'hold';
-  else if (sandbox.charge(performance.now())) kind = 'throw';
+  else if (sandbox.charge(at)) kind = 'throw';
   else return;
 
-  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at: performance.now()};
+  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at, charging: false};
   solo?.cancelEmote();
   dirty = true;
   event.preventDefault();
@@ -1925,23 +1943,27 @@ function startItemAction(event) {
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  const {kind, at} = itemAction;
+  const {kind, at, charging} = itemAction;
   itemAction = null;
-  if (!cancelled && kind === 'hold') {
-    if (performance.now() - at < throwHoldMs) sandbox?.drop();
-    else if (sandbox?.charge(at)) sandbox.throw(performance.now());
-  }
-  if (!cancelled && kind === 'push' && performance.now() - at < throwHoldMs) sandbox?.drop();
-  if (kind === 'throw') {
-    if (cancelled) sandbox?.cancelCharge();
-    else sandbox?.throw(performance.now());
+  if (cancelled) {
+    if (kind === 'throw' || charging) sandbox?.cancelCharge();
+  } else {
+    const {releasedAt, quick} = itemPointerRelease(at, event.timeStamp, performance.now());
+    if (kind === 'hold') {
+      if (quick) sandbox?.drop();
+      else if (charging || sandbox?.charge(at)) sandbox?.throw(releasedAt);
+    }
+    if (kind === 'push' && quick) sandbox?.drop();
+    if (kind === 'throw') sandbox?.throw(releasedAt);
   }
   sandbox?.stopDrawing();
   $('throw-meter').hidden = true;
 }
 function advanceItemAction(time) {
-  if (itemAction?.kind !== 'hold' || time - itemAction.at < throwHoldMs) return;
-  if (sandbox?.charge(itemAction.at)) itemAction.kind = 'throw';
+  if (itemAction?.kind !== 'hold' || itemAction.charging || time - itemAction.at < throwHoldMs) return;
+  // A release already waiting behind a slow frame can still be a quick click.
+  // Keep the action kind and decide click vs hold from the real release time.
+  if (sandbox?.charge(itemAction.at)) itemAction.charging = true;
 }
 
 window.addEventListener('pointerup', event => finishItemAction(event));
@@ -2263,6 +2285,7 @@ function playGroundStep(strength) {
 }
 
 function frame(time) {
+  const perfStartedAt = perfDiagnostics ? performance.now() : undefined;
   const cadenceStart = adaptiveResolution?.policy === 'cadence' && active && !paused && !document.hidden
     ? performance.now() : null;
   if (perfRouteRun) {
@@ -2271,7 +2294,7 @@ function frame(time) {
     if (perfRouteRun.view) dirty = true;
     else stopPerfRoute('finished');
   }
-  perfDiagnostics?.beginFrame(time, paused);
+  perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
@@ -2398,11 +2421,11 @@ function frame(time) {
     }
     dirty = false;
   }
-  perfDiagnostics?.endFrame();
   frames++;
   if (time - last > 650) {
     $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
     last = time;
     frames = 0;
   }
+  perfDiagnostics?.endFrame();
 }

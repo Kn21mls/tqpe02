@@ -1,6 +1,11 @@
 // Diagnostic camera only: the authored player spawn, pose and physics never move.
 export const perfRouteId = 'school-six-views-v1';
 const order = ['atrium', 'glass-gallery', 'lounge', 'physics-room', 'information-centre', 'ground-floor'];
+export function perfRouteCoverage(renderedViews) {
+  const rendered = new Set(renderedViews);
+  const missingViewIds = order.filter(id => !rendered.has(id));
+  return {completeCoverage: missingViewIds.length === 0, missingViewIds};
+}
 const sliceMs = 4000;
 export const perfRouteLength = order.length * sliceMs;
 

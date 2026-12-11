@@ -80,3 +80,42 @@ export function stallJournal(capacity = 24) {
     snapshot() { return {counts: {...counts}, worst: {...worst}, recent: [...recent]}; },
   };
 }
+
+// The rAF timestamp is the browser's frame clock, not the JS entry time.
+// Compare JS entry/exit on one monotonic clock; never label the time between
+// callbacks as GPU, GC, shader work or even main-thread work without evidence.
+export function callbackBreakdown(start, end, nextStart) {
+  if (![start, end, nextStart].every(Number.isFinite) || end < start || nextStart < end) return null;
+  const ms = value => Math.round(value * 1000) / 1000;
+  return {
+    previousCallbackStartedAtMs: ms(start),
+    previousCallbackMs: ms(end - start),
+    betweenCallbacksMs: ms(nextStart - end),
+    callbackIntervalMs: ms(nextStart - start),
+  };
+}
+
+export function observeLongTasks(Observer = globalThis.PerformanceObserver, capacity = 24) {
+  if (!Observer?.supportedEntryTypes?.includes('longtask')) return null;
+  const entries = [];
+  const record = records => {
+    for (const {startTime, duration} of records) {
+      if (entries.length === capacity) entries.shift();
+      entries.push({startMs: startTime, durationMs: duration});
+    }
+  };
+  try {
+    const observer = new Observer(list => record(list.getEntries()));
+    observer.observe({type: 'longtask'});
+    return {
+      // Read queued entries even if the observer callback hasn't fired yet.
+      snapshot(windows) {
+        record(observer.takeRecords());
+        return entries.filter(task => windows.some(([from, until]) =>
+          task.startMs < until && task.startMs + task.durationMs > from));
+      },
+    };
+  } catch {
+    return null;
+  }
+}

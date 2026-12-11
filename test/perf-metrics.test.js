@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {gpuTimer, sampleWindow} from '../perf-metrics.js';
+import {callbackBreakdown, gpuTimer, observeLongTasks, sampleWindow} from '../perf-metrics.js';
 
 test('metrics retain newest finite samples, exact frame thresholds, and reset', () => {
   const window = sampleWindow(4);
@@ -47,4 +47,33 @@ test('GPU timer reports only available samples, discards disjoint samples and bo
   timer.poll();
   assert.equal(deleted, 3);
   assert.equal(gpuTimer({getExtension: () => null}, () => {}), null);
+});
+
+test('slow callback decomposition preserves real JS timing without inventing a cause', () => {
+  assert.deepEqual(callbackBreakdown(1000, 1058, 1113), {
+    previousCallbackStartedAtMs: 1000, previousCallbackMs: 58,
+    betweenCallbacksMs: 55, callbackIntervalMs: 113,
+  });
+  assert.equal(callbackBreakdown(undefined, 2, 150), null);
+  assert.equal(callbackBreakdown(0, 200, 100), null);
+});
+
+test('long task evidence is optional, window-bounded and contains no attribution', () => {
+  assert.equal(observeLongTasks({supportedEntryTypes: ['measure']}), null);
+  let observer, delivered, pending = [];
+  class MockObserver {
+    static supportedEntryTypes = ['longtask'];
+    constructor(handler) { observer = this; delivered = handler; }
+    observe(options) { assert.deepEqual(options, {type: 'longtask'}); }
+    takeRecords() { return pending.splice(0); }
+  }
+  const capture = observeLongTasks(MockObserver, 2);
+  delivered.call(observer, {getEntries: () => [
+    {startTime: 10, duration: 60}, {startTime: 100, duration: 50},
+  ]});
+  pending.push({startTime: 200, duration: 55, attribution: ['not exported']});
+  assert.deepEqual(capture.snapshot([[70, 101], [220, 251]]), [
+    {startMs: 100, durationMs: 50}, {startMs: 200, durationMs: 55},
+  ]);
+  assert.deepEqual(capture.snapshot([[155, 199]]), []);
 });
