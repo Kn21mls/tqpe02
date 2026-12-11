@@ -40,7 +40,7 @@ function safeVelocity(value) {
   return Array.isArray(value) && value.length === 3 && finite(value) ? value.slice() : null;
 }
 
-export function createRoomItems(hit, visible, ownCover) {
+export function createRoomItems(hit, visible, ownCover, canReceiveItem) {
   const origin = new Vector3(), heading = new Vector3(), down = new Vector3(0, -1, 0);
   const sweepFrom = new Vector3(), sweepTo = new Vector3(), sweep = new Vector3();
   const anchor = new Vector3(), eye = new Vector3(), rotation = new Quaternion();
@@ -60,7 +60,8 @@ export function createRoomItems(hit, visible, ownCover) {
   }
 
   function notify(room, payload) {
-    room.broadcast?.({type: 'event', ...payload});
+    room.broadcast?.({type: 'event', ...payload}, canReceiveItem
+      ? receiver => canReceiveItem(room, receiver, payload) : undefined);
   }
 
   function reject(room, player, id, reason) {
