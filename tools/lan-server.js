@@ -50,6 +50,7 @@ const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, s
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    playtestRoundProgress: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_PROGRESS === '1',
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
   seek: createArenaRoomRules('seek', arena, hit, interactions),

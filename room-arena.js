@@ -1,3 +1,5 @@
+import {createPrivateRoomProgress} from './room-private-progress.js';
+import {createLanRoundProgress} from './room-round-progress.js';
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {createRoomItems} from './room-items.js';
@@ -27,7 +29,7 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom} = {}) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, playtestRoundProgress = false, privateRoomProgressStorage} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
@@ -36,6 +38,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const mimic = isChaos && playtestMimic ? createLobbyMimic({
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
+  const roundProgress = isChaos && playtestRoundProgress ? createLanRoundProgress() : null;
+  const privateProgress = isChaos && privateRoomProgressStorage ? createPrivateRoomProgress(privateRoomProgressStorage) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
@@ -108,6 +112,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     game.phase = 'final';
     game.winner = winner;
     game.resultReason = resultReason;
+    roundProgress?.settle(game);
+    privateProgress?.settle(game);
   }
 
   function playerPoint(target, player, height) {
@@ -501,7 +507,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   }
 
   return {
-    create: () => ({phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set(), fallen: new Map()}),
+    create: room => {
+      const game = {phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set(), fallen: new Map()};
+      const state = privateProgress?.beginRoom(room);
+      if (state) game.privateProgress = state;
+      return game;
+    },
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
@@ -678,6 +689,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           if (!game.ready.has(player.id) || school.ownCover(game, player.id) || relayTarget(game, record.team) !== panel) return false;
         } else if (game.panelUntil[panel] > time) return false;
         game[record.team]++;
+        roundProgress?.panelAccepted(game, player.id);
+        if (!room.public) privateProgress?.panelAccepted(game, player.id);
         if (!game.chaosRelay) game.panelUntil[panel] = time + 5_000;
         return true;
       }
@@ -727,6 +740,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
+      const roundReceipt = roundProgress?.view(game, self);
+      if (roundReceipt) extra.roundReceipt = roundReceipt;
+      const profile = privateProgress?.view(room, self.id);
+      if (profile) extra.privateRoomProgress = profile;
       if (self.grip2) {
         extra.grip2 = true;
         if (snapshot.game.items) extra.items = items.withGrips(game, self, players, snapshot.game.items, time);
