@@ -17,6 +17,7 @@ import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
+import {createLocalAchievements} from './local-achievements.js';
 import {createObstacleTrial, findObstacleCourse, createObstacleProbe} from './obstacle-course.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
@@ -1767,6 +1768,23 @@ function syncPlayer(dt = 0){
 // Opt-in Free Play activity. Markers are depth-tested, non-colliding and short-lived.
 const obstaclePreview = new URLSearchParams(location.search).get('obstacle') === '1';
 let obstacleTrial = null, obstacleMarkers = null, obstacleStatus = '';
+const localProgressPreview = new URLSearchParams(location.search).get('localProgress') === '1';
+let localProgress = null, newestLocalAward = null;
+
+function publishLocalProgress() {
+  // A presentation adapter only: browser events cannot grant XP.
+  window.dispatchEvent(new CustomEvent('nis:localProgress', {detail: localProgress?.snapshot() ?? null}));
+}
+
+function noteLocalAchievement(event, evidence) {
+  if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return;
+  const earned = localProgress.observe(event, evidence);
+  if (!earned) return;
+  newestLocalAward = earned;
+  publishLocalProgress();
+  return earned;
+}
+
 const obstacleButton = document.createElement('button');
 obstacleButton.type = 'button';
 obstacleButton.className = 'chip';
@@ -1845,6 +1863,7 @@ function updateObstacle(time) {
     dirty = true;
   } else {
     removeObstacleMarkers();
+    if (phase === 'finished') noteLocalAchievement('course', obstacleTrial.state);
     obstacleStatus = phase === 'finished'
       ? say('Полоса: ', 'Course: ') + (elapsed / 1000).toFixed(2) + say(' с · лучший: ', ' s · best: ') + (best / 1000).toFixed(2)
       : say('Полоса: попытка прервана', 'Course: attempt cancelled');
@@ -2051,6 +2070,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   const basketScore = $('basket-score');
+  const hasLocalProgress = Boolean(localProgress);
+  localProgress = localProgressPreview && options.mode === 'solo' ? createLocalAchievements() : null;
+  newestLocalAward = null;
+  if (localProgress || hasLocalProgress) publishLocalProgress();
   const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
   let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
@@ -2085,6 +2108,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       parts.push(score + ' · ' + hint);
     }
     if (obstacleStatus) parts.push(obstacleStatus);
+    if (localProgress) {
+      const {level, xp, featuredTitle} = localProgress.snapshot();
+      const award = newestLocalAward ? ' · ' + say(newestLocalAward.ru, newestLocalAward.en) : '';
+      const title = featuredTitle ? ' · ' + say(featuredTitle.ru, featuredTitle.en) : '';
+      parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + title + award);
+    }
     basketScore.textContent = parts.join(' · ');
   };
   obstacleRefresh = showScore;
@@ -2101,6 +2130,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       bottleBest,
       onBottleFlip: score => {
         bottleScore = score;
+        noteLocalAchievement('bottle', score);
         if (score.best > bottleBest) {
           bottleBest = score.best;
           try { localStorage.setItem('nis-bottle-flip-best', String(score.best)); } catch {}
@@ -2109,6 +2139,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onBasket: score => {
         baskets = score;
+        noteLocalAchievement('basket', score);
         basketRecord?.note(score);
         if (!document.hidden && hoopChallenge?.score()) showHoopChallenge();
         showScore();
@@ -2122,6 +2153,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onTennis: ({streak, phase}) => {
         tennisStreak = streak;
+        noteLocalAchievement('tennis', {streak, phase});
         tennisPhase = phase;
         if (streak > tennisBest) {
           tennisBest = streak;
@@ -2137,7 +2169,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
-      onPlane: distance => solo?.recordPhysicalPlane(distance),
+      onPlane: (distance, completed) => {
+        solo?.recordPhysicalPlane(distance);
+        if (completed && noteLocalAchievement('plane', distance)) showScore();
+      },
     });
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
@@ -2215,6 +2250,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   return selected.name;
 }
 export function leave() {
+  if (localProgress) {
+    localProgress = null;
+    newestLocalAward = null;
+    publishLocalProgress();
+  }
   resetObstacle();
   obstacleRefresh = null;
   obstacleButton.hidden = true;
