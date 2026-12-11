@@ -1,8 +1,9 @@
 import {createVoiceBudget} from './audio-voices.js';
+import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
 let context, bus, exterior, hum, steps;
-let enabled = false, insideCover = false;
+let enabled = false, insideCover = false, enclosed = false, reverb;
 const effects = createVoiceBudget();
 
 function setup() {
@@ -69,12 +70,22 @@ export function setCoverAudio(covered) {
   if (bus) bus.gain.setTargetAtTime(enabled ? (covered ? .49 : .72) : 0, context.currentTime, .12);
 }
 
-export function playStep(strength = 1, pan = 0, surface = 'hard') {
+export function schoolAudioRunning() { return enabled && context?.state === 'running'; }
+export function updateSchoolListener(position, forward) {
+  if (schoolAudioRunning()) setListenerPose(context, position, forward);
+}
+export function setSchoolAcoustics(value) {
+  if (enclosed === value) return;
+  enclosed = value;
+  reverb?.setEnclosed(value);
+}
+
+export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!enabled || context?.state !== 'running') return;
   const sample = steps[Math.floor(Math.random() * steps.length)];
   const rate = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
   const frequency = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
-  playBuffered(sample, strength * 0.34, rate, pan, frequency);
+  playBuffered(sample, strength * 0.34, rate, pan, frequency, 'lowpass', false, worldSource);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -115,14 +126,14 @@ export function playSpark(strength = 1, pan = 0) {
 let doorLatchSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource) {
   if (!enabled || context?.state !== 'running') return;
   effects.play(important, () => {
     const source = context.createBufferSource();
     source.buffer = sample;
     source.playbackRate.value = rate;
     const gain = context.createGain();
-    gain.gain.value = volume;
+    gain.gain.value = volume * (worldSource?.blocked ? .37 : 1);
     const nodes = [source, gain];
     let tail = source;
     if (filterFreq > 0) {
@@ -134,7 +145,10 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
       nodes.push(filter);
     }
     tail.connect(gain);
-    if (context.createStereoPanner) {
+    if (worldSource && context.createPanner) {
+      reverb ??= createSchoolReverb(context, bus, enclosed);
+      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes);
+    } else if (context.createStereoPanner) {
       const panner = context.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       gain.connect(panner).connect(bus);
@@ -144,7 +158,7 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
   });
 }
 
-export function playDoor(open = true, pan = 0) {
+export function playDoor(open = true, pan = 0, worldSource) {
   if (!enabled || context?.state !== 'running') return;
   if (!doorLatchSample) {
     doorLatchSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.16), context.sampleRate);
@@ -157,7 +171,7 @@ export function playDoor(open = true, pan = 0) {
       buffer[i] = click + thud + creak;
     }
   }
-  playBuffered(doorLatchSample, 0.42, open ? 1.05 : 0.88, pan, 2400);
+  playBuffered(doorLatchSample, 0.42, open ? 1.05 : 0.88, pan, 2400, 'lowpass', false, worldSource);
 }
 
 export function playThrow(pan = 0) {
@@ -174,7 +188,7 @@ export function playThrow(pan = 0) {
   playBuffered(throwSample, 0.35, 1.15, pan, 1600);
 }
 
-export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400]) {
+export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400], worldSource) {
   if (!enabled || context?.state !== 'running') return;
   const [pitch, cutoff] = profile;
   let impactSample = impactSamples.get(pitch);
@@ -190,7 +204,7 @@ export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400]) {
     impactSamples.set(pitch, impactSample);
   }
   const s = Math.max(0.05, Math.min(1, strength));
-  playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, cutoff);
+  playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, cutoff, 'lowpass', false, worldSource);
 }
 
 export function playJump() {
