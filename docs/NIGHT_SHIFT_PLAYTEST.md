@@ -8,3 +8,5 @@ The art target is a normal empty school after hours: bright ceiling panels, mute
 2. Open Free Play. Walk and run in the same corridor, crouch stationary and while moving, grab furniture on two faces, then open and close one door. Try reduced motion without changing other graphics settings.
 3. A second device uses the address or invite QR from the LAN window on the **same Wi‑Fi**, not the host's localhost address. Create a supported network mode, join from the second device, then compare the two views and test a release on disconnect. Do not use a public Worker for this branch's acceptance.
 4. On the weak laptop repeat the route on Potato and note device/browser, loading times and recurring frame intervals. A SwiftShader screenshot, a test pass, or unchanged draw calls are not physical FPS evidence.
+
+Recorded checks: two real rendered Chromium LAN clients reached School Chaos, observed crouch / return to idle / jump / landing, and three controlled WebAudio cases passed. Neither is physical-device gameplay acceptance. [Stairs, turning and carry rig handoff](NIGHT_SHIFT_RIG_HANDOFF.md).
