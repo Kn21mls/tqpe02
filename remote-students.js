@@ -17,7 +17,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const teams = {blue: new MeshBasicMaterial({color: 0x476db8}), red: new MeshBasicMaterial({color: 0xa24546})};
   const linen = new MeshBasicMaterial({color: 0xdedede});
   const students = new Map();
-  let carrying = new Set();
+  let carrying = new Set(), gripping = new Set();
   const playback = createSnapshotClock();
   let dancers, currentRound;
   const fallClips = ['fall', 'getup'].every(name =>
@@ -155,7 +155,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
     // Ids of the players the server says are holding a piece.
-    setCarrying(ids) { carrying = ids; },
+    setCarrying(ids, grips = new Set()) { carrying = ids; gripping = grips; },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
       return [...students].map(([id, {root, model, fallUntil}]) => ({id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now: performance.now(), falling: (fallUntil ?? 0) > performance.now(), clip: model?.clip}));
@@ -202,6 +202,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
             fallen: down,
             crouched: Boolean(body & poseCrouched),
             carry: carrying.has(actor.id),
+            gripping: gripping.has(actor.id),
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
           }, actor.farAnimation ? 1 / 15 : 0);

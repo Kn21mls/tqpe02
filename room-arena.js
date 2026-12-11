@@ -35,7 +35,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const mimic = isChaos && playtestMimic ? createLobbyMimic({
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
-  const items = createRoomItems(hit);
+  const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)

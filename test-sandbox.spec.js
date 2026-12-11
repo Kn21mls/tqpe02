@@ -110,16 +110,14 @@ test('a chair, sofa and classroom desk keep their components on the school map',
 
   async function aimAtFurniture(family) {
     return page.evaluate(kind => {
-      const {camera} = window.nisScene();
       const candidates = window.nisFurniture().entries
         .filter(item => item.parts > 1 && (kind === 'sofa' ? item.name === 'leather_green' :
           kind === 'chair' ? /chair_beech/.test(item.name) :
           item.parts === 5 && item.min.y < .1 && item.centre.x > 123 && item.centre.x < 125));
       for (const {id, centre, min, max} of candidates) {
         for (const [x, z] of [[min.x - .4, centre.z], [max.x + .4, centre.z], [centre.x, min.z - .4], [centre.x, max.z + .4]]) {
-          camera.position.set(x, min.y + 1.62, z);
-          camera.lookAt(centre.x, centre.y, centre.z);
-          camera.updateMatrixWorld(true);
+          // Diagnostic placement only; the grip, directional movement and release below are real input.
+          window.nisFurnitureAim([x, min.y + 1.62, z], [centre.x, centre.y, centre.z]);
           if (window.nisFurniture().aimed === id) return id;
         }
       }
@@ -138,14 +136,23 @@ test('a chair, sofa and classroom desk keep their components on the school map',
 
   const sofa = await aimAtFurniture('sofa');
   expect(sofa).toBeGreaterThanOrEqual(0);
+  const sofaPose = () => page.evaluate(id => {
+    const {visual} = window.nisFurniture().entries[id];
+    return [visual.position.x, visual.position.z];
+  }, sofa);
   await page.mouse.down();
-  await page.waitForFunction(id => {
-    const {visual, centre} = window.nisFurniture().entries[id];
-    return visual && Math.hypot(visual.position.x - centre.x, visual.position.z - centre.z) > .15;
-  }, sofa, {timeout: 5000});
+  await expect(page.locator('#held-prop')).toBeVisible();
+  const start = await sofaPose();
+  await page.waitForTimeout(650);
+  const idle = await sofaPose();
+  expect(Math.hypot(idle[0] - start[0], idle[1] - start[1])).toBeLessThan(.08);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => {
+    const [x, z] = await sofaPose();
+    return Math.hypot(x - idle[0], z - idle[1]);
+  }, {timeout: 10000}).toBeGreaterThan(.15);
+  await page.keyboard.up('KeyW');
   await page.mouse.up();
-  await page.mouse.down({button: 'right'});
-  await page.mouse.up({button: 'right'});
   await expect(page.locator('#held-prop')).toBeHidden();
 
   await expectWhole(sofa);

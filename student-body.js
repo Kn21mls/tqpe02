@@ -28,13 +28,13 @@ export function createStudentBody(gltf) {
     },
     // forward and right are the distance moved this frame in metres; weights come from body-graph.js.
     // Physical poses are supplied explicitly by local gameplay; the animation never moves the player.
-    update(dt, forward, right, running, posture, weights, {seated = false, fallen = false} = {}) {
+    update(dt, forward, right, running, posture, weights, {seated = false, fallen = false, gripping = false} = {}) {
       const raw = Math.hypot(forward, right) / Math.max(dt, .001);
       smooth += (raw - smooth) * Math.min(1, dt * 12);
       const speed = smooth < .08 ? 0 : smooth;
       const motion = {
         speed, crouched: weights.crouch > .5, air: weights.air > .5,
-        carry: weights.carry > .5, reach: weights.reach > .5, seated, fallen,
+        carry: weights.carry > .5, reach: weights.reach > .5, seated, fallen, gripping,
       };
       const wasAnimated = actor.needsFrame;
       actor.update(dt, motion);

@@ -150,3 +150,46 @@ test('accepted remote events lower and raise the packed rig without rotating its
     assert.ok(joint(scene, 'head').y > standingHead - .15, 'actual bone returns to standing height');
   } finally { students.dispose(); }
 });
+
+test('furniture grip reuses both authored arms while feet keep stepping and release restores walk', async () => {
+  const model = await asset();
+  const body = createStudentBody(model);
+  const weights = {crouch: 0, air: 0, carry: 1, reach: 0};
+  try {
+    for (let i = 0; i < 25; i++) body.update(1 / 60, 0, 0, false, 0, weights, {gripping: true});
+    assert.equal(body.clip, 'carry');
+    const hands = ['handL', 'handR'].map(name => joint(body.root, name));
+    const foot = joint(body.root, 'footL');
+    for (let i = 0; i < 28; i++) body.update(1 / 60, 1.15 / 60, 0, false, 0, weights, {gripping: true});
+    assert.equal(body.clip, 'grip_walk');
+    for (const [index, name] of ['handL', 'handR'].entries()) {
+      assert.ok(joint(body.root, name).distanceTo(hands[index]) < .24, 'the hand stays near its authored grip');
+    }
+    assert.ok(joint(body.root, 'footL').distanceTo(foot) > .06, 'foot uses the original walk track');
+    body.update(1 / 60, -1.15 / 60, 0, false, 1, {...weights, crouch: 1}, {gripping: true});
+    assert.equal(body.clip, 'grip_crouch_walk');
+    body.update(1 / 60, 1.15 / 60, 0, false, 0, weights);
+    assert.equal(body.clip, 'walk');
+  } finally { body.dispose(); }
+});
+
+test('only the server-owned heavy grip adds the arm pose to moving remote students', async () => {
+  const scene = new Group();
+  const students = createRemoteStudents(scene, null, await asset());
+  const self = {id: 'a1', pose: [2, 0, 3, 0]};
+  const peer = {id: 'b2', pose: [3, 0, 3, 0]};
+  const t0 = performance.now();
+  try {
+    students.sync([self, peer], self.id, t0, t0);
+    students.setCarrying(new Set(), new Set([peer.id]));
+    for (let i = 1; i < 35; i++) {
+      const arrival = t0 + i * 50;
+      students.sync([self, {...peer, pose: [3, 0, 3 - i * .055, 0]}], self.id, arrival, arrival);
+      students.update(.05, arrival);
+    }
+    assert.equal(students.review()[0].clip, 'grip_walk');
+    students.setCarrying(new Set([peer.id]));
+    students.update(.05, t0 + 35 * 50);
+    assert.equal(students.review()[0].clip, 'walk', 'a light hand-held item keeps its former locomotion');
+  } finally { students.dispose(); }
+});
