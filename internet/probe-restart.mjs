@@ -4,13 +4,19 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import WebSocket from 'ws';
 
-const [port = '4720'] = process.argv.slice(2);
+const [port = '4720', previousCheckout] = process.argv.slice(2);
+assert.match(port, /^\d{4,5}$/);
+const candidate = fileURLToPath(new URL('../', import.meta.url));
+const previous = previousCheckout ? resolve(previousCheckout) : candidate;
 const origin = 'http://127.0.0.1:' + port;
 const {version} = JSON.parse(await readFile(new URL('./assets/pin.json', import.meta.url)));
+const oldPin = JSON.parse(await readFile(join(previous, 'internet/assets/pin.json')));
+assert.equal(oldPin.version, version, 'cross-version reconnect requires the same map version');
 const state = await mkdtemp(join(tmpdir(), 'nis-restart-'));
 const sockets = [];
 let child;
@@ -24,10 +30,10 @@ async function until(test, label, timeout = 10000) {
   throw new Error('Timed out waiting for ' + label);
 }
 
-async function start() {
+async function start(cwd) {
   child = spawn('npx', ['--yes', 'wrangler@4.170.0', 'dev', '--local', '--config', 'internet/wrangler.toml',
     '--ip', '127.0.0.1', '--port', port, '--var', 'CLIENT_ORIGIN:' + origin, '--persist-to', state],
-  {stdio: ['ignore', 'pipe', 'pipe'], detached: true});
+  {cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true});
   let log = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => {
     log = (log + bytes.toString()).slice(-8000);
@@ -62,7 +68,7 @@ async function enter(code, ticket) {
 }
 
 try {
-  await start();
+  await start(previous);
   const host = await enter();
   const {code, ticket, id} = host.welcome;
   const guest = await enter(code);
@@ -74,17 +80,28 @@ try {
   const {tick} = guest.snapshot;
   await wait(2200); // At least one periodic checkpoint while the round is active.
   await stop();
-  await start();
-  const restoredHost = await enter(code, ticket);
-  const restoredGuest = await enter(code, guest.welcome.ticket);
-  assert.equal(restoredHost.welcome.id, id);
-  assert.equal(restoredGuest.welcome.id, guest.welcome.id);
-  await until(() => restoredGuest.snapshot?.players.length === 2, 'restored roster');
-  assert.equal(restoredGuest.snapshot.game.phase, 'round');
-  assert.equal(restoredGuest.snapshot.game.team, 'red');
-  assert.equal(restoredGuest.snapshot.game.round, 1);
-  assert.ok(restoredGuest.snapshot.tick > tick);
-  console.log('A fresh local Worker restored both identities, roles, round and tick from persisted state.');
+  async function replay(cwd, previousTick) {
+    await start(cwd);
+    const restoredHost = await enter(code, ticket);
+    const restoredGuest = await enter(code, guest.welcome.ticket);
+    assert.equal(restoredHost.welcome.id, id);
+    assert.equal(restoredGuest.welcome.id, guest.welcome.id);
+    await until(() => restoredGuest.snapshot?.players.length === 2, 'restored roster');
+    assert.equal(restoredGuest.snapshot.game.phase, 'round');
+    assert.equal(restoredGuest.snapshot.game.team, 'red');
+    assert.equal(restoredGuest.snapshot.game.round, 1);
+    assert.ok(restoredGuest.snapshot.tick > previousTick);
+    return restoredGuest.snapshot.tick;
+  }
+  const upgradedTick = await replay(candidate, tick);
+  if (previousCheckout) {
+    await wait(2200);
+    await stop();
+    await replay(previous, upgradedTick);
+    console.log('Old → candidate → old local Workers preserved a classic Chaos round, two tickets, teams and monotonic tick.');
+  } else {
+    console.log('A fresh local Worker restored both identities, roles, round and tick from persisted state.');
+  }
 } finally {
   for (const socket of sockets) socket.close();
   await stop();

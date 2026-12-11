@@ -1041,3 +1041,74 @@ test('Chaos keeps a delivery rejoin playable across browser versions without inv
   assert.equal(legacy.snapshot.game.phase, 'round');
   assert.equal(legacy.snapshot.game.chaosDelivery, undefined);
 });
+
+test('Seek withholds item event and snapshot updates behind the wall even when the hider can see their item', () => {
+  const ctx = arenaContext('seek');
+  const [seeker,hider] = begin(ctx);
+  const key = 'bench_fixture';
+  const pose = [0,.8,1.3,0,0,0,1];
+  const change = (action, p = pose) => hider.send('item',{action,id:key,pose:p,round:1});
+  const events = peer => peer.frames.filter(frame => frame.type === 'event' && frame.action === 'item' && frame.id===key);
+  const records = peer => peer.snapshot.game.items?.filter(item => item.id===key) ?? [];
+  change('grab');
+  ctx.tick(50);
+  assert.equal(events(hider).length,1);
+  assert.equal(records(hider).length,1);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  ctx.tick(15_050);
+  change('hold',[.2,.9,1.4,0,0,0,1]);
+  ctx.tick();
+  assert.equal(records(hider)[0].owner,hider.welcome.id);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  change('drop',[.2,.5,1.4,0,0,0,1]);
+  ctx.tick();
+  assert.equal(records(hider)[0].owner,null);
+  assert.equal(events(seeker).length,0);
+  assert.equal(records(seeker).length,0);
+  // Set up authorized visibility while remaining outside catch distance.
+  const room = ctx.hub.rooms.get(seeker.welcome.code);
+  room.players.get(seeker.welcome.id).pose = [0,0,-1.8,Math.PI];
+  change('grab');
+  ctx.tick();
+  assert.equal(events(seeker).length,1);
+  assert.equal(records(seeker)[0].id,key);
+  change('drop');
+  ctx.tick();
+  assert.equal(events(seeker).length,2);
+  assert.equal(records(seeker)[0].owner,null);
+});
+
+test('Seek entering confirmed cover releases ownership and no seeker sees hidden grip data', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  const ctx = arenaContext('seek',{covers:[locker],doors:[]});
+  const [seeker,hider] = begin(ctx);
+  hider.send('item',{action:'grab',id:'bench_fixture',pose:[0,.6,1.55,0,0,0,1],round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.items[0].owner,hider.welcome.id);
+  hider.send('cover-enter',{key:locker.id,round:1});
+  ctx.tick(15_050);
+  assert.equal(hider.snapshot.game.myCover,locker.id);
+  assert.equal(hider.snapshot.game.items[0].owner,null);
+  assert.deepEqual(seeker.snapshot.game.items,[]);
+  assert.equal(seeker.snapshot.players.find(p=>p.id===hider.welcome.id).pose,null);
+});
+
+test('Seek conceals hider entry and exit animations from the seeker', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  const ctx = arenaContext('seek', {covers:[locker],doors:[]}, false);
+  const [seeker,hider] = begin(ctx);
+  hider.send('cover-enter',{key:locker.id,round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.myCover,locker.id);
+  assert.equal(hider.snapshot.game.coverMotions?.[0]?.[0],locker.id);
+  assert.equal(seeker.snapshot.game.coverMotions,undefined);
+  assert.equal(seeker.snapshot.game.busyCovers,undefined);
+  ctx.tick(15_050);
+  hider.send('cover-leave',{key:locker.id,feet:[0,0,.6],round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.myCover,null);
+  assert.equal(hider.snapshot.game.coverMotions?.[0]?.[0],locker.id);
+  assert.equal(seeker.snapshot.game.coverMotions,undefined);
+});
