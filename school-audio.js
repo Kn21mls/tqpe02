@@ -1,6 +1,7 @@
 import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
 import {huntRules} from './hunt-rules.js';
 import {createVoiceBudget} from './audio-voices.js';
+import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -151,7 +152,7 @@ export function playSpark(worldSource) {
   playBuffered(sparkSample, .22, 1, 0, 1800, 'highpass', true, worldSource, huntRules.sparkNoise);
 }
 
-let doorLatchSample, throwSample;
+let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
 function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance) {
@@ -212,18 +213,14 @@ export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
 
 export function playDoor(open = true, pan = 0, worldSource) {
   if (!enabled || context?.state !== 'running') return;
-  if (!doorLatchSample) {
-    doorLatchSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.16), context.sampleRate);
-    const buffer = doorLatchSample.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      const t = i / context.sampleRate;
-      const click = Math.sin(t * 2 * Math.PI * 520) * Math.exp(-t * 95) * 0.45;
-      const thud = Math.sin(t * 2 * Math.PI * 115) * Math.exp(-t * 38) * 0.4;
-      const creak = (Math.random() * 2 - 1) * Math.exp(-t * 16) * 0.12;
-      buffer[i] = click + thud + creak;
-    }
+  let sample = open ? doorOpenSample : doorCloseSample;
+  if (!sample) {
+    sample = context.createBuffer(1, Math.floor(context.sampleRate * doorSoundSeconds), context.sampleRate);
+    fillDoorSound(sample.getChannelData(0), context.sampleRate, open);
+    if (open) doorOpenSample = sample;
+    else doorCloseSample = sample;
   }
-  playBuffered(doorLatchSample, 0.42, open ? 1.05 : 0.88, pan, 2400, 'lowpass', false, worldSource);
+  playBuffered(sample, 0.42, 1, pan, 2400, 'lowpass', false, worldSource);
 }
 
 export function playThrow(pan = 0) {
