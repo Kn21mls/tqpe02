@@ -621,6 +621,7 @@ let perfRouteRun, perfRouteCamera;
 function stopPerfRoute(status) {
   if (!perfRouteRun) return;
   perfRouteRun = null;
+  syncTennisClock();
   perfDiagnostics.endRoute(status);
   dirty = true;
 }
@@ -641,6 +642,8 @@ function preparePerfRoute(mode) {
     if (paused) resume(false);
     perfRouteCamera ??= new T.PerspectiveCamera();
     perfRouteRun = {route, start: null, view: null};
+    // Keep a scripted camera benchmark out of the player's local time trial.
+    syncTennisClock();
     perfDiagnostics.startRoute();
     dirty = true;
   }, Boolean(route));
@@ -1970,9 +1973,11 @@ function showBottleChallenge() {
       : say(' · попытки закончились', ' · out of tries');
   bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
 }
+function syncTennisClock() {
+  tennisVolley?.setActive(active && !paused && !document.hidden && !perfRouteRun);
+}
 function syncActivityClocks() {
-  const playing = !paused && !document.hidden && !perfRouteRun;
-  tennisVolley?.setActive(playing);
+  syncTennisClock();
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
 }
 function showHoopChallenge() {
