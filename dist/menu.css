@@ -271,3 +271,9 @@ html[data-v=b] .dossier{background:rgba(25,23,19,.96)}
   html[data-v=b] .cam{min-height:116px}
   html[data-v=b] .cam-name{bottom:34px;font-size:clamp(14px,4.25vw,18px)}
 }
+
+/* Match the existing loading still to the menu without touching the live render. */
+html[data-v=b] #tour:not(.live-view) .tape-preview img{opacity:.86;filter:brightness(1.27) contrast(.98) saturate(.8)}
+html[data-v=b] #tour:not(.live-view) .tape-preview::before{
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.13) 0 1px,transparent 1px 4px),radial-gradient(ellipse,rgba(12,11,9,.35) 22%,rgba(12,11,9,.09) 62%,rgba(12,11,9,.43) 100%);
+}
