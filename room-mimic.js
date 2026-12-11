@@ -60,8 +60,11 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
     }
     options.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye));
     for (const node of options.slice(0, 24)) {
-      if ([...room.players.values()].some(peer => peer.socket && peer.pose &&
-          Math.abs(peer.pose[1] - node.y) < .7 && Math.hypot(peer.pose[0] - node.x, peer.pose[2] - node.z) < 1.2)) continue;
+      // Do not let an unseen body become an occupancy side channel for this cue.
+      // The actor is visual-only, so hidden bodies are not collision blockers.
+      if ([...room.players.values()].some(peer => eligible(room.game, peer, true) &&
+          Math.abs(peer.pose[1] - node.y) < .7 && Math.hypot(peer.pose[0] - node.x, peer.pose[2] - node.z) < 1.2 &&
+          visible(room.game, eye, eyePoint(other, peer.pose)))) continue;
       if (!visible(room.game, eye, target.copy(node).addScaledVector(up, 1.32))) continue;
       if (hit(probe.copy(node).addScaledVector(up, .05), up, action === 'hop' ? 2.18 : 1.72) ||
           [.28, 1.1].some(height => sides.some(direction =>
@@ -114,7 +117,10 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
       const placement = anchor(room, witness, replay.action);
       if (!placement) continue;
       const yaw = replay.action && replay.action !== 'hop' ? fictionalYaw(witness, placement) : wrap(source.pose[3]);
-      const appearance = (Number.parseInt(source.id.slice(0, 2), 16) || 0) % 12;
+      // Choose a fictional appearance from the surveyed anchor, not a real player ID.
+      const seed = placement.toArray().reduce((hash, value) =>
+        Math.imul(hash ^ Math.round(value * 10), 16777619), 2166136261) >>> 0;
+      const appearance = seed % 12;
       trial.cue = {witness: witness.id, source: source.id, payload: {
         pose: [...placement.toArray(), yaw], appearance, ...replay, until: time + mimicDurationMs,
       }};

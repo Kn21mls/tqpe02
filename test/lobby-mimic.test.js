@@ -10,7 +10,8 @@ import {mimicDelayMs, mimicDurationMs, mimicWalkMeters, readMimicCue} from '../m
 const version = 'd'.repeat(64);
 const point = (x, z) => ({position: new Vector3(x, 0, z)});
 
-function fixture({mode = 'chaos', enabled = true, roll = 0, nodes = [point(0, 0), point(0, 3), point(1, 5), point(4, 4)]} = {}) {
+function fixture({mode = 'chaos', enabled = true, roll = 0,
+  nodes = [point(0, 0), point(0, 3), point(1, 5), point(4, 4)], extraCovers = []} = {}) {
   let now = 1000, draws = 0, wall = null;
   const hit = (origin, direction, range) => {
     if (direction.y === -1 && origin.y <= range) return {point: new Vector3(origin.x, 0, origin.z)};
@@ -19,7 +20,7 @@ function fixture({mode = 'chaos', enabled = true, roll = 0, nodes = [point(0, 0)
     return along > 0 && along < range ? {distance: along} : null;
   };
   const arena = {nodes, hunterStart: point(0, 8), taskNodes: nodes.slice(0, 3), contains: () => true};
-  const layout = {covers: [{id: 'locker.demo', entry: [0, 1.62, 3], threshold: [0, 1.62, 3.25]}], doors: []};
+  const layout = {covers: [{id: 'locker.demo', entry: [0, 1.62, 3], threshold: [0, 1.62, 3.25]}, ...extraCovers], doors: []};
   const rules = createArenaRoomRules(mode, arena, hit, layout, {playtestMimic: enabled, mimicRandom: () => { draws++; return roll; }});
   const hub = createRoomHub({mapVersion: version, modes: {[mode]: rules}, now: () => now});
   function peer(code, format) {
@@ -64,7 +65,7 @@ test('opt-in replay is one witnessed emote, personalized through compact and ord
   assert.deepEqual(Object.keys(payload).sort(), ['appearance', 'emote', 'pose', 'until']);
   assert.deepEqual(payload.pose, [4, 0, 4, 0]);
   assert.equal(payload.emote, 'wave');
-  assert.equal(payload.appearance, Number.parseInt(f.source.welcome.id.slice(0, 2), 16) % 12);
+  assert.ok(Number.isInteger(payload.appearance) && payload.appearance >= 0 && payload.appearance < 12);
   assert.doesNotMatch(JSON.stringify(payload), /PrivateName|nickname|chat|mic|never/);
   assert.equal(f.source.snapshot.game.mimic, undefined);
   assert.equal(f.other.snapshot.game.mimic, undefined);
@@ -73,6 +74,29 @@ test('opt-in replay is one witnessed emote, personalized through compact and ord
   assert.equal(f.witness.snapshot.game.mimic, undefined);
   f.emote();
   assert.equal(f.draws, 1);
+});
+
+test('an unobserved player in cover cannot change where another client sees a mimic', () => {
+  const options = {extraCovers:[
+    {id:'locker.anchor',entry:[4,1.62,4],threshold:[4,1.62,3.75]}]};
+  // Place the bystander on an authored fixture node, independent of the default lobby spawn.
+  const stage = f => { f.room.players.get(f.other.welcome.id).pose = [4,0,4,0]; };
+  const visible = fixture(options);
+  stage(visible);
+  visible.tick(mimicDelayMs);
+  visible.emote();
+  assert.equal(visible.witness.snapshot.game.mimic,undefined,'avoid a visible player at the anchor');
+
+  const hidden = fixture(options);
+  stage(hidden);
+  hidden.other.send('cover-enter',{round:0,key:'locker.anchor'});
+  hidden.tick(mimicDelayMs);
+  assert.equal(hidden.other.snapshot.game.myCover,'locker.anchor');
+  assert.equal(hidden.witness.snapshot.players.find(p=>p.id===hidden.other.welcome.id).pose,null);
+  hidden.emote();
+  assert.deepEqual(hidden.witness.snapshot.game.mimic?.pose,[4,0,4,0],
+    'hidden occupancy must not veto the fictional anchor');
+  assert.equal(hidden.other.snapshot.game.mimic,undefined);
 });
 
 test('unflagged rooms, every incompatible mode and unseen sources never roll', () => {
