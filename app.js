@@ -1,3 +1,5 @@
+import {renderQuality} from './render-quality.js';
+import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
@@ -14,7 +16,7 @@ import {createRpsHud} from './rps-hud.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
@@ -22,6 +24,7 @@ prefs.sensitivity = Number.isFinite(prefs.sensitivity)
 prefs.touchSensitivity = Number.isFinite(prefs.touchSensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.touchSensitivity / 5) * 5))
   : defaultSensitivity;
+prefs['potato-output'] = resolvePotatoOutput(prefs['potato-output']);
 loadBindings(prefs.keys);
 
 let tour, entryButton, entryPlace;
@@ -569,15 +572,23 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   status.classList.toggle('in-flight', inFlight);
 }
 
+const potatoOutputInput = document.createElement('select');
+potatoOutputInput.id = 'potato-output';
+potatoOutputInput.append(new Option('Прямой (по умолчанию)', 'direct'),
+  new Option('Через буфер (эксперимент)', 'offscreen'));
+const potatoOutputLabel = document.createElement('label');
+potatoOutputLabel.append('Рендер в Potato ', potatoOutputInput);
+$('quality').closest('label').after(potatoOutputLabel);
 function applySettings() {
-  document.documentElement.classList.toggle('effects-off', !prefs.effects);
+  potatoOutputInput.disabled = prefs.quality !== 'potato';
+  document.documentElement.classList.toggle('effects-off', !prefs.effects || renderQuality(prefs.quality).direct);
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
   $('touch-sensitivity-value').value = prefs.touchSensitivity + '%';
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture', 'player-nameplates']) {
+for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture', 'player-nameplates']) {
   const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
