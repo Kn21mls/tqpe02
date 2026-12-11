@@ -1,4 +1,11 @@
+import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
+import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
+import {createPerfDiagnostics} from './perf-diagnostics.js';
+import {lanPerfMetaName, perfAccess} from './perf-access.js';
+import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
+import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps} from './school-props.js';
+import {loadArenaNavigation} from './arena-navigation.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
@@ -16,6 +23,7 @@ import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
+import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-timing.js';
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
@@ -27,10 +35,15 @@ import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
+import {renderQuality} from './render-quality.js';
+import {syncRenderViewport} from './render-viewport.js';
+import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {keyHint, resolve as boundKey} from './key-bindings.js';
+import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
@@ -384,6 +397,7 @@ const doorDirection=new T.Vector3();
 let yaw=0,pitch=0,prev=0,frames=0,last=0;
 const keys=new Set(),meshes=[],ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3(),down=new T.Vector3(0,-1,0);
 ray.firstHitOnly=true;
+const nearestMeshHit = createNearestHit(ray, meshes);
 const touch=matchMedia('(pointer:coarse)').matches;
 const stick = new T.Vector2();
 const joystick = $('joystick');
@@ -421,19 +435,48 @@ $('touch-crouch').onclick = () => {
   touchCrouch = !touchCrouch;
   $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
 };
-let prefs;
-function resize(){ dirty=true;
-  const v=$('viewport');if(!renderer||!v.clientWidth)return;
-  renderer.setSize(v.clientWidth,v.clientHeight,false);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();
+let prefs, adaptiveResolution;
+const qualityPosition = new T.Vector3();
+let qualityYaw, qualityPitch, qualityLastRender, adaptiveCpuMs, qualitySampling = false;
+const viewportSize = new T.Vector2();
+function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.quality).scale) {
+  dirty = true;
+  if (!renderer) return;
+  const viewport = $('viewport');
+  syncRenderViewport(renderer, camera, viewportSize, viewport.clientWidth, viewport.clientHeight,
+    scale, Number(prefs?.fov ?? camera.fov));
 }
 export function configure(settings){
+  if (prefs && ['quality', 'potato-output', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
+    perfDiagnostics?.graphicsChanged();
+    stopPerfRoute('interrupted');
+    adaptiveResolution?.clear();
+    qualitySampling = false;
+    adaptiveCpuMs = undefined;
+  }
   prefs=settings;
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
-  nightOutput?.configure(prefs.quality, prefs.effects);
+  nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
   updateAudio();
-  if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
+  if(renderer){
+    const profile = renderQuality(prefs.quality);
+    if (profile.adaptive) {
+      adaptiveResolution ??= createAdaptiveResolution(renderer.getContext(), ms => perfDiagnostics?.adaptiveGpuSample(ms));
+    } else if (adaptiveResolution) {
+      adaptiveResolution.clear();
+      adaptiveResolution = null;
+      qualitySampling = false;
+    }
+    perfDiagnostics?.useAdaptiveTimer(Boolean(adaptiveResolution));
+    resize(adaptiveResolution?.scale ?? profile.scale);
+  }
 }
-window.addEventListener('resize',resize);
+window.addEventListener('resize', () => {
+  adaptiveResolution?.clear();
+  qualitySampling = false;
+  adaptiveCpuMs = undefined;
+  resize();
+});
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
 let cover = null, coverMotion = null;
@@ -448,8 +491,77 @@ const wheel = createItemWheel($('item-wheel'), id => {
 let planeRecord = 0;
 const impactPoint = new T.Vector3();
 
+const perfDiagnostics = perfAccess(location.hostname, location.search,
+  document.querySelector(`meta[name="${lanPerfMetaName}"][content="1"]`) !== null)
+  ? createPerfDiagnostics() : null;
+const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
+const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
+const potatoGlassOptIn = potatoGlassRequested(location.search);
+const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
+const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
+  prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
+let potatoGlass, potatoGlassSoloFree = false;
+const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
+perfDiagnostics?.setDetails(() => ({
+  quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
+  potatoGeometry: potatoGeometryActive(),
+  adaptiveResolution: adaptiveResolution ? {available: adaptiveResolution.available, scale: adaptiveResolution.scale,
+    policy: adaptiveResolution.policy, probing: adaptiveResolution.probing} : null,
+  buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
+  webglObjects: renderer ? {...renderer.info.memory, programs: renderer.info.programs?.length ?? null} : null,
+  physics: sandbox?.stats() ?? null,
+}), () => renderer ? `${prefs?.quality ?? ''} ${renderer.domElement.width}×${renderer.domElement.height}` : prefs?.quality ?? '',
+() => {
+  if (!renderer || !camera || !prefs) return null;
+  const profile = renderQuality(prefs.quality);
+  return {
+    preset: prefs.quality, fov: camera.fov, cameraFar: camera.far,
+    effectsRequested: Boolean(prefs.effects), cssEffectsEnabled: Boolean(prefs.effects && !profile.direct),
+    directOutput: potatoOutput() === 'direct', potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
+    potatoGeometry: potatoGeometryActive(),
+    adaptive: Boolean(profile.adaptive),
+    pixelRatio: renderer.getPixelRatio(),
+    buffer: [renderer.domElement.width, renderer.domElement.height],
+    canvasCss: [renderer.domElement.clientWidth, renderer.domElement.clientHeight],
+    antialias: renderer.getContext().getContextAttributes()?.antialias ?? null,
+    mapVersion: map?.version ?? null, geometrySha256: map?.geometry?.sha256 ?? null,
+  };
+}, () => camera ? {x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw, pitch,
+  view: perfRouteRun?.view?.id ?? null} : null);
+
+let perfRouteRun, perfRouteCamera;
+function stopPerfRoute(status) {
+  if (!perfRouteRun) return;
+  perfRouteRun = null;
+  perfDiagnostics.endRoute(status);
+  dirty = true;
+}
+if (perfDiagnostics) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPerfRoute('interrupted');
+  });
+  window.addEventListener('resize', () => {
+    perfDiagnostics.graphicsChanged();
+    stopPerfRoute('interrupted');
+  });
+}
+function preparePerfRoute(mode) {
+  const route = mode === 'solo' ? createPerfRoute(map.spawns) : null;
+  perfDiagnostics.setupRoute(() => {
+    if (!route || !active || perfRouteRun || !solo || multiplayer || document.hidden) return;
+    // Permit launching from the paused screen; no player or physics teleport.
+    if (paused) resume(false);
+    perfRouteCamera ??= new T.PerspectiveCamera();
+    perfRouteRun = {route, start: null, view: null};
+    perfDiagnostics.startRoute();
+    dirty = true;
+  }, Boolean(route));
+}
 let loadingObserver;
-function loading(stage, fraction) { loadingObserver?.(stage, fraction); }
+function loading(stage, fraction) {
+  perfDiagnostics?.stage(stage);
+  loadingObserver?.(stage, fraction);
+}
 
 // Let the loading state paint before beginning CPU work on the scene.
 function afterPaint() {
@@ -462,6 +574,7 @@ function afterPaint() {
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
+  perfDiagnostics?.beginLoad();
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
@@ -474,8 +587,16 @@ export async function prepare(options = {}) {
   if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
     assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   }
+  const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
+  const navigation = !huntArena && (options.mode === 'hunt' || arenaMode)
+    ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast)).catch(() => null)
+    : null;
   await Promise.all(assets);
-  if (options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free') {
+  if (navigation) {
+    const hydrated = await navigation;
+    huntArena ??= hydrated;
+  }
+  if (arenaMode) {
     loading('arena');
     if (!huntArena || !schoolCovers) {
       await afterPaint();
@@ -485,7 +606,7 @@ export async function prepare(options = {}) {
   }
 }
 
-function prepareArena() {
+function withClosedArenaDoors(build) {
   const hinges = [...new Set(doors.values())].map(hinge => [hinge, hinge.rotation.y]);
   for (const [hinge] of hinges) {
     hinge.rotation.y = 0;
@@ -493,7 +614,7 @@ function prepareArena() {
     hinge.updateMatrixWorld(true);
   }
   try {
-    return buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+    return build();
   } finally {
     for (const [hinge, angle] of hinges) {
       hinge.rotation.y = angle;
@@ -503,10 +624,28 @@ function prepareArena() {
   }
 }
 
+function prepareArena() {
+  return withClosedArenaDoors(() => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena);
+}
+
+let cachedArenaHit;
+function cachedArenaRaycast(...args) {
+  cachedArenaHit ??= withClosedArenaDoors(() => createArenaRaycast(meshes));
+  return cachedArenaHit(...args);
+}
+
 async function load(){
   if(!renderer){
-    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
-    scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
+    renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
+    perfDiagnostics?.attach(renderer);
+    renderer.domElement.addEventListener('webglcontextlost', () => {
+      adaptiveResolution?.clear();
+      adaptiveResolution = null;
+      qualitySampling = false;
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
+    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
@@ -556,14 +695,9 @@ async function load(){
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
-  let frameEnd = performance.now() + 8;
-  for (const mesh of collisionMeshes) {
-    if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
-    if (performance.now() >= frameEnd) {
-      await afterPaint();
-      frameEnd = performance.now() + 8;
-    }
-  }
+  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
+  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: potatoGeometryProbe});
+  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
 }
@@ -784,7 +918,7 @@ export function useDoor(touchInteraction = false) {
     hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
-function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
+function hit(p,d,far){return nearestMeshHit(p,d,far);}
 const standingEye = 1.62;
 const crouchingEye = 0.92;
 let eye = standingEye;
@@ -826,6 +960,7 @@ function schoolSoundAt(point, limit = spatialRange) {
 }
 
 function playWorldDoor(hinge, open) {
+  solo?.noteActivity();
   if (!schoolAudioRunning()) return;
   const source = schoolSoundAt(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95));
   if (source) playDoor(open, 0, source);
@@ -1217,8 +1352,30 @@ function showCapture(monitor, shot) {
   dirty = true;
 }
 
+let mapRenderRanges;
+function renderSchoolView(view, exposure = 1) {
+  const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
+  try {
+    ranges?.begin(view);
+    glass?.begin();
+    nightOutput.render(scene, view, exposure);
+  } finally {
+    glass?.end();
+    ranges?.end();
+  }
+}
+
 function renderFrame() {
   const nameplates = multiplayer?.nameplates;
+  if (perfRouteRun?.view) {
+    const {view} = perfRouteRun;
+    perfRouteCamera.copy(camera, false);
+    perfRouteCamera.position.fromArray(view.position);
+    perfRouteCamera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+    renderSchoolView(perfRouteCamera);
+    return;
+  }
   if (captureView) {
     nameplates?.hide();
     const {rotation, monitor, shot} = captureView;
@@ -1227,7 +1384,7 @@ function renderFrame() {
     if (shot.spot) emoteFocus.y = Math.min(emoteFocus.y, shot.spot.threshold.y + .24);
     emoteCamera.lookAt(emoteFocus);
     emoteCamera.quaternion.slerp(rotation, 1 - T.MathUtils.smoothstep(shot.progress, 0, shot.gentle ? .85 : .42));
-    nightOutput.render(scene, emoteCamera, camera.near < .05 ? .77 : 1);
+    renderSchoolView(emoteCamera, camera.near < .05 ? .77 : 1);
     return;
   }
   const dancer = solo?.dancer;
@@ -1244,7 +1401,7 @@ function renderFrame() {
         && !monitorView && !ragdollActive()) {
       nameplates.render(camera, id => multiplayer.students.positionOf(id));
     } else nameplates?.hide();
-    nightOutput.render(scene, camera, camera.near < .05 ? .77 : 1);
+    renderSchoolView(camera, camera.near < .05 ? .77 : 1);
     camera.rotation.z = 0;
     camera.position.sub(riseOffset);
     camera.position.y -= visualOffset;
@@ -1266,7 +1423,7 @@ function renderFrame() {
   const nearest = hit(emoteFocus, emoteOffset, reach);
   emoteCamera.position.copy(emoteFocus).addScaledVector(emoteOffset, Math.max(.08, (nearest?.distance ?? reach) - .14));
   emoteCamera.lookAt(emoteFocus);
-  nightOutput.render(scene, emoteCamera);
+  renderSchoolView(emoteCamera);
 }
 const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
@@ -1436,6 +1593,8 @@ function stopLocalMode(keepPhysics = false) {
   savedDoors = null;
 }
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
+  perfDiagnostics?.stage('enter');
+  potatoGlassSoloFree = options.mode === 'solo';
   stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
@@ -1448,7 +1607,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby,
+      scene, hit, studentModel, observer: !options.schoolLobby, directed: options.mode === 'solo' && !options.lan && !options.networkMode,
       onObserverStep: position => playBotStep(position),
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
@@ -1489,11 +1648,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
+        if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
-      onThrow: ({pan}) => playThrow(pan),
+      onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
       onPlane: distance => solo?.recordPhysicalPlane(distance),
     });
@@ -1546,7 +1706,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
   }
-  nightOutput.render(scene, camera);
+  perfDiagnostics?.beginInitialRender(renderer);
+  renderSchoolView(camera);
+  perfDiagnostics?.endInitialRender(renderer);
   dirty = false;
   active = true;
   paused = false;
@@ -1559,10 +1721,17 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('touch-crouch').setAttribute('aria-pressed', 'false');
   updateAudio();
   prev = performance.now();
+  if (perfDiagnostics) {
+    perfDiagnostics.ready(options.networkMode ?? options.mode ?? 'walk');
+    preparePerfRoute(options.mode);
+  }
   renderer.setAnimationLoop(frame);
   return selected.name;
 }
 export function leave() {
+  potatoGlassSoloFree = false;
+  stopPerfRoute('interrupted');
+  perfDiagnostics?.setupRoute(null, false);
   active = false;
   emitPrompt(null);
   updateAudio();
@@ -1579,6 +1748,7 @@ export function leave() {
 }
 export function pause() {
   if (!active || hunt?.finished) return;
+  stopPerfRoute('interrupted');
   paused = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
@@ -1679,7 +1849,6 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
-const throwHoldMs = 180;
 let itemAction = null, interactionPointer = null;
 function cancelItemAction() {
   itemAction = null;
@@ -1690,6 +1859,7 @@ function cancelItemAction() {
 function startItemAction(event) {
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
+  const at = itemPointerTime(event.timeStamp, performance.now());
   let kind;
   if (!held) {
     if (!sandbox.grab(false)) return;
@@ -1700,12 +1870,12 @@ function startItemAction(event) {
     kind = sandbox.boardAction();
     if (!kind) {
       if (event.currentTarget.id !== 'item-use') kind = 'hold';
-      else if (sandbox.charge(performance.now())) kind = 'throw';
+      else if (sandbox.charge(at)) kind = 'throw';
       else return;
     }
   }
 
-  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at: performance.now()};
+  if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at, charging: false};
   solo?.cancelEmote();
   dirty = true;
   event.preventDefault();
@@ -1713,23 +1883,27 @@ function startItemAction(event) {
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  const {kind, at} = itemAction;
+  const {kind, at, charging} = itemAction;
   itemAction = null;
-  if (!cancelled && kind === 'hold') {
-    if (performance.now() - at < throwHoldMs) sandbox?.drop();
-    else if (sandbox?.charge(at)) sandbox.throw(performance.now());
-  }
-  if (!cancelled && kind === 'push' && performance.now() - at < throwHoldMs) sandbox?.drop();
-  if (kind === 'throw') {
-    if (cancelled) sandbox?.cancelCharge();
-    else sandbox?.throw(performance.now());
+  if (cancelled) {
+    if (kind === 'throw' || charging) sandbox?.cancelCharge();
+  } else {
+    const {releasedAt, quick} = itemPointerRelease(at, event.timeStamp, performance.now());
+    if (kind === 'hold') {
+      if (quick) sandbox?.drop();
+      else if (charging || sandbox?.charge(at)) sandbox?.throw(releasedAt);
+    }
+    if (kind === 'push' && quick) sandbox?.drop();
+    if (kind === 'throw') sandbox?.throw(releasedAt);
   }
   sandbox?.stopDrawing();
   $('throw-meter').hidden = true;
 }
 function advanceItemAction(time) {
-  if (itemAction?.kind !== 'hold' || time - itemAction.at < throwHoldMs) return;
-  if (sandbox?.charge(itemAction.at)) itemAction.kind = 'throw';
+  if (itemAction?.kind !== 'hold' || itemAction.charging || time - itemAction.at < throwHoldMs) return;
+  // A release already waiting behind a slow frame can still be a quick click.
+  // Keep the action kind and decide click vs hold from the real release time.
+  if (sandbox?.charge(itemAction.at)) itemAction.charging = true;
 }
 
 window.addEventListener('pointerup', event => finishItemAction(event));
@@ -2051,6 +2225,16 @@ function playGroundStep(strength) {
 }
 
 function frame(time) {
+  const perfStartedAt = perfDiagnostics ? performance.now() : undefined;
+  const cadenceStart = adaptiveResolution?.policy === 'cadence' && active && !paused && !document.hidden
+    ? performance.now() : null;
+  if (perfRouteRun) {
+    perfRouteRun.start ??= time;
+    perfRouteRun.view = perfRouteRun.route(time - perfRouteRun.start);
+    if (perfRouteRun.view) dirty = true;
+    else stopPerfRoute('finished');
+  }
+  perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
@@ -2073,7 +2257,9 @@ function frame(time) {
     updateMovement(dt);
     updateAudioPose(time);
     advanceItemAction(time);
+    const physicsStarted = perfDiagnostics && sandbox ? performance.now() : null;
     if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || itemAction?.kind === 'push-grab' || (touch && useHeld))) dirty = true;
+    if (physicsStarted !== null) perfDiagnostics.sandbox(performance.now() - physicsStarted);
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
     if (ragdollActive()) {
       sandbox.ragdollPose(camera.position, camera.quaternion);
@@ -2117,7 +2303,9 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      if (solo.update(dt, camera, eye, clockDelta)) dirty = true;
+      const observerEligible = !cover && !coverMotion && !flying && !ragdollActive() &&
+        !itemAction && !wheel.open && velocity.lengthSq() < .12;
+      if (solo.update(dt, camera, eye, clockDelta, observerEligible)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;
@@ -2144,7 +2332,31 @@ function frame(time) {
   }
   if (captureView?.network) advanceNetworkCapture(time);
   if (dirty) {
-    renderFrame();
+    const adaptive = adaptiveResolution;
+    if (adaptive) {
+      const play = active && !paused && !document.hidden && !captureView && !hunt?.capturing
+        && !hunt?.finished && !networkStopped() && !coverMotion && !ragdollActive() && !solo?.dancer;
+      const moved = !perfRouteRun && qualitySampling && time - qualityLastRender < 200 && (qualityPosition.distanceToSquared(camera.position) > .002 ** 2
+        || Math.abs(yaw - qualityYaw) > .002 || Math.abs(pitch - qualityPitch) > .002);
+      if (play && moved) {
+        adaptive.begin(time - qualityLastRender, time, adaptiveCpuMs);
+      } else if (qualitySampling) {
+        adaptive.clear();
+      }
+      if (renderer.getPixelRatio() !== adaptive.scale) resize(adaptive.scale);
+      qualitySampling = play;
+      qualityLastRender = time;
+      qualityPosition.copy(camera.position);
+      qualityYaw = yaw;
+      qualityPitch = pitch;
+    }
+    const measured = perfDiagnostics?.beforeRender(renderer, time, perfRouteRun?.view?.id);
+    try { renderFrame(); }
+    finally {
+      adaptive?.end();
+      if (measured) perfDiagnostics.afterRender(renderer);
+      adaptiveCpuMs = cadenceStart === null ? undefined : performance.now() - cadenceStart;
+    }
     dirty = false;
   }
   frames++;
@@ -2153,4 +2365,5 @@ function frame(time) {
     last = time;
     frames = 0;
   }
+  perfDiagnostics?.endFrame();
 }

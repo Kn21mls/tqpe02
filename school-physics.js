@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
-import {computeBoundsTree} from 'three-mesh-bvh';
+import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
@@ -28,27 +28,54 @@ function trianglesInZone(geometry, matrix, zone, alreadyLoaded) {
   const index = geometry.index;
   const triangle = new Triangle();
   const vertices = [], indices = [], remap = new Map();
-  function append(i) {
+  function appendVertex(id, point) {
+    let mapped = remap.get(id);
+    if (mapped === undefined) {
+      mapped = vertices.length / 3;
+      if (!point) point = triangle.a.fromBufferAttribute(position, id).applyMatrix4(matrix);
+      remap.set(id, mapped);
+      vertices.push(point.x, point.y, point.z);
+    }
+    indices.push(mapped);
+  }
+
+  function corner(id, out) {
+    const mapped = remap.get(id);
+    return mapped === undefined
+      ? out.fromBufferAttribute(position, id).applyMatrix4(matrix)
+      : out.fromArray(vertices, mapped * 3);
+  }
+
+  function append(i, contained = false) {
     const a = index ? index.getX(i) : i;
     const b = index ? index.getX(i + 1) : i + 1;
     const c = index ? index.getX(i + 2) : i + 2;
-    triangle.a.fromBufferAttribute(position, a).applyMatrix4(matrix);
-    triangle.b.fromBufferAttribute(position, b).applyMatrix4(matrix);
-    triangle.c.fromBufferAttribute(position, c).applyMatrix4(matrix);
-    if (!zone.intersectsTriangle(triangle) || alreadyLoaded?.intersectsTriangle(triangle)) return;
-    for (const [id, point] of [[a, triangle.a], [b, triangle.b], [c, triangle.c]]) {
-      if (!remap.has(id)) {
-        remap.set(id, vertices.length / 3);
-        vertices.push(point.x, point.y, point.z);
-      }
-      indices.push(remap.get(id));
+    if (contained && !alreadyLoaded) {
+      // A world-space node box fully inside the cell also contains every triangle
+      // below it. Copy unique vertices, but skip per-triangle clipping and transforms.
+      appendVertex(a);
+      appendVertex(b);
+      appendVertex(c);
+      return;
     }
+    corner(a, triangle.a);
+    corner(b, triangle.b);
+    corner(c, triangle.c);
+    if ((!contained && !zone.intersectsTriangle(triangle)) || alreadyLoaded?.intersectsTriangle(triangle)) return;
+    appendVertex(a, triangle.a);
+    appendVertex(b, triangle.b);
+    appendVertex(c, triangle.c);
   }
+
   if (geometry.boundsTree) {
     const nodeBounds = new Box3();
     geometry.boundsTree.shapecast({
-      intersectsBounds: box => zone.intersectsBox(nodeBounds.copy(box).applyMatrix4(matrix)),
-      intersectsTriangle: (_triangle, index) => { append(index * 3); return false; },
+      intersectsBounds(box) {
+        nodeBounds.copy(box).applyMatrix4(matrix);
+        if (zone.containsBox(nodeBounds)) return CONTAINED;
+        return zone.intersectsBox(nodeBounds);
+      },
+      intersectsTriangle: (_triangle, index, contained) => { append(index * 3, contained); return false; },
     });
   } else {
     for (let i = 0; i + 2 < (index?.count ?? position.count); i += 3) append(i);
@@ -952,7 +979,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
     const distance = look.length();
     if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2)) {
-      pushing = null;
+      release('drop');
       return;
     }
     if (distance < .001 || (!pushHeld && pushing.until <= 0)) return;

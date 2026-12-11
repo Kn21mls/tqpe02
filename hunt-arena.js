@@ -94,26 +94,7 @@ export function buildHuntArena(start, hit) {
   const probe = new Vector3();
   const direction = new Vector3();
 
-  function clearStep(from, to) {
-    if (Math.abs(from.y - to.y) > edgeRise + .002) return false;
-    const length = direction.set(to.x - from.x, 0, to.z - from.z).length();
-    if (length < .001) return true;
-    direction.divideScalar(length);
-    const sweptHeight = Math.max(from.y, to.y);
-    const offsets = Math.abs(direction.x * direction.z) > .01 ? [-.18, 0, .18] : [0];
-    for (const offset of offsets) {
-      for (const height of [.37, 1.22]) {
-        probe.set(from.x - direction.z * offset, sweptHeight + height, from.z + direction.x * offset);
-        if (hit(probe, direction, length)) return false;
-        probe.set(to.x - direction.z * offset, sweptHeight + height, to.z + direction.x * offset);
-        direction.negate();
-        const blocked = hit(probe, direction, length);
-        direction.negate();
-        if (blocked) return false;
-      }
-    }
-    return true;
-  }
+  const clearStep = createClearStep(hit);
 
   function sample(x, z, referenceHeight) {
     const sampleKey = cellKey(x, z) + ',' + referenceHeight;
@@ -192,6 +173,34 @@ export function buildHuntArena(start, hit) {
     throw new Error('Hunt map has no connected route for three checkpoints');
   }
 
+  return createNavigationArena(start, nodes, first, hunterStart, taskNodes, clearStep);
+}
+
+export function createClearStep(hit) {
+  const probe = new Vector3(), direction = new Vector3();
+  return function clearStep(from, to) {
+    if (Math.abs(from.y - to.y) > edgeRise + .002) return false;
+    const length = direction.set(to.x - from.x, 0, to.z - from.z).length();
+    if (length < .001) return true;
+    direction.divideScalar(length);
+    const sweptHeight = Math.max(from.y, to.y);
+    const offsets = Math.abs(direction.x * direction.z) > .01 ? [-.18, 0, .18] : [0];
+    for (const offset of offsets) {
+      for (const height of [.37, 1.22]) {
+        probe.set(from.x - direction.z * offset, sweptHeight + height, from.z + direction.x * offset);
+        if (hit(probe, direction, length)) return false;
+        probe.set(to.x - direction.z * offset, sweptHeight + height, to.z + direction.x * offset);
+        direction.negate();
+        const blocked = hit(probe, direction, length);
+        direction.negate();
+        if (blocked) return false;
+      }
+    }
+    return true;
+  }
+}
+
+export function createNavigationArena(start, nodes, first, hunterStart, taskNodes, clearStep) {
   const contains = createArenaBoundary(start, nodes);
 
   function nearestNode(position) {
