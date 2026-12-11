@@ -33,10 +33,12 @@ test('ordinary paper plane input earns device XP that survives reload', async ({
   await expect(page.locator('#throw-meter')).toBeHidden();
   await expect(score).toContainText('10 XP',{timeout:35_000});
   await expect(score).toContainText('Первый полёт');
+  await expect(score).toContainText('Пилот');
   const stamp=await read();
   expect(Number(stamp)).toBeGreaterThan(0);
   await enter(true);
   await expect(score).toContainText('уровень 1 · 10 XP');
+  await expect(score).toContainText('Пилот');
   expect(await read()).toBe(stamp);
   expect(errors).toEqual([]);
 });

@@ -2109,9 +2109,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     }
     if (obstacleStatus) parts.push(obstacleStatus);
     if (localProgress) {
-      const {level, xp} = localProgress.snapshot();
+      const {level, xp, featuredTitle} = localProgress.snapshot();
       const award = newestLocalAward ? ' · ' + say(newestLocalAward.ru, newestLocalAward.en) : '';
-      parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + award);
+      const title = featuredTitle ? ' · ' + say(featuredTitle.ru, featuredTitle.en) : '';
+      parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + title + award);
     }
     basketScore.textContent = parts.join(' · ');
   };

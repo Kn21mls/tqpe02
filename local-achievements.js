@@ -18,6 +18,18 @@ const catalogue = Object.freeze({
       Number.isSafeInteger(score.elapsed) && score.elapsed >= 1 && score.elapsed <= 90_000}),
 });
 
+// Highest coverage first. A device title is derived, never an extra stored or synced field.
+const titleRules = Object.freeze([
+  Object.freeze({id:'free-play-allrounder', ru:'Универсал', en:'All-rounder',
+    needs: Object.freeze(['first-glide','first-basket','first-flip','wall-rally','first-course'])}),
+  Object.freeze({id:'trick-shot', ru:'Мастер трюков', en:'Trick shot',
+    needs: Object.freeze(['first-basket','first-flip'])}),
+  Object.freeze({id:'route-runner', ru:'Бегун', en:'Route runner',
+    needs: Object.freeze(['first-course'])}),
+  Object.freeze({id:'paper-pilot', ru:'Пилот', en:'Paper pilot',
+    needs: Object.freeze(['first-glide'])}),
+]);
+
 export function createLocalAchievements({storage = () => globalThis.localStorage, clock = Date.now} = {}) {
   const memory = new Map();
   function saved(id) {
@@ -34,7 +46,11 @@ export function createLocalAchievements({storage = () => globalThis.localStorage
       return at == null ? [] : [Object.freeze({id, event, xp, ru, en, at})];
     });
     const xp = achievements.reduce((sum, record) => sum + record.xp, 0);
-    return Object.freeze({scope:'device', xp, level: 1 + Math.floor(xp / xpPerRank), achievements: Object.freeze(achievements)});
+    const earned = new Set(achievements.map(record => record.id));
+    const titles = Object.freeze(titleRules.flatMap(({id,ru,en,needs}) =>
+      needs.every(key => earned.has(key)) ? [Object.freeze({id,ru,en})] : []));
+    return Object.freeze({scope:'device', xp, level: 1 + Math.floor(xp / xpPerRank),
+      achievements: Object.freeze(achievements), titles, featuredTitle: titles[0] ?? null});
   }
   return {
     snapshot,

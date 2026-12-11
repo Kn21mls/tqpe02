@@ -10,7 +10,7 @@ const finish = {phase:'finished',total:3,next:3,elapsed:7200};
 
 test('real activity completion facts earn bounded catalog XP exactly once', () => {
   const s=store(), progress=createLocalAchievements({storage:s,clock:()=>1000});
-  assert.deepEqual(progress.snapshot(), {scope:'device',xp:0,level:1,achievements:[]});
+  assert.deepEqual(progress.snapshot(), {scope:'device',xp:0,level:1,achievements:[],titles:[],featuredTitle:null});
   assert.equal(progress.observe('basket',1).id, 'first-basket');
   assert.equal(progress.observe('basket',40),null);
   assert.equal(progress.observe('bottle',{outcome:'landed',streak:1}).xp,10);
@@ -63,4 +63,28 @@ test('a paper plane earns its once-only starter award after a completed physical
   assert.equal(live.observe('plane',8),null);
   assert.equal(live.snapshot().xp,10);
   assert.deepEqual(createLocalAchievements({storage}).snapshot(),live.snapshot());
+});
+
+test('private titles are unlocked by achievement sets rather than editable title or aggregate XP keys', () => {
+  const storage=store(new Map([['nis-local-title','free-play-allrounder'],['nis-local-xp','999999']]));
+  const live=createLocalAchievements({storage,clock:()=>9000});
+  assert.equal(live.snapshot().featuredTitle,null);
+  live.observe('plane',1.25);
+  assert.equal(live.snapshot().featuredTitle.id,'paper-pilot');
+  live.observe('course',finish);
+  assert.equal(live.snapshot().featuredTitle.id,'route-runner');
+  live.observe('basket',1);
+  assert.equal(live.snapshot().level,2);
+  assert.equal(live.snapshot().featuredTitle.id,'route-runner');
+  live.observe('bottle',{outcome:'landed',streak:1});
+  assert.equal(live.snapshot().featuredTitle.id,'trick-shot');
+  live.observe('tennis',{phase:'returned',streak:2});
+  const snapshot=live.snapshot();
+  assert.equal(snapshot.level,3);
+  assert.equal(snapshot.xp,60);
+  assert.equal(snapshot.featuredTitle.id,'free-play-allrounder');
+  assert.equal(snapshot.titles.length,4);
+  assert.ok(snapshot.titles.every(Object.isFrozen));
+  assert.throws(()=>snapshot.titles.splice(0),TypeError);
+  assert.deepEqual(createLocalAchievements({storage}).snapshot(),snapshot);
 });
