@@ -8,6 +8,9 @@ export const operatorsRules = Object.freeze({
 });
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
+// Do not turn housekeeping (a lens transfer or opening a door) or a
+// not-yet-wired stunt signal into a personal progression contribution.
+const contributionKinds = new Set(['anomaly','creature','comedy','prop-motion']);
 const maxDoors = 96, maxDoorChanges = 32;
 const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4, 'prop-motion':10, 'camera-handoff':6});
 const categories=Object.freeze({comedy:'funny',anomaly:'scary',creature:'scary',door:'unusual',
@@ -265,6 +268,13 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     get phase() { return phase; },
     nextEdition() {
       return editorial && phase==='review' && teamResult().targetReached ? Math.min(2,edition+1) : edition;
+    },
+    // Server-only projection from sealed footage. Playback and simulated
+    // views never change it; nothing identifying the event leaves this API.
+    qualifiedClips(id) {
+      if (phase !== 'review' || !team.includes(id)) return 0;
+      return clips.filter(clip=>clip.owner===id &&
+        clip.events.some(event=>event.original===true && contributionKinds.has(event.kind))).length;
     },
     checkpoint() {
       return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(editorial && {editorial:true,edition}),

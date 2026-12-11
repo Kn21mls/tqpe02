@@ -54,6 +54,8 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
   await a.send({type: 'start'});
   await a.wait(m => m.error === 'room-action');
   await b.send({type: 'enter', code: wa.code, version: mapVersion});
+  const room = hub.rooms.get(wa.code);
+  assert.equal(rules.metaprogressionResult(room, wa.id), null);
   const wb = await b.wait(m => m.type === 'welcome');
   await a.send({type: 'start'});
   await extra.send({type: 'enter', code: wa.code, version: mapVersion});
@@ -80,8 +82,15 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
   await b.send({type:'operators-stop'});
   time = 10_000 + operatorsRules.roundMs;
   hub.tick();
+  assert.deepEqual(rules.metaprogressionResult(room, wa.id), {round:1, qualifiedClips:1});
+  assert.equal(rules.metaprogressionResult(room, wb.id), null, 'empty clip grants no contribution');
+  assert.equal(rules.metaprogressionResult(room, 'outsider'), null);
+  const restored = {...room, game:rules.checkpointGame(room), players:new Map([...room.players].map(([id, player])=>[id,{...player}]))};
+  assert.equal(rules.restoreGame(restored,time), true);
+  assert.deepEqual(rules.metaprogressionResult(restored, wa.id), {round:1, qualifiedClips:1});
   const review = await a.wait(m => m.game?.operators?.phase === 'review');
   assert.equal(review.game.operators.clips.length, 2);
+  assert.equal(JSON.stringify(review).includes('qualifiedClips'), false);
   assert.equal(review.game.operators.clips[0].score, 50);
   assert.equal(review.game.operators.clips[1].owner, wb.id);
   assert.ok(review.players.every(player => player.pose === null));
@@ -109,6 +118,7 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
     assert.equal(next.game.operators.recording,null);
     assert.ok(next.players.every(player=>player.pose===null),'no cached feet become new-round evidence');
   }
+  assert.equal(rules.metaprogressionResult(room, wa.id), null, 'rematch never reuses old evidence');
   const errorsBefore = a.messages.filter(m=>m.error==='room-action').length;
   await a.send({type:'operators-clip',clip:1,round:1});
   await a.wait(m=>m.error==='room-action'); // distinct count below guards use of this recorded old command
