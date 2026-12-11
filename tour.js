@@ -1,4 +1,5 @@
 import {carryLocomotion} from './carry-locomotion.js';
+import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
@@ -568,7 +569,7 @@ window.addEventListener('resize', () => {
 });
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
-let hoopChallenge;
+let hoopChallenge, bottleChallenge;
 let cover = null, coverMotion = null;
 const activeCovers = new Set();
 let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
@@ -1897,37 +1898,59 @@ function resetSchoolLobby() {
 }
 
 
-const hoopChallengeOutput = document.createElement('output');
-hoopChallengeOutput.id = 'hoop-challenge-status';
-hoopChallengeOutput.className = 'chip';
-hoopChallengeOutput.hidden = true;
-hoopChallengeOutput.setAttribute('aria-live', 'off');
-$('basket-score').after(hoopChallengeOutput);
-const hoopChallengeMenus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
-  const action = document.createElement('button');
-  const cancel = document.createElement('button');
-  action.type = cancel.type = 'button';
-  action.className = cancel.className = 'ghost';
-  action.dataset.activity = 'hoop';
-  cancel.dataset.activity = 'cancel-hoop';
-  action.hidden = cancel.hidden = true;
-  menu.append(action, cancel);
-  action.onclick = () => {
-    if (!active || !hoopChallenge) return;
-    hoopChallenge.start();
-    showHoopChallenge();
-    if ($('panel').open) $('panel').close();
-    resume(false);
-  };
-  cancel.onclick = () => {
-    if (!active || !hoopChallenge) return;
-    hoopChallenge.cancel();
-    showHoopChallenge();
-    if ($('panel').open) $('panel').close();
-    resume(false);
-  };
-  return {action, cancel};
-});
+function activityControls(id, current, render, after) {
+  const output = document.createElement('output');
+  output.id = id + '-challenge-status';
+  output.className = 'chip';
+  output.hidden = true;
+  output.setAttribute('aria-live', 'off');
+  after.after(output);
+  const menus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
+    const action = document.createElement('button');
+    const cancel = document.createElement('button');
+    action.type = cancel.type = 'button';
+    action.className = cancel.className = 'ghost';
+    action.dataset.activity = id;
+    cancel.dataset.activity = 'cancel-' + id;
+    action.hidden = cancel.hidden = true;
+    menu.append(action, cancel);
+    function activate(method) {
+      const challenge = current();
+      if (!active || !challenge) return;
+      challenge[method]();
+      render();
+      if ($('panel').open) $('panel').close();
+      resume(false);
+    }
+    action.onclick = () => activate('start');
+    cancel.onclick = () => activate('cancel');
+    return {action, cancel};
+  });
+  return {output, menus};
+}
+const {output: hoopChallengeOutput, menus: hoopChallengeMenus} =
+  activityControls('hoop', () => hoopChallenge, showHoopChallenge, $('basket-score'));
+const {output: bottleChallengeOutput, menus: bottleChallengeMenus} =
+  activityControls('bottle', () => bottleChallenge, showBottleChallenge, hoopChallengeOutput);
+function showBottleChallenge() {
+  const status = bottleChallenge?.state();
+  const running = status?.phase === 'running';
+  for (const {action, cancel} of bottleChallengeMenus) {
+    action.hidden = !status;
+    cancel.hidden = !running;
+    action.textContent = running ? say('Начать подбросы заново', 'Restart bottle challenge')
+      : say(`Подбросы бутылки: ${bottlePracticeGoal} из ${bottlePracticeLimit}`, `Bottle flips: ${bottlePracticeGoal} of ${bottlePracticeLimit}`);
+    cancel.textContent = say('Отменить подбросы', 'Cancel bottle challenge');
+  }
+  bottleChallengeOutput.hidden = !status || status.phase === 'idle';
+  if (bottleChallengeOutput.hidden) { bottleChallengeOutput.textContent = ''; return; }
+  const remaining = bottlePracticeLimit - status.used;
+  const tail = running ? (status.inFlight ? say(' · в полёте', ' · airborne')
+    : say(' · попыток осталось: ', ' · tries left: ') + remaining)
+    : status.phase === 'completed' ? say(' · цель выполнена', ' · goal reached')
+      : say(' · попытки закончились', ' · out of tries');
+  bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
+}
 function syncHoopClock() {
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
 }
@@ -1959,8 +1982,9 @@ function showHoopChallenge() {
 
 function stopLocalMode(keepPhysics = false) {
   if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
-  hoopChallenge = null;
+  hoopChallenge = bottleChallenge = null;
   showHoopChallenge();
+  showBottleChallenge();
   captureView = null;
   wheel.close();
   cancelItemAction();
@@ -2108,6 +2132,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onBottleFlip: score => {
         bottleScore = score;
         if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
+        if (bottleChallenge?.observe(score.outcome)) showBottleChallenge();
         showScore();
       },
       onBasket: score => {
@@ -2142,6 +2167,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (completed && noteLocalPlane(distance)) showScore();
       },
     });
+  }
+  if (options.mode === 'solo' && sandbox && bottlePracticeEnabled(location.search)) {
+    bottleChallenge = createBottleChallenge();
+    showBottleChallenge();
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
     hoopChallenge = createHoopChallenge();
