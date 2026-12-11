@@ -11,16 +11,24 @@ const browser = await chromium.launch({
     ...(process.env.NIS_OPERATORS_SOFTWARE === '1' ? ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] : [])],
 });
 const errors=[];
+const framingRun = process.env.NIS_OPERATORS_FRAMING === '1';
+const narrow = framingRun && process.env.NIS_OPERATORS_COMPACT_VIEW === '1';
+const poseTimes = [[],[]];
 let lastHostPose;
 try {
   const [a,b]=await Promise.all([0,1].map(async index=>{
-    const page=await browser.newPage({viewport:{width:480,height:340}});
+    const page=await browser.newPage({viewport:narrow ? {width:384,height:300} : {width:480,height:340}});
     page.on('pageerror',err=>errors.push(err.message));
-    if(!index) page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+    page.on('websocket',socket=>socket.on('framesent',({payload})=>{
       const message=JSON.parse(payload);
-      if(message.type==='pose')lastHostPose={at:Date.now(),pitch:message.pitch};
+      if(message.type==='pose'){
+        const at=Date.now();
+        poseTimes[index].push(at);
+        if(!index) lastHostPose={at,pitch:message.pitch};
+      }
     }));
-    await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false})));
+    await page.addInitScript(compact=>localStorage.setItem('tapeSettings',
+      JSON.stringify({quality:'potato',effects:false,...(compact && {fov:55})})),narrow);
     return page;
   }));
   const entry=base.origin+'/?operators=1&debug=1#play';
@@ -36,7 +44,7 @@ try {
   await b.waitForSelector('#tour.live-view',{timeout:90000});
   await a.locator('#school-room-start').click();
   await Promise.all([a,b].map(page=>page.waitForFunction(()=>window.nisSchoolRoom()?.operators?.phase==='filming')));
-  if (process.env.NIS_OPERATORS_FRAMING === '1') {
+  if (framingRun) {
     for(const page of [a,b]) await page.waitForFunction(()=>window.nisNetworkPose());
     const bp=await b.evaluate(()=>window.nisNetworkPose());
     await a.evaluate(other=>{
@@ -45,7 +53,13 @@ try {
     },bp);
     assert.match(await a.locator('#operators-team-target').textContent(),/1[.,]5/);
     await a.locator('#operators-record-button').click();
-    await a.waitForFunction(()=>window.nisSchoolRoom()?.operators?.recording?.elapsed>=6500);
+    const captureBegan=Date.now();
+    await a.waitForFunction(ms=>window.nisSchoolRoom()?.operators?.recording?.elapsed>=ms,narrow ? 11500 : 6500);
+    console.log('Observed camera/subject pose cadence during capture:',poseTimes.map(times=>{
+      const live=times.filter(at=>at>=captureBegan);
+      const gaps=live.slice(1).map((at,i)=>at-live[i]);
+      return {messages:live.length,maxGap:gaps.length ? Math.max(...gaps) : null};
+    }));
     await a.locator('#operators-record-button').click();
     await a.locator('#operators-review-button').click();
     for (const page of [a,b]) {
