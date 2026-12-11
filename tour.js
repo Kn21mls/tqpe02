@@ -22,7 +22,7 @@ import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
-import {createLocalAchievements} from './local-achievements.js';
+import {createLocalAchievements, nextBinPrecisionTarget} from './local-achievements.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
@@ -2069,7 +2069,8 @@ function publishLocalProgress() {
 
 function noteLocalAchievement(event, evidence) {
   if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return false;
-  const earned = localProgress.observe(event, evidence);
+  const earned = event === 'binPrecision'
+    ? localProgress.observeBinPrecision(evidence) : localProgress.observe(event, evidence);
   if (!earned) return false;
   newestLocalAward = earned;
   publishLocalProgress();
@@ -2125,15 +2126,18 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   let bottleScore = null;
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
-    const parts = [];
+    const parts = [], localSnapshot = localProgress?.snapshot();
     if (basketRecord?.best) parts.push(say('Баскетбол: ', 'Basketball: ') + baskets +
       ' (' + say('рекорд', 'best') + ' ' + basketRecord.best + ')');
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
     if (binPrecision && sandbox?.hasBin) {
       const {last, best} = binPrecision.state();
       const format = cm => (cm / 100).toLocaleString(language === 'en' ? 'en' : 'ru', {maximumFractionDigits:2}) + say(' м', ' m');
+      const next = nextBinPrecisionTarget(localSnapshot);
       parts.push(say('Точный бросок: бумага в корзину', 'Precision toss: paper into the bin') +
-        (last ? ' · ' + format(last) : '') + (best ? say(' · рекорд ', ' · best ') + format(best) : ''));
+        (last ? ' · ' + format(last) : '') + (best ? say(' · рекорд ', ' · best ') + format(best) : '') +
+        (next !== null ? say(' · цель ', ' · target ') + format(100 * next) :
+          localSnapshot ? say(' · обе цели выполнены', ' · both targets reached') : ''));
     }
     if (tennisPhase !== 'idle') {
       const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.tennis.best ?? 0) + ')';
@@ -2150,8 +2154,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         : say('В полёте', 'In flight');
       parts.push(score + ' · ' + hint);
     }
-    if (localProgress) {
-      const {level, xp, featuredTitle} = localProgress.snapshot();
+    if (localSnapshot) {
+      const {level, xp, featuredTitle} = localSnapshot;
       const title = featuredTitle ? ' · ' + say(featuredTitle.ru, featuredTitle.en) : '';
       const award = newestLocalAward ? ' · ' + say(newestLocalAward.ru, newestLocalAward.en) : '';
       parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + title + award);
@@ -2195,7 +2199,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onBinPrecision: binPrecision ? meters => {
-        if (active && !paused && !document.hidden && !perfRouteRun && binPrecision.note(meters)) showScore();
+        if (!active || paused || document.hidden || perfRouteRun || !binPrecision.note(meters)) return;
+        noteLocalAchievement('binPrecision', meters);
+        showScore();
       } : undefined,
       onTennisVolley: tennisVolley ? event => { if (tennisVolley?.observe(event)) showTennisVolley(); } : undefined,
       onTennis: ({streak, phase}) => {

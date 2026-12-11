@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createLocalAchievements} from '../local-achievements.js';
+import {createLocalAchievements, nextBinPrecisionTarget} from '../local-achievements.js';
 
 const store = (data = new Map()) => () => ({
   getItem:key=>data.get(key),
@@ -97,4 +97,25 @@ test('clean volley is a separate once-only device award, never an ordinary or in
   assert.equal(progress.observe('tennisVolley',{phase:'completed',catches:3})?.id,'clean-wall-rally');
   assert.equal(progress.observe('tennisVolley',{phase:'completed',catches:3}),null);
   assert.equal(createLocalAchievements({storage}).snapshot().xp,30);
+});
+
+test('paper distance tiers require fresh unrounded evidence and a far first shot awards both once', () => {
+  const storage=store(new Map([['nis-bin-precision-best-cm:school','900']]));
+  const progress=createLocalAchievements({storage,clock:()=>9600});
+  assert.equal(nextBinPrecisionTarget(null),null);
+  assert.equal(nextBinPrecisionTarget(progress.snapshot()),2);
+  assert.equal(progress.snapshot().xp,0,'the legacy PB is not achievement evidence');
+  for (const distance of [NaN,Infinity,1.9999,'2.5',12.01,{distance:2.5}])
+    assert.equal(progress.observeBinPrecision(distance),null);
+  assert.equal(progress.observeBinPrecision(2.5).id,'paper-precision-25dm');
+  assert.equal(progress.observeBinPrecision(2.5),null);
+  assert.equal(progress.observeBinPrecision(3.5),null);
+  const reloaded=createLocalAchievements({storage}).snapshot();
+  assert.equal(reloaded.xp,25);
+  assert.equal(reloaded.achievements.length,2);
+  assert.equal(reloaded.featuredTitle.id,'paper-sharpshooter');
+  assert.equal(nextBinPrecisionTarget(reloaded),null);
+  const near=createLocalAchievements({storage:store(),clock:()=>9600});
+  assert.equal(near.observeBinPrecision(2.4999).id,'paper-precision-2m');
+  assert.equal(nextBinPrecisionTarget(near.snapshot()),2.5,'a rounded HUD value does not unlock the far tier');
 });

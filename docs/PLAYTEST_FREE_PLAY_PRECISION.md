@@ -7,3 +7,9 @@ Use the same isolated build for all activities; this isn't a request to repeat s
 - In the same session, use the Pause activity menu to try three airborne wall-tennis catches, the optional bottle challenge and the existing hoop challenge if the hoop is present. Only report what was actually completed. Record exact SHA, browser/device and first failing input.
 
 **Offline evidence (not visual acceptance):** The shipped map `6dc2485afc94` generated the existing waste bin at the Atrium spawn. Placing the fixture camera on clear floor 2.00 m east of the bin and using normal sandbox equip/charge/release produced one reported physical 2.00 m clean shot and one ordinary bin score. No position/velocity was injected into the throwable. Browser controls and human aiming were not verified for this new activity.
+
+**Wave 20 · дистанции и локальные награды / distance tiers and device awards.** С обоими флагами `binPrecision=1&localProgress=1` цель в HUD меняется с 2 на 2,5 м после чистого попадания. Цель 2 м даёт 10 XP, 2,5 м даёт ещё 15 XP и открывает титул «Меткий бросок». Один чистый бросок с 2,5 м сразу может засчитать обе цели. Повтори тот же бросок и перезагрузи игру: XP не начисляется повторно, титул остаётся. С `binPrecision=1` без флага прогрессии виден только рекорд дистанции.
+
+With both flags, clean 2 m and 2.5 m shots earn 10 and 15 device-only XP respectively, with **Paper sharpshooter** for the farther target. Repeat the shot and reload to verify no duplicate XP and that the title persists. With only `binPrecision=1` the distance record works but no XP or target ladder appears. A displayed PB rounded to 2.5 m does not by itself unlock the farther award.
+
+Offline map-backed check, no rendered browser or injected throwable state: `node tools/check_bin_precision_map.mjs`.

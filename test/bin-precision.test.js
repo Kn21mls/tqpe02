@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector3} from 'three';
 import {binPrecisionEnabled, createBinPrecisionRecord, createBinPrecisionShot, crossedBin} from '../bin-precision.js';
+import {createLocalAchievements, nextBinPrecisionTarget} from '../local-achievements.js';
 import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 
 test('only a descending crossing through the mouth is a precision toss', () => {
@@ -48,7 +49,7 @@ test('personal best is opt-in, local, per map, and a second tab cannot downgrade
   assert.equal(createBinPrecisionRecord('schoolB', storage).state().best,0);
 });
 
-test('regular Free Play Rapier paper throw through the existing bin awards the opt-in record', async () => {
+test('regular Free Play Rapier tosses award two device tiers from the existing bin', async () => {
   await preparePhysics();
   const scene = new Scene(), camera = new PerspectiveCamera(), ray = new Raycaster();
   const floor = new Mesh(new BoxGeometry(20,.2,20),new MeshBasicMaterial());
@@ -59,12 +60,18 @@ test('regular Free Play Rapier paper throw through the existing bin awards the o
   camera.updateMatrixWorld(true);
   scene.updateMatrixWorld(true);
   const meshes = [floor], events = [], ordinaryScores = [];
+  const saved = new Map();
+  const storage = () => ({getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)});
+  const progress = createLocalAchievements({storage,clock:()=>1000});
   const sandbox = createSchoolPhysics({
     scene, meshes, camera, doors:new Map(),
     hit(from,direction,distance) {
       ray.set(from,direction); ray.far=distance; return ray.intersectObjects(meshes,false)[0];
     },
-    onBin:score=>ordinaryScores.push(score), onBinPrecision:distance=>events.push(distance),
+    onBin:score=>ordinaryScores.push(score), onBinPrecision(distance) {
+      events.push(distance);
+      progress.observeBinPrecision(distance);
+    },
   });
   const step = count => { for (let i=0; i<count; i++) sandbox.update(1/60,1.62); };
   try {
@@ -72,17 +79,29 @@ test('regular Free Play Rapier paper throw through the existing bin awards the o
     const shell = scene.children.find(node => node.geometry?.type === 'CylinderGeometry' && node.geometry.parameters.openEnded);
     assert.ok(shell,'existing waste bin');
     const center = shell.position.clone();
-    // A valid downward aim and moderate charge are sufficient. Do not inject
+    // Each throw needs a different aim and charge. Do not inject
     // body state or velocity: use the exact equip/charge/release path from UI.
-    camera.position.copy(center).add(new Vector3(0,1.39,2));
-    camera.lookAt(center.clone().add(new Vector3(-.16,.78,0)));
-    camera.updateMatrixWorld(true);
-    assert.equal(sandbox.equip('paper'),true);
-    assert.equal(sandbox.charge(0),true);
-    sandbox.throw(600);
-    step(180);
+    const shot = (distance, targetHeight, charge) => {
+      camera.position.copy(center).add(new Vector3(0,1.39,distance));
+      camera.lookAt(center.clone().add(new Vector3(-.16,targetHeight,0)));
+      camera.updateMatrixWorld(true);
+      assert.equal(sandbox.equip('paper'),true);
+      assert.equal(sandbox.charge(0),true);
+      sandbox.throw(charge);
+      step(180);
+    };
+    assert.equal(nextBinPrecisionTarget(progress.snapshot()),2);
+    shot(2,.78,600);
     assert.deepEqual(events,[2]);
     assert.deepEqual(ordinaryScores,[1]);
+    assert.equal(nextBinPrecisionTarget(progress.snapshot()),2.5);
+    shot(2.5,.96,800);
+    assert.deepEqual(events,[2,2.5]);
+    assert.deepEqual(ordinaryScores,[1,2]);
+    const retained = createLocalAchievements({storage}).snapshot();
+    assert.equal(retained.xp,25);
+    assert.equal(retained.featuredTitle.id,'paper-sharpshooter');
+    assert.equal(nextBinPrecisionTarget(retained),null);
   } finally {
     sandbox.dispose(); floor.geometry.dispose(); floor.material.dispose();
   }
