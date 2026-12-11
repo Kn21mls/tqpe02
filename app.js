@@ -10,9 +10,10 @@ import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
-import {loadBindings} from './key-bindings.js';
+import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
+import {createOperatorsHud} from './operators-hud.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
@@ -42,9 +43,16 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
   rpsHud.update({snapshot, self, language: gameLanguage,
     active: area === 'multiplayer' && roomStatus === 'room-lan-ready'});
 }
+const operatorsHud = createOperatorsHud($('school-room'),
+  (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
+  frame => tour?.setOperatorsReplayFrame(frame));
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
   if (!roomService) return;
+  if (roomService.operatorsPreview && new URLSearchParams(location.search).get('operators') === '1') {
+    roomService = {...roomService, modes: [...roomService.modes, 'operators']};
+    selectedMode = 'operators';
+  }
   if (location.protocol === 'http:') for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (code && /^[A-F0-9]{10}$/.test(code)) {
@@ -69,6 +77,7 @@ function roomAvailabilityHint(copy, mode) {
 
 function renderRoom() {
   renderRps();
+  operatorsHud.update(area === 'multiplayer' ? roomSnapshot : null, roomSelf, gameLanguage);
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
   const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free';
@@ -98,7 +107,7 @@ function renderRoom() {
     element.dataset.state = roomStatus;
   }
   const canDiscover = Boolean(roomService?.listingURL && !room && !preparingRoom &&
-    roomModeAvailable(selectedMode, roomService.modes));
+    selectedMode !== 'operators' && roomModeAvailable(selectedMode, roomService.modes));
   $('room-options').hidden = !canDiscover;
   $('room-first-caught-row').hidden = selectedMode !== 'hunt';
   $('room-discovery').hidden = !canDiscover;
@@ -250,7 +259,10 @@ async function startRoom(code) {
       }
       if (lobbyChanged) renderRoom();
     }, onEvent(event, self) {
-      if (room === next && area === 'multiplayer') tour?.remoteEvent(event, self);
+      if (room === next && area === 'multiplayer') {
+        if (event.action === 'operators-clip') operatorsHud.clip(event);
+        else tour?.remoteEvent(event, self);
+      }
     }}) : createRoom({onCode, onStatus,
       onPose(pose) { if (room === next && area === 'multiplayer') tour?.remotePose(pose); }
     });
@@ -261,7 +273,7 @@ async function startRoom(code) {
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {
       mode: requestedMode, name: currentPlayerName(), capacity: Number($('room-capacity').value),
-      public: $('room-public').checked,
+      public: requestedMode !== 'operators' && $('room-public').checked,
       firstCaughtLeads: requestedMode === 'hunt' && $('room-first-caught').checked,
     });
   } catch {
@@ -401,6 +413,7 @@ function updateModeCard() {
 
 let previousLanHud = {};
 function updateLanHud(snapshot, self) {
+  if (snapshot.mode === 'operators') { operatorsHud.update(snapshot, self, gameLanguage); return; }
   if (!huntHud || !snapshot.game?.phase || tour?.capturePlaying()) return;
   const {game} = snapshot;
   const copy = gameCopy[gameLanguage];
@@ -476,6 +489,7 @@ function lidPrompt(copy) {
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
 function lanPrompt(snapshot, game, role, copy) {
+  if (snapshot.mode === 'seek') return game.seekDecoy ? {key: keyHint('V', gameLanguage), action: copy.seekDecoy} : null;
   if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: 'E', action: copy.chaosUse} : null;
   if (game.phase !== 'round') return null;
   const wait = seconds => seconds ? ' ' + seconds + ' ' + copy.huntSeconds : '';
@@ -672,7 +686,7 @@ async function openTour(button, mode) {
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
       mode: 'multiplayer', schoolLobby: Boolean(roomSnapshot?.game?.lobbySpawn), language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
-      sendPose: (pose, yaw, body) => room?.send(pose, yaw, body),
+      sendPose: (pose, yaw, body, pitch) => room?.send(pose, yaw, body, pitch),
       command: (type, data) => room?.command(type, data),
       onStatus: showSoloStatus
     }

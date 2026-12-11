@@ -40,7 +40,7 @@ function safeVelocity(value) {
   return Array.isArray(value) && value.length === 3 && finite(value) ? value.slice() : null;
 }
 
-export function createRoomItems(hit, visible, ownCover, canReceiveItem) {
+export function createRoomItems(hit, visible, ownCover, canReceiveItem, {onImpact} = {}) {
   const origin = new Vector3(), heading = new Vector3(), down = new Vector3(0, -1, 0);
   const sweepFrom = new Vector3(), sweepTo = new Vector3(), sweep = new Vector3();
   const anchor = new Vector3(), eye = new Vector3(), rotation = new Quaternion();
@@ -432,6 +432,7 @@ export function createRoomItems(hit, visible, ownCover, canReceiveItem) {
       item.p = position;
       item.v = v;
       if (landed || time - item.since > flightLifetime || position[1] < -40) {
+        if (landed && onImpact) onImpact(room, position, Math.hypot(...v), time);
         settle(item, time, position);
         notify(room, {action: 'item', id: item.id, owner: null, state: 'idle', p: item.p, q: item.q});
       } else if (time - (item.notifyAt ?? 0) >= 100) {

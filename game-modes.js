@@ -8,5 +8,5 @@ export const gameModes = Object.freeze({
 });
 
 export function roomModeAvailable(id, advertisedModes) {
-  return gameModes[id]?.multiplayer === true && advertisedModes?.includes(id) === true;
+  return (id === 'operators' || gameModes[id]?.multiplayer === true) && advertisedModes?.includes(id) === true;
 }

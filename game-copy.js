@@ -17,6 +17,8 @@ export const gameCopy = {
     chaosIntro: 'Две команды активируют щитки. После нажатия щиток перезаряжается 5 секунд. За минуту набери больше очков.',
     chaosRelayTarget: 'Эстафета · щиток {n}',
     chaosDeliveryTarget: 'Доставь ящик своего цвета к щитку {n}',
+    seekDecoy: 'Ложный стук (один за раунд)',
+    seekInspectFound: 'Игрок найден', seekInspectEmpty: 'Здесь никого',
     chaosTeams: {blue: 'Синие', red: 'Красные'},
     lanResultReasons: {
       'not-ready': 'Раунд не начался: не все успели загрузить школу',
@@ -118,6 +120,8 @@ export const gameCopy = {
     chaosIntro: 'Two teams activate panels. Each panel takes 5 seconds to recharge. Score as many points as you can in one minute.',
     chaosRelayTarget: 'Relay · panel {n}',
     chaosDeliveryTarget: 'Drop your team crate by panel {n}',
+    seekDecoy: 'Decoy knock (once per round)',
+    seekInspectFound: 'Player found', seekInspectEmpty: 'Nobody here',
     chaosTeams: {blue: 'Blue', red: 'Red'},
     lanResultReasons: {
       'not-ready': 'Round cancelled: not enough players loaded the school',

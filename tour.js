@@ -17,10 +17,11 @@ import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
+import {createLocalAchievements} from './local-achievements.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
-import {repairSequence as panelSequence} from './panel-repair.js';
+import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectives.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
@@ -56,11 +57,13 @@ const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
 let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
+import {createOperatorsWorldReplay} from './operators-world-replay.js';
+
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate, captureView, monitorView;
 const monitorEye = 1.89;
-let repairTask = -1, repairSequence = [], repairProgress = 0, repairRound = null;
+let repairTask = -1, repairObjective = null, repairInputs = [], repairCircuit = 0, repairRound = null;
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
@@ -128,6 +131,12 @@ export function remoteSnapshot(snapshot, self) {
   const ownPose = ownPlayer?.pose;
   if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
+  if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
+    multiplayer.operatorsReplay.dispose();
+    multiplayer.operatorsReplay = null;
+    multiplayer.operatorsPlaybackFrames = 0;
+    dirty = true;
+  }
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
     resetToNetworkSpawn(game.spawn);
@@ -206,6 +215,16 @@ export function remoteSnapshot(snapshot, self) {
 
 export function remoteEvent(event, self) {
   if (!multiplayer?.students) return;
+  if (event.action === 'seek-decoy' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round &&
+      Array.isArray(event.position) && event.position.length === 3 && event.position.every(Number.isFinite)) {
+    const source = schoolSoundAt(new T.Vector3(...event.position), 13);
+    if (source) playImpact(.85, 0, [105, 1400], source);
+    return;
+  }
+  if (event.action === 'seek-inspect' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round) {
+    toast(event.found ? 'seekInspectFound' : 'seekInspectEmpty');
+    return;
+  }
   // A refused grab is the authority telling this client to let go of a contested piece.
   if (event.action === 'item-reject') {
     if (event.from === self && sandbox?.rejectItem(event.id)) dirty = true;
@@ -371,7 +390,7 @@ function placeCamera(index) {
 function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
-    const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
+    const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
@@ -379,7 +398,7 @@ function startMultiplayer(options, arena) {
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
       multiplayer.openDoors = new Set();
     }
-    if (arena && mode !== 'seek') multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
+    if (arena && ['hunt','chaos'].includes(mode)) multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
 
     return;
   }
@@ -402,6 +421,7 @@ function stopMultiplayer() {
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
   multiplayer.mimic?.dispose();
+  multiplayer.operatorsReplay?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -422,7 +442,7 @@ function updateMultiplayer(time, dt, force = false) {
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
     const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
-    sendPose([x, y - eye, z], yaw, body);
+    sendPose([x, y - eye, z], yaw, body, pitch);
   }
   if (students?.update(dt, time)) dirty = true;
   if (touch && multiplayer.mode === 'hunt') {
@@ -431,6 +451,11 @@ function updateMultiplayer(time, dt, force = false) {
     const special = multiplayer.caught || game?.role === 'monitor';
     $('hunt-ability').hidden = !(round && special);
     if (special) $('hunt-use').hidden = !round;
+  }
+  if (touch && multiplayer.mode === 'seek') {
+    const ability = $('hunt-ability');
+    ability.hidden = !multiplayer.game?.seekDecoy;
+    if (!ability.hidden) ability.textContent = say('Ложный стук', 'Decoy knock');
   }
   if (captureView?.network) return;
   const view = multiplayer.spectating;
@@ -815,8 +840,16 @@ function startLid(task, round = null) {
 function updateHuntActions(dt) {
   if (lid) {
     const near = lid.round === null ? hunt?.taskAt(camera.position) ?? -1 : networkPanel();
-    if (!useHeld || near !== lid.task) lid = null;
-    else {
+    if (!useHeld || near !== lid.task) {
+      if (lid.round !== null && Array.isArray(multiplayer?.game?.openLids)) {
+        multiplayer.command('lid-cancel', {index: lid.task, round: lid.round});
+      }
+      lid = null;
+    } else {
+      const agreed = lid.round === null ? null : multiplayer.game.lidHold;
+      if (agreed?.index === lid.task && [huntRules.lidSeconds, huntRules.lidTogetherSeconds].includes(agreed.seconds)) {
+        lid.needed = agreed.seconds;
+      }
       lid.elapsed += dt;
       lid.noise -= dt;
       if (lid.round === null && lid.noise <= 0) {
@@ -826,6 +859,9 @@ function updateHuntActions(dt) {
       if (lid.elapsed >= lid.needed) {
         const {task, round} = lid;
         lid = null;
+        if (round !== null && Array.isArray(multiplayer?.game?.openLids)) {
+          multiplayer.command('lid-ready', {index: task, round});
+        }
         startRepair(task, round);
       }
     }
@@ -857,6 +893,11 @@ export function holdUse(on) {
 // Q: «Рывок» for the Hall Monitor; for a caught student, light the monitor up for the living (D-003).
 export function huntAbility() {
   const game = multiplayer?.game;
+  if (multiplayer?.mode === 'seek') {
+    if (!active || paused || !game?.seekDecoy) return false;
+    multiplayer.command('seek-decoy', {round: game.round});
+    return true;
+  }
   if (!active || paused || multiplayer?.mode !== 'hunt' || game?.phase !== 'round') return;
   if (multiplayer.caught) {
     if (game.mark === 0) {
@@ -876,13 +917,25 @@ function startRepair(task, round = null) {
   if (panel.open) return;
   repairTask = task;
   repairRound = round;
-  repairSequence = panelSequence(round === null ? Math.floor(Math.random() * 6) : round + task);
-  repairProgress = 0;
-  $('repair-code').textContent = repairSequence.join(' · ');
-  $('repair-progress').textContent = '0 / 3';
+  repairObjective = round === null
+    ? huntObjective(Math.floor(Math.random() * 6), 0, false)
+    : huntObjective(round, task, multiplayer.game.huntTaskSet === 1);
+  repairInputs = [];
+  repairCircuit = repairObjective.initial ?? 0;
   const english = language === 'en';
-  $('repair-title').textContent = english ? 'Repair the panel' : 'Почини щиток';
-  $('repair-hint').textContent = english ? 'Press the switches in the shown order.' : 'Нажми переключатели в указанном порядке.';
+  const copy = {
+    sequence: english ? ['Repair the panel', 'Press the switches in the shown order.']
+      : ['Почини щиток', 'Нажми переключатели в указанном порядке.'],
+    balance: english ? ['Balance the grid', '1 flips A+B, 2 flips A+B+C, 3 flips B+C. Turn all three circuits on.']
+      : ['Восстанови цепь', '1 меняет A+B, 2 меняет A+B+C, 3 меняет B+C. Включи все три линии.'],
+    diagnose: english ? ['Isolate the fault', 'Select the single line outside the safe range of 210–250 V.']
+      : ['Отключи неисправную линию', 'Выбери одну линию с напряжением за пределами 210–250 В.'],
+  }[repairObjective.kind];
+  $('repair-title').textContent = copy[0];
+  $('repair-hint').textContent = copy[1];
+  $('repair-code').textContent = repairObjective.kind === 'sequence' ? repairObjective.sequence.join(' · ')
+    : repairObjective.kind === 'diagnose' ? repairObjective.readings.map((v, i) => (i + 1) + ': ' + v + ' V').join(' · ') : '';
+  updateRepairProgress();
   $('repair-close').textContent = english ? 'Close' : 'Закрыть';
   keys.clear();
   velocity.set(0, 0);
@@ -899,19 +952,33 @@ function sparkPanel() {
   else multiplayer?.command('spark', {index: repairTask, round: repairRound});
   $('repair-hint').textContent = gameCopy[language].huntSpark;
 }
+function updateRepairProgress() {
+  const on = language === 'en' ? 'ON' : 'ВКЛ';
+  const off = language === 'en' ? 'OFF' : 'ВЫКЛ';
+  $('repair-progress').textContent = repairObjective.kind === 'balance'
+    ? ['A', 'B', 'C'].map((label, i) => label + ': ' + ((repairCircuit & (1 << i)) ? on : off)).join(' · ')
+    : repairInputs.length + ' / ' + (repairObjective.kind === 'sequence' ? 3 : 1);
+}
+
 for (const button of repairPanel.querySelectorAll('[data-switch]')) {
   button.onclick = () => {
     const target = repairRound === null ? hunt?.taskAt(camera.position) : networkPanel();
-    if (target !== repairTask) return repairPanel.close();
-    if (Number(button.dataset.switch) === repairSequence[repairProgress]) repairProgress++;
-    else {
-      repairProgress = 0;
+    if (target !== repairTask || !repairObjective) return repairPanel.close();
+    const input = Number(button.dataset.switch);
+    const {kind} = repairObjective;
+    const wrongSequence = kind === 'sequence' && input !== repairObjective.sequence[repairInputs.length];
+    repairInputs.push(input);
+    if (kind === 'balance') repairCircuit = toggleCircuit(repairCircuit, input);
+    const solved = solvesHuntObjective(repairObjective, repairInputs);
+    if (wrongSequence || (kind === 'diagnose' && !solved) || (repairInputs.length === 12 && !solved)) {
+      repairInputs = [];
+      repairCircuit = repairObjective.initial ?? 0;
       sparkPanel();
     }
-    $('repair-progress').textContent = repairProgress + ' / 3';
-    if (repairProgress === repairSequence.length) {
+    updateRepairProgress();
+    if (solved) {
       if (repairRound === null) hunt.repair(camera.position, repairTask);
-      else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairSequence});
+      else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairInputs});
       repairPanel.close();
       dirty = true;
     }
@@ -936,8 +1003,10 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     }
     const index = networkPanel();
     if (index !== -1) {
-      if (multiplayer.mode === 'hunt') startLid(index, multiplayer.game.round);
-      else multiplayer.command('panel', {index, round: multiplayer.game.round});
+      if (multiplayer.mode === 'hunt') {
+        if (multiplayer.game.openLids?.includes(index)) startRepair(index, multiplayer.game.round);
+        else startLid(index, multiplayer.game.round);
+      } else multiplayer.command('panel', {index, round: multiplayer.game.round});
     }
     if (index !== -1 || !networkSchool()) return;
   }
@@ -949,6 +1018,13 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     return;
   }
   const spot = coverAhead();
+  if (spot && multiplayer?.game?.role === 'seeker') {
+    if (clearCoverEntry(spot, camera.position, hit)) {
+      updateMultiplayer(performance.now(), 0, true);
+      multiplayer.command('seek-inspect', {key: spot.id, round: multiplayer.game.round});
+    }
+    return;
+  }
   if (touchInteraction && spot?.type !== 'desk' && sandbox) {
     const heavy = sandbox.heldInfo()?.heavy || (!sandbox.heldInfo() && sandbox.aim()?.heavy);
     // Touch uses the same sustained grip as the mouse, never a synthetic click toggle.
@@ -1040,7 +1116,13 @@ function playBotStep(position, chasing = false) {
 }
 
 export function playEmote() {
-  if (!active || !solo || !grounded || paused || cover || ragdollActive()) return;
+  if (!active || !grounded || paused || cover || ragdollActive()) return;
+  if (multiplayer?.mode === 'operators' && multiplayer.game?.operators?.phase === 'filming') {
+    updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command('emote', {emote:$('emote-choice').value, round:multiplayer.game.round});
+    return;
+  }
+  if (!solo) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   const emote = $('emote-choice').value;
@@ -1095,6 +1177,7 @@ function interactPrompt(shoveTarget) {
     : say('WASD · двигай мебель, пока держишь ЛКМ', 'WASD · move the furniture while holding LMB')};
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const spot = coverAhead();
+  if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
@@ -1134,7 +1217,8 @@ function updatePropReadout() {
 }
 
 function coverAhead() {
-  if (cover || !coverIndex || ['seeker', 'monitor'].includes(multiplayer?.game?.role)) return null;
+  const match = multiplayer?.game;
+  if (cover || !coverIndex || match?.role === 'monitor' || (match?.role === 'seeker' && match.seekInspect !== true)) return null;
   camera.getWorldDirection(doorDirection);
   return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
@@ -1574,7 +1658,25 @@ function renderSchoolView(view, exposure = 1) {
   }
 }
 
+export function setOperatorsReplayFrame(frame) {
+  if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
+  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
+  if (!multiplayer.operatorsReplay) return;
+  multiplayer.operatorsReplay.setFrame(frame);
+  dirty = true;
+}
+
 function renderFrame() {
+  const replay = multiplayer?.operatorsReplay?.view(camera);
+  if (replay) {
+    const wasVisible = player.root.visible;
+    player.root.visible = false;
+    try {
+      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+      multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
+    } finally { player.root.visible = wasVisible; }
+    return;
+  }
   const nameplates = multiplayer?.nameplates;
   if (perfRouteRun?.view) {
     const {view} = perfRouteRun;
@@ -1893,6 +1995,23 @@ function walledCorridor(point, forward) {
   if (!left || !right || left.distance < .27 || right.distance < .27 || left.distance + right.distance < 1.5) return false;
   return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
 }
+const localProgressPreview = new URLSearchParams(location.search).get('localProgress') === '1';
+let localProgress = null, newestLocalAward = null;
+
+function publishLocalProgress() {
+  // Read-only adapter. No listener accepts an award from the page or a network peer.
+  window.dispatchEvent(new CustomEvent('nis:localProgress', {detail: localProgress?.snapshot() ?? null}));
+}
+
+function noteLocalPlane(distance) {
+  if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return false;
+  const earned = localProgress.observe('plane', distance);
+  if (!earned) return false;
+  newestLocalAward = earned;
+  publishLocalProgress();
+  return true;
+}
+
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   perfDiagnostics?.stage('enter');
   potatoGlassSoloFree = options.mode === 'solo';
@@ -1929,6 +2048,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   const basketScore = $('basket-score');
+  const hadLocalProgress = localProgress !== null;
+  localProgress = localProgressPreview && options.mode === 'solo' ? createLocalAchievements() : null;
+  newestLocalAward = null;
+  if (localProgress || hadLocalProgress) publishLocalProgress();
   const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
   let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
@@ -1961,6 +2084,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         : bottleScore.outcome === 'missed' ? say('Серия сброшена', 'Streak reset')
         : say('В полёте', 'In flight');
       parts.push(score + ' · ' + hint);
+    }
+    if (localProgress) {
+      const {level, xp, featuredTitle} = localProgress.snapshot();
+      const title = featuredTitle ? ' · ' + say(featuredTitle.ru, featuredTitle.en) : '';
+      const award = newestLocalAward ? ' · ' + say(newestLocalAward.ru, newestLocalAward.en) : '';
+      parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + title + award);
     }
     basketScore.textContent = parts.join(' · ');
   };
@@ -2011,7 +2140,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
-      onPlane: distance => solo?.recordPhysicalPlane(distance),
+      onPlane: (distance, completed) => {
+        solo?.recordPhysicalPlane(distance);
+        if (completed && noteLocalPlane(distance)) showScore();
+      },
     });
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
@@ -2020,7 +2152,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
@@ -2089,6 +2221,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   return selected.name;
 }
 export function leave() {
+  if (localProgress) {
+    localProgress = null;
+    newestLocalAward = null;
+    publishLocalProgress();
+  }
   potatoGlassSoloFree = false;
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
@@ -2357,6 +2494,7 @@ window.addEventListener('keydown', event => {
     if (sandbox) showItems(false);
     else huntAbility();
   }
+  if (key === 'KeyV' && multiplayer?.mode === 'seek' && huntAbility()) event.preventDefault();
   if (key === 'KeyG') {
     if (multiplayer?.mode === 'free') throwPlane();
     else if (carryCommand('offer') || shovePlayer()) event.preventDefault();
@@ -2724,7 +2862,7 @@ function frame(time) {
       $('use-door').hidden = !gripFurniture() && (Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot));
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
         : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
-          : spot ? say('Укрытие', 'Hide') : say('Дверь', 'Door');
+          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door');
     }
     if (solo) {
       camera.updateMatrixWorld();
