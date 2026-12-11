@@ -84,7 +84,11 @@ export function warmSchoolGeometry(geometry) {
         reader.releaseLock();
       }
       return offset === data.length ? data.buffer : null;
-    }).catch(() => null);
+    }).catch(() => null).then(buffer => {
+      // Let a future warmup retry, but never clear a newer request.
+      if (!buffer && warmGeometry === entry) warmGeometry = null;
+      return buffer;
+    });
   warmGeometry = entry;
 }
 

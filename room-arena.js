@@ -1,6 +1,7 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {createRoomItems} from './room-items.js';
+import {createRoomRps} from './room-rps.js';
 import {poseDown} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
@@ -28,6 +29,10 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const school = createSchoolInteractions(layout, hit);
   const items = createRoomItems(hit);
+  const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
+    && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
+      && !room.game.fallen?.has(player.id));
+  const rps = createRoomRps(rpsEligible);
   const from = new Vector3(), to = new Vector3(), floorProbe = new Vector3();
   const down = new Vector3(0, -1, 0);
   const up = new Vector3(0, 1, 0);
@@ -297,12 +302,14 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     disconnected({game}, player, time) {
+      rps.release(game, player.id);
       school.release(game, player, time);
       items.release(game, player.id, time);
       game.fallen?.delete(player.id);
       game.witnessed?.delete(player.id);
     },
     removed({game}, player) {
+      rps.release(game, player.id);
       items.release(game, player.id, Number.MAX_SAFE_INTEGER);
       game.fallen?.delete(player.id);
       if (!game.roster.delete(player.id)) return;
@@ -319,6 +326,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     tick(room, time) {
       items.tick(room, time);
       evaluate(room, time);
+      rps.tick(room, time);
     },
     acceptPose(room, player, pose, time) {
       const {game} = room;
@@ -357,6 +365,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const {game} = room;
       if (message.type === 'start' && player.id === room.owner && ['wait', 'final'].includes(game.phase)) return begin(room, time);
       if (message.round !== game.round) return false;
+      if (message.type === 'rps') return rps.command(room, player, message, time);
       if (message.type === 'fall') return fallDown(room, player, message, time);
       if (message.type === 'stand') return standUp(room, player, message, time);
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
@@ -462,6 +471,11 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = school.forPlayer(game, self, time);
+      if (rpsEligible(room, self)) {
+        extra.rpsAvailable = true;
+        const duel = rps.view(room, self, time);
+        if (duel) extra.rps = duel;
+      }
       if (isHunt && self.id === game.hunter && extra.busyCovers) delete extra.busyCovers;
       if (self.id === game.hunter && game.lastAttackAt != null && time <= game.lastAttackAt + 1000) {
         extra.attackAt = game.lastAttackAt;

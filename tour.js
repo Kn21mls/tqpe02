@@ -2,6 +2,7 @@ import {scanSchoolProps} from './school-props.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
+import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession} from './solo.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
@@ -10,7 +11,8 @@ import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, setCoverAudio, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
@@ -71,6 +73,11 @@ export function remoteSnapshot(snapshot, self) {
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
   if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
+    // Trust only the server-filtered snapshot, never remembered player coordinates.
+    multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
+    if (multiplayer.nameplates.sync(snapshot?.players ?? [], multiplayer.mode, snapshot?.game, self)) dirty = true;
+  }
   if (multiplayer.mode === 'free' && snapshot?.game) {
     const {open, revision} = snapshot.game;
     if (revision !== multiplayer.doorRevision) {
@@ -293,6 +300,7 @@ function startMultiplayer(options, arena) {
   if (lan) {
     const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
@@ -318,6 +326,7 @@ function stopMultiplayer() {
   if (!multiplayer) return;
   repairPanel.close();
   const {avatar, students, panels} = multiplayer;
+  multiplayer.nameplates?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -419,6 +428,7 @@ function resize(){ dirty=true;
 }
 export function configure(settings){
   prefs=settings;
+  if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   nightOutput?.configure(prefs.quality, prefs.effects);
   updateAudio();
   if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
@@ -769,7 +779,7 @@ export function useDoor(touchInteraction = false) {
       multiplayer.command('door', {key: multiplayer.doorIds.get(hinge), side: direction < 0 ? -1 : 1, round: multiplayer.game.round});
     } else {
       doorSwings.toggle(hinge, direction);
-      playDoor(Math.abs(hinge.rotation.y) < 0.2, 0);
+      playWorldDoor(hinge, Math.abs(hinge.rotation.y) < 0.2);
     }
     hunt?.noise(feet(), huntRules.doorNoise);
   }
@@ -789,13 +799,41 @@ function updateAudio() {
   setSchoolAudio(Boolean(active && !paused && prefs?.['school-audio']));
 }
 
+const audioRay = new T.Vector3(), audioForward = new T.Vector3(), soundPoint = new T.Vector3();
+const audioUp = new T.Vector3(0, 1, 0);
+const acousticDirections = [new T.Vector3(1, 0, 0), new T.Vector3(-1, 0, 0),
+  new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)];
+let nextAcousticCheck = 0;
+
+function updateAudioPose(time) {
+  if (!schoolAudioRunning()) return;
+  updateSchoolListener(camera.position, camera.getWorldDirection(audioForward));
+  if (time < nextAcousticCheck) return;
+  nextAcousticCheck = time + 500;
+  // Derive the acoustic area from the actual scene, not room/material IDs that can change in Blender.
+  let walls = 0;
+  for (const direction of acousticDirections) if (hit(camera.position, direction, 3.8)) walls++;
+  setSchoolAcoustics(walls >= 3);
+}
+
+function schoolSoundAt(point, limit = spatialRange) {
+  if (!schoolAudioRunning()) return null;
+  const range = audioRay.subVectors(point, camera.position).length();
+  if (range >= limit) return null;
+  // Avoid counting the source's contact surface or a wall on the far side of it.
+  const blocked = range > .35 && Boolean(hit(camera.position, audioRay.divideScalar(range), range - .30));
+  return {point, blocked};
+}
+
+function playWorldDoor(hinge, open) {
+  if (!schoolAudioRunning()) return;
+  const source = schoolSoundAt(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95));
+  if (source) playDoor(open, 0, source);
+}
+
 function playBotStep(position, chasing = false) {
-  const x = position.x - camera.position.x, z = position.z - camera.position.z;
-  const range = position.distanceTo(camera.position);
-  if (range > 15 || range < .01) return;
-  const pan = T.MathUtils.clamp((x * Math.cos(yaw) - z * Math.sin(yaw)) / range, -1, 1);
-  const blocked = hit(camera.position, dir.set(x, position.y + 0.2 - camera.position.y, z).normalize(), range - 0.3);
-  playStep((1 - range / 15) * (chasing ? (blocked ? .27 : .77) : (blocked ? .17 : .45)), pan);
+  const source = schoolSoundAt(soundPoint.copy(position).addScaledVector(audioUp, .2), 15);
+  if (source) playStep(chasing ? .77 : .45, 0, 'hard', source);
 }
 
 export function playEmote() {
@@ -903,7 +941,7 @@ function syncSchoolInteractions(game, serverTime, now, ownPose) {
       const hinge = multiplayer.doorKeys.get(key);
       if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
       doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
-      if (!first && hinge.getWorldPosition(impactPoint).distanceToSquared(camera.position) < 4 ** 2) playDoor(next.has(key), 0);
+      if (!first) playWorldDoor(hinge, next.has(key));
     }
     multiplayer.openDoors = new Set(next.keys());
     multiplayer.schoolRevision = game.schoolRevision;
@@ -1178,7 +1216,9 @@ function showCapture(monitor, shot) {
 }
 
 function renderFrame() {
+  const nameplates = multiplayer?.nameplates;
   if (captureView) {
+    nameplates?.hide();
     const {rotation, monitor, shot} = captureView;
     emoteCamera.copy(camera, false);
     monitor.focus(emoteFocus);
@@ -1197,12 +1237,18 @@ function renderFrame() {
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
     camera.rotation.z = wobble;
+    if (nameplates && prefs['player-nameplates'] === true && !paused
+        && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
+        && !monitorView && !ragdollActive()) {
+      nameplates.render(camera, id => multiplayer.students.positionOf(id));
+    } else nameplates?.hide();
     nightOutput.render(scene, camera, camera.near < .05 ? .77 : 1);
     camera.rotation.z = 0;
     camera.position.sub(riseOffset);
     camera.position.y -= visualOffset;
     return;
   }
+  nameplates?.hide();
   emoteCamera.copy(camera, false);
   emoteFocus.copy(dancer.position).y += 1.13;
   const cameraPitch = T.MathUtils.clamp(pitch, -.45, .35);
@@ -1441,7 +1487,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
-        playImpact(strength, pan, profile);
+        const source = schoolSoundAt(point);
+        if (source) playImpact(strength, pan, profile, source);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
       onThrow: ({pan}) => playThrow(pan),
@@ -1531,6 +1578,7 @@ export function leave() {
 export function pause() {
   if (!active || hunt?.finished) return;
   paused = true;
+  multiplayer?.nameplates?.hide();
   updateAudio();
   keys.clear();
   velocity.set(0, 0);
@@ -1547,6 +1595,7 @@ export function pause() {
 export function resume(capture = true) {
   if (hunt?.finished) return;
   paused = false;
+  dirty = true;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
   $('resume').hidden = true;
@@ -2016,6 +2065,7 @@ function frame(time) {
     advanceRemoteCovers(time);
     advanceCover(clockDelta);
     updateMovement(dt);
+    updateAudioPose(time);
     advanceItemAction(time);
     if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || itemAction?.kind === 'push-grab' || (touch && useHeld))) dirty = true;
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
