@@ -156,7 +156,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function nextGoal() {
-    if (goal) return goal;
+    if (goal || mode === 'search') return goal;
     const node = patrol[patrolIndex];
     if (current === node) {
       patrolIndex = (patrolIndex + 1) % patrol.length;
@@ -168,6 +168,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   function moveHunter(dt) {
     if (!destination) {
       const aim = nextGoal();
+      if (!aim) return;
       destination = arena.route(current, aim)[0] ?? null;
       if (!destination) {
         if (goal && current === goal) goal = null;
