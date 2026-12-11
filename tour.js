@@ -11,6 +11,7 @@ import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
+import {aimedShoveTarget, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
@@ -110,7 +111,8 @@ export function remoteSnapshot(snapshot, self) {
   }
   if (!multiplayer.arena || !snapshot?.game) return;
   const {game} = snapshot;
-  const ownPose = snapshot.players.find(peer => peer.id === self)?.pose;
+  const ownPlayer = snapshot.players.find(peer => peer.id === self);
+  const ownPose = ownPlayer?.pose;
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
@@ -153,7 +155,13 @@ export function remoteSnapshot(snapshot, self) {
   const caught = game.caught.includes(self);
   if (repairPanel.open && (caught || game.phase !== 'round' || game.round !== repairRound || game.done.includes(repairTask))) repairPanel.close();
   multiplayer.caught = caught;
-  if (ownPose && !networkStopped() && !game.myCover && !cover && !coverMotion) {
+  if (multiplayer.mode === 'chaos') {
+    const recovery = multiplayer.shoveRecovery ??= createShoveRecovery();
+    recovery.reset(game.round);
+    if (game.myShove) receiveShove(game.myShove);
+    else if (recovery.reconcile(game.round, serverTime, game.myShove, ownPlayer, completeShoveStand)) dirty = true;
+  }
+  if (ownPose && !ragdollActive() && !networkStopped() && !game.myCover && !cover && !coverMotion) {
     serverFeet.fromArray(ownPose).y += eye;
     if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
       multiplayer.driftSince ??= performance.now();
@@ -183,7 +191,11 @@ export function remoteEvent(event, self) {
     if (event.owner !== self && sandbox?.applyRemote(event)) dirty = true;
     return;
   }
-  if (event.from === self) return;
+  if (event.from === self) {
+    if (event.action === 'fall' && event.cause === 'shove') receiveShove(event);
+    if (event.action === 'stand') multiplayer.shoveRecovery?.accept(multiplayer.game?.round, event.pose, completeShoveStand);
+    return;
+  }
   if (event.action === 'fall') {
     multiplayer.students.fall?.(event.from);
     dirty = true;
@@ -1018,7 +1030,7 @@ function massLabel(mass) {
 }
 
 // The context prompt mirrors the one HUD line: one action at a time, no icons needed.
-function interactPrompt() {
+function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
@@ -1028,6 +1040,7 @@ function interactPrompt() {
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
   if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
+  if (shoveTarget && !touch) return {key: 'G', action: say('Толкнуть игрока', 'Shove player')};
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
   if (info) {
@@ -1261,10 +1274,41 @@ function fallOver(strength = .6) {
   dirty = true;
   return true;
 }
+function receiveShove(message) {
+  const game = multiplayer?.game;
+  if (!active || !sandbox || multiplayer.mode !== 'chaos' || game?.phase !== 'round' ||
+      multiplayer.caught || (message.round != null && message.round !== game.round)) return false;
+  return multiplayer.shoveRecovery?.start(message, game.round, ({feet, yaw, impulse}) => {
+    clearCover();
+    cancelItemAction();
+    repairPanel.close();
+    wheel.close(false);
+    if (ragdollActive()) sandbox.endRagdoll();
+    const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw, impulse: new T.Vector3(...impulse)});
+    if (started) {
+      lastHead.copy(camera.position);
+      multiplayer.driftSince = null;
+      dirty = true;
+    }
+    return started;
+  });
+}
 function getUp() {
+  const recovery = multiplayer?.shoveRecovery;
+  if (recovery?.down) {
+    recovery.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command);
+    return;
+  }
   const spot = sandbox?.endRagdoll();
   if (!spot) return;
   announceStand(spot);
+  applyGetUp(spot);
+}
+function completeShoveStand(accepted) {
+  const spot = sandbox?.endRagdoll(accepted);
+  if (spot) applyGetUp(spot);
+}
+function applyGetUp(spot) {
   riseOffset.copy(lastHead).sub(new T.Vector3(spot.x, spot.y + eye, spot.z)).clampLength(0, 2.5);
   camera.position.set(spot.x, spot.y + eye, spot.z);
   yaw = spot.yaw;
@@ -1278,6 +1322,34 @@ function getUp() {
   bodyGraph.reset();
   dirty = true;
 }
+const shoveTouch = document.createElement('button');
+shoveTouch.id = 'touch-shove';
+shoveTouch.type = 'button';
+shoveTouch.hidden = true;
+$('use-door').parentNode.append(shoveTouch);
+const shoveFrom = new T.Vector3(), shoveTo = new T.Vector3();
+function shoveLineClear(feet, target) {
+  shoveFrom.set(feet[0], feet[1] + 1.02, feet[2]);
+  shoveTo.set(target[0], target[1] + 1.02, target[2]).sub(shoveFrom);
+  const distance = shoveTo.length();
+  return distance > .02 && !hit(shoveFrom, shoveTo.divideScalar(distance), distance - .02);
+}
+function aimedShove() {
+  if (!active || paused || !sandbox || !grounded || cover || coverMotion || ragdollActive() ||
+      wheel.open || repairPanel.open || $('panel').open || networkStopped() || itemAction ||
+      sandbox.heldInfo() || multiplayer?.game?.shoveAvailable !== true) return null;
+  return aimedShoveTarget({mode: multiplayer.mode, game: multiplayer.game, players: multiplayer.players ?? [],
+    self: multiplayer.self, feet: [camera.position.x, camera.position.y - eye, camera.position.z], yaw, clear: shoveLineClear});
+}
+function shovePlayer() {
+  const target = aimedShove();
+  if (!target) return false;
+  if (!multiplayer.command('shove', {round: multiplayer.game.round, target})) return false;
+  bodyGraph.reach();
+  dirty = true;
+  return true;
+}
+shoveTouch.onclick = shovePlayer;
 function toggleFall() {
   if (!ragdollActive()) fallOver(.7);
   else if (sandbox.ragdollReady()) getUp();
@@ -1565,7 +1637,7 @@ function resetSchoolLobby() {
   stamina = 100;
   exhausted = false;
   $('stamina').value = stamina;
-  for (const id of ['item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
+  for (const id of ['touch-shove', 'item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
 }
 
 function stopLocalMode(keepPhysics = false) {
@@ -1991,7 +2063,10 @@ window.addEventListener('keydown', event => {
     if (sandbox) showItems(false);
     else huntAbility();
   }
-  if (key === 'KeyG' && multiplayer?.mode === 'free') throwPlane();
+  if (key === 'KeyG') {
+    if (multiplayer?.mode === 'free') throwPlane();
+    else if (shovePlayer()) event.preventDefault();
+  }
   if (key === 'KeyB' && !cover) playEmote();
   if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
@@ -2296,7 +2371,10 @@ function frame(time) {
       updatePropReadout();
       if (time >= nextPromptCheck) {
         nextPromptCheck = time + 120;
-        emitPrompt(interactPrompt());
+        const target = aimedShove();
+        shoveTouch.hidden = !touch || !target;
+        if (!shoveTouch.hidden) shoveTouch.textContent = say('Толкнуть игрока', 'Shove player');
+        emitPrompt(interactPrompt(target));
       }
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();

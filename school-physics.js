@@ -1107,9 +1107,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw};
   }
 
-  function endRagdoll() {
+  function endRagdoll(acceptedSpot) {
     if (!ragdoll) return null;
-    const spot = standingSpot();
+    const spot = acceptedSpot ?? standingSpot();
     for (const {body, mesh} of ragdoll.segments.values()) {
       scene.remove(mesh);
       mesh.geometry.dispose();
@@ -1137,6 +1137,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       streamClock = 0;
     },
     startRagdoll, ragdollPose, endRagdoll,
+    ragdollStandingSpot: () => ragdoll?.ready ? standingSpot() : null,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },

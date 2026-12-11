@@ -56,3 +56,12 @@ test('saved choices load, ambiguous or invalid files fall back to the defaults',
   assert.equal(keyLabel('ShiftLeft'), 'Shift');
   resetBindings();
 });
+
+test('adding the shove key keeps an older binding that already used G', () => {
+  loadBindings({use:'KeyG'});
+  assert.equal(codeFor('use'),'KeyG');
+  assert.equal(resolve('KeyG'),'KeyE');
+  assert.notEqual(codeFor('shove'),'KeyG');
+  assert.equal(resolve(codeFor('shove')),'KeyG');
+  resetBindings();
+});

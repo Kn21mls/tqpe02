@@ -72,12 +72,14 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.socket = socket;
     player.panelRepair = options.panelRepair === true;
     player.huntLid = options.huntLid === true;
+    player.bodyShove = options.shove === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
     const commandAcks = options.commandAcks === true && Number.isSafeInteger(room.game.round);
     clients.set(socket, {room, player, writeSnapshot, commandAcks, requiresEpoch: options.ownerEpoch === true});
     welcome(socket, room, player, commandAcks);
+    room.rules.attached?.(room, player, now());
   }
 
   function newRoom(mode, options, restored) {
