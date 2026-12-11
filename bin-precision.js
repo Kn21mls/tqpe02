@@ -5,7 +5,7 @@ const maxDistance = 12;
 const lipHeight = .46;
 const aperture = .11;
 const keyPrefix = 'nis-bin-precision-best-cm:';
-const validMeters = value => Number.isFinite(value) && value >= minDistance && value <= maxDistance;
+export const validBinPrecisionDistance = value => Number.isFinite(value) && value >= minDistance && value <= maxDistance;
 
 export function crossedBin(previous, current, bin) {
   const lip = bin.y + lipHeight;
@@ -27,7 +27,7 @@ export function createBinPrecisionShot(bin) {
       if (item.name !== 'paper') return;
       range = Math.hypot(feet.x - bin.x, feet.z - bin.z);
       const height = feet.y - bin.y;
-      if (!validMeters(range) || !Number.isFinite(height) || Math.abs(height) > .6) return;
+      if (!validBinPrecisionDistance(range) || !Number.isFinite(height) || Math.abs(height) > .6) return;
       tracked = item;
       age = 0;
     },
@@ -49,14 +49,14 @@ export function createBinPrecisionRecord(mapVersion, storage = () => globalThis.
       const value = storage()?.getItem(key);
       if (typeof value !== 'string' || !/^\d{3,4}$/.test(value)) return 0;
       const cm = Number(value);
-      return validMeters(cm / 100) ? cm : 0;
+      return validBinPrecisionDistance(cm / 100) ? cm : 0;
     } catch { return 0; }
   }
   let best = read(), last = 0;
   return {
     state: () => ({last, best}),
     note(meters) {
-      if (!validMeters(meters)) return false;
+      if (!validBinPrecisionDistance(meters)) return false;
       last = Math.round(meters * 100);
       best = Math.max(best, read());
       if (last <= best) return true;

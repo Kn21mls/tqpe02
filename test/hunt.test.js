@@ -303,3 +303,93 @@ test('the solo Warden leaves a blocked patrol leg for a different reachable chec
   assert.equal(hunt.mode, 'patrol');
   hunt.dispose();
 });
+
+test('solo Warden follows a live detour after losing sight, but stops at sealed furniture', () => {
+  function play({sealed = false, hiddenX = 9} = {}) {
+    const corridor = Array.from({length: 13}, (_, z) => ({position: new Vector3(0, 0, -z), links: []}));
+    const bypass = [6,7,8,9,10,11,12].map(z => ({position:new Vector3(1.3, 0, -z), links: []}));
+    const all = [...corridor, ...bypass];
+    const join = (a,b) => { a.links.push(b); b.links.push(a); };
+    corridor.slice(1).forEach((node, i) => join(corridor[i], node));
+    const detour = [corridor[6], ...bypass, corridor[12]];
+    detour.slice(1).forEach((node,i) => join(detour[i], node));
+    const bestNode = p => all.reduce((a,b) =>
+      a.position.distanceToSquared(p) <= b.position.distanceToSquared(p) ? a : b);
+    const arena = {first:corridor[0], hunterStart:corridor[0], taskNodes:[corridor[12]], nearestNode:bestNode,
+      clearStep: () => false, route(from, to) {
+        const parent = new Map([[from, null]]), queue = [from];
+        for (const node of queue) {
+          if (node === to) {
+            const route = [];
+            for (let step = to; step !== from; step = parent.get(step)) route.push(step);
+            return route.reverse();
+          }
+          for (const next of node.links) if (!parent.has(next)) { parent.set(next,node); queue.push(next); }
+        }
+        return [];
+      }};
+    let placed = false;
+    const rail = new Mesh(new BoxGeometry(sealed ? 8 : 1.25, .95, .20), new MeshBasicMaterial());
+    rail.position.set(0, .675, -6.55);
+    rail.updateMatrixWorld();
+    const ray = new Raycaster();
+    const hit = (from, direction, range) => {
+      if (!placed) return null;
+      ray.set(from, direction);
+      ray.far = range;
+      return ray.intersectObject(rail)[0];
+    };
+    const trail = [];
+    const hunt = createHuntSession({scene:new Scene(), arena, hit, headStart:0, random:() => .99,
+      monitor: {root:new Group(), walk(){}, dispose(){}}});
+    const eye = 1.62, player = corridor[12].position.clone().setY(eye);
+    for (let i = 0; i < 14; i++) hunt.update(.05,.05,player,eye,0);
+    assert.equal(hunt.mode, 'chase');
+    placed = true;
+    const hidden = new Vector3(hiddenX, eye, 3);
+    for (let i = 0; i < 140; i++) {
+      hunt.update(.05,.05,hidden,eye,0,0,true);
+      trail.push({mode:hunt.mode, p:hunt.monitor.position.toArray()});
+    }
+    hunt.dispose();
+    rail.geometry.dispose();
+    rail.material.dispose();
+    return trail;
+  }
+  const around = play();
+  assert.deepEqual(play({hiddenX: -9}), around, 'hidden player location cannot steer the movement after loss');
+  const afterWall = around.filter(({mode,p}) => mode === 'search' && p[2] < -6.35 && p[2] > -6.75);
+  assert.ok(afterWall.length && afterWall.every(({p}) => p[0] > .625), 'cross the barrier plane only through the bypass');
+  assert.ok(around.some(({mode,p}) => mode === 'search' && p[2] < -11.8), 'return to the last real sighting');
+  const blocked = play({sealed:true});
+  assert.ok(blocked.some(({mode}) => mode === 'search'));
+  assert.ok(blocked.every(({p}) => p[2] >= -6.45), 'never cross a sealed scene');
+});
+
+test('solo Warden branches from a real heard cue without retrying blocked or already inspected alcoves', () => {
+  const start = {position: new Vector3(), links: []};
+  const blocked = {position: new Vector3(1.2,0,0), links:[start]};
+  const near = {position: new Vector3(-1.2,0,0), links:[start]};
+  const next = {position: new Vector3(0,0,1.2), links:[start]};
+  const distant = {position: new Vector3(0,0,3.8), links:[next]};
+  start.links.push(blocked,near,next);
+  next.links.push(distant);
+  const arena = {first:start, hunterStart:start, taskNodes:[start],
+    nearestNode:() => start, route:() => []};
+  const hit = (from, direction, range) =>
+    Math.abs(from.z) < .1 && direction.x > .99 && from.x < .5 && (from.x + range) > .5 ? {distance:.5} : null;
+  const trail = [], player = new Vector3(5,1.62,0);
+  const hunt = createHuntSession({scene:new Scene(), arena, hit, headStart:0, random:() => 0,
+    monitor:{root:new Group(), walk(){}, dispose(){}}});
+  hunt.update(.05,.05,player,1.62,0,0,true);
+  assert.equal(hunt.noise(start.position, 8), true);
+  for (let i = 0; i < 115; i++) {
+    hunt.update(.05,.05,player,1.62,0,0,true);
+    trail.push(hunt.monitor.position.toArray());
+  }
+  assert.ok(trail.some(p => p[0] === -1.2));
+  assert.equal(trail.filter((p,i) => p[0] === -1.2 && trail[i-1]?.[0] !== -1.2).length, 1);
+  assert.ok(trail.some(p => p[2] === 1.2));
+  assert.ok(trail.every(p => p[0] <= 0 && p[2] <= 1.2), 'stay on reachable nearby branches');
+  hunt.dispose();
+});

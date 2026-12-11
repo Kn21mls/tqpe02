@@ -81,6 +81,35 @@ test('a grab reports its ID and pose, and a remote hold takes the piece over', a
   }
 });
 
+test('a refused grab cannot wake another player’s parked light furniture', async () => {
+  await preparePhysics();
+  const world = room();
+  try {
+    world.run(20);
+    const id = world.sandbox.aim().id;
+    const pose = [.4, 1.2, -1.2];
+    const remote = {id, owner:'peer', state:'held', p:pose, q:[0,0,0,1]};
+    assert.equal(world.sandbox.applyRemote(remote, 'observer'), true);
+    world.run(4);
+    world.camera.position.x = 100;
+    world.run(70);
+    world.camera.position.x = 0;
+    world.camera.lookAt(...pose);
+    world.camera.updateMatrixWorld(true);
+    world.run(70);
+    assert.ok(world.visual().position.distanceTo(new Vector3(...pose)) < .01);
+    assert.equal(world.sandbox.aim()?.remote, true);
+    assert.equal(world.sandbox.grab(false), false, 'owner has not released the chair');
+    assert.deepEqual(world.sandbox.drainNetworkEvents(), []);
+    world.run(24);
+    assert.ok(world.visual().position.distanceTo(new Vector3(...pose)) < .01, 'the refused interaction does not drop the chair on this client');
+
+    assert.equal(world.sandbox.applyRemote({...remote, owner:null, state:'idle'}, 'observer'), true);
+    world.run(45);
+    assert.ok(world.visual().position.y < .6, 'the later accepted release does restore gravity');
+  } finally { world.sandbox.dispose(); }
+});
+
 test('a thrown piece reports its velocity, and a round reset returns every piece home', async () => {
   await preparePhysics();
   const world = room();
