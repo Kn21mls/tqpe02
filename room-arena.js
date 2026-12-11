@@ -32,6 +32,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const school = createSchoolInteractions(layout, hit);
+  const huntDoorSounds = isHunt ? new Map((layout?.doors ?? []).map(door => [door.key, door.center])) : null;
   const mimic = isChaos && playtestMimic ? createLobbyMimic({
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
@@ -136,17 +137,20 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     const points = [];
     for (const id of students(game)) {
       const player = room.players.get(id);
-      if (!player || game.caught.has(id) || !player.noisePos) continue;
+      if (!player?.socket || game.caught.has(id) || !player.noisePos) continue;
       if (time - (player.noiseAt ?? -Infinity) > seconds(huntRules.listenLookback)) continue;
       to.fromArray(player.noisePos);
-      if (from.distanceToSquared(to) <= huntRules.listenRadius ** 2) points.push(player.noisePos.slice(0, 3));
+      if (from.distanceToSquared(to) <= Math.min(huntRules.listenRadius, player.noiseRadius ?? huntRules.listenRadius) ** 2) {
+        points.push(player.noisePos.slice(0, 3));
+      }
     }
     return points;
   }
 
-  function makeNoise(player, position, time) {
+  function makeNoise(player, position, time, radius) {
     player.noiseAt = time;
-    player.noisePos = position;
+    player.noisePos = position.slice(0, 3);
+    player.noiseRadius = radius;
   }
 
   // Keep pose-bearing events and snapshots on the same Seek visibility rule.
@@ -295,7 +299,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       player.body = undefined;
       player.poseAt = time;
       Object.assign(player, {lid: null, rushUntil: 0, nextRushAt: 0, nextListenAt: 0, nextMarkAt: 0, nextSparkAt: 0,
-        noiseAt: -Infinity, noisePos: null, nextShoveAt: 0, shoveProtectedUntil: 0, nextCarryOfferAt: 0});
+        noiseAt: -Infinity, noisePos: null, noiseRadius: 0, nextShoveAt: 0, shoveProtectedUntil: 0, nextCarryOfferAt: 0});
     });
     return true;
   }
@@ -409,14 +413,14 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (type === 'lid') {
       if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
       player.lid = {index: panel, since: time};
-      makeNoise(player, stations[panel].toArray(), time);
+      makeNoise(player, stations[panel].toArray(), time, huntRules.lidNoise);
       return true;
     }
     if (type === 'spark') {
       if (player.lid?.index !== panel || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
       player.nextSparkAt = time + 600;
       game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
-      makeNoise(player, stations[panel].toArray(), time);
+      makeNoise(player, stations[panel].toArray(), time, huntRules.sparkNoise);
       return true;
     }
     return null;
@@ -497,13 +501,14 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const elapsed = Math.min(.35, (time - player.poseAt) / 1000);
       const limit = .27 + speedLimit(game, player, time) * elapsed;
       if (from.distanceToSquared(to) > limit ** 2) return false;
-      // Running is loud: «Прислушаться» can pick it up for a few seconds.
-      if (isHunt && player.id !== game.hunter && elapsed > 0 && Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
-        makeNoise(player, pose.slice(0, 3), time);
-      }
       from.y += .7;
       to.y += .7;
       if (!school.visible(game, from, to)) return false;
+      // Listen reports actual accepted footsteps, not client candidates outside collision.
+      if (isHunt && game.phase === 'round' && player.id !== game.hunter && elapsed > 0 &&
+          Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
+        makeNoise(player, pose, time, huntRules.listenRadius);
+      }
       carry.follow(room, player, pose, time);
       return true;
     },
@@ -539,6 +544,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
             game.witnessed?.delete(player.id);
             if (witnessedEntry(game, room.players.get(game.hunter), player, time)) (game.witnessed ??= new Map()).set(player.id, time);
           } else if (message.type === 'cover-leave') game.witnessed?.delete(player.id);
+          else if (message.type === 'door' && player.id !== game.hunter) {
+            const source = huntDoorSounds?.get(message.key);
+            if (source) makeNoise(player, source, time, huntRules.doorNoise);
+          }
         }
         return schoolInteraction;
       }

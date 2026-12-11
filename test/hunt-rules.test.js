@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {Vector3} from 'three';
+import {Matrix4, Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
@@ -9,7 +9,7 @@ const version = '4'.repeat(64);
 
 // Same flat test arena as lan-room.test.js: nodes along z, panels at z 1.3 / 5.2 / 9.1,
 // the monitor starts at x=4 behind a wall at x=2.
-function huntRoom() {
+function huntRoom(layout) {
   let clock = 1000;
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
@@ -21,7 +21,7 @@ function huntRoom() {
     const wall = (2 - point.x) / direction.x;
     return wall > 0 && wall < range ? {distance: wall} : null;
   }
-  const hub = createRoomHub({mapVersion: version, modes: {hunt: createArenaRoomRules('hunt', arena, hit)}, now: () => clock});
+  const hub = createRoomHub({mapVersion: version, modes: {hunt: createArenaRoomRules('hunt', arena, hit, layout)}, now: () => clock});
   function peer(code, custom = {}) {
     const frames = [];
     const socket = {readyState: 1, bufferedAmount: 0, send: payload => frames.push(JSON.parse(payload)), close() { this.readyState = 3; }};
@@ -195,4 +195,44 @@ test('with «Первый пойманный водит» the first caught stude
     const next = firstCaughtLeads ? third : second;
     assert.equal(next.snapshot.game.role, 'monitor');
   }
+});
+
+test('Listen records only accepted footsteps, not a pose rejected by the wall', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  const internal = context.room(owner.welcome.code).players.get(student.welcome.id);
+  const now = internal.pose.slice();
+  for (const x of [.7, 1.5]) {
+    context.tick(300);
+    student.send('pose', {pose: [x, ...now.slice(1)]});
+    assert.equal(internal.pose[0], x);
+  }
+  context.tick(250);
+  student.send('pose', {pose: [2.5, ...now.slice(1)]}); // within movement budget, but across the wall
+  assert.equal(internal.pose[0], 1.5);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, []);
+  assert.equal(student.snapshot.game.heard, undefined);
+});
+
+test('Listen gives the Warden the confirmed door location, not the student position', () => {
+  const center = [.15, 1, 1.6];
+  const context = huntRoom({doors: [{key: 'door.test', center,
+    matrix: new Matrix4().makeTranslation(...center).toArray(), min: [-.5, -1, -.04], max: [.5, 1, .04]}]});
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  student.send('door', {key: 'door.test', side: 1});
+  const internal = context.room(owner.welcome.code).players.get(student.welcome.id);
+  assert.deepEqual(internal.noisePos, center, 'the accepted door produces the cue');
+  context.tick(300);
+  student.send('pose', {pose: [0, 0, .95, 0]});
+  assert.equal(internal.pose[2], .95);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, [center]);
+  assert.equal(student.snapshot.game.heard, undefined);
 });
