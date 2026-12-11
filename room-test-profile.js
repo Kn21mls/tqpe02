@@ -14,11 +14,21 @@ export const profileAchievementCatalog = Object.freeze(
   ].map(Object.freeze),
 );
 
+export const profileEntitlementCatalog = Object.freeze([
+  Object.freeze({id:'emote.chaos-signal', kind:'emote', achievement:'chaos-round-winner'}),
+  Object.freeze({id:'cosmetic.chaos-relay-mark', kind:'cosmetic', achievement:'chaos-relay-anchor'}),
+]);
+
+const maxCounter = 1_000_000;
+const outcomeKeys = ['wins','losses','draws'];
+const counter = n => Number.isSafeInteger(n) && n >= 0 && n <= maxCounter;
+const emptyOutcomes = () => ({wins:0,losses:0,draws:0});
+
 const isRoom = value => typeof value === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const isSlot = value => typeof value === 'string' && /^[0-9a-f]{10}$/.test(value);
 const validWins = new Set(['blue','red','draw']);
-const cap = n => Math.min(1_000_000,n);
+const cap = n => Math.min(maxCounter,n);
 const initialAccount = () => ({xp:0, eligibleRounds:0, wins:0, relayRounds:0, relayClears:0, bestRelayClears:0});
 const title = score => score.relayRounds >= 2 && score.relayClears >= 3;
 
@@ -37,9 +47,15 @@ function readView(score) {
   return {
     version:1, catalogVersion:profileCatalogVersion, scope:'test-account',
     xp:score.xp, level:Math.min(10,1+Math.floor(score.xp/30)),
-    achievements, unlockedTitles, stats:{chaos:{
+    achievements, unlockedTitles,
+    entitlementIds:profileEntitlementCatalog.filter(item => achievements.includes(item.achievement)).map(item => item.id),
+    stats:{chaos:{
       eligibleRounds:score.eligibleRounds, wins:score.wins,
       relayRounds:score.relayRounds, relayClears:score.relayClears,
+      // Historical records predate outcome categories. Never assign those losses/draws from a revision guess.
+      recordedOutcomes:{
+        wins:score.outcomes?.wins ?? 0, losses:score.outcomes?.losses ?? 0, draws:score.outcomes?.draws ?? 0,
+      },
     }}, records:{chaos:{bestRelayClears:score.bestRelayClears}},
   };
 }
@@ -47,31 +63,77 @@ function readView(score) {
 // db.read() supplies a private snapshot; transaction(updater) publishes a
 // detached draft atomically only on return. A real adapter would require CAS
 // across writers. verifySession is an out-of-band dev identity authority.
-export function createTestAccountProgress({db, verifySession}) {
-  function account(session) {
-    const subject = verifySession(session);
-    return typeof subject === 'string' && /^test:[a-z0-9_-]{1,48}$/.test(subject) ? subject : null;
+export function createTestAccountProgress({db, verifySession, now = Date.now}) {
+  function validLease(lease,time) {
+    return lease && isRoom(lease.id) && typeof lease.subject === 'string' &&
+      /^test:[a-z0-9_-]{1,48}$/.test(lease.subject) &&
+      Number.isSafeInteger(time) && time >= 0 && Number.isSafeInteger(lease.expiresAt) &&
+      lease.expiresAt > time;
   }
+
+  function activeLease(lease,data,time) {
+    return validLease(lease,time) &&
+      (data.revokedLeases === undefined || !data.revokedLeases.has(lease.id));
+  }
+
+  function verified(session) {
+    // Never persist or return the handle, claims object, or verifier metadata.
+    const lease = verifySession(session);
+    return lease && {id:lease.id, subject:lease.subject, expiresAt:lease.expiresAt};
+  }
+
   return {
     bindTestSlot(incarnation, slot, session) {
-      const subject = account(session);
-      if (!subject || !isRoom(incarnation) || !isSlot(slot)) return false;
-      return db.transaction(data => {
-        if (data.rooms.has(incarnation)) return false; // never bind after any sealed outcome
-        const room = data.bindings.get(incarnation) ?? new Map();
-        if (room.has(slot)) return room.get(slot) === subject;
-        // One seat per account in an incarnation; a room owner cannot transfer credit.
-        if ([...room.values()].includes(subject)) return false;
-        room.set(slot,subject);
-        data.bindings.set(incarnation,room);
-        return true;
-      });
+      if (!isRoom(incarnation) || !isSlot(slot)) return false;
+      try {
+        return db.transaction(data => {
+          const lease = verified(session);
+          if (!activeLease(lease,data,now()) || data.rooms.has(incarnation)) return false;
+          const room = data.bindings.get(incarnation) ?? new Map();
+          const subjectOf = entry => typeof entry === 'string' ? entry : entry?.subject;
+          const assigned = room.get(slot);
+          // Same-account refresh is allowed only on the first trusted lobby
+          // path. Legacy subject-only bindings never imply an active lease.
+          if (assigned && subjectOf(assigned) !== lease.subject) return false;
+          if ([...room].some(([other,entry]) => other !== slot && subjectOf(entry) === lease.subject)) return false;
+          room.set(slot,lease);
+          data.bindings.set(incarnation,room);
+          return true;
+        }) === true;
+      } catch {
+        return false;
+      }
+    },
+
+    revokeTestSession(session) {
+      try {
+        return db.transaction(data => {
+          const lease = verified(session);
+          if (!validLease(lease,now())) return false;
+          (data.revokedLeases ??= new Set()).add(lease.id);
+          return true;
+        }) === true;
+      } catch {
+        return false;
+      }
     },
 
     readTestProfile(session) {
-      const subject = account(session);
-      if (!subject) return;
-      return readView(db.read().accounts.get(subject) ?? initialAccount());
+      try {
+        const lease = verified(session), time = now();
+        if (!validLease(lease,time)) return;
+        const data = db.read();
+        if (!activeLease(lease,data,time)) return;
+        const score = data.accounts.get(lease.subject);
+        if (score === undefined) return readView(initialAccount());
+        if (!score || !Object.keys(initialAccount()).every(key => counter(score[key])) ||
+            (score.outcomes !== undefined && (!score.outcomes || !outcomeKeys.every(key => counter(score.outcomes[key]))))) return;
+        return readView(score);
+      } catch {
+        // Missing verifier/store, stale or malformed session and corrupt
+        // account state must not produce a seemingly authorized zero profile.
+        return undefined;
+      }
     },
 
     read(incarnation) {
@@ -99,13 +161,18 @@ export function createTestAccountProgress({db, verifySession}) {
         if (prior === sealed) return false;
         data.rooms.set(next.incarnation,sealed);
         const binding = data.bindings.get(next.incarnation);
+        const settledAt = now();
         for (const {key,won,relayClears} of next.facts) {
-          const subject = binding?.get(key[2]);
-          if (!subject) continue;
+          const lease = binding?.get(key[2]);
+          if (!activeLease(lease,data,settledAt)) continue;
+          const {subject} = lease;
           const score = data.accounts.get(subject) ?? initialAccount();
           score.xp = cap(score.xp + (won ? 10 : 5));
           score.eligibleRounds = cap(score.eligibleRounds + 1);
           if (won) score.wins = cap(score.wins + 1);
+          const outcome = won ? 'wins' : next.winner === 'draw' ? 'draws' : 'losses';
+          const tracked = score.outcomes ??= emptyOutcomes();
+          tracked[outcome] = cap(tracked[outcome] + 1);
           if (relayClears) {
             score.relayRounds = cap(score.relayRounds + 1);
             score.relayClears = cap(score.relayClears + relayClears);

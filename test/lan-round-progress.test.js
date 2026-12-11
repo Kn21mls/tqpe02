@@ -414,23 +414,24 @@ function testAccountLab(t) {
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const target=join(dir,'profiles.bin');
   const read=()=>{
+    if (failRead) throw new Error('storage unavailable');
     try { return deserialize(readFileSync(target)); }
     catch (error) {
       if (error.code === 'ENOENT') return {rooms:new Map(),bindings:new Map(),accounts:new Map()};
       throw error;
     }
   };
-  let failNext=false;
+  let failNext=false, failRead=false, time=10_000;
   // Fresh adapters use disk, while fresh test session issuers have no account data.
   const authority=()=>{
     const active=new WeakMap();
-    function issue(subject) {
+    function issue(subject,{ttl=60_000, id=crypto.randomUUID()}={}) {
       const handle=Object.freeze({});
-      active.set(handle,subject);
+      active.set(handle,{subject,id,expiresAt:time + ttl});
       return handle;
     }
     const progress=createTestAccountProgress({
-      verifySession: handle=>active.get(handle),
+      verifySession: handle=>active.get(handle), now:()=>time,
       db:{read,transaction(update){
         const draft=read(), changed=update(draft);
         if (!changed) return changed;
@@ -440,13 +441,14 @@ function testAccountLab(t) {
         return changed;
       }},
     });
-    return {issue,progress,revoke:handle=>active.delete(handle)};
+    return {issue,progress};
   };
-  return {authority,read,interrupt(){failNext=true;}};
+  return {authority,read,interrupt(){failNext=true;},advanceTime(ms){time+=ms;},
+    diskUnavailable(value=true){failRead=value;}, seedLegacy(data){writeFileSync(target,serialize(data),{mode:0o600});}};
 }
 
 test('test-account binding is server-only, lobby-only, immutable, distinct per slot, and not shared in snapshots', t => {
-  const lab=testAccountLab(t), {progress,issue,revoke}=lab.authority();
+  const lab=testAccountLab(t), {progress,issue}=lab.authority();
   const hostAccount=issue('test:host'), partnerAccount=issue('test:partner');
   const {host,guest,hub,begin,final}=fixture(false,{storage:progress});
   const room=hub.checkpoint(host.welcome.code);
@@ -468,7 +470,7 @@ test('test-account binding is server-only, lobby-only, immutable, distinct per s
   for (const view of [hub.checkpoint(room.code),host.latest,guest.latest])
     assert.doesNotMatch(JSON.stringify(view),/test:(?:host|partner)|test-account|bindTestProfile/);
   assert.equal(guest.latest.game.privateRoomProgress,undefined);
-  revoke(hostAccount);
+  assert.ok(progress.revokeTestSession(hostAccount));
   assert.equal(progress.readTestProfile(hostAccount),undefined);
 
   const publicFixture=fixture(false,{storage:progress,publicRoom:true});
@@ -507,7 +509,8 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
     version:1,catalogVersion:1,scope:'test-account',xp:30,level:2,
     achievements:['chaos-panelist','chaos-round-winner','chaos-relay-anchor'],
     unlockedTitles:['chaos-panelist','chaos-winner','chaos-veteran','chaos-relay-anchor'],
-    stats:{chaos:{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3}},
+    entitlementIds:['emote.chaos-signal','cosmetic.chaos-relay-mark'],
+    stats:{chaos:{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3,recordedOutcomes:{wins:3,losses:0,draws:0}}},
     records:{chaos:{bestRelayClears:2}},
   });
   assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
@@ -586,4 +589,146 @@ test('verified test account earns across different room incarnations, while the 
     assert.equal(progress.readTestProfile(other).xp,0);
   }
   assert.equal(lab.read().rooms.size,2);
+});
+
+test('private test-account binding expires precisely at the deadline, including after trusted room restore', t => {
+  const lab=testAccountLab(t), first=lab.authority();
+  const lease=first.issue('test:short',{ttl:100});
+  const {host,guest,hub,begin,advance,createAuthority,peer}=fixture(false,{storage:first.progress});
+  const {code,ticket}=host.welcome;
+  assert.ok(hub.bindTestProfile(host.socket,lease));
+  begin(1);
+  settlePanel(host);
+  const active=hub.checkpoint(code);
+  lab.advanceTime(99);
+  assert.equal(first.progress.readTestProfile(lease)?.xp,0);
+  lab.advanceTime(1);
+  assert.equal(first.progress.readTestProfile(lease),undefined);
+  const after=lab.authority(), resumed=createAuthority(after.progress);
+  assert.ok(resumed.restore(active));
+  const restored=peer(code,ticket,resumed);
+  peer(code,guest.welcome.ticket,resumed);
+  advance(61_000);
+  resumed.tick();
+  assert.equal(restored.latest.game.privateRoomProgress.xp,10); // room slot is separate
+  assert.equal(after.progress.readTestProfile(after.issue('test:short')).xp,0);
+});
+
+test('persistent self-revocation stops an already bound session from crediting a restored final', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const lease=before.issue('test:owner');
+  const {host,guest,hub,begin,advance,createAuthority,peer}=fixture(false,{storage:before.progress});
+  const {code,ticket}=host.welcome;
+  assert.ok(hub.bindTestProfile(host.socket,lease));
+  begin(1);
+  settlePanel(host);
+  const active=hub.checkpoint(code), {incarnation}=active.game.privateProgress;
+  const grant=lab.read().bindings.get(incarnation).get(host.welcome.id);
+  assert.ok(before.progress.revokeTestSession(lease));
+  assert.equal(before.progress.readTestProfile(lease),undefined);
+  for (const view of [active,host.latest,guest.latest]) assert.doesNotMatch(JSON.stringify(view),new RegExp(grant.id));
+
+  const after=lab.authority(), restored=createAuthority(after.progress);
+  const rejectedAuth=after.issue('test:owner',{id:grant.id}); // stale authorization registry still recognizes old grant
+  assert.equal(after.progress.readTestProfile(rejectedAuth),undefined);
+  assert.ok(restored.restore(active));
+  const replay=peer(code,ticket,restored);
+  peer(code,guest.welcome.ticket,restored);
+  advance(61_000);
+  restored.tick();
+  assert.equal(replay.latest.game.privateRoomProgress.xp,10);
+  assert.equal(after.progress.readTestProfile(after.issue('test:owner')).xp,0);
+});
+
+test('same account can refresh before play; unleased historic binding and unavailable storage never read as authorized', t => {
+  const lab=testAccountLab(t), {progress,issue}=lab.authority();
+  const {host,hub,begin,final}=fixture(false,{storage:progress});
+  const old=issue('test:owner',{ttl:2}), refreshed=issue('test:owner');
+  assert.ok(hub.bindTestProfile(host.socket,old));
+  lab.advanceTime(2);
+  assert.equal(progress.readTestProfile(old),undefined);
+  assert.ok(!hub.bindTestProfile(host.socket,issue('test:other')));
+  assert.ok(hub.bindTestProfile(host.socket,refreshed));
+  lab.diskUnavailable();
+  assert.equal(progress.readTestProfile(refreshed),undefined);
+  assert.equal(progress.revokeTestSession(refreshed),false);
+  lab.diskUnavailable(false);
+  begin(1);
+  settlePanel(host);
+  final();
+  assert.equal(progress.readTestProfile(refreshed).xp,10);
+  const broken=lab.read();
+  broken.accounts.get('test:owner').wins = NaN;
+  lab.seedLegacy(broken);
+  assert.equal(progress.readTestProfile(refreshed),undefined);
+
+  const historic=fixture(false,{storage:progress}), slot=historic.host.welcome.id;
+  const {incarnation}=historic.hub.checkpoint(historic.host.welcome.code).game.privateProgress;
+  const oldFile=lab.read();
+  oldFile.bindings.set(incarnation,new Map([[slot,'test:legacy']]));
+  lab.seedLegacy(oldFile);
+  historic.begin(1);
+  settlePanel(historic.host);
+  historic.final();
+  assert.equal(historic.host.latest.game.privateRoomProgress.xp,10);
+  assert.equal(progress.readTestProfile(issue('test:legacy')).xp,0);
+});
+
+test('authority verification errors fail closed and never fall back to a blank profile', () => {
+  const service=createTestAccountProgress({verifySession(){throw new Error('issuer unavailable');},
+    db:{read(){throw new Error('unexpected protected read');}}});
+  assert.equal(service.readTestProfile({}),undefined);
+  assert.equal(service.revokeTestSession({}),false);
+});
+
+test('account outcome statistics distinguish contributed wins, losses and draws without awarding idle or old history', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const hostLease=before.issue('test:a'), guestLease=before.issue('test:b');
+  const {host,guest,hub,begin,final,advance}=fixture(false,{storage:before.progress});
+  assert.ok(hub.bindTestProfile(host.socket,hostLease));
+  assert.ok(hub.bindTestProfile(guest.socket,guestLease));
+
+  function travel(peer,to) {
+    const initial=peer===host ? 0 : 1;
+    for (let i=initial+1;i<=to;i++) {
+      advance(350);
+      peer.send('pose',{pose:[0,0,i*1.3,0]});
+    }
+  }
+  begin(1);
+  settlePanel(host);
+  travel(guest,2);
+  guest.send('panel',{round:1,index:1});
+  final();
+  assert.equal(host.latest.game.winner,'draw');
+  const stat=progress=>progress.stats.chaos.recordedOutcomes;
+  assert.deepEqual(stat(before.progress.readTestProfile(hostLease)),{wins:0,losses:0,draws:1});
+  assert.deepEqual(stat(before.progress.readTestProfile(guestLease)),{wins:0,losses:0,draws:1});
+  assert.deepEqual(before.progress.readTestProfile(guestLease).entitlementIds,[]);
+
+  // Clear only one side's new optional counters to represent a historical store.
+  const old=lab.read();
+  delete old.accounts.get('test:b').outcomes;
+  lab.seedLegacy(old);
+
+  begin(2);
+  settlePanel(host,2);
+  guest.send('panel',{round:2,index:0}); // guest is spawned at this checkpoint
+  advance(350);
+  host.send('pose',{pose:[0,0,2.6,0]});
+  host.send('panel',{round:2,index:1});
+  final();
+  assert.equal(host.latest.game.winner,'blue');
+
+  const after=lab.authority();
+  const winner=after.progress.readTestProfile(after.issue('test:a'));
+  const loser=after.progress.readTestProfile(after.issue('test:b'));
+  assert.equal(winner.xp,15);
+  assert.equal(loser.xp,10);
+  assert.deepEqual(stat(winner),{wins:1,losses:0,draws:1});
+  assert.deepEqual(stat(loser),{wins:0,losses:1,draws:0});
+  assert.equal(loser.stats.chaos.eligibleRounds,2);
+  assert.deepEqual(winner.entitlementIds,['emote.chaos-signal']);
+  assert.deepEqual(loser.entitlementIds,[]);
+  assert.deepEqual(after.progress.readTestProfile(after.issue('test:idle')).entitlementIds,[]);
 });
