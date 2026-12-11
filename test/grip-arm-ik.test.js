@@ -91,3 +91,18 @@ test('normal reachable grip leaves the camera near field clear and does not rest
     assert.equal(hair.visible, false);
   } finally { body.dispose(); }
 });
+
+test('measured brace moves the offhand onto the verified surface and keeps its authored pose at an edge', async () => {
+  const body = createStudentBody(await loadRig(2));
+  const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
+  const lead = [.15, 1.24, -.14], brace = [-.09, 1.25, -.18];
+  try {
+    settle(body, update, {id:'steel', world:lead, normal:[0,0,1], brace:{left:null,right:brace}});
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...lead)) < .006);
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(...brace)) < .01, point(body, 'handR').toArray());
+    settle(body, update, {id:'edge', world:lead, normal:[0,0,1], brace:{left:null,right:null}});
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...lead)) < .006);
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(...brace)) > .04,
+      'do not hold the previous measured brace when the new prop edge has none');
+  } finally { body.dispose(); }
+});

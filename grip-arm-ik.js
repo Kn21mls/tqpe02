@@ -18,12 +18,13 @@ export function createGripArmIK(root) {
   if (arms.some(arm => !arm)) return null;
 
   const contact = new Vector3(), aim = new Vector3(), tangent = new Vector3(), normal = new Vector3();
+  const realBrace = new Vector3();
   const local = new Vector3(), shoulder = new Vector3(), elbow = new Vector3(), wrist = new Vector3();
   const direction = new Vector3(), pole = new Vector3(), worldElbow = new Vector3();
   const axis = new Vector3(), desired = new Vector3(), side = new Vector3();
   const parentRotation = new Quaternion(), original = new Quaternion(), swing = new Quaternion();
   const rootRotation = new Quaternion();
-  let applied = false, weight = 0, previousId = null, primary = 1;
+  let applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceFound = false;
 
   function restore() {
     if (!applied) return;
@@ -104,6 +105,10 @@ export function createGripArmIK(root) {
           tangent.normalize();
           if (grip.id !== previousId) primary = local.x < 0 ? -1 : 1;
           previousId = grip.id;
+          measuredBrace = Boolean(grip.brace);
+          const other = primary > 0 ? grip.brace?.right : grip.brace?.left;
+          braceFound = validPoint(other);
+          if (braceFound) realBrace.fromArray(other);
         }
       }
       const step = Number.isFinite(dt) ? MathUtils.clamp(dt, 0, .05) : 0;
@@ -117,9 +122,14 @@ export function createGripArmIK(root) {
       for (const arm of arms) {
         arm.u.copy(arm.upper.quaternion);
         arm.l.copy(arm.lower.quaternion);
-        // One hand tracks the measured hit itself, the other braces beside it.
+        // Lead wrist tracks the exact grip. If the local geometry probe found
+        // no safe adjacent face, leave the free wrist in its authored pose.
         aim.copy(contact);
-        if (arm.sign !== primary) aim.addScaledVector(tangent, arm.sign * .18);
+        if (arm.sign !== primary) {
+          if (measuredBrace && !braceFound) continue;
+          if (braceFound) aim.copy(realBrace);
+          else aim.addScaledVector(tangent, arm.sign * .18);
+        }
         solve(arm, effort);
       }
       applied = true;
