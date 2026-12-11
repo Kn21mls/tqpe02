@@ -1,0 +1,139 @@
+// Two rigid links on each authored rig. This only poses the bones: it never
+// moves the camera, the collider, or the furniture.
+import {MathUtils, Quaternion, Vector3} from 'three';
+
+const validPoint = p => (Array.isArray(p) || ArrayBuffer.isView(p)) &&
+  p.length === 3 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]);
+
+export function createGripArmIK(root) {
+  const bones = new Map();
+  root.traverse(b => { if (b.isBone) bones.set(b.name.replace(/[._](?=[LR]$)/, ''), b); });
+  const arms = [1, -1].map(sign => {
+    const side = sign > 0 ? 'L' : 'R';
+    const upper = bones.get('upper_arm' + side), lower = bones.get('forearm' + side);
+    const hand = bones.get('hand' + side);
+    return upper && lower?.parent === upper && hand?.parent === lower
+      ? {upper, lower, hand, sign, u: new Quaternion(), l: new Quaternion()} : null;
+  });
+  if (arms.some(arm => !arm)) return null;
+
+  const contact = new Vector3(), aim = new Vector3(), tangent = new Vector3(), normal = new Vector3();
+  const realBrace = new Vector3();
+  const local = new Vector3(), shoulder = new Vector3(), elbow = new Vector3(), wrist = new Vector3();
+  const direction = new Vector3(), pole = new Vector3(), worldElbow = new Vector3();
+  const axis = new Vector3(), desired = new Vector3(), side = new Vector3();
+  const parentRotation = new Quaternion(), original = new Quaternion(), swing = new Quaternion();
+  const rootRotation = new Quaternion();
+  let applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceFound = false;
+
+  function restore() {
+    if (!applied) return;
+    for (const {upper, lower, u, l} of arms) {
+      upper.quaternion.copy(u);
+      lower.quaternion.copy(l);
+    }
+    applied = false;
+  }
+
+  // Shortest swing toward the destination, preserving the authored axial roll.
+  function orient(bone, from, to, destination, blend) {
+    axis.subVectors(to, from).normalize();
+    desired.subVectors(destination, from).normalize();
+    if (desired.lengthSq() < .01 || axis.lengthSq() < .01) return;
+    bone.parent.getWorldQuaternion(parentRotation).invert();
+    axis.applyQuaternion(parentRotation);
+    desired.applyQuaternion(parentRotation);
+    swing.setFromUnitVectors(axis, desired);
+    original.copy(bone.quaternion);
+    bone.quaternion.premultiply(swing);
+    bone.quaternion.slerp(original, 1 - blend);
+    bone.updateWorldMatrix(false, true);
+  }
+
+  function solve({upper, lower, hand, sign}, effort) {
+    upper.getWorldPosition(shoulder);
+    lower.getWorldPosition(elbow);
+    hand.getWorldPosition(wrist);
+    const a = shoulder.distanceTo(elbow), b = elbow.distanceTo(wrist);
+    if (a < .05 || b < .05) return;
+    direction.subVectors(aim, shoulder);
+    const range = direction.length();
+    if (range < .001) return;
+    direction.multiplyScalar(1 / range);
+    const reach = MathUtils.clamp(range, Math.abs(a - b) + .012, a + b - .012);
+    aim.copy(shoulder).addScaledVector(direction, reach);
+    const h = (a * a - b * b + reach * reach) / (2 * reach);
+    // Elbows bend down and slightly out, with a wider base under load.
+    pole.set(sign * (.33 + .20 * effort), -.93, .22).applyQuaternion(rootRotation);
+    pole.addScaledVector(direction, -pole.dot(direction));
+    if (pole.lengthSq() < .025) {
+      pole.set(sign, 0, 0).applyQuaternion(rootRotation);
+      pole.addScaledVector(direction, -pole.dot(direction));
+    }
+    pole.normalize();
+    worldElbow.copy(shoulder).addScaledVector(direction, h)
+      .addScaledVector(pole, Math.sqrt(Math.max(0, a * a - h * h)));
+    orient(upper, shoulder, elbow, worldElbow, weight);
+    // The lower limb follows the blended real elbow, not the ideal location.
+    lower.getWorldPosition(elbow);
+    hand.getWorldPosition(wrist);
+    orient(lower, elbow, wrist, aim, weight);
+  }
+
+  return {
+    restore,
+    reset() { restore(); weight = 0; previousId = null; },
+    pose(grip, dt) {
+      restore();
+      let active = validPoint(grip?.world);
+      if (active) {
+        local.fromArray(grip.world);
+        root.worldToLocal(local);
+        // Don't pull the arms behind the body or twist them while facing away.
+        active = local.z < -.075;
+        if (active) {
+          contact.fromArray(grip.world);
+          root.getWorldQuaternion(rootRotation);
+          side.set(1, 0, 0).applyQuaternion(rootRotation);
+          tangent.copy(side);
+          if (validPoint(grip.normal)) {
+            normal.fromArray(grip.normal).normalize();
+            tangent.addScaledVector(normal, -tangent.dot(normal));
+            if (tangent.lengthSq() < .04) tangent.crossVectors(normal, pole.set(0, 1, 0));
+            if (tangent.dot(side) < 0) tangent.negate();
+          }
+          tangent.normalize();
+          if (grip.id !== previousId) primary = local.x < 0 ? -1 : 1;
+          previousId = grip.id;
+          measuredBrace = Boolean(grip.brace);
+          const other = primary > 0 ? grip.brace?.right : grip.brace?.left;
+          braceFound = validPoint(other);
+          if (braceFound) realBrace.fromArray(other);
+        }
+      }
+      const step = Number.isFinite(dt) ? MathUtils.clamp(dt, 0, .05) : 0;
+      weight = MathUtils.damp(weight, Number(active), active ? 24 : 20, step);
+      if (weight < .015) {
+        weight = 0;
+        previousId = null;
+        return false;
+      }
+      const effort = active && Number.isFinite(grip.effort) ? MathUtils.clamp(grip.effort, 0, 1) : 0;
+      for (const arm of arms) {
+        arm.u.copy(arm.upper.quaternion);
+        arm.l.copy(arm.lower.quaternion);
+        // Lead wrist tracks the exact grip. If the local geometry probe found
+        // no safe adjacent face, leave the free wrist in its authored pose.
+        aim.copy(contact);
+        if (arm.sign !== primary) {
+          if (measuredBrace && !braceFound) continue;
+          if (braceFound) aim.copy(realBrace);
+          else aim.addScaledVector(tangent, arm.sign * .18);
+        }
+        solve(arm, effort);
+      }
+      applied = true;
+      return true;
+    },
+  };
+}

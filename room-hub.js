@@ -74,6 +74,8 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.huntLid = options.huntLid === true;
     player.bodyShove = options.shove === true;
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
+    player.chaosDelivery = options.chaosDelivery === true;
+    player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;
@@ -261,6 +263,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
         else if (view === snapshot) socket.send(sharedPayload ??= JSON.stringify(snapshot));
         else socket.send(JSON.stringify(view));
       }
+      room.rules.afterSnapshot?.(room);
     }
   }
 

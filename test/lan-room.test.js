@@ -872,3 +872,126 @@ test('a barricade of furniture keeps a door shut on the side it would swing into
   game.items.clear();
   assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });
+
+test('Chaos rematch runs separate team checkpoints in order through physical panel reach', () => {
+  const ctx = arenaContext('chaos');
+  const [host, guest] = begin(ctx);
+  ctx.tick(3010);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, undefined);
+  guest.send('panel', {round: 1, index: 0});
+  ctx.tick(50);
+  assert.equal(guest.snapshot.game.red, 1);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 1});
+  for (const peer of [host, guest]) peer.send('ready', {round: 2});
+  ctx.tick(50);
+  ctx.tick(3010);
+  const press = (peer, index) => {
+    ctx.advance(250);
+    peer.send('panel', {round: 2, index});
+    ctx.tick(50);
+  };
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(guest.snapshot.game.done, [1, 2]);
+  press(guest, 0);
+  press(guest, 0);
+  press(guest, 1); // correct sequence, but still too far away
+  assert.equal(guest.snapshot.game.red, 1);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 1);
+  assert.equal(host.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(host.snapshot.game.done, [1, 2]);
+  press(host, 0);
+  assert.equal(host.snapshot.game.blue, 1); // no shared recharge lock
+  for (const z of [2.1, 2.9, 3.7, 4.5, 5.2]) {
+    ctx.advance(130);
+    guest.send('pose', {pose: [0, 0, z, 0]});
+  }
+  press(guest, 1);
+  assert.equal(host.snapshot.game.red, 2);
+  assert.deepEqual(guest.snapshot.game.done, [0, 1]);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 2});
+  ctx.tick();
+  assert.equal(host.snapshot.game.chaosCheckpoint, undefined);
+  assert.equal(host.snapshot.game.red, 0);
+});
+
+test('Chaos delivery moves only real team crates and awards one point for placement, not panels or theft', () => {
+  const ctx = arenaContext('chaos', undefined, false);
+  const host = ctx.peer(undefined, undefined, {chaosDelivery: true});
+  const guest = ctx.peer(host.welcome.code, undefined, {chaosDelivery: true});
+  const start = (round) => {
+    host.send('start');
+    for (const peer of [host, guest]) peer.send('ready', {round});
+    ctx.tick(50);
+    ctx.tick(3010);
+  };
+  start(1);
+  assert.equal(host.snapshot.game.chaosDelivery, undefined);
+  ctx.tick(60_000);
+  start(2);
+  assert.equal(host.snapshot.game.chaosCheckpoint, 0);
+  ctx.tick(60_000);
+  start(3);
+  assert.equal(host.snapshot.game.chaosDelivery, 2);
+  const crates = host.snapshot.game.items.filter(x => x.id.startsWith('chaos-crate:'));
+  assert.deepEqual(crates.map(x => x.id), ['chaos-crate:blue', 'chaos-crate:red']);
+  const blue = crates[0], red = crates[1];
+  const command = (peer, action, id, pose, options = {}) => peer.send('item', {
+    round: 3, action, id, pose: [...pose, 0,0,0,1], ...options,
+  });
+  command(host,'grab','chaos-crate:forged',blue.p);
+  assert.equal(host.frames.at(-1).error,'room-action');
+  command(host,'grab',blue.id,blue.p);
+  command(host,'drop',blue.id,[0,.4,9.1]); // refused teleport
+  assert.equal(host.frames.at(-1).error,'room-action');
+  ctx.advance(300);
+  command(host,'grab',blue.id,blue.p);
+  command(guest,'drop',blue.id,[0,.4,1.5]); // not owner's crate
+  assert.equal(guest.frames.at(-1).error,'room-action');
+  for(let z=.7; z<=8.4; z+=.7){
+    ctx.advance(250);
+    host.send('pose',{pose:[0,0,z,0]});
+    command(host,'hold',blue.id,[0,.45,Math.max(blue.p[2],z+.35)]);
+  }
+  ctx.advance(240);
+  host.send('pose',{pose:[0,0,8.9,0]});
+  host.send('panel',{round:3,index:2}); // ordinary panel cannot score
+  assert.equal(host.frames.at(-1).error,'room-action');
+  command(host,'drop',blue.id,[0,.4,9.1]);
+  command(host,'drop',blue.id,[0,.4,9.1]); // duplicate cannot score
+  assert.equal(host.frames.at(-1).error,'room-action');
+  ctx.tick();
+  assert.equal(guest.snapshot.game.blue,1);
+  assert.equal(guest.snapshot.game.red,0);
+  assert.deepEqual(host.snapshot.game.items.find(x=>x.id===blue.id)?.p,blue.p);
+  assert.deepEqual(host.snapshot.game.items.find(x=>x.id===red.id)?.p,red.p);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner,'blue');
+});
+
+test('Wave 8 retains Grip2 for a new guest but never assigns delivery to a legacy room', () => {
+  for (const hasModernGuest of [false, true]) {
+    const ctx = arenaContext('chaos', undefined, false);
+    const host = ctx.peer(undefined, undefined, {grip2:true, chaosDelivery:true});
+    const guest = ctx.peer(host.welcome.code, undefined, hasModernGuest ? {grip2:true, chaosDelivery:true} : {});
+    for (let round = 1; round <= 3; round++) {
+      host.send('start');
+      for (const peer of [host, guest]) peer.send('ready', {round});
+      ctx.tick(50);
+      ctx.tick(3010);
+      assert.equal(host.snapshot.game.phase, 'round');
+      assert.equal(host.snapshot.game.grip2, true);
+      assert.equal(guest.snapshot.game.grip2, hasModernGuest ? true : undefined);
+      for (const peer of [host, guest]) {
+        const crateIds = (peer.snapshot.game.items ?? []).map(item => item.id).filter(id => id.startsWith('chaos-crate:'));
+        const delivery = hasModernGuest && round === 3;
+        assert.equal(Number.isInteger(peer.snapshot.game.chaosDelivery), delivery);
+        assert.deepEqual(crateIds, delivery ? ['chaos-crate:blue', 'chaos-crate:red'] : []);
+      }
+      ctx.tick(60_000);
+    }
+  }
+});

@@ -24,7 +24,7 @@ import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -126,6 +126,7 @@ export function remoteSnapshot(snapshot, self) {
   const {game} = snapshot;
   const ownPlayer = snapshot.players.find(peer => peer.id === self);
   const ownPose = ownPlayer?.pose;
+  if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
@@ -187,6 +188,7 @@ export function remoteSnapshot(snapshot, self) {
     if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
       multiplayer.driftSince ??= performance.now();
       if (performance.now() - multiplayer.driftSince > 420) {
+        endFurnitureGrip();
         camera.position.copy(serverFeet);
         velocity.set(0, 0);
         vy = airTime = jumpBuffer = 0;
@@ -210,7 +212,7 @@ export function remoteEvent(event, self) {
     return;
   }
   if (event.action === 'item') {
-    if (event.owner !== self && sandbox?.applyRemote(event)) dirty = true;
+    if ((multiplayer.game?.grip2 === true || event.owner !== self) && sandbox?.applyRemote(event, self)) dirty = true;
     return;
   }
   if (event.from === self) {
@@ -237,7 +239,7 @@ export function remoteEvent(event, self) {
   dirty = true;
 }
 
-let networkItemAt = 0;
+let networkItemAt = 0, networkCoastSentAt = 0, networkCoastId = null;
 
 // The room snapshot restores props after a reconnect and clears them when a round begins.
 function syncNetworkItems(game) {
@@ -248,15 +250,23 @@ function syncNetworkItems(game) {
     networkItemAt = 0;
     dirty = true;
   }
-  const carriers = new Set(), grips = new Set();
+  const carriers = new Set(), grips = new Set(), contacts = new Map();
   for (const item of game.items ?? []) {
     if (item.owner && item.state === 'held') carriers.add(item.owner);
     if (item.owner && item.state === 'push') grips.add(item.owner);
-    if (item.owner === multiplayer.self) continue;
-    if (sandbox.applyRemote(item)) dirty = true;
+    if (game.grip2 === true && item.state === 'push' && Array.isArray(item.grips)) {
+      for (const participant of item.grips) {
+        if (participant.id === multiplayer.self || !Array.isArray(participant.local) ||
+            !Array.isArray(item.p) || !Array.isArray(item.q)) continue;
+        grips.add(participant.id);
+        const world = sandbox.worldGripContact?.(item, participant.local);
+        if (world) contacts.set(participant.id, {id:item.id, local:participant.local, world, effort:0, stretch:0});
+      }
+    }
+    if ((game.grip2 === true || item.owner !== multiplayer.self) &&
+        sandbox.applyRemote(item, multiplayer.self)) dirty = true;
   }
-  // Everyone sees who is holding a piece: the student's arms come up in front of the chest.
-  multiplayer.students?.setCarrying(carriers, grips);
+  multiplayer.students?.setCarrying(carriers, grips, contacts);
 }
 
 // The owner of a piece streams its pose at 10 Hz and reports grab, drop and throw once.
@@ -265,6 +275,15 @@ function pumpNetworkItems(time) {
   const round = multiplayer.game?.round;
   if (!Number.isSafeInteger(round)) return;
   for (const event of sandbox.drainNetworkEvents()) multiplayer.command('item', {...event, round});
+  const coast = multiplayer.game?.grip2 === true ? sandbox.networkCoast?.() : null;
+  if (coast?.id !== networkCoastId) {
+    networkCoastSentAt = time;
+    networkCoastId = coast?.id;
+  }
+  if (coast && time - networkCoastSentAt >= 85) {
+    networkCoastSentAt = time;
+    multiplayer.command('item', {action:'settle', ...coast, round});
+  }
   const held = sandbox.networkState();
   if (!held) {
     networkItemAt = 0;
@@ -373,6 +392,7 @@ function startMultiplayer(options, arena) {
 }
 
 function stopMultiplayer() {
+  endFurnitureGrip();
   setMonitorView(false);
   markers?.clear();
   lid = null;
@@ -764,7 +784,7 @@ export function networkPanel() {
   const game = multiplayer?.game;
   if (!multiplayer?.panels || networkStopped() || game.phase !== 'round' || game.role === 'monitor') return -1;
   return multiplayer.panels.stations.findIndex(({box}, index) => {
-    if (game.done.includes(index) || index >= (game.panels ?? 3)) return false;
+    if (Number.isInteger(game.chaosDelivery) || game.done.includes(index) || index >= (game.panels ?? 3)) return false;
     doorDirection.subVectors(box.position, camera.position);
     const range = doorDirection.length();
     return range > 0 && range < huntRules.reach - .1 && !hit(camera.position, doorDirection.divideScalar(range), range - .09);
@@ -1051,6 +1071,8 @@ function say(ru, en) {
 }
 
 function propLabel(material) {
+  if (material === 'chaos-crate:blue') return say('синий ящик', 'blue crate');
+  if (material === 'chaos-crate:red') return say('красный ящик', 'red crate');
   if (schoolItems[material]) return schoolItems[material][language === 'en' ? 'en' : 'ru'];
   if (/chair/.test(material)) return say('стул', 'chair');
   if (/desk|table_white/.test(material)) return say('стол', 'desk');
@@ -1068,14 +1090,14 @@ function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
+  if (sandbox?.heldInfo()?.heavy) return {key: '', action: touch
+    ? say('Двигай мебель стиком · отпусти кнопку, чтобы закончить', 'Move the furniture with the stick · release the button to let go')
+    : say('WASD · двигай мебель, пока держишь ЛКМ', 'WASD · move the furniture while holding LMB')};
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const spot = coverAhead();
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
-  if (sandbox?.heldInfo()?.heavy) return {key: '', action: touch
-    ? say('Двигай мебель стиком · отпусти кнопку, чтобы закончить', 'Move the furniture with the stick · release the button to let go')
-    : say('WASD · двигай мебель, пока держишь ЛКМ', 'WASD · move the furniture while holding LMB')};
   if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
   if (shoveTarget && !touch) return {key: 'G', action: say('Толкнуть игрока', 'Shove player')};
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
@@ -1300,6 +1322,7 @@ function announceStand(spot) {
 }
 function fallOver(strength = .6) {
   if (!sandbox || ragdollActive() || cover || flying || solo?.dancer) return false;
+  endFurnitureGrip();
   const aim = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
   const feet = camera.position.clone();
   feet.y -= eye;
@@ -1629,6 +1652,7 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisScene=()=>({scene,renderer,camera,requestRender() { dirty = true; }});
   window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
+  window.nisGripContact=()=>sandbox?.gripContact();
   window.nisFurnitureAim=(from, to)=>{
     camera.position.fromArray(from);
     camera.lookAt(...to);
@@ -1701,13 +1725,15 @@ function updateMonitorView(time, dt, distance = 0) {
   }
 }
 
-function syncPlayer(){
+function syncPlayer(dt = 0){
   player.root.visible = !monitorView && !captureView && !flying && !cover && !solo?.dancer && !ragdollActive();
   player.root.position.copy(camera.position);
   player.root.position.y -= eye;
   player.root.rotation.y = yaw;
+  if (player.setFurnitureGrip?.(gripFurniture() ? sandbox?.gripContact?.() ?? null : null, dt)) dirty = true;
 }
 function spawn(){
+  endFurnitureGrip();
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
@@ -2187,24 +2213,26 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
-let itemAction = null, interactionPointer = null;
-const heavyInput = {forward: 0, strafe: 0, yaw: 0};
+let itemAction = null, interactionPointer = null, furnitureAudioId = null;
+const moveInput = {forward: 0, strafe: 0};
+const gripFrame = {dx: 0, dz: 0, active: false, yaw: 0};
 function gripFurniture() {
   if (itemAction?.kind !== 'furniture') return null;
   const item = sandbox?.heldInfo();
   return item?.heavy ? item : null;
 }
-function endFurnitureGrip() {
+function endFurnitureGrip(orderly = false) {
+  if (!orderly) sandbox?.cancelNetworkCoast?.();
   if (itemAction?.kind !== 'furniture') return;
   itemAction = null;
-  if (sandbox?.heldInfo()?.heavy) sandbox.drop();
+  if (sandbox?.heldInfo()?.heavy) sandbox.drop(orderly);
   dirty = true;
 }
+export function releaseFurnitureGrip() { endFurnitureGrip(); }
 function readMoveInput() {
-  heavyInput.forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
-  heavyInput.strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
-  heavyInput.yaw = yaw;
-  return heavyInput;
+  moveInput.forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - stick.y;
+  moveInput.strafe = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
+  return moveInput;
 }
 function cancelItemAction() {
   endFurnitureGrip();
@@ -2220,7 +2248,7 @@ function startItemAction(event) {
   const at = itemPointerTime(event.timeStamp, performance.now());
   let kind;
   if (!held) {
-    if (!sandbox.grab(false)) return;
+    if (!sandbox.grab(false, multiplayer?.game?.grip2 === true)) return;
     // This release belongs to the grab. Only another press can begin a throw.
     if (sandbox.heldInfo()?.heavy) kind = 'furniture';
   } else if (held.heavy) kind = 'furniture';
@@ -2239,7 +2267,7 @@ function startItemAction(event) {
 }
 function finishItemAction(event, cancelled = false) {
   if (itemAction?.pointer !== event.pointerId || (!cancelled && itemAction.button !== event.button)) return;
-  if (itemAction.kind === 'furniture') { endFurnitureGrip(); return; }
+  if (itemAction.kind === 'furniture') { endFurnitureGrip(!cancelled); return; }
   const {kind, at, charging} = itemAction;
   itemAction = null;
   if (cancelled) {
@@ -2407,7 +2435,14 @@ function sweepBody(position, feet, rise, distance) {
   return nearest;
 }
 
-function move(dx, dz, allowSlide = true) {
+function move(dx, dz, allowSlide = true, gripping = false) {
+  if (gripping) {
+    // Rapier's dynamic compound meshes are not part of the static camera BVH.
+    // Sweep before both our principal step and our optional wall slide.
+    const fraction = sandbox.limitGripTravel(dx, dz, eye);
+    dx *= fraction;
+    dz *= fraction;
+  }
   const position = camera.position;
   const distance = Math.hypot(dx, dz);
   if (distance < .00001) return;
@@ -2451,7 +2486,7 @@ function move(dx, dz, allowSlide = true) {
       const nx = contactNormal.x / length, nz = contactNormal.z / length;
       const into = dx * nx + dz * nz;
       const remainder = 1 - travelled / distance;
-      move((dx - into * nx) * remainder, (dz - into * nz) * remainder, false);
+      move((dx - into * nx) * remainder, (dz - into * nz) * remainder, false, gripping);
     }
   }
 }
@@ -2518,7 +2553,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   const monitorRole = multiplayer?.mode === 'hunt' && multiplayer.game?.role === 'monitor';
   const sprint = !gripping && !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : monitorRole ? (performance.now() < rushUntil ? huntRules.rushSpeed : huntRules.hunterSpeed)
-    : gripping ? furnitureGripWalkSpeed(gripping.mass) : crouched ? 1.35 : sprint ? 4.3 : 2.4;
+    : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : sprint ? 4.3 : 2.4;
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
   const difference = desired.sub(velocity);
@@ -2527,7 +2562,8 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   velocity.add(difference);
   const beforeX = camera.position.x, beforeZ = camera.position.z;
   const wasGrounded = grounded;
-  move(velocity.x * dt, velocity.y * dt);
+  if (gripping) velocity.clampLength(0, speed);
+  move(velocity.x * dt, velocity.y * dt, true, Boolean(gripping));
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
   if (!grounded || flying || distance || jumpBuffer > 0) vertical(dt, sprint);
@@ -2560,11 +2596,14 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
+    const match = multiplayer?.game;
+    const holdingPeer = Boolean(match?.phase === 'round' && match.carryPartner && !match.carriedBy);
     const weights = bodyGraph.update(dt, {
       grounded, wasGrounded, crouched, running: sprint && distance > .003,
-      carrying: Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
+      carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
     });
-    if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights, {gripping: Boolean(gripping)})) dirty = true;
+    if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights,
+      {gripping: Boolean(gripping) || holdingPeer})) dirty = true;
   }
 }
 
@@ -2622,12 +2661,24 @@ function frame(time) {
     advanceRemoteCovers(time);
     advanceCover(clockDelta);
     const source = readMoveInput();
+    const beforeX = camera.position.x, beforeZ = camera.position.z;
     updateMovement(dt, source, gripFurniture());
     if (!grounded) endFurnitureGrip();
+    // A blocked avatar must not continue driving a desk through a wall.
+    // Capture resolved planar body travel only, not raw buttons or camera pitch.
+    gripFrame.dx = camera.position.x - beforeX;
+    gripFrame.dz = camera.position.z - beforeZ;
+    gripFrame.active = Math.hypot(source.forward, source.strafe) > .04;
+    gripFrame.yaw = yaw;
     updateAudioPose(time);
     advanceItemAction(time);
     const physicsStarted = perfDiagnostics && sandbox ? performance.now() : null;
-    if (sandbox?.update(dt, eye, gripFurniture() ? source : null)) dirty = true;
+    if (sandbox?.update(dt, eye, gripFurniture() ? gripFrame : null)) dirty = true;
+    const furnitureAudio = sandbox?.gripAudio?.();
+    const audioId = furnitureAudio && sandbox?.gripContact?.()?.id;
+    if (furnitureAudioId && furnitureAudioId !== audioId) playFurnitureMotion(furnitureAudioId, time, null);
+    if (audioId) playFurnitureMotion(audioId, time, furnitureAudio);
+    furnitureAudioId = audioId || null;
     if (physicsStarted !== null) perfDiagnostics.sandbox(performance.now() - physicsStarted);
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
     if (ragdollActive()) {
@@ -2670,7 +2721,7 @@ function frame(time) {
       const info = sandbox?.heldInfo();
       const aim = sandbox?.aim();
       const spot = coverAhead();
-      $('use-door').hidden = Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot);
+      $('use-door').hidden = !gripFurniture() && (Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot));
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
         : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
           : spot ? say('Укрытие', 'Hide') : say('Дверь', 'Door');
@@ -2695,7 +2746,7 @@ function frame(time) {
       dancer.position.copy(camera.position).y -= eye;
       dancer.rotation.y = yaw;
     }
-    syncPlayer();
+    syncPlayer(dt);
   }
   if (networkStopped() && multiplayer.caught) {
     player.root.visible = false;

@@ -216,6 +216,7 @@ async function startRoom(code) {
   function onStatus(status) {
     if (room !== next) return;
     roomStatus = status;
+    if (status === 'room-reconnecting' || status === 'room-disconnected') tour?.releaseFurnitureGrip?.();
     if (status === 'room-connected') {
       location.hash = 'multiplayer';
     } else if (status !== 'room-reconnecting' && status !== 'room-lan-ready') {
@@ -431,7 +432,10 @@ function updateLanHud(snapshot, self) {
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
   if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
-    huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
+    const label = Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
+      : Number.isInteger(game.chaosCheckpoint) ? copy.chaosRelayTarget.replace('{n}', game.chaosCheckpoint + 1)
+        : game.round;
+    huntHud.setTeams({blue: game.blue, red: game.red, round: game.phase === 'final' ? game.round : label});
   }
   if (role === 'spectator') {
     const view = tour?.spectatingView() ?? '';

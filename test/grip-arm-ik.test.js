@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {Raycaster, Vector3} from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {createStudentActor} from '../student-model.js';
+import {createStudentBody} from '../student-body.js';
+
+const dt = 1 / 60;
+const weights = {carry: 0, reach: 0, crouch: 0, air: 0};
+const point = (actor, name) => actor.root.getObjectByName(name).getWorldPosition(new Vector3());
+
+async function loadRig(version) {
+  const bytes = await readFile(new URL(`../dist/characters/student-v${version}.glb`, import.meta.url));
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+    .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+}
+
+function settle(actor, advance, grip, frames = 30) {
+  for (let i = 0; i < frames; i++) {
+    advance(Boolean(grip));
+    actor.setFurnitureGrip(grip, dt);
+  }
+}
+
+for (const version of [1, 2]) test(`authored v${version} hands track an actual reachable world contact and release`, async () => {
+  const rig = await loadRig(version);
+  const body = createStudentBody(rig);
+  try {
+    const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
+    settle(body, update, null);
+    const idle = point(body, 'handL');
+    const target = {id: 'desk', world: [.15, 1.24, -.14], normal: [0, 0, 1], effort: .7};
+    settle(body, update, target);
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...target.world)) < .006, 'leading wrist meets contact');
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(-.03, 1.24, -.14)) < .006, 'bracing wrist beside contact');
+    assert.ok(point(body, 'forearmL').y < point(body, 'upper_armL').y, 'elbow is below shoulder');
+
+    body.root.position.set(2, .1, -3);
+    body.root.rotation.y = .38;
+    body.root.updateMatrixWorld(true);
+    const moved = body.root.localToWorld(new Vector3(.14, 1.25, -.14));
+    const normal = new Vector3(0, 0, 1).transformDirection(body.root.matrixWorld);
+    settle(body, update, {...target, world: moved.toArray(), normal: normal.toArray()});
+    assert.ok(point(body, 'handL').distanceTo(moved) < .006, 'tracks on translated and rotated rig');
+    body.root.position.set(0, 0, 0);
+    body.root.rotation.y = 0;
+    settle(body, update, null, 50);
+    assert.ok(point(body, 'handL').distanceTo(idle) < .025, 'returns to idle without a pose leak');
+  } finally { body.dispose(); }
+});
+
+test('unreachable contact preserves actual upper-arm and forearm lengths and falls cancel the pose', async () => {
+  const actor = createStudentActor(await loadRig(2));
+  try {
+    const grip = {id: 'desk', world: [0, .7, -2], effort: 1};
+    settle(actor, gripping => actor.update(dt, {speed: .5, gripping}), grip);
+    const s = point(actor, 'upper_armL'), e = point(actor, 'forearmL'), h = point(actor, 'handL');
+    assert.ok(Math.abs(s.distanceTo(e) - .30) < .001);
+    assert.ok(Math.abs(e.distanceTo(h) - .26) < .001);
+    assert.ok(s.distanceTo(h) < .56);
+    assert.ok(h.distanceTo(new Vector3(...grip.world)) > 1, 'no stretching to impossible ray hits');
+    actor.update(dt, {fallen: true});
+    assert.equal(actor.setFurnitureGrip(grip, dt), false);
+    assert.equal(actor.clip, 'fall');
+  } finally { actor.dispose(); }
+});
+
+test('normal reachable grip leaves the camera near field clear and does not restore masked geometry', async () => {
+  const body = createStudentBody(await loadRig(2));
+  try {
+    const ray = new Raycaster(), meshes = [];
+    let hair;
+    body.root.traverse(mesh => {
+      if (!mesh.isSkinnedMesh) return;
+      if (mesh.visible) meshes.push(mesh);
+      if (mesh.material.name === 'hair') hair = mesh;
+    });
+    settle(body, gripping => body.update(dt, 0, 0, false, 0, weights, {gripping}),
+      {id: 'furniture', world: [.15, 1.24, -.14], effort: 1});
+    body.root.updateMatrixWorld(true);
+    for (const mesh of meshes) mesh.computeBoundingSphere();
+    for (const x of [-.12, 0, .12]) for (const degree of [0, 20, 45, 60]) {
+      const angle = degree * Math.PI / 180;
+      ray.set(new Vector3(0, 1.62, 0), new Vector3(x, -Math.sin(angle), -Math.cos(angle)).normalize());
+      ray.near = .10;
+      ray.far = .165;
+      assert.equal(ray.intersectObjects(meshes).length, 0, 'protected lens');
+    }
+    assert.equal(hair.visible, false);
+  } finally { body.dispose(); }
+});
+
+test('measured brace moves the offhand onto the verified surface and keeps its authored pose at an edge', async () => {
+  const body = createStudentBody(await loadRig(2));
+  const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
+  const lead = [.15, 1.24, -.14], brace = [-.09, 1.25, -.18];
+  try {
+    settle(body, update, {id:'steel', world:lead, normal:[0,0,1], brace:{left:null,right:brace}});
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...lead)) < .006);
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(...brace)) < .01, point(body, 'handR').toArray());
+    settle(body, update, {id:'edge', world:lead, normal:[0,0,1], brace:{left:null,right:null}});
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...lead)) < .006);
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(...brace)) > .04,
+      'do not hold the previous measured brace when the new prop edge has none');
+  } finally { body.dispose(); }
+});

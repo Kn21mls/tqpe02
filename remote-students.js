@@ -2,7 +2,7 @@ import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeom
 import {createStudentModels, emoteDuration} from './student.js';
 import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
 import {createStudentActor} from './student-model.js';
-import {poseCrouched, poseAirborne, poseDown} from './room-snapshots.js';
+import {poseCrouched, poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 
 // `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
 export function createRemoteStudents(scene, makeMonster, studentModel = null) {
@@ -17,7 +17,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const teams = {blue: new MeshBasicMaterial({color: 0x476db8}), red: new MeshBasicMaterial({color: 0xa24546})};
   const linen = new MeshBasicMaterial({color: 0xdedede});
   const students = new Map();
-  let carrying = new Set(), gripping = new Set();
+  let carrying = new Set(), gripping = new Set(), gripContacts = null;
   const playback = createSnapshotClock();
   let dancers, currentRound, roomFallAuthority = false;
   const isDown = (actor, now) => actor.snapshotDown ?? ((actor.fallUntil ?? 0) > now);
@@ -175,7 +175,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
     // Ids of the players the server says are holding a piece.
-    setCarrying(ids, grips = new Set()) { carrying = ids; gripping = grips; },
+    setCarrying(ids, grips = new Set(), contacts = null) { carrying = ids; gripping = grips; gripContacts = contacts; },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
       return [...students].map(([id, actor]) => {
@@ -220,15 +220,17 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           // at up to 15 Hz. Hysteresis prevents jitter around the distance cutoff.
           const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
+          const holdingPeer = Boolean(body & poseCarryingPeer);
           actor.model.update(dt, {
             speed: actor.speed < .08 ? 0 : actor.speed,
             fallen: down,
             crouched: Boolean(body & poseCrouched),
-            carry: carrying.has(actor.id),
-            gripping: gripping.has(actor.id),
+            carry: carrying.has(actor.id) || holdingPeer,
+            gripping: gripping.has(actor.id) || holdingPeer,
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
           }, actor.farAnimation ? 1 / 15 : 0);
+          actor.model.setFurnitureGrip(actor.farAnimation || !gripping.has(actor.id) ? null : gripContacts?.get(actor.id), dt);
           dirty = true;
           continue;
         }
