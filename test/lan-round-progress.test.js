@@ -13,17 +13,20 @@ function fixture(enabled) {
   const arena={nodes, hunterStart:nodes[0], taskNodes:[nodes[1],nodes[2],nodes[3]], contains:()=>true};
   const hit=(point,direction,range)=>direction.y===-1 && point.y>=0 && point.y<=range
     ? {point:new Vector3(point.x,0,point.z)} : null;
-  const rules=createArenaRoomRules('chaos',arena,hit,{}, {playtestRoundProgress:enabled});
-  const hub=createRoomHub({mapVersion:version,modes:{chaos:rules},now:()=>clock});
-  function peer(code) {
+  function createAuthority() {
+    const rules=createArenaRoomRules('chaos',arena,hit,{}, {playtestRoundProgress:enabled});
+    return createRoomHub({mapVersion:version,modes:{chaos:rules},now:()=>clock});
+  }
+  const hub=createAuthority();
+  function peer(code, ticket, authority = hub) {
     const reader=createSnapshotReader();
     const frames=[];
     const socket={readyState:1,bufferedAmount:0,send(raw) {
       const msg=JSON.parse(raw);
       frames.push(msg.type==='snapshot' ? reader(msg) : msg);
     },close(){this.readyState=3;}};
-    const send=(type,value={})=>hub.receive(socket,{type,...value});
-    send('enter',{code,mode:'chaos',version,format:compactSnapshots,name:'Preview Player'});
+    const send=(type,value={})=>authority.receive(socket,{type,...value});
+    send('enter',{code,ticket,mode:'chaos',version,format:compactSnapshots,name:'Preview Player'});
     return {socket,send,frames,welcome:frames[0],get latest(){return frames.findLast(frame=>frame?.type==='snapshot');}};
   }
   const host=peer();
@@ -38,7 +41,7 @@ function fixture(enabled) {
     hub.tick();
     assert.equal(host.latest.game.phase,'round');
   };
-  return {host,guest,begin,final,hub,advance(ms){clock+=ms;hub.tick();}};
+  return {host,guest,begin,final,hub,createAuthority,peer,advance(ms){clock+=ms;hub.tick();}};
 }
 
 test('only an accepted panel earns a private frozen round preview receipt; no duplicate or cross-round reward', () => {
@@ -120,4 +123,32 @@ test('the same private receipt is stable across retries, distinct by contributor
   ledger.settle(game);
   assert.notEqual(ledger.view(game,a).receiptId,first.receiptId);
   assert.equal(ledger.view(game,b),undefined);
+});
+
+test('preview XP is excluded from authority checkpoints and never regenerated on restore', () => {
+  const {host,guest,begin,final,hub,createAuthority,peer}=fixture(true);
+  begin(1);
+  host.send('pose',{pose:[0,0,1.3,0]});
+  host.send('panel',{round:1,index:0});
+  final();
+  const receipt=host.latest.game.roundReceipt;
+  assert.ok(receipt?.receiptId);
+  const save=hub.checkpoint(host.welcome.code);
+  assert.equal(save.game.phase,'final');
+  assert.equal(save.game.resultReason,'time');
+  assert.equal(save.game.blue,1);
+  assert.equal(save.game.roundReceipt,undefined);
+  assert.doesNotMatch(JSON.stringify(save),new RegExp(receipt.receiptId));
+  const restarted=createAuthority();
+  assert.equal(restarted.restore(save),true);
+  const resumed=peer(host.welcome.code,host.welcome.ticket,restarted);
+  const other=peer(guest.welcome.code,guest.welcome.ticket,restarted);
+  assert.equal(resumed.welcome.id,host.welcome.id);
+  assert.equal(other.welcome.id,guest.welcome.id);
+  // Neither a previous receipt nor an arbitrary value grants authority after restore.
+  resumed.send('roundReceipt',{round:1,roundReceipt:{...receipt,previewXp:999,scope:'public'}});
+  restarted.tick();
+  assert.equal(resumed.latest.game.winner,'blue');
+  assert.equal(resumed.latest.game.roundReceipt,undefined);
+  assert.equal(other.latest.game.roundReceipt,undefined);
 });
