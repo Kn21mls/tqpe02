@@ -11,3 +11,12 @@ Tracks [#29](https://github.com/Kn21mls/tqpe02/issues/29) and [#54](https://gith
 The engine and automated simulation tests are implemented. Operators is **not advertised in the lobby** at this milestone: LAN/Worker glue, trustworthy live lens poses and signals, playback renderer, and NIS Tube markup remain to be integrated. No camera/screen/microphone permission is used. Design, live menu and map assets are unchanged.
 
 Tests: `node --test test/operators-round.test.js`.
+
+## Opt-in room transport
+`createOperatorsRoomRules({visible, cameraPose})` in `room-operators.js` plugs into `createRoomHub`. It does not register the mode by itself. The authoritative camera adapter receives accepted body pose, body flags and member ID, and must return the lens pose (or null). The current generic four-value pose does not carry camera pitch; the test adapter uses a level lens, not a production pitch solution.
+
+- Commands: `operators-record`, `operators-stop`, `operators-offer` (`target`), `operators-accept`, `operators-claim`, `operators-play` (`clip`), `operators-clip` (`clip`). Start is owner-only with 2–4 already-connected players. No late guest joins while filming/reviewing.
+- Per-member room snapshots mount state at `game.operators`. Playback uses a team-clock anchor updated in the final snapshots; final snapshots omit live poses. Pull an individual clip via `operators-clip`; the response is a requester-only `event`, rate-limited to one a second. Other players do not receive clip payloads. Do not subscribe every peer to clip data every tick.
+- Current round storage is in-memory. Durable/Worker restore is not implemented, so do not register this experimental adapter on the public Worker. Map-aware collision and full camera pose ingestion are still needed for the real school.
+
+`node --test test/operators-room.test.js` uses two independent local WebSocket clients plus a denied late join. It checks team membership, camera transfer, shared review anchor, and requester-only clip fetch using the real room protocol; it is not a school-rendering or browser test.

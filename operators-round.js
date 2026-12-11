@@ -77,10 +77,12 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
   };
 
   return {
+    get phase() { return phase; },
     tick(stamp) { if (advance(stamp)) sample(); },
-    pose(id, pose, stamp) {
-      if (!team.includes(id) || !validPose(pose) || !advance(stamp) || phase !== 'filming') return false;
-      poses.set(id, {pose: copyPose(pose), at: time});
+    pose(id, pose, stamp, observedAt = stamp) {
+      if (!team.includes(id) || !validPose(pose) || !Number.isFinite(observedAt) || observedAt > stamp ||
+          stamp - observedAt > 500 || !advance(stamp) || phase !== 'filming') return false;
+      poses.set(id, {pose: copyPose(pose), at: observedAt});
       return true;
     },
     disconnect(id, stamp) {
