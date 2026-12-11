@@ -7,7 +7,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {chooseClip, createStudentActor, studentModelURL} from '../student-model.js';
 import {createStudentBody} from '../student-body.js';
 import {createRemoteStudents} from '../remote-students.js';
-import {poseDown} from '../room-snapshots.js';
+import {poseDown, poseCarryingPeer} from '../room-snapshots.js';
 
 const asset = async () => {
   const bytes = await readFile(new URL('../dist/' + studentModelURL, import.meta.url));
@@ -220,5 +220,22 @@ test('authoritative pose snapshots recover a remote rig without the one-shot sta
     assert.deepEqual(students.review()[0].position, up.pose.slice(0, 3), 'get up at accepted feet, not old interpolation');
     snapshot(down, 2000);
     assert.equal(students.review()[0].falling, false, 'do not replay an older falling snapshot');
+  } finally { students.dispose(); }
+});
+
+
+test('accepted moving carrier uses the authored carrying arms and releases on drop', async () => {
+  const scene = new Group(), students = createRemoteStudents(scene, null, await asset());
+  const observer = {id:'a1',pose:[2,0,3,0]}, t0=performance.now();
+  const step=(frame,body)=>{
+    const time=t0+frame*50;
+    students.sync([observer,{id:'b2',pose:[3,0,3-frame*.055,0],body}],observer.id,time,time,1,true);
+    students.update(.05,time);
+  };
+  try {
+    for(let i=0;i<27;i++) step(i,poseCarryingPeer);
+    assert.equal(students.review()[0].clip,'grip_walk');
+    for(let i=27;i<43;i++) step(i,0);
+    assert.equal(students.review()[0].clip,'walk', 'drop restores empty-hand locomotion');
   } finally { students.dispose(); }
 });

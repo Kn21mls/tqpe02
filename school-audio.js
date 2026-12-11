@@ -1,3 +1,4 @@
+import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
 import {createVoiceBudget} from './audio-voices.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
@@ -5,6 +6,8 @@ const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
 let context, bus, exterior, hum, steps;
 let enabled = false, insideCover = false, enclosed = false, reverb;
 const effects = createVoiceBudget();
+const furnitureCues = createFurnitureAudioCues();
+const furnitureSamples = new Map();
 
 function setup() {
   context = new Audio();
@@ -59,7 +62,7 @@ export function unlockSchoolAudio() {
 }
 
 export function setSchoolAudio(active) {
-  if (enabled && !active) effects.clear();
+  if (enabled && !active) { effects.clear(); furnitureCues.clear(); }
   enabled = active;
   bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
 }
@@ -155,6 +158,21 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
       nodes.push(panner);
     } else gain.connect(bus);
     return {source, nodes};
+  });
+}
+
+// Sample is an observable body pose/speed with material and optional collision impulse.
+export function playFurnitureMotion(id, now, sample) {
+  if (sample !== null && !schoolAudioRunning()) return;
+  furnitureCues.update(id, now, sample, ({kind, volume, rate, cutoff, source}) => {
+    let buffer = furnitureSamples.get(kind);
+    if (!buffer) {
+      const seconds = kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;
+      buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
+      fillFurnitureSample(buffer.getChannelData(0), context.sampleRate, kind);
+      furnitureSamples.set(kind, buffer);
+    }
+    playBuffered(buffer, volume, rate, 0, cutoff, 'lowpass', false, source);
   });
 }
 

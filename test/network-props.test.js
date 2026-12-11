@@ -105,3 +105,33 @@ test('a thrown piece reports its velocity, and a round reset returns every piece
     world.sandbox.dispose();
   }
 });
+
+test('a delivered crate uses ordinary Rapier pickup, carry, drop and round cleanup', async () => {
+  await preparePhysics();
+  const world = room();
+  try {
+    const id = 'chaos-crate:blue', pose = [1,.145,-.85];
+    const item = {id, p: pose, q: [0,0,0,1], owner: null, state:'idle'};
+    world.run(20);
+    const before = world.scene.children.length;
+    assert.equal(world.sandbox.applyRemote(item, 'host'), true);
+    world.run(6);
+    assert.equal(world.scene.children.length, before+1);
+    world.camera.lookAt(...pose);
+    world.camera.updateMatrixWorld(true);
+    assert.equal(world.sandbox.aim()?.id,id);
+    assert.equal(world.sandbox.grab(false),true);
+    const [grab] = world.sandbox.drainNetworkEvents();
+    assert.deepEqual([grab.id,grab.action,grab.heavy],[id,'grab',false]);
+    world.camera.position.x += .6;
+    world.run(15);
+    assert.equal(world.sandbox.networkState()?.id,id);
+    assert.ok(world.sandbox.networkState().pose[0] > 1.05);
+    world.sandbox.drop();
+    const [drop] = world.sandbox.drainNetworkEvents();
+    assert.deepEqual([drop.id,drop.action],[id,'drop']);
+    world.sandbox.resetProps();
+    assert.equal(world.scene.children.length, before);
+    assert.equal(world.sandbox.holdsItem(id),false);
+  } finally { world.sandbox.dispose(); }
+});
