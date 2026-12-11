@@ -46,6 +46,46 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
+const originalityKey = event => [event.kind, ...event.position.map(value=>Math.floor(value / .75)),
+  event.animation?.emote ?? ''].join(':');
+
+function sealEvents(events, covered, previous, editorial) {
+  let score=0;
+  const sealed=events.map(event=>{
+    const key=originalityKey(event);
+    const original=!covered.has(key);
+    if (original) { covered.add(key); score+=weights[event.kind]; }
+    return {...event,original};
+  });
+  const edit=editorial ? editingSummary(sealed,previous) : undefined;
+  score+=edit?.bonus ?? 0;
+  return {sealed,edit,score,views:Math.min(100_000,score * 12 + Math.floor(score ** 1.35))};
+}
+
+// Checkpoint metadata is not an independent source of event originality,
+// contribution, or audience. Re-derive the same bounded seal in clip order.
+function validSealedEvents(clip, covered, previous, editorial, team) {
+  let last=-1;
+  for (const event of clip.events) {
+    if (!event || typeof event.kind!=='string' || !Object.hasOwn(weights,event.kind) || !Number.isInteger(event.at) ||
+        event.at<last || event.at<0 || event.at>clip.duration || !validVector(event.position,[3]) ||
+        ![0,1,2].every(index=>Object.hasOwn(event.position,index)) ||
+        typeof event.original!=='boolean' ||
+        Object.keys(event).some(key=>!['at','kind','position','original','animation'].includes(key))) return false;
+    if (Object.hasOwn(event,'animation')) {
+      const animation=event.animation;
+      if (event.kind!=='comedy' || !animation || !team.includes(animation.id) ||
+          animation.id===clip.owner || !validId(animation.emote) ||
+          Object.keys(animation).some(key=>key!=='id' && key!=='emote')) return false;
+    }
+    last=event.at;
+  }
+  const {sealed,edit,score,views}=sealEvents(clip.events,covered,previous,editorial);
+  return clip.score===score && clip.views===views &&
+    sealed.every((event,index)=>event.original===clip.events[index].original) &&
+    JSON.stringify(clip.edit)===JSON.stringify(edit);
+}
+
 function validRecordedWorldFrames(clip) {
   const ids = clip.objectIds;
   if (ids !== undefined && (!Array.isArray(ids) || ids.length > operatorsRules.maxRecordedProps ||
@@ -74,8 +114,6 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   const lastSignal = new Map();
   const covered = new Set();
   const opened = new Map();
-  const originalityKey = event => [event.kind, ...event.position.map(value=>Math.floor(value / .75)),
-    event.animation?.emote ?? ''].join(':');
   let holder = ids[0], phase = 'filming', active = null, time = now, view = null;
   let handoff = null;
   const deadline = now + operatorsRules.roundMs;
@@ -88,14 +126,13 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           !team.includes(clip.owner) || !Number.isFinite(clip.duration) || clip.duration < 500 || clip.duration > operatorsRules.clipMs ||
           !Array.isArray(clip.frames) || clip.frames.length < 2 || clip.frames.length > operatorsRules.clipMs / operatorsRules.sampleMs + 1 ||
           !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedWorldFrames(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
-          (editorial ? JSON.stringify(clip.edit) !== JSON.stringify(editingSummary(clip.events,all.slice(0,index))) : clip.edit !== undefined)) ||
+          !validSealedEvents(clip,covered,all.slice(0,index),editorial,team)) ||
         (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
           !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
           !team.includes(archive.view.by)))) throw new TypeError('Invalid Operators archive');
     time = archive.time;
     phase = archive.phase;
     clips.push(...structuredClone(archive.clips));
-    for (const clip of clips) for (const event of clip.events) covered.add(originalityKey(event));
     for (const pair of Array.isArray(archive.opened) ? archive.opened.slice(0,operatorsRules.maxClips) : []) {
       if (!Array.isArray(pair) || pair.length !== 2) continue;
       const [id, members] = pair;
@@ -115,17 +152,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     const {frames, events, doorTrack} = active;
     const duration = Math.round(stamp - active.start);
     if (frames.length >= 2 && duration >= 500) {
-      let score = 0;
-      for (const event of events) {
-        const key = originalityKey(event);
-        event.original = !covered.has(key);
-        if (event.original) { covered.add(key); score += weights[event.kind]; }
-      }
-      const edit=editorial ? editingSummary(events,clips) : undefined;
-      score+=edit?.bonus ?? 0;
+      const {sealed,edit,score,views}=sealEvents(events,covered,clips,editorial);
       const objectIds = [...new Set(frames.flatMap(frame=>(frame.objects ?? []).map(([id])=>id)))];
-      const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
-      clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
+      clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events:sealed, score, views,
         ...(doorTrack.length && {doorTrack}), ...(objectIds.length && {objectIds}), ...(edit && {edit})});
     }
     active = null;
@@ -321,7 +350,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         const from = livePose(holder), to = livePose(id);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
         if (editorial && active && active.events.length<16 && inFrame(from,to)) {
-          active.events.push({at:relative(time)-relative(active.start),kind:'camera-handoff',position:to.slice(0,3)});
+          active.events.push({at:Math.round(time-active.start),kind:'camera-handoff',position:to.slice(0,3)});
         }
         stop(time);
         holder = id;
