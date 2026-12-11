@@ -20,3 +20,12 @@ Tests: `node --test test/operators-round.test.js`.
 - Current round storage is in-memory. Durable/Worker restore is not implemented, so do not register this experimental adapter on the public Worker. Map-aware collision and full camera pose ingestion are still needed for the real school.
 
 `node --test test/operators-room.test.js` uses two independent local WebSocket clients plus a denied late join. It checks team membership, camera transfer, shared review anchor, and requester-only clip fetch using the real room protocol; it is not a school-rendering or browser test.
+
+## Browser playtest (loopback only)
+1. From the repo root, run `node tools/operators-lab.mjs`, then open http://127.0.0.1:4689 in two independent tabs. The lab is not served by Vercel/the normal school lobby.
+2. Create/join with the displayed room code. Start as host. Move with arrow keys or the buttons; the amber laboratory marker is an authoritative in-frame anomaly.
+3. Record for a second, offer the camera to the other player, and accept on that player's tab. Record a second clip and stop it.
+4. Choose Review as room host then choose a scored NIS Tube clip. Both tabs display the same clip and world-event timeline, replayed from the recorded pose data.
+5. Automated version: `node tools/check-operators-lab.mjs` (Playwright Chromium must be installed; `CHROMIUM_EXECUTABLE_PATH` may point to an available compatible browser).
+
+This validates the live browser room and replay loop with two isolated Chromium contexts (one with mobile viewport and touch emulation). The lab uses neutral top-down geometry, not a new design for the game. It does not demonstrate the real school in first person, a physical mobile, Worker durability, or the cabinet 305 finale.

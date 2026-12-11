@@ -36,6 +36,11 @@ export function createOperatorsRoomRules({visible, cameraPose}) {
       }
       const round = refresh(room, at);
       if (!round || !room.game.members.includes(player.id)) return false;
+      if (message.type === 'operators-review') {
+        if (room.owner !== player.id || !round.finish(at)) return false;
+        room.game.phase = 'final';
+        return true;
+      }
       if (message.type === 'operators-clip') {
         if (at < (pullAfter.get(player) ?? 0)) return false;
         const clip = round.clip(player.id, message.clip);

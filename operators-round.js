@@ -41,6 +41,11 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
     }
     active = null;
   };
+  const finish = () => {
+    phase = 'review';
+    handoff = null;
+    holder = null;
+  };
   const advance = stamp => {
     if (!Number.isFinite(stamp) || stamp < time) return false;
     time = stamp;
@@ -49,9 +54,7 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
       stop(Math.min(active.start + operatorsRules.clipMs, deadline));
     }
     if (phase === 'filming' && time >= deadline) {
-      phase = 'review';
-      handoff = null;
-      holder = null;
+      finish();
     }
     return true;
   };
@@ -78,6 +81,12 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
 
   return {
     get phase() { return phase; },
+    finish(stamp) {
+      if (!advance(stamp) || phase !== 'filming') return false;
+      stop(time);
+      finish();
+      return true;
+    },
     tick(stamp) { if (advance(stamp)) sample(); },
     pose(id, pose, stamp, observedAt = stamp) {
       if (!team.includes(id) || !validPose(pose) || !Number.isFinite(observedAt) || observedAt > stamp ||
