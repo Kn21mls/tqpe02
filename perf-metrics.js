@@ -61,3 +61,22 @@ export function gpuTimer(gl, onSample) {
     },
   };
 }
+
+// Bounded, rare evidence; counters and slowest events survive truncation.
+export function stallJournal(capacity = 24) {
+  const recent = [], counts = {}, worst = {};
+  return {
+    add(event) {
+      counts[event.kind] = (counts[event.kind] ?? 0) + 1;
+      if (!worst[event.kind] || worst[event.kind].ms < event.ms) worst[event.kind] = event;
+      if (recent.length === capacity) recent.shift();
+      recent.push(event);
+    },
+    clear() {
+      recent.length = 0;
+      for (const name of Object.keys(counts)) delete counts[name];
+      for (const name of Object.keys(worst)) delete worst[name];
+    },
+    snapshot() { return {counts: {...counts}, worst: {...worst}, recent: [...recent]}; },
+  };
+}

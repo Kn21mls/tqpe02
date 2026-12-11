@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createNightOutput} from '../night-output.js';
 import {renderQuality} from '../render-quality.js';
 
-function fixture() {
+function fixture(onPassTiming) {
   const scene = {}, view = {}, calls = [];
   const renderer = {
     toneMappingExposure: .8,
@@ -13,7 +13,7 @@ function fixture() {
     setRenderTarget(target) { this.target = target; },
     render(scene, view) { calls.push({scene, view, target: this.target, tone: this.toneMappingExposure}); },
   };
-  return {scene, view, calls, renderer, output: createNightOutput(renderer)};
+  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming)};
 }
 
 test('Potato is opt-in and cuts sized buffers without changing the other presets', () => {
@@ -65,4 +65,23 @@ test('switching presets releases the unused target and restores bloom and scene 
   output.configure('high', true);
   assert.equal(target.samples, 2);
   assert.equal(post.defines.SOFT_BLOOM, 1);
+});
+
+test('optional pass diagnostics isolate target preparation, scene submit and fullscreen submit', () => {
+  const timings = [];
+  const {scene, view, calls, renderer, output} = fixture(data => timings.push(data));
+  output.configure('medium', true);
+  output.render(scene, view);
+  output.configure('potato', true);
+  output.render(scene, view, .77);
+  assert.equal(calls.length, 3);
+  assert.equal(timings.length, 2);
+  for (const timing of timings) {
+    assert.deepEqual(Object.keys(timing), ['prepareMs', 'sceneMs', 'compositeMs']);
+    assert.ok(Object.values(timing).every(value => Number.isFinite(value) && value >= 0));
+  }
+  assert.equal(timings[1].compositeMs, 0);
+  renderer.render = () => { throw new Error('renderer lost'); };
+  assert.throws(() => output.render(scene, view), /renderer lost/);
+  assert.equal(timings.length, 2, 'failed submissions do not emit timings');
 });

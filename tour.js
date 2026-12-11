@@ -1,4 +1,5 @@
 import {createPerfDiagnostics} from './perf-diagnostics.js';
+import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps} from './school-props.js';
 import {loadArenaNavigation} from './arena-navigation.js';
 import * as T from 'three';
@@ -437,6 +438,10 @@ function resize(){ dirty=true;
   renderer.setSize(v.clientWidth,v.clientHeight,false);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();
 }
 export function configure(settings){
+  if (prefs && ['quality', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
+    perfDiagnostics?.graphicsChanged();
+    stopPerfRoute('interrupted');
+  }
   prefs=settings;
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   nightOutput?.configure(prefs.quality, prefs.effects);
@@ -478,7 +483,51 @@ perfDiagnostics?.setDetails(() => ({
   buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
   webglObjects: renderer ? {...renderer.info.memory, programs: renderer.info.programs?.length ?? null} : null,
   physics: sandbox?.stats() ?? null,
-}), () => renderer ? `${prefs?.quality ?? ''} ${renderer.domElement.width}×${renderer.domElement.height}` : prefs?.quality ?? '');
+}), () => renderer ? `${prefs?.quality ?? ''} ${renderer.domElement.width}×${renderer.domElement.height}` : prefs?.quality ?? '',
+() => {
+  if (!renderer || !camera || !prefs) return null;
+  const profile = renderQuality(prefs.quality);
+  return {
+    preset: prefs.quality, fov: camera.fov, cameraFar: camera.far,
+    effectsRequested: Boolean(prefs.effects), cssEffectsEnabled: Boolean(prefs.effects && !profile.direct),
+    directOutput: Boolean(profile.direct), adaptive: Boolean(profile.adaptive),
+    pixelRatio: renderer.getPixelRatio(),
+    buffer: [renderer.domElement.width, renderer.domElement.height],
+    canvasCss: [renderer.domElement.clientWidth, renderer.domElement.clientHeight],
+    antialias: renderer.getContext().getContextAttributes()?.antialias ?? null,
+    mapVersion: map?.version ?? null, geometrySha256: map?.geometry?.sha256 ?? null,
+  };
+}, () => camera ? {x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw, pitch,
+  view: perfRouteRun?.view?.id ?? null} : null);
+
+let perfRouteRun, perfRouteCamera;
+function stopPerfRoute(status) {
+  if (!perfRouteRun) return;
+  perfRouteRun = null;
+  perfDiagnostics.endRoute(status);
+  dirty = true;
+}
+if (perfDiagnostics) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPerfRoute('interrupted');
+  });
+  window.addEventListener('resize', () => {
+    perfDiagnostics.graphicsChanged();
+    stopPerfRoute('interrupted');
+  });
+}
+function preparePerfRoute(mode) {
+  const route = mode === 'solo' ? createPerfRoute(map.spawns) : null;
+  perfDiagnostics.setupRoute(() => {
+    if (!route || !active || perfRouteRun || !solo || multiplayer || document.hidden) return;
+    // Permit launching from the paused screen; no player or physics teleport.
+    if (paused) resume(false);
+    perfRouteCamera ??= new T.PerspectiveCamera();
+    perfRouteRun = {route, start: null, view: null};
+    perfDiagnostics.startRoute();
+    dirty = true;
+  }, Boolean(route));
+}
 let loadingObserver;
 function loading(stage, fraction) {
   perfDiagnostics?.stage(stage);
@@ -567,7 +616,7 @@ async function load(){
       qualitySampling = false;
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
-    scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
@@ -1277,6 +1326,14 @@ function showCapture(monitor, shot) {
 
 function renderFrame() {
   const nameplates = multiplayer?.nameplates;
+  if (perfRouteRun?.view) {
+    const {view} = perfRouteRun;
+    perfRouteCamera.copy(camera, false);
+    perfRouteCamera.position.fromArray(view.position);
+    perfRouteCamera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+    nightOutput.render(scene, perfRouteCamera);
+    return;
+  }
   if (captureView) {
     nameplates?.hide();
     const {rotation, monitor, shot} = captureView;
@@ -1676,11 +1733,16 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('touch-crouch').setAttribute('aria-pressed', 'false');
   updateAudio();
   prev = performance.now();
-  perfDiagnostics?.ready(options.networkMode ?? options.mode ?? 'walk');
+  if (perfDiagnostics) {
+    perfDiagnostics.ready(options.networkMode ?? options.mode ?? 'walk');
+    preparePerfRoute(options.mode);
+  }
   renderer.setAnimationLoop(frame);
   return selected.name;
 }
 export function leave() {
+  stopPerfRoute('interrupted');
+  perfDiagnostics?.setupRoute(null, false);
   active = false;
   emitPrompt(null);
   updateAudio();
@@ -1697,6 +1759,7 @@ export function leave() {
 }
 export function pause() {
   if (!active || hunt?.finished) return;
+  stopPerfRoute('interrupted');
   paused = true;
   solo?.resetCorridor();
   dirty = true;
@@ -2168,6 +2231,12 @@ function playGroundStep(strength) {
 }
 
 function frame(time) {
+  if (perfRouteRun) {
+    perfRouteRun.start ??= time;
+    perfRouteRun.view = perfRouteRun.route(time - perfRouteRun.start);
+    if (perfRouteRun.view) dirty = true;
+    else stopPerfRoute('finished');
+  }
   perfDiagnostics?.beginFrame(time, paused);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
@@ -2272,7 +2341,7 @@ function frame(time) {
     if (adaptive) {
       const play = active && !paused && !document.hidden && !captureView && !hunt?.capturing
         && !hunt?.finished && !networkStopped() && !coverMotion && !ragdollActive() && !solo?.dancer;
-      const moved = qualitySampling && time - qualityLastRender < 200 && (qualityPosition.distanceToSquared(camera.position) > .002 ** 2
+      const moved = !perfRouteRun && qualitySampling && time - qualityLastRender < 200 && (qualityPosition.distanceToSquared(camera.position) > .002 ** 2
         || Math.abs(yaw - qualityYaw) > .002 || Math.abs(pitch - qualityPitch) > .002);
       if (play && moved) {
         adaptive.begin(clockDelta * 1000, time);
@@ -2286,7 +2355,7 @@ function frame(time) {
       qualityYaw = yaw;
       qualityPitch = pitch;
     }
-    const measured = perfDiagnostics?.beforeRender(renderer, time);
+    const measured = perfDiagnostics?.beforeRender(renderer, time, perfRouteRun?.view?.id);
     try { renderFrame(); }
     finally {
       adaptive?.end();

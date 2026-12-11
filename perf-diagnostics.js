@@ -1,17 +1,26 @@
-import {gpuTimer, sampleWindow} from './perf-metrics.js';
+import {gpuTimer, sampleWindow, stallJournal} from './perf-metrics.js';
+import {perfRouteId} from './perf-route.js';
+
+const build = typeof NIS_BUILD_IDENTITY === 'undefined' ? null : NIS_BUILD_IDENTITY;
 
 export function createPerfDiagnostics() {
   const metrics = Object.fromEntries([
     'rafMs', 'renderIntervalMs', 'cpuUpdateMs', 'cpuRenderSubmitMs', 'sandboxUpdateMs',
-    'gpuRenderMs', 'drawCalls', 'triangles',
+    'gpuRenderMs', 'drawCalls', 'triangles', 'cpuRenderPrepareMs', 'cpuRenderSceneMs', 'cpuRenderCompositeMs',
   ].map(key => [key, sampleWindow()]));
   let previousFrame, previousRender, callbackStart, renderStart, sessionStart, firstSubmitAt, textAt = 0;
-  let cpuRecorded = false;
+  let cpuRecorded = false, activeSampleMs = 0, lastRafGap, lastPhysics, currentUpdate, programsBefore, lastSubmission;
+  let currentView, lastPasses;
+  let sessionGraphics, settingsChanged = false, routeStatus = null, routeAction;
+  const stalls = stallJournal(), routeViews = new Map();
+  const previousStats = {};
   let stageStart, stageName, startAt, loaded, mode = null, renderedFrames = 0;
   let gpu, glLost = false;
   const phases = {};
   let details = () => ({});
   let qualityLabel = () => '';
+  let pose = () => null;
+  let graphics = () => null;
   const panel = document.createElement('aside');
   const readout = document.createElement('pre');
   const download = document.createElement('button');
@@ -22,19 +31,30 @@ export function createPerfDiagnostics() {
   readout.textContent = 'NIS perf: waiting for school';
   download.textContent = 'Download JSON';
   reset.textContent = 'Reset frames';
-  panel.append(readout, download, reset);
+  const routeButton = document.createElement('button');
+  routeButton.textContent = 'Run 24s camera route';
+  routeButton.hidden = true;
+  routeButton.onclick = () => routeAction?.();
+  panel.append(readout, download, reset, routeButton);
   document.body.append(panel);
   const isMeasuring = () => !document.hidden;
-  const clearIntervals = () => { previousFrame = previousRender = undefined; };
+  const clearIntervals = () => { previousFrame = previousRender = lastSubmission = undefined; };
+  const round = ms => Math.round(ms * 1000) / 1000;
   function resetFrames() {
     for (const window of Object.values(metrics)) window.clear();
     clearIntervals();
     gpu?.clear();
     renderedFrames = 0;
+    activeSampleMs = 0;
+    currentView = undefined;
+    routeViews.clear();
+    sessionGraphics = undefined;
+    settingsChanged = false;
+    stalls.clear();
     sessionStart = performance.now();
   }
   document.addEventListener('visibilitychange', clearIntervals);
-  reset.onclick = resetFrames;
+  reset.onclick = () => { if (routeStatus?.status !== 'running') { routeStatus = null; resetFrames(); } };
   let adaptiveGpu = false;
   const snapshot = () => {
     const measurements = Object.fromEntries(Object.entries(metrics).map(([name, window]) => [name, window.summary()]));
@@ -46,7 +66,13 @@ export function createPerfDiagnostics() {
       return /\.(?:gltf|glb|wasm|ktx2|webp|png|jpe?g|js|json)$/i.test(path);
     };
     return {
-      version: 1, mode, clock: new Date().toISOString(), elapsedMs: performance.now() - (sessionStart ?? performance.now()),
+      version: 2, build, mode, clock: new Date().toISOString(), elapsedMs: performance.now() - (sessionStart ?? performance.now()),
+      activeSampleMs: round(activeSampleMs),
+      cameraRoute: routeStatus && {...routeStatus, views: Object.fromEntries([...routeViews].map(([id, row]) => [id, {
+        draws: row.draws.summary(), triangles: row.tris.summary(), cpuSubmitMs: row.submit.summary(),
+      }]))}, player: pose(),
+      graphics: {start: sessionGraphics ?? null, end: graphics(), changed: settingsChanged},
+      stalls: stalls.snapshot(),
       renderedFrames, rafFps: rate(measurements.rafMs), renderedFrameRate: rate(measurements.renderIntervalMs),
       ...measurements, gpuTimerAvailable: Boolean(gpu) && !glLost,
       load: loaded ?? null, navigation: nav ? {domContentLoadedMs: nav.domContentLoadedEventEnd} : null,
@@ -63,7 +89,7 @@ export function createPerfDiagnostics() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], {type: 'application/json'}));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'nis-performance.json';
+    a.download = `nis-performance-${build?.sha?.slice(0, 8) ?? 'unknown'}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -79,6 +105,7 @@ export function createPerfDiagnostics() {
       `rAF p95 ${text(raf?.p95)} ms · >50 ms: ${raf?.over50 ?? 0}`,
       `CPU submit p95 ${text(metrics.cpuRenderSubmitMs.summary()?.p95)} · GPU ${text(metrics.gpuRenderMs.summary()?.p95)} ms`,
       `draws p95 ${text(metrics.drawCalls.summary()?.p95, 0)} · tris ${text(metrics.triangles.summary()?.p95, 0)}`,
+      ...(routeStatus ? [`Camera route: ${routeStatus.status}`] : []),
     ].join('\n');
   }
   return {
@@ -88,7 +115,13 @@ export function createPerfDiagnostics() {
       adaptiveGpu = enabled;
     },
     adaptiveGpuSample(ms) { if (adaptiveGpu && !glLost) metrics.gpuRenderMs.push(ms); },
-    setDetails(fn, label) { details = fn; qualityLabel = label; },
+    setDetails(fn, label, graphicsState, playerPose) {
+      details = fn; qualityLabel = label; graphics = graphicsState; pose = playerPose;
+    },
+    graphicsChanged() { if (sessionGraphics) settingsChanged = true; },
+    setupRoute(action, available) { routeAction = action; routeButton.hidden = !available; },
+    startRoute() { resetFrames(); routeStatus = {id: perfRouteId, status: 'running'}; },
+    endRoute(status) { routeStatus = {id: perfRouteId, status}; clearIntervals(); },
     attach(renderer) {
       const canvas = renderer.domElement;
       gpu = gpuTimer(renderer.getContext(), value => metrics.gpuRenderMs.push(value));
@@ -115,32 +148,54 @@ export function createPerfDiagnostics() {
       loaded = {firstRenderSubmittedMs: startAt === undefined ? null : performance.now() - startAt, stagesMs: {...phases}};
       startAt = undefined;
       mode = gameMode;
+      routeStatus = null;
       resetFrames();
       firstSubmitAt = performance.now();
     },
     beginFrame(time, paused) {
-      if (!isMeasuring() || paused) {
+      if (!isMeasuring() || paused || ['finished', 'interrupted'].includes(routeStatus?.status)) {
         clearIntervals();
         callbackStart = undefined;
         return;
       }
       callbackStart = performance.now();
       cpuRecorded = false;
+      lastPhysics = null;
+      currentView = undefined;
+      if (sessionGraphics === undefined) sessionGraphics = graphics();
       if (firstSubmitAt !== undefined) {
         loaded.firstSubmitToNextCallbackMs = callbackStart - firstSubmitAt;
         firstSubmitAt = undefined;
       }
-      if (previousFrame !== undefined) metrics.rafMs.push(time - previousFrame);
+      lastRafGap = previousFrame === undefined ? null : time - previousFrame;
+      if (lastRafGap !== null) {
+        metrics.rafMs.push(lastRafGap);
+        activeSampleMs += lastRafGap;
+        if (lastRafGap > 50) {
+          stalls.add({kind: 'raf-gap', ms: round(lastRafGap), frame: renderedFrames + 1,
+            activeMs: round(activeSampleMs), player: pose(), previousSubmission: lastSubmission ? {...lastSubmission, buffer: [lastSubmission.width, lastSubmission.height]} : null});
+        }
+      }
       previousFrame = time;
     },
-    sandbox(ms) { if (callbackStart !== undefined) metrics.sandboxUpdateMs.push(ms); },
-    beforeRender(renderer, time) {
+    sandbox(ms) {
+      if (callbackStart === undefined) return;
+      metrics.sandboxUpdateMs.push(ms);
+      lastPhysics = ms;
+    },
+    renderPasses(row) { if (callbackStart !== undefined) lastPasses = row; },
+    beforeRender(renderer, time, view) {
       if (callbackStart === undefined || glLost) return false;
-      metrics.cpuUpdateMs.push(performance.now() - callbackStart);
+      const updateMs = performance.now() - callbackStart;
+      metrics.cpuUpdateMs.push(updateMs);
       cpuRecorded = true;
       if (previousRender !== undefined) metrics.renderIntervalMs.push(time - previousRender);
       previousRender = time;
       renderedFrames++;
+      currentUpdate = updateMs;
+      programsBefore = renderer.info.programs?.length ?? null;
+      currentView = view;
+      lastPasses = null;
       if (!adaptiveGpu) {
         gpu?.poll();
         if (renderedFrames % 12 === 1) gpu?.begin();
@@ -153,10 +208,30 @@ export function createPerfDiagnostics() {
     afterRender(renderer) {
       const info = renderer.info;
       info.autoReset = true;
+      const submitMs = performance.now() - renderStart;
       if (!adaptiveGpu) gpu?.end();
-      metrics.cpuRenderSubmitMs.push(performance.now() - renderStart);
+      metrics.cpuRenderSubmitMs.push(submitMs);
+      if (lastPasses) {
+        metrics.cpuRenderPrepareMs.push(lastPasses.prepareMs);
+        metrics.cpuRenderSceneMs.push(lastPasses.sceneMs);
+        metrics.cpuRenderCompositeMs.push(lastPasses.compositeMs);
+      }
       metrics.drawCalls.push(info.render.calls);
       metrics.triangles.push(info.render.triangles);
+      if (currentView) {
+        if (!routeViews.has(currentView)) routeViews.set(currentView, {draws: sampleWindow(1200), tris: sampleWindow(1200), submit: sampleWindow(1200)});
+        const row = routeViews.get(currentView);
+        row.draws.push(info.render.calls); row.tris.push(info.render.triangles); row.submit.push(submitMs);
+      }
+      const row = previousStats;
+      row.frame = renderedFrames; row.cpuSubmitMs = round(submitMs); row.updateMs = round(currentUpdate);
+      row.sandboxMs = lastPhysics === null ? null : round(lastPhysics);
+      row.draws = info.render.calls; row.tris = info.render.triangles; row.cpuPasses = lastPasses;
+      row.programsBefore = programsBefore; row.programsAfter = info.programs?.length ?? null;
+      row.width = renderer.domElement.width; row.height = renderer.domElement.height;
+      lastSubmission = row;
+      if (submitMs > 50) stalls.add({kind: 'render-submit', ms: round(submitMs), activeMs: round(activeSampleMs),
+        player: pose(), rafFrameGapMs: lastRafGap === null ? null : round(lastRafGap), ...lastSubmission});
     },
     endFrame() {
       const now = performance.now();
