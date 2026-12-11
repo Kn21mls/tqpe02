@@ -1,3 +1,4 @@
+import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
@@ -2059,16 +2060,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (localProgress || hadLocalProgress) publishLocalProgress();
   const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
-  let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
-  let bottleBest = 0, bottleScore = null;
-  try {
-    const saved = Number(localStorage.getItem('nis-bottle-flip-best'));
-    if (Number.isSafeInteger(saved) && saved > 0) bottleBest = saved;
-  } catch {}
-  try {
-    const saved = Number(localStorage.getItem('nis-wall-tennis-best'));
-    if (Number.isInteger(saved) && saved >= 0 && saved <= 999) tennisBest = saved;
-  } catch {}
+  const ballRecords = options.mode === 'solo' ? createBallActivityRecords() : null;
+  let tennisStreak = 0, tennisPhase = 'idle';
+  let bottleScore = null;
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
     const parts = [];
@@ -2076,7 +2070,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       ' (' + say('рекорд', 'best') + ' ' + basketRecord.best + ')');
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
     if (tennisPhase !== 'idle') {
-      const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + tennisBest + ')';
+      const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.tennis.best ?? 0) + ')';
       const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
         : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
         : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
@@ -2084,7 +2078,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     }
     if (bottleScore) {
       const score = say('Переворот бутылки', 'Bottle flip') + ': ' + bottleScore.streak +
-        ' (' + say('рекорд', 'best') + ' ' + bottleScore.best + ')';
+        ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.bottle.best ?? 0) + ')';
       const hint = bottleScore.outcome === 'landed' ? say('Устойчиво приземлилась', 'Landed upright')
         : bottleScore.outcome === 'missed' ? say('Серия сброшена', 'Streak reset')
         : say('В полёте', 'In flight');
@@ -2106,13 +2100,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
-      bottleBest,
+      bottleBest: ballRecords?.bottle.best ?? 0,
       onBottleFlip: score => {
         bottleScore = score;
-        if (score.best > bottleBest) {
-          bottleBest = score.best;
-          try { localStorage.setItem('nis-bottle-flip-best', String(score.best)); } catch {}
-        }
+        if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
         showScore();
       },
       onBasket: score => {
@@ -2131,10 +2122,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onTennis: ({streak, phase}) => {
         tennisStreak = streak;
         tennisPhase = phase;
-        if (streak > tennisBest) {
-          tennisBest = streak;
-          try { localStorage.setItem('nis-wall-tennis-best', String(streak)); } catch {}
-        }
+        if (phase === 'returned') ballRecords?.tennis.note(streak);
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
