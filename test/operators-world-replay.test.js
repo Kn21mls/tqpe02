@@ -70,7 +70,17 @@ test('the authored student rig anchors to accepted replay feet, not the lens mar
   assert.equal(actor.visible,false,'actors omitted from the recorded view remain absent');
   replay.setFrame({...base, clipId:2, actors:[]});
   assert.equal(layer.children.includes(actor),false,'clip switch discards old rig');
+  const apparition=[3,.4,-4,.1,7,'wave',560];
+  replay.setFrame({...base, clipId:2, at:120, actors:[], apparition});
+  const fictional=layer.children[4];
+  assert.equal(fictional.visible,true);
+  assert.deepEqual(fictional.position.toArray(),[3,.4,-4]);
+  assert.equal(fictional.rotation.y,.1);
+  assert.deepEqual(apparition,[3,.4,-4,.1,7,'wave',560]);
+  replay.setFrame({...base, clipId:2, at:250, actors:[]});
+  assert.equal(fictional.visible,false,'the detached model is not visible outside captured moments');
   replay.dispose();
+  assert.equal(scene.children.length,0,'leaving review does not retain the fictional actor');
 });
 
 test('replay draw scopes accepted prop visibility and transforms and restores live state after renderer errors', async () => {

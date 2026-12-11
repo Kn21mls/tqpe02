@@ -11,6 +11,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
   const pullAfter = new WeakMap();
   const make = (room, team, at, archive, edition) => createOperatorsRound(team, at, {editorial,edition,
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
+    apparition:school?.mimic && ((id,stamp)=>school.mimic.view(room,room.players.get(id),stamp)),
     props:school?.furniture && (() => school.furniture.props(room)),
     propVisible:school?.furniture && ((camera,item) => school.furniture.visible(room,camera,item)),
   });
@@ -28,6 +29,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
       if (lens) round.pose(member.id, lens, at, member.poseAt, school && [member.pose[1], member.body ?? 0]);
     }
     school?.furniture?.tick(room,at);
+    school?.mimic?.tick(room,at);
     round.tick(at);
     if (round.phase === 'review') enterReview(room,at);
     else room.game.phase = round.phase;

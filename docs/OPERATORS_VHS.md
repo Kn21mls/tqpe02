@@ -156,3 +156,35 @@ one combination. The third stage caps progression; a miss retries the
 same stage. No phase, stage, or score is changed by clip views or reconnects.
 NIS Tube reads optional `target.categories` / `target.combinations`
 from the stable per-round target. Legacy views-only targets are unchanged.
+
+### First Scary source: the school mimic (Wave 17)
+
+Explicit private LAN host opt-in: `NIS_PLAYTEST_OPERATORS_SCARY=1` alongside
+`NIS_PLAYTEST_OPERATORS=1 NIS_PLAYTEST_OPERATORS_EDITORIAL=1`. Reuses the existing
+Chaos mimic's surveyed floor, sightlines, fictional appearance, rate and student
+rig. After the normal 45-second delay, one accepted emote by a fresh visible
+teammate can roll the rare cue (12%, once per round). No new NPC, item physics,
+sound, media permission or public mode. Solo Horror Director remains separate.
+
+Live `game.operatorsApparition` is visible only in the eligible witness's
+private snapshot. It has a fictional pose, gesture, appearance and expiry,
+never a source ID/coordinates. The VHS camera records it only if the holder
+is that witness, the cue is active and the lens sees the fictional figure.
+Two adjacent clean samples within 350 ms award one 35-point `creature`
+event; an isolated sighting can appear in footage but is worth no points.
+`scary` results still use only original sealed events. No live coordinates
+or scores appear in team summaries.
+
+NIS Tube may decode optional `frame.apparition=[x,y,z,yaw,seed,gesture,elapsedMs]`
+on the same private clip request; it is not an actual media track. Recorded
+frames play the same model/gesture in the detached replay scene. Missing
+or >350 ms stale evidence yields no apparition. There is at most one
+real occurrence, at most 2.4 s per round and 125 ms samples; the existing
+archive/clip caps still apply. Same-map restore keeps the sealed clip and
+consumed-roll flag only, never restarts a live cue or restores a source/witness.
+Rematch clears the consumed flag. Chaos defaults are unchanged.
+
+`node --test test/operators-scary-real.test.js` runs two actual loopback
+clients on the pinned school. A deterministic chance in the test permits
+the real placement/visibility logic without a 45-second wall-clock wait.
+The test is not proof of browser visual acceptance or natural appearance rate.

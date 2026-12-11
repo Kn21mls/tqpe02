@@ -1,3 +1,5 @@
+import {mimicDurationMs, mimicEmote, readMimicCue} from './mimic-cue.js';
+
 // Map- and renderer-independent VHS round. Callers provide accepted world poses
 // and gameplay signals; this module never reads a screen, microphone or device.
 export const operatorsRules = Object.freeze({
@@ -30,6 +32,10 @@ function editingSummary(events,previous) {
 const round3 = n => Math.round(n * 1000) / 1000;
 const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
   p.every(n => Number.isFinite(n) && Math.abs(n) <= 1000);
+const validApparition = value => Array.isArray(value) && value.length===7 &&
+  validVector(value.slice(0,4),[4]) && Math.abs(value[3])<=Math.PI+.001 &&
+  Number.isInteger(value[4]) && value[4]>=0 && value[4]<12 && mimicEmote(value[5]) &&
+  Number.isInteger(value[6]) && value[6]>=0 && value[6]<mimicDurationMs;
 const validPose = p => validVector(p, [4, 5]);
 const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,32}$/.test(id);
@@ -37,18 +43,19 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
-function validRecordedObjects(clip) {
+function validRecordedWorldFrames(clip) {
   const ids = clip.objectIds;
   if (ids !== undefined && (!Array.isArray(ids) || ids.length > operatorsRules.maxRecordedProps ||
       ids.some(id=>typeof id!=='string' || !id.length || id.length>120) || new Set(ids).size!==ids.length)) return false;
-  return clip.frames.every(frame=>frame.objects === undefined || (Array.isArray(frame.objects) &&
+  return clip.frames.every(frame=>(frame.apparition===undefined || validApparition(frame.apparition)) &&
+    (frame.objects === undefined || (Array.isArray(frame.objects) &&
     frame.objects.length<=operatorsRules.maxRecordedProps && frame.objects.every(record=>
       Array.isArray(record) && record.length===3 && ids?.includes(record[0]) &&
       validVector(record[1],[3]) && validVector(record[2],[4]) &&
-      Math.abs(Math.hypot(...record[2])-1) <= .01)));
+      Math.abs(Math.hypot(...record[2])-1) <= .01))));
 }
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible, editorial = false, edition = 0} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible, apparition, editorial = false, edition = 0} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
@@ -77,7 +84,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         archive.clips.some((clip,index,all) => clip?.id !== index + 1 || clip.version !== operatorsRules.version ||
           !team.includes(clip.owner) || !Number.isFinite(clip.duration) || clip.duration < 500 || clip.duration > operatorsRules.clipMs ||
           !Array.isArray(clip.frames) || clip.frames.length < 2 || clip.frames.length > operatorsRules.clipMs / operatorsRules.sampleMs + 1 ||
-          !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedObjects(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
+          !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedWorldFrames(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
           (editorial ? JSON.stringify(clip.edit) !== JSON.stringify(editingSummary(clip.events,all.slice(0,index))) : clip.edit !== undefined)) ||
         (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
           !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
@@ -205,7 +212,22 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       }
       for (const id of active.objectMotion.keys()) if (!visible.has(id)) active.objectMotion.delete(id);
     }
-    active.frames.push({at: elapsed, camera, actors, ...(objects && {objects})});
+    let captured;
+    if (editorial && typeof apparition === 'function') {
+      // The room adapter returns only a live fictional cue visible to this
+      // holder, not player identity/positions. The camera is a second LOS gate.
+      const cue=readMimicCue(apparition(holder,time),time);
+      if (cue?.emote && inFrame(camera,[cue.pose[0],cue.pose[1]+1.26,cue.pose[2]])) {
+        captured=[...cue.pose.map(round3),cue.appearance,cue.emote,Math.floor(mimicDurationMs-(cue.until-time))];
+        const previous=active.frames.at(-1);
+        if (!active.capturedCreature && active.events.length<16 && previous?.apparition &&
+            elapsed-previous.at<=350) {
+          active.capturedCreature=true;
+          active.events.push({at:elapsed,kind:'creature',position:[captured[0],round3(captured[1]+1.26),captured[2]]});
+        }
+      }
+    }
+    active.frames.push({at: elapsed, camera, actors, ...(objects && {objects}), ...(captured && {apparition:captured})});
   };
 
   function teamResult() {
@@ -316,7 +338,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
     signal(kind, position, stamp, animation) {
-      if (kind === 'prop-motion' || kind === 'camera-handoff' || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
+      if (kind === 'prop-motion' || kind === 'camera-handoff' || (editorial && ['creature','anomaly'].includes(kind)) || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
           active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
       let recordedAnimation;
@@ -397,6 +419,7 @@ export function sampleOperatorsClip(clip, position) {
     at, clipId:clip.id, camera: lerp(before.camera, after.camera),
     doors,
     ...(before.objects !== undefined && {propTrack:true,objectIds:[...objectIds],objects:objects ?? []}),
+    ...(validApparition(before.apparition) && at-before.at<=350 && {apparition:[...before.apparition]}),
     actors: before.actors.map(([id, pose, motion]) => {
       const next = future.get(id);
       const local = next ? lerp(pose, next.pose) : [...pose];

@@ -99,8 +99,9 @@ export function remoteSnapshot(snapshot, self) {
   // even when null. Older room services still use their event/timeout fallback.
   const authoritativeFall = Boolean(snapshot?.game && Object.hasOwn(snapshot.game, 'myFall'));
   if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round, authoritativeFall)) dirty = true;
-  if (multiplayer.mode === 'chaos') {
-    const replay = snapshot?.game?.phase === 'wait' ? snapshot.game.mimic : null;
+  if (multiplayer.mode === 'chaos' || multiplayer.mode === 'operators') {
+    const replay = multiplayer.mode === 'operators' ? snapshot?.game?.operatorsApparition
+      : snapshot?.game?.phase === 'wait' ? snapshot.game.mimic : null;
     if (replay && studentModel) multiplayer.mimic ??= createMimicActor(scene, studentModel);
     if (multiplayer.mimic?.sync(replay, serverTime, now)) dirty = true;
     if (!snapshot && multiplayer.mimic?.dispose()) dirty = true;

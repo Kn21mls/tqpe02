@@ -17,11 +17,16 @@ export function createOperatorsWorldReplay(scene, studentModel) {
   markers.add(...panel);
   markers.visible = false;
   scene.add(markers);
-  let pose, openDoors, clip, previousAt;
+  let pose, openDoors, clip, previousAt, apparition;
   const models = new Map();
   function clearModels() {
     for (const actor of models.values()) { markers.remove(actor.root); actor.dispose(); }
     models.clear();
+    if (apparition) {
+      markers.remove(apparition.actor.root);
+      apparition.actor.dispose();
+      apparition=undefined;
+    }
   }
 
   return {
@@ -59,6 +64,21 @@ export function createOperatorsWorldReplay(scene, studentModel) {
           frame.at - event.at < emoteDuration * 1000);
         if (captured && !(motion.flags & poseAirborne)) actor.emote(captured.animation.emote, (frame.at - captured.at) / 1000);
         else actor.update(dt,{speed:motion.speed,crouched:Boolean(motion.flags & poseCrouched),air:Boolean(motion.flags & poseAirborne)});
+      }
+      const ghost=frame.apparition;
+      if (apparition) apparition.actor.root.visible=false;
+      if (ghost && studentModel) {
+        const [x,y,z,yaw,seed,emote,elapsed]=ghost;
+        if (!apparition || apparition.seed!==seed) {
+          if (apparition) { markers.remove(apparition.actor.root); apparition.actor.dispose(); }
+          apparition={seed,actor:createStudentActor(studentModel,{seed})};
+          markers.add(apparition.actor.root);
+        }
+        const actor=apparition.actor;
+        actor.root.position.set(x,y,z);
+        actor.root.rotation.y=yaw;
+        actor.root.visible=true;
+        actor.emote(emote,Math.max(0,elapsed)/1000);
       }
       const latest = frame.events.at(-1);
       event.visible = !!latest && frame.at - latest.at <= 750;
