@@ -16,6 +16,7 @@ import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
+import {createObstacleTrial, findObstacleCourse, createObstacleProbe} from './obstacle-course.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
@@ -1686,7 +1687,97 @@ function syncPlayer(){
   player.root.position.y -= eye;
   player.root.rotation.y = yaw;
 }
+// Opt-in Free Play activity. Markers are depth-tested, non-colliding and short-lived.
+const obstaclePreview = new URLSearchParams(location.search).get('obstacle') === '1';
+let obstacleTrial = null, obstacleMarkers = null, obstacleStatus = '';
+const obstacleButton = document.createElement('button');
+obstacleButton.type = 'button';
+obstacleButton.className = 'chip';
+obstacleButton.style.pointerEvents = 'auto';
+obstacleButton.id = 'obstacle-course-start';
+obstacleButton.hidden = true;
+$('basket-score').after(obstacleButton);
+obstacleButton.addEventListener('pointerdown', event => event.stopPropagation());
+obstacleButton.onclick = startObstacle;
+const obstaclePosition = [0, 0, 0];
+
+function removeObstacleMarkers() {
+  if (!obstacleMarkers) return;
+  scene.remove(obstacleMarkers);
+  for (const marker of obstacleMarkers.children) {
+    marker.geometry.dispose();
+    marker.material.dispose();
+  }
+  obstacleMarkers = null;
+  dirty = true;
+}
+
+function resetObstacle() {
+  obstacleTrial = null;
+  obstacleStatus = '';
+  removeObstacleMarkers();
+}
+
+const obstacleProbe = createObstacleProbe(hit, {bodyRadius, standingEye});
+
+function startObstacle() {
+  if (!obstaclePreview || !active || !solo || multiplayer || paused || !grounded || flying ||
+      cover || coverMotion || ragdollActive() || perfRouteRun || wheel.open || obstacleTrial?.state.phase === 'running') return;
+  const start = [camera.position.x, camera.position.y - eye, camera.position.z];
+  const gates = findObstacleCourse(start, yaw, obstacleProbe.floor, obstacleProbe.pathClear);
+  if (!gates) {
+    obstacleStatus = say('Полоса: найди свободное место', 'Course: find an open area');
+    obstacleRefresh?.();
+    return;
+  }
+  resetObstacle();
+  obstacleTrial = createObstacleTrial(gates, map.version, performance.now());
+  obstacleMarkers = new T.Group();
+  for (const [index, gate] of gates.entries()) {
+    const ring = new T.Mesh(new T.RingGeometry(.35, .52, 20), new T.MeshBasicMaterial({
+      color: gate.jump ? '#ffb863' : '#87e3c1', side: T.DoubleSide,
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.fromArray(gate.position);
+    ring.position.y += gate.jump ? .30 : .018;
+    ring.visible = index === 0;
+    ring.name = 'nis-obstacle-gate';
+    obstacleMarkers.add(ring);
+  }
+  scene.add(obstacleMarkers);
+  obstacleStatus = say('Полоса: 1/3', 'Course: 1/3');
+  obstacleRefresh?.();
+  dirty = true;
+}
+
+let obstacleRefresh = null;
+function updateObstacle(time) {
+  if (obstacleTrial?.state.phase !== 'running') return;
+  obstaclePosition[0] = camera.position.x;
+  obstaclePosition[1] = camera.position.y - eye;
+  obstaclePosition[2] = camera.position.z;
+  if (!obstacleTrial.update(time, obstaclePosition, {grounded,
+    valid: !flying && !ragdollActive() && !cover && !coverMotion && !document.hidden && !perfRouteRun,
+  })) return;
+  const {phase, next, elapsed, best} = obstacleTrial.state;
+  if (phase === 'running') {
+    obstacleMarkers.children[next - 1].visible = false;
+    obstacleMarkers.children[next].visible = true;
+    obstacleStatus = say('Полоса: ', 'Course: ') + (next + 1) + '/3' +
+      (next === 1 ? say(' · перепрыгни метку', ' · jump through the marker') : '');
+    dirty = true;
+  } else {
+    removeObstacleMarkers();
+    obstacleStatus = phase === 'finished'
+      ? say('Полоса: ', 'Course: ') + (elapsed / 1000).toFixed(2) + say(' с · лучший: ', ' s · best: ') + (best / 1000).toFixed(2)
+      : say('Полоса: попытка прервана', 'Course: attempt cancelled');
+  }
+  obstacleRefresh?.();
+}
+
 function spawn(){
+  resetObstacle();
+  obstacleRefresh?.();
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
@@ -1855,8 +1946,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         : say('В полёте', 'In flight');
       parts.push(score + ' · ' + hint);
     }
+    if (obstacleStatus) parts.push(obstacleStatus);
     basketScore.textContent = parts.join(' · ');
   };
+  obstacleRefresh = showScore;
+  obstacleButton.hidden = !obstaclePreview || options.mode !== 'solo';
+  obstacleButton.textContent = say('Полоса препятствий', 'Obstacle course') + ' (' + keyHint('G', language) + ')';
   basketScore.hidden = options.mode !== 'solo';
   showScore();
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
@@ -1973,6 +2068,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   return selected.name;
 }
 export function leave() {
+  resetObstacle();
+  obstacleRefresh = null;
+  obstacleButton.hidden = true;
   potatoGlassSoloFree = false;
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
@@ -1995,6 +2093,10 @@ export function pause() {
   if (!active || hunt?.finished) return;
   stopPerfRoute('interrupted');
   paused = true;
+  if (obstacleTrial?.state.phase === 'running') {
+    resetObstacle();
+    obstacleRefresh?.();
+  }
   solo?.resetCorridor();
   dirty = true;
   multiplayer?.nameplates?.hide();
@@ -2240,7 +2342,8 @@ window.addEventListener('keydown', event => {
     else huntAbility();
   }
   if (key === 'KeyG') {
-    if (multiplayer?.mode === 'free') throwPlane();
+    if (obstaclePreview && solo && !multiplayer) startObstacle();
+    else if (multiplayer?.mode === 'free') throwPlane();
     else if (carryCommand('offer') || shovePlayer()) event.preventDefault();
   }
   if (key === 'KeyB' && !cover) playEmote();
@@ -2532,6 +2635,7 @@ function frame(time) {
     advanceCover(clockDelta);
     const source = readMoveInput();
     updateMovement(dt, source, gripFurniture());
+    updateObstacle(time);
     if (!grounded) endFurnitureGrip();
     updateAudioPose(time);
     advanceItemAction(time);
