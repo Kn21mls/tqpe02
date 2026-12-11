@@ -49,7 +49,9 @@ const arena = cachedArena ?? buildSchoolHuntArena(map, navigationHit).arena;
 const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
-  chaos: createArenaRoomRules('chaos', arena, hit, interactions),
+  chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
+  }),
   seek: createArenaRoomRules('seek', arena, hit, interactions),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
