@@ -508,7 +508,8 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
   final();
   const profile=before.progress.readTestProfile(originalHandle);
   assert.deepEqual(profile,{
-    version:1,catalogVersion:1,scope:'test-account',xp:30,level:2,
+    version:1,catalogVersion:2,scope:'test-account',xp:30,level:2,
+    levelProgress:{levelStartXp:30,nextLevelAtXp:60,xpToNextLevel:30},
     achievements:['chaos-panelist','chaos-round-winner','chaos-relay-anchor'],
     unlockedTitles:['chaos-panelist','chaos-winner','chaos-veteran','chaos-relay-anchor'],
     entitlementIds:['emote.chaos-signal','cosmetic.chaos-relay-mark'],
