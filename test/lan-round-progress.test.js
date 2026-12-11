@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {deserialize, serialize} from 'node:v8';
 import {applyPrivateRoomSettlement} from '../room-private-progress.js';
+import {createTestAccountProgress, profileAchievementCatalog} from '../room-test-profile.js';
+import {gameModes} from '../game-modes.js';
 import {Vector3} from 'three';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub} from '../room-hub.js';
@@ -405,4 +407,183 @@ test('old sealed profiles keep XP and titles without backfilling unaudited histo
   assert.equal(xp,20);
   assert.deepEqual(stats,{eligibleRounds:2,wins:2,relayRounds:0,relayClears:0});
   assert.equal(receipt.id,host.latest.game.privateRoomProgress.receipt.id);
+});
+
+function testAccountLab(t) {
+  const dir=mkdtempSync(join(tmpdir(),'nis-test-accounts-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const target=join(dir,'profiles.bin');
+  const read=()=>{
+    try { return deserialize(readFileSync(target)); }
+    catch (error) {
+      if (error.code === 'ENOENT') return {rooms:new Map(),bindings:new Map(),accounts:new Map()};
+      throw error;
+    }
+  };
+  let failNext=false;
+  // Fresh adapters use disk, while fresh test session issuers have no account data.
+  const authority=()=>{
+    const active=new WeakMap();
+    function issue(subject) {
+      const handle=Object.freeze({});
+      active.set(handle,subject);
+      return handle;
+    }
+    const progress=createTestAccountProgress({
+      verifySession: handle=>active.get(handle),
+      db:{read,transaction(update){
+        const draft=read(), changed=update(draft);
+        if (!changed) return changed;
+        writeFileSync(`${target}.tmp`,serialize(draft),{mode:0o600,flush:true});
+        if (failNext) { failNext=false; throw new Error('before atomic replace'); }
+        renameSync(`${target}.tmp`,target);
+        return changed;
+      }},
+    });
+    return {issue,progress,revoke:handle=>active.delete(handle)};
+  };
+  return {authority,read,interrupt(){failNext=true;}};
+}
+
+test('test-account binding is server-only, lobby-only, immutable, distinct per slot, and not shared in snapshots', t => {
+  const lab=testAccountLab(t), {progress,issue,revoke}=lab.authority();
+  const hostAccount=issue('test:host'), partnerAccount=issue('test:partner');
+  const {host,guest,hub,begin,final}=fixture(false,{storage:progress});
+  const room=hub.checkpoint(host.welcome.code);
+  host.send('bindTestProfile',{subject:'test:host',session:{testSubject:'test:host'}});
+  assert.equal(lab.read().bindings.size,0);
+  assert.equal(hub.bindTestProfile(host.socket,{subject:'test:host'}),false);
+  assert.equal(hub.bindTestProfile(host.socket,issue('live:host')),false);
+  assert.equal(hub.bindTestProfile(host.socket,hostAccount),true);
+  assert.equal(hub.bindTestProfile(host.socket,partnerAccount),false);
+  assert.equal(hub.bindTestProfile(guest.socket,hostAccount),false);
+  begin(1);
+  assert.equal(hub.bindTestProfile(guest.socket,partnerAccount),false);
+  settlePanel(host);
+  guest.send('roundReceipt',{profile:{xp:100000,victories:99},slot:host.welcome.id});
+  final();
+  assert.equal(progress.readTestProfile(hostAccount).xp,10);
+  assert.equal(progress.readTestProfile(partnerAccount).xp,0);
+  assert.equal(progress.readTestProfile({subject:'test:host'}),undefined);
+  for (const view of [hub.checkpoint(room.code),host.latest,guest.latest])
+    assert.doesNotMatch(JSON.stringify(view),/test:(?:host|partner)|test-account|bindTestProfile/);
+  assert.equal(guest.latest.game.privateRoomProgress,undefined);
+  revoke(hostAccount);
+  assert.equal(progress.readTestProfile(hostAccount),undefined);
+
+  const publicFixture=fixture(false,{storage:progress,publicRoom:true});
+  assert.equal(publicFixture.hub.bindTestProfile(publicFixture.host.socket,partnerAccount),false);
+  const ordinary=fixture(false);
+  assert.equal(ordinary.hub.bindTestProfile(ordinary.host.socket,partnerAccount),false);
+});
+
+test('active account Relay aggregates survive restart; stale checkpoint/outcome replay grants exactly once', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const {host,guest,hub,begin,final,advance,createAuthority,peer}=fixture(false,{storage:before.progress});
+  const {code,ticket}=host.welcome;
+  assert.ok(hub.bindTestProfile(host.socket,before.issue('test:host')));
+  const originalHandle=before.issue('test:host');
+  begin(1);
+  const staleActive=hub.checkpoint(code);
+  settlePanel(host);
+  final();
+  begin(2);
+  settlePanel(host,2);
+  advance(350);
+  host.send('pose',{pose:[0,0,2.6,0]});
+  host.send('panel',{round:2,index:1});
+  final();
+  begin(3);
+  final(); // deliberate idle round has no account grant
+  begin(4);
+  advance(350);
+  host.send('pose',{pose:[0,0,1.3,0]});
+  advance(350);
+  host.send('pose',{pose:[0,0,2.6,0]});
+  host.send('panel',{round:4,index:1});
+  final();
+  const profile=before.progress.readTestProfile(originalHandle);
+  assert.deepEqual(profile,{
+    version:1,catalogVersion:1,scope:'test-account',xp:30,level:2,
+    achievements:['chaos-panelist','chaos-round-winner','chaos-relay-anchor'],
+    unlockedTitles:['chaos-panelist','chaos-winner','chaos-veteran','chaos-relay-anchor'],
+    stats:{chaos:{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3}},
+    records:{chaos:{bestRelayClears:2}},
+  });
+  assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
+  assert.ok(profileAchievementCatalog.filter(x=>x.status==='test-active').every(x=>x.mode==='chaos'));
+
+  const after=lab.authority(), newHandle=after.issue('test:host');
+  assert.equal(after.progress.readTestProfile(originalHandle),undefined);
+  const restarted=createAuthority(after.progress);
+  assert.ok(restarted.restore(hub.checkpoint(code)));
+  const original=peer(code,ticket,restarted);
+  restarted.tick();
+  assert.equal(original.latest.game.privateRoomProgress.xp,30);
+  assert.deepEqual(after.progress.readTestProfile(newHandle),profile);
+  assert.equal(after.progress.readTestProfile(after.issue('test:someone-else')).xp,0);
+
+  const rewind=createAuthority(after.progress);
+  advance(staleActive.savedAt-hub.checkpoint(code).savedAt);
+  assert.ok(rewind.restore(staleActive));
+  const replay=peer(code,ticket,rewind);
+  peer(code,guest.welcome.ticket,rewind);
+  settlePanel(replay);
+  advance(61_000);
+  rewind.tick();
+  assert.equal(replay.latest.game.blue,1); // actual valid replay, not just a rejected payload
+  assert.equal(replay.latest.game.privateRoomProgress,undefined);
+  assert.deepEqual(after.progress.readTestProfile(newHandle),profile);
+});
+
+test('failed atomic publication leaves neither a sealed room result nor XP; a later valid replay commits once', t => {
+  const lab=testAccountLab(t), {progress,issue}=lab.authority();
+  const {host,guest,hub,begin,final,advance,createAuthority,peer}=fixture(false,{storage:progress});
+  const {code,ticket}=host.welcome;
+  const account=issue('test:a');
+  assert.ok(hub.bindTestProfile(host.socket,account));
+  begin(1);
+  settlePanel(host);
+  const checkpoint=hub.checkpoint(code);
+  lab.interrupt();
+  final();
+  assert.equal(host.latest.game.winner,'blue');
+  assert.equal(host.latest.game.privateRoomProgress,undefined);
+  assert.equal(lab.read().rooms.size,0);
+  assert.equal(progress.readTestProfile(account).xp,0);
+  const after=lab.authority(), restarted=createAuthority(after.progress);
+  advance(checkpoint.savedAt-hub.checkpoint(code).savedAt);
+  assert.ok(restarted.restore(checkpoint));
+  const resumed=peer(code,ticket,restarted);
+  peer(code,guest.welcome.ticket,restarted);
+  advance(61_000);
+  restarted.tick();
+  assert.equal(resumed.latest.game.privateRoomProgress.xp,10);
+  assert.equal(lab.read().rooms.size,1);
+  assert.equal(after.progress.readTestProfile(after.issue('test:a')).xp,10);
+  advance(510);
+  restarted.tick();
+  assert.equal(after.progress.readTestProfile(after.issue('test:a')).xp,10);
+});
+
+test('verified test account earns across different room incarnations, while the in-room view is still slot-local', t => {
+  const lab=testAccountLab(t);
+  let lastCode;
+  for (let count=1;count<=2;count++) {
+    const {progress,issue}=lab.authority();
+    const account=issue('test:returning'), other=issue('test:someone-else');
+    const {host,guest,hub,begin,final}=fixture(false,{storage:progress});
+    const code=host.welcome.code;
+    assert.notEqual(code,lastCode);
+    lastCode=code;
+    assert.ok(hub.bindTestProfile(host.socket,account));
+    assert.ok(hub.bindTestProfile(guest.socket,other));
+    begin(1);
+    settlePanel(host);
+    final();
+    assert.equal(host.latest.game.privateRoomProgress.xp,10);
+    assert.equal(progress.readTestProfile(account).xp,count*10);
+    assert.equal(progress.readTestProfile(other).xp,0);
+  }
+  assert.equal(lab.read().rooms.size,2);
 });

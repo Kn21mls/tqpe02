@@ -283,5 +283,16 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     return Boolean(newRoom(saved.mode, saved, structuredClone(saved)));
   }
 
-  return {receive, drop, tick, rooms, checkpoint, restore, hasClient: socket => clients.has(socket)};
+  // In-process harness seam only. Never called by receive() or exposed as a room command.
+  function bindTestProfile(socket, session) {
+    const client = clients.get(socket);
+    if (!client || client.player.socket !== socket) return false;
+    try {
+      return client.room.rules.bindTestProfile?.(client.room, client.player, session) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  return {receive, drop, tick, rooms, checkpoint, restore, bindTestProfile, hasClient: socket => clients.has(socket)};
 }
