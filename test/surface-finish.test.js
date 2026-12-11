@@ -59,7 +59,8 @@ test('composes with existing bake hook on shared opaque materials; no material, 
   for (const m of [wood,wall,wood,glass,pretendGlass]) model.add(new Mesh(geometry,m));
   const lab=createSurfaceFinishLab(model);
   assert.deepEqual(lab.counts,{oak:1,lime:1});
-  assert.equal(lab.amount.value,0);
+  assert.equal(wood.customProgramCacheKey(),'bake');
+  lab.setEnabled(true);
   assert.equal(wood.roughness,.43);
   assert.equal(glass.onBeforeCompile,originalCompile);
   assert.equal(pretendGlass.onBeforeCompile,originalTransmission);
@@ -73,7 +74,12 @@ test('composes with existing bake hook on shared opaque materials; no material, 
   assert.equal(a.uniforms.nisFinishTile.value,b.uniforms.nisFinishTile.value);
   assert.equal(a.uniforms.nisFinishTile.value.image.width,surfaceFinishSize);
   assert.equal(a.uniforms.nisFinishTile.value.generateMipmaps,true);
-  assert.equal(a.uniforms.nisFinishAmount,b.uniforms.nisFinishAmount);
-  assert.equal(wood.customProgramCacheKey(),'bake-finish-v1-oak');
+  assert.equal(wood.customProgramCacheKey(),'bake-finish-v2-oak');
   assert.equal(a.fragmentShader.match(/textureGrad\(nisFinishTile/g)?.length,1);
+  lab.setEnabled(false);
+  const stock = shader();
+  wood.onBeforeCompile(stock);
+  assert.equal(wood.customProgramCacheKey(),'bake');
+  assert.equal(stock.uniforms.stockBake.value,3);
+  assert.equal(stock.uniforms.nisFinishTile,undefined);
 });

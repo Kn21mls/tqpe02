@@ -596,11 +596,11 @@ const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRange
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
 const surfaceFinishOptIn = surfaceFinishRequested(location);
-let surfaceFinishLab, surfaceFinishShotCamera;
+let surfaceFinishMap, surfaceFinishLab, surfaceFinishShotCamera;
 const finishViews = Object.freeze({
   corridor: [[71.35,5.19,30.45],[70.6,4.75,40.6]],
   classroom: [[82,5.18,33],[81.05,4.8,26]],
-  atrium: [[72.868,5.3,38.568],[66.0,4.0,43.6]],
+  atrium: [[71.6,1.55,40.8],[69.9,1.3,46.9]],
   desk: [[28,1.62,35.75],[26.25,.76,34.35]],
 });
 const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
@@ -793,7 +793,7 @@ async function load(){
     } catch {}
   }
   finishSurfaces(g.scene, renderer, bake);
-  if (surfaceFinishOptIn && map.geometry.sha256 === profiledMapGeometry) surfaceFinishLab = createSurfaceFinishLab(g.scene);
+  if (surfaceFinishOptIn && map.geometry.sha256 === profiledMapGeometry) surfaceFinishMap = g.scene;
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
@@ -1670,7 +1670,11 @@ function showCapture(monitor, shot) {
 
 let mapRenderRanges;
 function renderSchoolView(view, exposure = 1, finish = 1) {
-  if (surfaceFinishLab) surfaceFinishLab.amount.value = surfaceFinishAllowed(prefs?.quality, potatoGlassSoloFree, multiplayer) ? finish : 0;
+  if (surfaceFinishMap) {
+    const enabled = Boolean(finish) && surfaceFinishAllowed(prefs?.quality, potatoGlassSoloFree, multiplayer);
+    if (enabled) surfaceFinishLab ??= createSurfaceFinishLab(surfaceFinishMap);
+    surfaceFinishLab?.setEnabled(enabled);
+  }
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
@@ -1709,7 +1713,7 @@ if (surfaceFinishOptIn) window.nisSurfaceFinishShot = (viewName, enabled) => {
       fov:surfaceFinishShotCamera.fov, position, target,
       quality:prefs.quality, effects:prefs.effects, map:map.geometry.sha256};
   } finally {
-    surfaceFinishLab.amount.value = 1;
+    surfaceFinishLab.setEnabled(true);
     player.root.visible = wasVisible;
     renderer.info.reset();
     renderer.info.autoReset = autoReset;

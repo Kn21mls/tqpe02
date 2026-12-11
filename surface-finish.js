@@ -6,7 +6,7 @@ export const surfaceFinishSize = 128;
 const glaze = {channel:'g', repeat:[2.6, 2.6], contrast:.28, roughness:.18, relief:.00020};
 const lime = {channel:'r', repeat:[1.4, 1.4], contrast:.11, roughness:.12, relief:.00014};
 const fiber = {channel:'r', repeat:[3.8, 3.8], contrast:.16, roughness:.09, relief:.00023};
-const oak = {channel:'b', repeat:[2.45, .52], contrast:.55, roughness:.20, relief:.00016};
+const oak = {channel:'b', repeat:[2.45, .52], contrast:.49, roughness:.20, relief:.00016};
 const maple = {channel:'b', repeat:[2.45, .52], contrast:.17, roughness:.20, relief:.00016};
 const brushed = {channel:'a', repeat:[.82, 33], contrast:.23, roughness:.24, relief:.00008};
 const finishes = Object.freeze({glaze, lime, fiber, oak, maple, brushed});
@@ -55,10 +55,10 @@ export function makeSurfaceFinishTile() {
     const roller = field(u,v,5,4,18031)-.5;
     const pores = field(u,v,24,24,5393)-.5;
     const drift = .035 * (field(u,v,4,3,4411)-.5) + .014 * (field(u,v,7,7,2337)-.5);
-    const oakU = u + drift;
+    const oakU = u + drift + .027 * (field(u,v,5,6,7391)-.5);
     // Long interleaved ribbons plus fine pores, not repeating straight stripes.
     const wood = .54 * (field(oakU,v,19,3,9679)-.5) +
-      .36 * (field(oakU,v,54,6,5949)-.5) + .16 * Math.sin(2*Math.PI*12*oakU);
+      .35 * (field(oakU,v,54,8,5949)-.5) + .14 * (field(oakU,v,13,5,6011)-.5);
     const lines = field(u,v,7,49,1949)-.5;
     const i = 4*(x+n*y);
     data[i]   = byte(.5 + .54*roller + .40*pores + .13*grain - .13*Math.max(0,chip-.73));
@@ -86,7 +86,7 @@ export function createSurfaceFinishLab(model) {
   texture.minFilter = T.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
-  const amount = {value:0}, seen = new Set(), counts = {};
+  const seen = new Set(), counts = {}, hooks = [];
   model.traverse(mesh => {
     if (!mesh.isMesh || mesh.isSkinnedMesh) return;
     for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
@@ -95,19 +95,26 @@ export function createSurfaceFinishLab(model) {
           m.transmission > 0 || m.normalMap || m.bumpMap || m.flatShading) continue;
       seen.add(m);
       counts[type] = (counts[type] || 0) + 1;
-      hookFinish(m, finishes[type], type, texture, amount);
+      hooks.push(hookFinish(m, finishes[type], type, texture));
     }
   });
-  return {amount, counts, bytes:data.byteLength};
+  let enabled = null;
+  const setEnabled = state => {
+    if (state === enabled) return;
+    enabled = state;
+    for (const hook of hooks) hook(state);
+    if (!enabled) texture.dispose();
+    else texture.needsUpdate = true;
+  };
+  return {setEnabled, counts, bytes:data.byteLength};
 }
 
-function hookFinish(material, profile, type, texture, amount) {
+function hookFinish(material, profile, type, texture) {
   const compile = material.onBeforeCompile, cache = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => cache.call(material) + '-finish-v1-' + type;
-  material.onBeforeCompile = function(shader, renderer) {
+  const finishCache = () => cache.call(material) + '-finish-v2-' + type;
+  const finishCompile = function(shader, renderer) {
     compile.call(this, shader, renderer);
     shader.uniforms.nisFinishTile = {value:texture};
-    shader.uniforms.nisFinishAmount = amount;
     // Local position keeps finish fixed to the furniture as it translates/rotates.
     // Merged static meshes in the packed map already have metre-scale geometry.
     shader.vertexShader = 'varying vec3 nisFinishP; varying vec3 nisFinishN;\n' + shader.vertexShader
@@ -121,7 +128,6 @@ function hookFinish(material, profile, type, texture, amount) {
       varying vec3 nisFinishP;
       varying vec3 nisFinishN;
       uniform sampler2D nisFinishTile;
-      uniform float nisFinishAmount;
     ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
       vec2 nisFinishUv;
@@ -136,26 +142,27 @@ function hookFinish(material, profile, type, texture, amount) {
       nisFinishUv *= vec2(${rx},${ry});
       // textureGrad gives stable mip choice even at a face transition.
       vec2 nisDx = dFdx(nisFinishUv), nisDy = dFdy(nisFinishUv);
-      float nisFinishHeight = 0.;
-      if (nisFinishAmount > 0.) {
-        nisFinishHeight = textureGrad(nisFinishTile, nisFinishUv, nisDx, nisDy).${profile.channel} - .5;
-        diffuseColor.rgb *= 1. + nisFinishHeight * ${profile.contrast.toFixed(4)} * nisFinishAmount;
-        roughnessFactor = clamp(roughnessFactor + nisFinishHeight * ${profile.roughness.toFixed(4)} * nisFinishAmount, .08, 1.);
-      }
+      float nisFinishHeight = textureGrad(nisFinishTile, nisFinishUv, nisDx, nisDy).${profile.channel} - .5;
+      diffuseColor.rgb *= 1. + nisFinishHeight * ${profile.contrast.toFixed(4)};
+      roughnessFactor = clamp(roughnessFactor + nisFinishHeight * ${profile.roughness.toFixed(4)}, .08, 1.);
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       // Surface-gradient height perturbation, so no second normal texture/tangent buffer.
       // Limit both range and slope: it is finish, not changed geometry.
-      float nisHeight = nisFinishHeight * ${profile.relief.toFixed(6)} * nisFinishAmount;
+      float nisHeight = nisFinishHeight * ${profile.relief.toFixed(6)};
       float nisHeightDx = dFdx(nisHeight), nisHeightDy = dFdy(nisHeight);
       vec3 nisPosDx = dFdx(-vViewPosition), nisPosDy = dFdy(-vViewPosition);
       vec3 nisR1 = cross(nisPosDy, normal), nisR2 = cross(normal, nisPosDx);
       float nisDet = dot(nisPosDx, nisR1);
-      if (abs(nisDet) > .00000001 && nisFinishAmount > 0.) {
+      if (abs(nisDet) > .00000001) {
         vec3 nisSlope = sign(nisDet) * (nisHeightDx * nisR1 + nisHeightDy * nisR2) / abs(nisDet);
         normal = normalize(normal - nisSlope * min(1., .09 / max(length(nisSlope), .0001)));
       }
     `);
   };
-  material.needsUpdate = true;
+  return enabled => {
+    material.onBeforeCompile = enabled ? finishCompile : compile;
+    material.customProgramCacheKey = enabled ? finishCache : cache;
+    material.needsUpdate = true;
+  };
 }
