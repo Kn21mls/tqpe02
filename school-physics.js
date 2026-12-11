@@ -374,7 +374,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     if (entry.body) world.removeRigidBody(entry.body);
     else for (const collider of entry.colliders) world.removeCollider(collider, false);
     entry.body = entry.collider = entry.colliders = null;
-    if (entry.prop) entry.prop.body = entry.prop.collider = entry.prop.colliders = null;
+    if (entry.prop) {
+      entry.prop.body = entry.prop.collider = entry.prop.colliders = null;
+      // Equal snapshots still need applying when a new rigid body replaces this one.
+      delete entry.prop.remotePose;
+    }
   }
 
   function cellRegion(key) {
@@ -670,7 +674,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     for (const entry of pendingColliders) {
       if (count >= furnitureBudget || performance.now() >= deadline) break;
       pendingColliders.delete(entry);
-      attachColliders(entry);
+      const pending = remoteStates.get(entry.id);
+      if (pending) applyRemote(pending);
+      if (!entry.colliders) attachColliders(entry);
       count++;
     }
     while (cellPreparation && performance.now() < deadline) {
@@ -861,11 +867,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       prop.networkCrate = true;
       propById.set(item.id, prop);
     }
-    if (!prop) {
+    if (!prop?.body) {
       const entry = entryById.get(item.id);
       if (entry && !entry.dead && loaded.has(entry.cell)) prop = activate(entry);
     }
-    if (!prop) {
+    if (!prop?.body) {
+      // Keep the latest pose when the target furniture cell has no simulation yet.
       remoteStates.set(item.id, item);
       return false;
     }

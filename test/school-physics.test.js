@@ -5,6 +5,7 @@ import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 import {createItemMesh, schoolItems} from '../school-items.js';
 import {wheelSelection} from '../item-wheel.js';
 import {createRoomItems} from '../room-items.js';
+import {scanSchoolProps} from '../school-props.js';
 
 test('inventory covers eight directions and all eight items have physical models', () => {
   assert.equal(wheelSelection(4, 4), -1);
@@ -483,6 +484,50 @@ test('furniture streams in fixed, stays untouched on arrival, and keeps its move
   }
   assert.deepEqual(scene.children, [floor, near, quiet]);
   assert.equal(near.geometry.index.count, 36);
+});
+
+test('a streamed-out furniture update appears on approach, without another packet or local grab', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const floor = new Mesh(new BoxGeometry(260, .2, 30), new MeshBasicMaterial());
+  floor.position.set(100, -.1, 0);
+  const material = new MeshBasicMaterial();
+  material.name = 'table_white';
+  const table = new Mesh(new BoxGeometry(1, .75, .7), material);
+  table.position.set(80, .375, -1.3);
+  const meshes = [floor, table];
+  scene.add(...meshes);
+  scene.updateMatrixWorld(true);
+  const [{id}] = scanSchoolProps(meshes).entries;
+  const camera = new PerspectiveCamera();
+  const placeAt = x => {
+    camera.position.set(x, 1.62, 0);
+    camera.updateMatrixWorld(true);
+  };
+  placeAt(0);
+  const sandbox = createSchoolPhysics({scene, meshes, doors: new Map(), camera, hit: () => null, activities: false});
+  const run = (frames = 60) => { for (let i = 0; i < frames; i++) sandbox.update(1 / 60, 1.62); };
+  const visual = () => meshes.find(mesh => mesh !== table && mesh.material === material);
+  const moved = (x, owner = null) => ({id, owner, state: owner ? 'held' : 'idle',
+    p: [x, .375, -1.3], q: [0, 0, 0, 1]});
+  try {
+    run();
+    assert.equal(sandbox.applyRemote(moved(81.7), 'observer'), false, 'cell and body are not available yet');
+    assert.equal(visual(), undefined, 'do not activate remote furniture in an unloaded cell');
+    placeAt(80);
+    run();
+    assert.ok(visual(), 'approaching restores the moved furniture without waiting for a repeated snapshot');
+    assert.ok(Math.abs(visual().position.x - 81.7) < .01);
+    assert.equal(table.geometry.index.count, 0, 'the original map furniture is not duplicated');
+
+    placeAt(0);
+    run();
+    assert.equal(sandbox.applyRemote(moved(82.5, 'teammate'), 'observer'), false, 'later updates also wait for a detached body');
+    assert.equal(sandbox.applyRemote(moved(83), 'observer'), false, 'release replaces the preceding queued held pose');
+    placeAt(80);
+    run();
+    assert.ok(Math.abs(visual().position.x - 83) < .01, 'a previously converted table restores the latest pose');
+  } finally { sandbox.dispose(); }
 });
 
 test('a paper plane glides well beyond the ballistic range of a heavier item thrown just as hard', async () => {
