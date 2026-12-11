@@ -382,7 +382,7 @@ function placeCamera(index) {
 function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
-    const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
+    const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
@@ -390,7 +390,7 @@ function startMultiplayer(options, arena) {
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
       multiplayer.openDoors = new Set();
     }
-    if (arena && mode !== 'seek') multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
+    if (arena && ['hunt','chaos'].includes(mode)) multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
 
     return;
   }
@@ -433,7 +433,7 @@ function updateMultiplayer(time, dt, force = false) {
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
     const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
-    sendPose([x, y - eye, z], yaw, body);
+    sendPose([x, y - eye, z], yaw, body, pitch);
   }
   if (students?.update(dt, time)) dirty = true;
   if (touch && multiplayer.mode === 'hunt') {

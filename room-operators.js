@@ -2,7 +2,7 @@ import {createOperatorsRound, operatorsRules} from './operators-round.js';
 
 // An opt-in mode adapter for createRoomHub. No production room registration.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
-export function createOperatorsRoomRules({visible, cameraPose}) {
+export function createOperatorsRoomRules({visible, cameraPose, school}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {
     throw new TypeError('Operators requires explicit visibility and lens rules');
   }
@@ -14,7 +14,7 @@ export function createOperatorsRoomRules({visible, cameraPose}) {
     if (!round) return null;
     for (const member of room.players.values()) {
       if (!member.socket || !member.pose || at - member.poseAt > 500) continue;
-      const lens = cameraPose(member.pose, member.body, member.id);
+      const lens = cameraPose(member.pose, member.body, member.id, member.cameraPitch);
       if (lens) round.pose(member.id, lens, at, member.poseAt);
     }
     round.tick(at);
@@ -23,17 +23,20 @@ export function createOperatorsRoomRules({visible, cameraPose}) {
   };
 
   return {
+    capacity: operatorsRules.maxPlayers, cameraPitch: !!school, privateOnly: true,
     create: () => ({phase: 'wait', round: 0, members: []}),
+    ...(school && {acceptPose: school.acceptPose, poseAccepted: school.poseAccepted}),
     joinAllowed: ({game, players}) => game.phase === 'wait' && players.size < operatorsRules.maxPlayers,
     command(room, player, message, at) {
       if (message.type === 'start') {
         if (room.game.phase !== 'wait' || room.owner !== player.id) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
-        rounds.set(room, createOperatorsRound([player.id, ...members.filter(id => id !== player.id)], at, {visible}));
-        room.game = {phase: 'filming', round: room.game.round + 1, members, startedAt: at};
+        rounds.set(room, createOperatorsRound([player.id, ...members.filter(id => id !== player.id)], at, {visible: (from, to) => visible(from, to, room)}));
+        room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
+      if (school && message.type === 'door') return school.door(room, player, message, at);
       const round = refresh(room, at);
       if (!round || !room.game.members.includes(player.id)) return false;
       if (message.type === 'operators-review') {
@@ -56,14 +59,15 @@ export function createOperatorsRoomRules({visible, cameraPose}) {
     },
     tick: refresh,
     disconnected(room, player, at) { rounds.get(room)?.disconnect(player.id, at); },
-    snapshot: ({game}) => ({phase: game.phase, round: game.round}),
-    snapshotFor(room, player, snapshot) {
+    snapshot: ({game}) => ({phase: school && game.phase === 'filming' ? 'round' : game.phase, round: game.round, caught: []}),
+    snapshotFor(room, player, snapshot, at) {
       const view = rounds.get(room)?.snapshot(player.id);
-      if (!view) return snapshot;
+      const state = school?.snapshot(room, player, at);
+      if (!view) return state ? {...snapshot, game: {...snapshot.game, ...state}} : snapshot;
       return {
         ...snapshot,
         ...(view.phase === 'review' ? {players: snapshot.players.map(({id, name}) => ({id, name, pose: null}))} : {}),
-        game: {...snapshot.game, operators: view},
+        game: {...snapshot.game, ...state, operators: view},
       };
     },
     // Never expose this method to room command dispatch.

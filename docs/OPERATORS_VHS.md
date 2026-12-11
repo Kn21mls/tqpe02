@@ -29,3 +29,11 @@ Tests: `node --test test/operators-round.test.js`.
 5. Automated version: `node tools/check-operators-lab.mjs` (Playwright Chromium must be installed; `CHROMIUM_EXECUTABLE_PATH` may point to an available compatible browser).
 
 This validates the live browser room and replay loop with two isolated Chromium contexts (one with mobile viewport and touch emulation). The lab uses neutral top-down geometry, not a new design for the game. It does not demonstrate the real school in first person, a physical mobile, Worker durability, or the cabinet 305 finale.
+
+## Private real-school LAN preview (Wave 7)
+
+Start the ordinary school LAN server with `NIS_PLAYTEST_OPERATORS=1 npm run lan`. Open its LAN URL with **`?operators=1`**; create a room, then share its generated invite (the opt-in is carried into the invite). Wait for both browser clients to enter and start a round as host. Use normal movement and jump. The camera holder can record/stop with V or the in-match control, offer it to a nearby visible player, and that player accepts with J or tap. A jump only scores if an accepted supported-to-air-to-supported teammate trajectory happened within the recording lens, is in range, and is visible through the real school and current door state. Host can open Review. Each team member sees the same clip selection and time; the current review is a timeline readout rather than a rendered camera replay.
+
+The capability is explicit LAN opt-in, never in public discovery, 4-player maximum even if capacity is requested larger, no Internet Worker registration, no room 305 dependency. Feet, permitted step length/support, geometry, and bounded yaw/pitch are validated for the LAN mode; recreating the lens is approximate during crouch transitions. No real media, camera or microphone permissions. Creature, anomaly and comedy sources, school scene replay, durable/public authority and real device remain separate milestones.
+
+Validate once the opt-in LAN server is running on loopback with `node tools/check-school-operators.mjs http://127.0.0.1:4682`. Two independent WebSocket clients exercise authored spawns, privacy, invalid positions and pitch, supported in-frame jump, camera handoff, round review and clip isolation.
