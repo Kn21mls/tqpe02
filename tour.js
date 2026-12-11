@@ -1030,7 +1030,9 @@ function interactPrompt() {
   const info = sandbox?.heldInfo();
   if (info) {
     if (info.heavy) return {key: touch ? 'E' : say('ПКМ', 'RMB'), action: say('Отпустить мебель', 'Let go of the furniture')};
-    if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    const boardAction = sandbox.boardAction();
+    if (boardAction === 'draw') return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    if (boardAction === 'erase') return {key: primary, action: say('Стереть мел', 'Erase chalk')};
     return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
   }
   const aimed = sandbox?.aim();
@@ -1864,10 +1866,14 @@ function startItemAction(event) {
     // This release belongs to the grab. Only another press can begin a throw.
     if (sandbox.heldInfo()?.heavy) kind = 'push-grab';
   } else if (held.heavy) kind = 'push';
-  else if (sandbox.canDraw()) kind = 'draw';
-  else if (event.currentTarget.id !== 'item-use') kind = 'hold';
-  else if (sandbox.charge(at)) kind = 'throw';
-  else return;
+  else {
+    kind = sandbox.boardAction();
+    if (!kind) {
+      if (event.currentTarget.id !== 'item-use') kind = 'hold';
+      else if (sandbox.charge(at)) kind = 'throw';
+      else return;
+    }
+  }
 
   if (kind) itemAction = {pointer: event.pointerId, button: event.button, kind, at, charging: false};
   solo?.cancelEmote();
@@ -2272,12 +2278,15 @@ function frame(time) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
         $('item-use').hidden = Boolean(cover || !held || held.heavy);
-        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
+        const boardAction = sandbox.boardAction();
+        $('item-use').textContent = boardAction === 'erase' ? say('Стереть', 'Erase')
+          : boardAction === 'draw' ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
       }
     }
     if (itemAction?.kind === 'draw' && !cover && !wheel.open) {
       if (sandbox?.draw()) dirty = true;
     } else sandbox?.stopDrawing();
+    if (itemAction?.kind === 'erase' && !cover && !wheel.open && sandbox?.erase()) dirty = true;
     updateHuntActions(dt);
     if (touch && (!multiplayer || multiplayer.students) && time >= nextDoorCheck) {
       nextDoorCheck = time + 100;
