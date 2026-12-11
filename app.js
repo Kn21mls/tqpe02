@@ -43,7 +43,9 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
   rpsHud.update({snapshot, self, language: gameLanguage,
     active: area === 'multiplayer' && roomStatus === 'room-lan-ready'});
 }
-const operatorsHud = createOperatorsHud($('school-room'), (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}));
+const operatorsHud = createOperatorsHud($('school-room'),
+  (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
+  frame => tour?.setOperatorsReplayFrame(frame));
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
   if (!roomService) return;

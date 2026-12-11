@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+import WebSocket from 'ws';
+import {once} from 'node:events';
+const base = new URL(process.argv[2] ?? 'http://127.0.0.1:4695');
+assert.equal(base.hostname,'127.0.0.1','local-only smoke');
+assert.equal(base.protocol,'http:');
+const {origin}=base;
+const {version}=await (await fetch(origin+'/school-map.json')).json();
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+let peer, alive;
+try{
+ const page=await browser.newPage({viewport:{width:1000,height:700}});
+ const errs=[];page.on('pageerror',e=>errs.push(e.message));
+ await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false})));
+ await page.goto(origin+'/?operators=1&debug=1#play');
+ await page.waitForFunction(()=>!document.getElementById('mode-operators').classList.contains('is-locked'));
+ await page.locator('#create-room').click();
+ await page.waitForFunction(()=>/^[A-F0-9]{10}$/.test(document.getElementById('room-invite-code').textContent),null,{timeout:30000});
+ const code=await page.locator('#room-invite-code').textContent();
+ peer=new WebSocket(origin.replace('http:', 'ws:') + '/api/lan/socket',{origin});
+ await once(peer,'open');
+ const send = msg => peer.send(JSON.stringify(msg));
+ let state;
+ peer.on('message',raw=>{ const m=JSON.parse(raw); if(m.type==='snapshot')state=m; });
+ send({type:'enter',code,version,mode:'operators'});
+ alive=setInterval(()=>{ if(state?.game?.lobbySpawn?? state?.game?.spawn) send({type:'pose',pose:state.game.lobbySpawn??state.game.spawn,body:0,pitch:0}); },200);
+ await page.waitForSelector('#tour.live-view',{timeout:150000});
+ await page.locator('#school-room-start').click({timeout:25000});
+ await page.locator('#operators-record-button').click({timeout:45000});
+ await page.waitForFunction(()=>document.querySelector('#operators-hud summary')?.textContent.includes('REC'));
+ await page.waitForTimeout(750);
+ await page.locator('#operators-record-button').click({timeout:25000});
+ await page.locator('#operators-review-button').click({timeout:25000});
+ await page.locator('#operators-clip-1').click({timeout:25000});
+ await page.waitForFunction(()=>document.querySelector('#operators-hud output')?.textContent.startsWith('VHS 1'));
+ await page.waitForFunction(()=>window.__nisDebug?.().operatorsPlaybackFrames > 0);
+ assert.deepEqual(errs,[]);
+ console.log('PASS normal browser enters rendered school, starts a round, records and renders a shared clip through the separate playback camera; guest independent socket.');
+} finally {clearInterval(alive);peer?.terminate();await browser.close();}

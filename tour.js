@@ -57,6 +57,8 @@ const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
 let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
+import {createOperatorsWorldReplay} from './operators-world-replay.js';
+
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate, captureView, monitorView;
@@ -413,6 +415,7 @@ function stopMultiplayer() {
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
   multiplayer.mimic?.dispose();
+  multiplayer.operatorsReplay?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -1606,7 +1609,25 @@ function renderSchoolView(view, exposure = 1) {
   }
 }
 
+export function setOperatorsReplayFrame(frame) {
+  if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
+  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene);
+  if (!multiplayer.operatorsReplay) return;
+  multiplayer.operatorsReplay.setFrame(frame);
+  dirty = true;
+}
+
 function renderFrame() {
+  const replay = multiplayer?.operatorsReplay?.view(camera);
+  if (replay) {
+    const wasVisible = player.root.visible;
+    player.root.visible = false;
+    try {
+      renderSchoolView(replay);
+      multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
+    } finally { player.root.visible = wasVisible; }
+    return;
+  }
   const nameplates = multiplayer?.nameplates;
   if (perfRouteRun?.view) {
     const {view} = perfRouteRun;
@@ -2146,7 +2167,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

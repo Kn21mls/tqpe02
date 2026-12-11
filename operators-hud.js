@@ -1,7 +1,7 @@
 // Neutral match-only controls. No start-screen or lobby markup is owned here.
 import {sampleOperatorsClip} from './operators-round.js';
 
-export function createOperatorsHud(parent, command) {
+export function createOperatorsHud(parent, command, onFrame) {
   const root = document.createElement('details');
   root.id = 'operators-hud';
   root.hidden = true;
@@ -37,7 +37,8 @@ export function createOperatorsHud(parent, command) {
     animation = 0;
     if (root.hidden || !currentClip || !state?.view) return;
     const frame = sampleOperatorsClip(currentClip, state.now + stamp - clock - state.view.at);
-    if (!frame) return;
+    if (!frame || state.view.clip !== currentClip.id) return;
+    onFrame?.(frame);
     const text = 'VHS ' + currentClip.id + ' · ' + (frame.at / 1000).toFixed(1) + ' s · ' +
       frame.events.map(event => event.kind).join(', ');
     if (playback.textContent !== text) playback.textContent = text;
@@ -46,8 +47,10 @@ export function createOperatorsHud(parent, command) {
   return {
     update(snapshot, self, language) {
       const visible = snapshot?.mode === 'operators';
+      const wasVisible = !root.hidden;
       root.hidden = !visible;
       if (!visible) {
+        if (wasVisible) onFrame?.(null);
         room = own = state = key = currentClip = request = null;
         playback.textContent = '';
         return;
@@ -82,6 +85,7 @@ export function createOperatorsHud(parent, command) {
         }
       }
       const id = state?.view?.clip;
+      if (id && currentClip?.id !== id) onFrame?.(null);
       if (id && currentClip?.id !== id && (id !== request?.id || clock - request.at > 1250)) {
         request = {id, at:clock};
         fire('clip', {clip:id});
