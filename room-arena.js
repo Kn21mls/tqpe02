@@ -266,7 +266,20 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     const peers = [...room.players.values()].filter(player => player.socket);
     if (peers.length < 2 || peers.length > starts.length) return false;
     const previous = peers.findIndex(player => player.id === game.hunter);
-    let hunter = isChaos ? null : peers[(previous + 1) % peers.length].id;
+    const next = (previous + 1) % peers.length;
+    let hunter = isChaos ? null : peers[next].id;
+    if (isSeek) {
+      // Round-robin only breaks ties between players who have sought equally
+      // often. A player's count stays with their reconnect slot, not the host.
+      let turns = peers[next].seekTurns ?? 0;
+      for (let offset = 1; offset < peers.length; offset++) {
+        const candidate = peers[(next + offset) % peers.length];
+        const count = candidate.seekTurns ?? 0;
+        if (count >= turns) continue;
+        hunter = candidate.id;
+        turns = count;
+      }
+    }
     // Room option «Первый пойманный водит»: the first student caught last round hunts next.
     if (isHunt && room.firstCaughtLeads && peers.some(player => player.id === game.firstCaught)) hunter = game.firstCaught;
     const studentCount = peers.length - (hunter ? 1 : 0);
@@ -316,6 +329,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (time < game.until) return;
       game.phase = 'round';
       game.until = time + roundTime;
+      if (isSeek && game.roster.has(game.hunter)) {
+        const seeker = room.players.get(game.hunter);
+        if (seeker) seeker.seekTurns = (seeker.seekTurns ?? 0) + 1;
+      }
     }
     if (game.phase !== 'round') return;
     const hunter = room.players.get(game.hunter);
@@ -611,7 +628,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           : fallen ? [...fallen.feet, fallen.yaw] : peer.pose;
         if (pose && !seekCanSeePose(game, self, peer.id, pose)) pose = null;
         const {body, ...player} = peer;
-        const flags = fallen && !caught && (fallen.shove || time < fallen.until + 600) ? poseDown : body;
+        const flags = fallen && !caught ? poseDown : body;
         return {...player, pose, ...(pose && flags !== undefined ? {body: flags} : {}),
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
@@ -622,6 +639,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           canReceiveShove(game, self, target, time)).map(target => target.id);
       }
       const ownFall = game.fallen?.get(self.id);
+      // Explicit null advertises support for acknowledged self recovery. This
+      // private field is never shared with other players, including Seek.
+      extra.myFall = ownFall && !ownFall.shove && !game.caught.has(self.id)
+        ? {at: ownFall.at, feet: ownFall.feet, yaw: ownFall.yaw} : null;
       if (ownFall?.shove) {
         const {at, feet, yaw, shove} = ownFall;
         extra.myShove = {at, feet, yaw, ...shove};

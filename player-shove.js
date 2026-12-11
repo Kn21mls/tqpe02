@@ -34,6 +34,42 @@ export function aimedShoveTarget({mode, game, players, self, feet, yaw, clear}) 
   return best ?? null;
 }
 
+// A self-triggered fall starts locally before its room acknowledgement. A
+// rejected fall may finish locally; a confirmed fall must use the room's
+// accepted stand, with the same retry/fallback as a shove.
+export function createSelfFallRecovery() {
+  const recovery = createShoveRecovery();
+  let round, awaitingUntil = null;
+  return {
+    reset(nextRound) {
+      if (round === nextRound) return;
+      round = nextRound;
+      awaitingUntil = null;
+      recovery.reset(round);
+    },
+    sent(now) { awaitingUntil = now + 1500; },
+    observe(game, serverTime, ownPlayer, adopt, rise) {
+      this.reset(game.round);
+      if (game.myFall) {
+        const accepted = recovery.start({...game.myFall, impulse: [0, 0, 0]}, round, adopt);
+        if (accepted) awaitingUntil = null;
+        return accepted;
+      }
+      return recovery.reconcile(round, serverTime, game.myFall, ownPlayer, rise);
+    },
+    accept(pose, rise) { return recovery.accept(round, pose, rise); },
+    request(now, spot, send) {
+      if (recovery.down) {
+        recovery.request(now, spot, send);
+        return true;
+      }
+      if (awaitingUntil != null && now < awaitingUntil) return true;
+      awaitingUntil = null;
+      return false;
+    },
+  };
+}
+
 // The accepted shove can arrive as an event and again in our private
 // snapshot. Persist its identity after rising so a repeated message cannot
 // restart physics. Stand is requested, never predicted as accepted.

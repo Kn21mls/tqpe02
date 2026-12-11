@@ -355,6 +355,72 @@ test('Hide and Seek keeps hiders behind the wall private and only reports their 
   assert.equal(guest.snapshot.game.winner, 'students');
 });
 
+test('Seek gives a newcomer their first turn before rotating back to an experienced player', () => {
+  const context = arenaContext('seek');
+  const owner = context.peer();
+  const code = owner.welcome.code;
+  const guest = context.peer(code);
+  const final = (peers, round, seeker) => {
+    owner.send('start');
+    context.tick();
+    assert.equal(owner.snapshot.game.phase, 'loading');
+    assert.equal(owner.snapshot.game.hunter, seeker.welcome.id);
+    for (const player of peers) player.send('ready', {round});
+    context.tick();
+    context.tick(20_000);
+    assert.equal(owner.snapshot.game.phase, 'round');
+    context.tick(100_000);
+    assert.equal(owner.snapshot.game.phase, 'final');
+  };
+  final([owner, guest], 1, owner);
+  final([owner, guest], 2, guest);
+  final([owner, guest], 3, owner);
+  const newcomer = context.peer(code);
+  final([owner, guest, newcomer], 4, newcomer);
+  final([owner, guest, newcomer], 5, guest);
+  final([owner, guest, newcomer], 6, newcomer);
+  assert.equal(JSON.stringify(owner.snapshot).includes('seekTurns'), false);
+});
+
+test('Seek keeps counts when a client reconnects and never charges an aborted loading phase', () => {
+  const context = arenaContext('seek');
+  const [owner, guest] = begin(context);
+  const code = owner.welcome.code;
+  const player = id => context.hub.checkpoint(code).players.find(record => record.id === id);
+  context.tick(20_000);
+  assert.equal(player(owner.welcome.id).seekTurns, 1);
+  context.tick(100_000);
+
+  owner.send('start');
+  context.tick();
+  assert.equal(owner.snapshot.game.hunter, guest.welcome.id);
+  owner.send('ready', {round: 2});
+  context.tick(90_000);
+  assert.equal(owner.snapshot.game.phase, 'final');
+  assert.equal(owner.snapshot.game.resultReason, 'not-ready');
+  assert.equal(player(guest.welcome.id).seekTurns, undefined);
+
+  guest.lose();
+  const recovered = context.peer(code, guest.welcome.ticket);
+  assert.equal(recovered.welcome.id, guest.welcome.id);
+  owner.send('start');
+  context.tick();
+  assert.equal(owner.snapshot.game.hunter, recovered.welcome.id);
+  for (const peer of [owner, recovered]) peer.send('ready', {round: 3});
+  context.tick();
+  context.tick(20_000);
+  assert.equal(player(guest.welcome.id).seekTurns, 1);
+  const checkpoint = context.hub.checkpoint(code);
+  const restored = arenaContext('seek');
+  restored.tick(checkpoint.savedAt - 1000 + 500);
+  assert.equal(restored.hub.restore(checkpoint), true);
+  const restoredGuest = restored.peer(code, guest.welcome.ticket);
+  restored.peer(code, owner.welcome.ticket);
+  restored.tick();
+  assert.equal(restoredGuest.snapshot.game.role, 'seeker');
+  assert.equal(restored.hub.checkpoint(code).players.find(record => record.id === guest.welcome.id).seekTurns, 1);
+});
+
 test('a locker contributes to the seeker count without exposing its permanent occupancy', () => {
   const locker = {id: 'locker:private', entry: [0, 1.62, 1.3], threshold: [0, 1.15, 1.6]};
   const context = arenaContext('seek', {covers: [locker], doors: []}, false);
@@ -711,13 +777,18 @@ test('the room freezes a fallen player and accepts only a clear stand nearby', (
     'a tumble cannot be cancelled before it settles');
   assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [15, 0, 3, 0]}, time + 1300), false,
     'a player cannot teleport far from where they fell');
-  context.tick();
+  context.tick(2200);
   const peer = host.snapshot.players.find(item => item.id === guest.welcome.id);
-  assert.equal(peer.body, poseDown, 'other clients are told to tumble the model');
+  assert.equal(peer.body, poseDown, 'a missed stand does not make other clients render a frozen player upright');
+  assert.equal(host.snapshot.game.myFall, null, 'no other player fall is disclosed as private self recovery');
+  assert.deepEqual(guest.snapshot.game.myFall, {at: time, feet: [0, 0, 3], yaw: 0});
 
-  assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [.2, 0, 3.2, .5]}, time + 1300), true);
+  assert.equal(room.rules.command(room, player, {type: 'stand', round: 1, pose: [.2, 0, 3.2, .5]}, time + 2300), true);
   assert.deepEqual(player.pose.slice(0, 3), [.2, 0, 3.2]);
-  assert.equal(room.rules.acceptPose(room, player, [.2, 0, 3.2, .5], time + 1400), false,
+  context.tick();
+  assert.equal(guest.snapshot.game.myFall, null, 'the canonical stand clears private fall state');
+  assert.equal(host.snapshot.players.find(item => item.id === guest.welcome.id).body, 0);
+  assert.equal(room.rules.acceptPose(room, player, [.2, 0, 3.2, .5], time + 2400), false,
     'chaos still has no movement during preparation');
 });
 

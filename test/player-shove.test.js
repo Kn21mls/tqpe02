@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {aimedShoveTarget, carryChoice, createShoveRecovery, parseShoveFall} from '../player-shove.js';
+import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery, parseShoveFall} from '../player-shove.js';
 import {poseDown} from '../room-snapshots.js';
 
 const game = {phase: 'round', shoveAvailable: true, shoveTargets: ['a','b','enemy', 'legacy', 'hidden','upstairs','down']};
@@ -109,4 +109,43 @@ test('active carry locks get-up and follows only accepted anchors, including the
   assert.equal(state.request(1100,stand,send),true);
   assert.equal(state.request(1800,stand,send),true);
   assert.deepEqual(requests[1],['stand',{round:3,pose:[2,0,6,.45]}],'retry uses the last accepted drop, not the initial fall');
+});
+
+test('self-triggered fall waits for acknowledgement and retries a refused stand from the original feet', () => {
+  const recovery = createSelfFallRecovery();
+  recovery.reset(7);
+  recovery.sent(100);
+  const sends = [], rises = [];
+  const send = (type, payload) => (sends.push({type, ...payload}), true);
+  const rise = pose => rises.push(pose);
+  const spot = {x: 2, y: 0, z: 5, yaw: 0.4};
+  assert.equal(recovery.request(110, spot, send), true);
+  assert.deepEqual(sends, [], 'no stand goes out before the fall is acknowledged');
+  let adopts = 0;
+  const game = {round: 7, myFall: {at: 1000, feet: [1, 0, 5], yaw: 0}};
+  const down = {body: poseDown, pose: [1, 0, 5, 0]};
+  assert.equal(recovery.observe(game, 1020, down, () => ++adopts, rise), true);
+  assert.equal(recovery.observe(game, 1100, down, () => ++adopts, rise), false);
+  assert.equal(adopts, 1);
+  assert.equal(recovery.request(800, spot, send), true);
+  assert.deepEqual(sends[0], {type: 'stand', round: 7, pose: [2, 0, 5, 0.4]});
+  assert.equal(recovery.request(1000, spot, send), true);
+  assert.equal(sends.length, 1, 'room round trip cannot be spammed');
+  assert.equal(recovery.request(1450, spot, send), true);
+  assert.deepEqual(sends[1]?.pose, [1, 0, 5, 0.4]);
+  assert.deepEqual(rises, [], 'client never predicts accepted stand');
+  assert.equal(recovery.observe({...game, myFall: null}, 2850, {body: 0, pose: [1, 0.05, 5, 0.4]}, () => ++adopts, rise), true);
+  assert.deepEqual(rises, [{x: 1, y: 0.05, z: 5, yaw: 0.4}]);
+  assert.equal(recovery.accept([1, 0.05, 5, 0.4], rise), false, 'late stand event cannot replay rise');
+});
+
+test('unaccepted self fall allows local recovery and pending state resets on a new round', () => {
+  const recovery = createSelfFallRecovery();
+  recovery.reset(1);
+  recovery.sent(10);
+  assert.equal(recovery.request(1509, null, assert.fail), true);
+  assert.equal(recovery.request(1510, null, assert.fail), false);
+  recovery.sent(2000);
+  recovery.reset(2);
+  assert.equal(recovery.request(2010, null, assert.fail), false);
 });

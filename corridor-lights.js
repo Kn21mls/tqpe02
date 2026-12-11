@@ -4,12 +4,13 @@ export const corridorFixtureMaterial = name => /^(led_panel|led_off|fluor_tube|P
 export const corridorFade = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
 const floorGap = .45, ageLimit = 16, spacing = 1.8, segmentLimit = 9;
 const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;
+const obstructionPollInterval = .24;
 
 export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true) {
   const trail = [];
   const gaze = new Vector3(), probe = new Vector3(), origin = new Vector3(), last = new Vector3();
   const midpoint = new Vector3();
-  let clock = 0, poll = 0, hasLast = false, event = null, started = 0;
+  let clock = 0, poll = 0, hasLast = false, event = null, started = 0, checkObstructionAt = 0;
   function reset() {
     event = null;
     hasLast = false;
@@ -44,6 +45,16 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
       if (Math.abs(camera.position.y - origin.y) > .85 || camera.position.distanceToSquared(origin) > 13 ** 2) {
         reset();
         return true;
+      }
+      // Doors can move after a cue starts. Recheck the original corridor
+      // rather than the camera's new heading; restore the entire row if it
+      // becomes divided. The short, rare event is the only path that polls.
+      if (clock >= checkObstructionAt) {
+        checkObstructionAt = clock + obstructionPollInterval;
+        if (event.some(fixture => !segmentClear(origin, fixture))) {
+          reset();
+          return true;
+        }
       }
       let active = false;
       for (let i = 0; i < event.length; i++) {
@@ -87,6 +98,7 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
       origin.copy(p);
       event = events;
       started = clock;
+      checkObstructionAt = started + obstructionPollInterval;
       for (let i = 0; i < event.length; i++) {
         const {x, y, z} = event[i];
         output.value[i].set(x, y, z, 0);

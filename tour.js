@@ -1,3 +1,4 @@
+import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
@@ -13,7 +14,7 @@ import {createRemoteStudents} from './remote-students.js';
 import {createMimicActor} from './mimic-actor.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
-import {aimedShoveTarget, carryChoice, createShoveRecovery} from './player-shove.js';
+import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
@@ -174,6 +175,10 @@ export function remoteSnapshot(snapshot, self) {
     }
     else if (recovery.reconcile(game.round, serverTime, game.myShove, ownPlayer, completeShoveStand)) dirty = true;
   }
+  if (game.myFall !== undefined && game.schoolRevision !== undefined) {
+    const recovery = multiplayer.selfFallRecovery ??= createSelfFallRecovery();
+    if (recovery.observe(game, serverTime, ownPlayer, adoptSelfFall, completeShoveStand)) dirty = true;
+  }
   if (ownPose && !ragdollActive() && !networkStopped() && !game.myCover && !cover && !coverMotion) {
     serverFeet.fromArray(ownPose).y += eye;
     if (serverFeet.distanceToSquared(camera.position) > 1.25 ** 2) {
@@ -207,7 +212,10 @@ export function remoteEvent(event, self) {
   }
   if (event.from === self) {
     if (event.action === 'fall' && event.cause === 'shove') receiveShove(event);
-    if (event.action === 'stand' && !multiplayer.game?.carriedBy) multiplayer.shoveRecovery?.accept(multiplayer.game?.round, event.pose, completeShoveStand);
+    if (event.action === 'stand' && !multiplayer.game?.carriedBy) {
+      const stood = multiplayer.shoveRecovery?.accept(multiplayer.game?.round, event.pose, completeShoveStand);
+      if (!stood) multiplayer.selfFallRecovery?.accept(event.pose, completeShoveStand);
+    }
     return;
   }
   if (event.action === 'fall') {
@@ -509,6 +517,7 @@ window.addEventListener('resize', () => {
 });
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
+let hoopChallenge;
 let cover = null, coverMotion = null;
 const activeCovers = new Set();
 let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
@@ -1278,7 +1287,7 @@ function ragdollActive() { return Boolean(sandbox?.ragdollActive()); }
 function announceFall(yaw) {
   const round = multiplayer?.game?.round;
   if (!networkSchool() || !multiplayer?.command || !Number.isSafeInteger(round)) return;
-  multiplayer.command('fall', {round, yaw});
+  if (multiplayer.command('fall', {round, yaw})) multiplayer.selfFallRecovery?.sent(performance.now());
 }
 function announceStand(spot) {
   const round = multiplayer?.game?.round;
@@ -1320,6 +1329,13 @@ function receiveShove(message) {
     return started;
   });
 }
+function adoptSelfFall({feet, yaw}) {
+  if (!active || !sandbox || networkStopped()) return false;
+  if (ragdollActive()) return true;
+  const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw});
+  if (started) lastHead.copy(camera.position);
+  return started;
+}
 function getUp() {
   const recovery = multiplayer?.shoveRecovery;
   if (recovery?.down) {
@@ -1327,6 +1343,7 @@ function getUp() {
     recovery.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command);
     return;
   }
+  if (multiplayer?.game?.myFall !== undefined && multiplayer.selfFallRecovery?.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command)) return;
   const spot = sandbox?.endRagdoll();
   if (!spot) return;
   announceStand(spot);
@@ -1741,7 +1758,67 @@ function resetSchoolLobby() {
   for (const id of ['touch-shove', 'item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
 }
 
+
+const hoopChallengeOutput = document.createElement('output');
+hoopChallengeOutput.id = 'hoop-challenge-status';
+hoopChallengeOutput.className = 'chip';
+hoopChallengeOutput.hidden = true;
+hoopChallengeOutput.setAttribute('aria-live', 'off');
+$('basket-score').after(hoopChallengeOutput);
+const hoopChallengeMenus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
+  const action = document.createElement('button');
+  const cancel = document.createElement('button');
+  action.type = cancel.type = 'button';
+  action.className = cancel.className = 'ghost';
+  action.dataset.activity = 'hoop';
+  cancel.dataset.activity = 'cancel-hoop';
+  action.hidden = cancel.hidden = true;
+  menu.append(action, cancel);
+  action.onclick = () => {
+    if (!active || !hoopChallenge) return;
+    hoopChallenge.start();
+    showHoopChallenge();
+    if ($('panel').open) $('panel').close();
+    resume(false);
+  };
+  cancel.onclick = () => {
+    if (!active || !hoopChallenge) return;
+    hoopChallenge.cancel();
+    showHoopChallenge();
+    if ($('panel').open) $('panel').close();
+    resume(false);
+  };
+  return {action, cancel};
+});
+function showHoopChallenge() {
+  const status = hoopChallenge?.state();
+  const running = status?.phase === 'running';
+  for (const {action, cancel} of hoopChallengeMenus) {
+    action.hidden = !status;
+    cancel.hidden = !running;
+    action.textContent = running ? say('Начать баскетбол заново', 'Restart hoop challenge')
+      : say(`Баскетбол: ${hoopChallengeTarget} за ${hoopChallengeSeconds} с`, `Hoop challenge: ${hoopChallengeTarget} in ${hoopChallengeSeconds}s`);
+    cancel.textContent = say('Завершить попытку', 'End attempt');
+  }
+  hoopChallengeOutput.hidden = !status || status.phase === 'idle';
+  if (hoopChallengeOutput.hidden) { hoopChallengeOutput.textContent = ''; return; }
+  const time = value => (value / 1000).toLocaleString(language === 'en' ? 'en' : 'ru', {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  }) + say(' с', 's');
+  const leader = say('Три попадания: ', 'Three baskets: ');
+  if (running) {
+    hoopChallengeOutput.textContent = leader + status.hits + '/' + hoopChallengeTarget + ' · ' +
+      status.remainingSeconds + say(' с', 's');
+  } else if (status.phase === 'completed') {
+    hoopChallengeOutput.textContent = leader + time(status.elapsedMs) + ' · ' + say('рекорд ', 'best ') + time(status.bestMs);
+  } else {
+    hoopChallengeOutput.textContent = leader + status.hits + '/' + hoopChallengeTarget + ' · ' + say('время вышло', 'time is up');
+  }
+}
+
 function stopLocalMode(keepPhysics = false) {
+  hoopChallenge = null;
+  showHoopChallenge();
   captureView = null;
   wheel.close();
   cancelItemAction();
@@ -1874,7 +1951,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         }
         showScore();
       },
-      onBasket: score => { baskets = score; basketRecord?.note(score); showScore(); },
+      onBasket: score => {
+        baskets = score;
+        basketRecord?.note(score);
+        if (!document.hidden && hoopChallenge?.score()) showHoopChallenge();
+        showScore();
+      },
       onBin: score => {
         binShots = score;
         try {
@@ -1901,6 +1983,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onHit: strength => stagger(strength),
       onPlane: distance => solo?.recordPhysicalPlane(distance),
     });
+  }
+  if (options.mode === 'solo' && sandbox?.hasHoop) {
+    hoopChallenge = createHoopChallenge();
+    showHoopChallenge();
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
@@ -2526,6 +2612,7 @@ function frame(time) {
       if (document.pointerLockElement) document.exitPointerLock();
     }
   } else if (!paused && !hunt?.finished && !networkStopped()) {
+    if (!document.hidden && hoopChallenge?.tick(clockDelta)) showHoopChallenge();
 
     streamCovers(time);
     advanceRemoteCovers(time);

@@ -75,6 +75,30 @@ test('a door closed after walking stops the cue at the first obstructed fixture'
   assert.deepEqual(out.value.map(p => p.w), [1, 1, 0]);
 });
 
+test('closing a door during an active cue restores lit panels and cancels pending panels', () => {
+  let door = null, checks = 0;
+  const {cue, camera, out, move, walk} = setup((point, fixture) => {
+    checks++;
+    return door == null || !(fixture.x < door && door < point.x);
+  });
+  walk();
+  move(7);
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(.45, camera, false, false);
+  assert.ok(out.value[0].w > 0);
+  assert.equal(out.value[1].w, 0);
+  const before = checks;
+  door = 3;
+  cue.update(.1, camera, false, false);
+  assert.equal(checks, before); // Cap visibility checks during active frames.
+  assert.equal(cue.update(.15, camera, false, false), true);
+  assert.ok(checks > before);
+  assert.ok(out.value.every(p => p.w === 0));
+  cue.update(1, camera, false, false);
+  assert.ok(out.value.every(p => p.w === 0));
+  assert.equal(cue.tryCue(camera), false);
+});
+
 test('filter authored panel materials and only modify assigned light contributions', () => {
   assert.ok(corridorFixtureMaterial('kz_led_panel_600_off'));
   assert.ok(corridorFixtureMaterial('Panel diffuser'));
