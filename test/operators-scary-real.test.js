@@ -135,6 +135,9 @@ test('real school private Operators awards Scary only for a filmed fictional mim
   await witness.ping();await source.ping();
   assert.equal(witness.current.game.operatorsApparition,undefined);
   assert.equal(witness.current.game.operators.result.score,35);
+  const room=hub.rooms.get(witness.welcome.code);
+  assert.deepEqual(rules.metaprogressionResult(room,witness.welcome.id),{round:1,qualifiedClips:1});
+  assert.equal(rules.metaprogressionResult(room,source.welcome.id),null,'actor is not the camera operator');
   assert.deepEqual(witness.current.game.operators.result.editing,{counts:{scary:1},bonus:0});
   assert.deepEqual(witness.current.game.operators.result,source.current.game.operators.result);
   assert.equal(witness.current.game.operators.clips[0].frames,undefined,'no private footage in recurring snapshot');

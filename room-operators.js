@@ -40,6 +40,12 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
     capacity: operatorsRules.maxPlayers, cameraPitch: !!school, privateOnly: true,
     create: () => ({phase: 'wait', round: 0, members: []}),
     ...(school && {acceptPose: school.acceptPose, poseAccepted: school.poseAccepted}),
+    // No room command or client snapshot exposes personal progression inputs.
+    metaprogressionResult(room, playerId) {
+      if (room.game.phase !== 'final' || !Number.isSafeInteger(room.game.round) || room.game.round < 1) return null;
+      const qualifiedClips = rounds.get(room)?.qualifiedClips(playerId) ?? 0;
+      return qualifiedClips ? {round: room.game.round, qualifiedClips} : null;
+    },
     checkpointGame(room) {
       const round = rounds.get(room);
       if (!round) return room.game;

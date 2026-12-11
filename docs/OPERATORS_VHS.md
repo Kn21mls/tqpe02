@@ -188,3 +188,17 @@ Rematch clears the consumed flag. Chaos defaults are unchanged.
 clients on the pinned school. A deterministic chance in the test permits
 the real placement/visibility logic without a 45-second wall-clock wait.
 The test is not proof of browser visual acceptance or natural appearance rate.
+
+### Personal contribution (isolated authority contract)
+
+After final review, `metaprogressionResult(room, playerId)` returns
+`{round, qualifiedClips}` only for that camera operator's own sealed clips.
+Each clip contributes at most once and must contain an original recorded
+comedy, apparition/anomaly or accepted prop-motion event. Door operation,
+camera transfer, unsupported stunt signals, empty/repeated footage, views
+and playback requests do not qualify. The count is derived from the same
+bounded sealed archive after restore and is absent before review or after
+rematch. No coordinates, identities, event details or score are returned.
+The method is not callable by clients, is not in snapshots, and does not
+itself award experience or bind a profile; deduplication of any eventual
+award belongs to the authority-side consumer.

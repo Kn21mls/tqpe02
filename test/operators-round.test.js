@@ -158,19 +158,25 @@ test('the same approved event spot cannot inflate originality/views, even after 
   record(start,'door',[0,1.2,-4]);
   record(start+3000,'door',[.1,1.25,-3.99]);
   record(start+6000,'stunt',[.1,1.25,-3.99]);
-  r.finish(start+6700);
-  assert.deepEqual(r.snapshot('b').clips.map(clip=>clip.score),[4,0,20]);
+  record(start+9000,'comedy',[.1,1.25,-3.99]);
+  record(start+12000,'comedy',[.1,1.25,-3.99]);
+  assert.equal(r.qualifiedClips('a'),0,'unsealed footage never qualifies');
+  r.finish(start+12700);
+  assert.deepEqual(r.snapshot('b').clips.map(clip=>clip.score),[4,0,20,12,0]);
+  assert.equal(r.qualifiedClips('a'),1,'only original supported content counts once per clip');
+  assert.equal(r.qualifiedClips('b'),0,'camera contribution belongs to the owner');
   assert.equal(r.clip('b',2).events[0].original,false,'same category in the accepted cell is a retained but unscored event');
   assert.equal(r.snapshot('b').clips[1].views,0);
   r.reviewRequest('a',1);
   assert.equal(r.snapshot('b').clips[0].reviewers,0,'opening requests only count after shared selection');
-  assert.ok(r.command('b','play',start+6800,1));
+  assert.ok(r.command('b','play',start+12800,1));
   r.reviewRequest('outsider',1);
   r.reviewRequest('a',1); r.reviewRequest('a',1); r.reviewRequest('b',1);
   const before = r.snapshot('b').clips[0];
   assert.equal(before.reviewers,2);
   const rr = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
   rr.reviewRequest('b',1);
+  assert.equal(rr.qualifiedClips('a'),1,'restore and review requests leave the sealed count unchanged');
   assert.deepEqual(rr.snapshot('b').clips[0],before,'reconnect/re-request does not add an extra person or views');
 });
 
