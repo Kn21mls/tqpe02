@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {createGripArmIK} from './grip-arm-ik.js';
+import {crouchRate, isGroundedCrouch, withGroundedCrouch} from './student-crouch.js';
 
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
 export const studentModelURL = 'characters/student-v2.glb';
@@ -56,6 +57,15 @@ export function clipRate(clip, speed) {
 }
 
 const gripCache = new WeakMap();
+const actorClipCache = new WeakMap();
+function actorClips(gltf) {
+  let clips = actorClipCache.get(gltf);
+  if (!clips) {
+    clips = withGripClips(withGroundedCrouch(gltf.scene, gltf.animations));
+    actorClipCache.set(gltf, clips);
+  }
+  return clips;
+}
 const gripArm = /^(upper_arm|forearm)[_.]?[LR]\.quaternion$/;
 
 // Keep the authored walk/crouch locomotion and only swap the exact four
@@ -101,7 +111,9 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   const mixer = new AnimationMixer(root);
   const gripIK = createGripArmIK(root);
   let canPoseGrip = false;
-  const actions = new Map(withGripClips(gltf.animations).map(clip => {
+  const correctedCrouch = new Set();
+  const actions = new Map(actorClips(gltf).map(clip => {
+    if (clip.name.endsWith('crouch_walk') && isGroundedCrouch(clip)) correctedCrouch.add(clip.name);
     const action = mixer.clipAction(clip);
     if (oneShot.has(clip.name)) { action.setLoop(LoopOnce, 1); action.clampWhenFinished = true; }
     else action.setLoop(LoopRepeat, Infinity);
@@ -114,7 +126,14 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     if (!next) return false;
     next.timeScale = rate;
     if (next === current) return true;
+    const previous = current?.getClip();
+    const target = next.getClip();
+    const sharedLocomotion = previous && previous.name.replace(/^grip_/, '') === target.name.replace(/^grip_/, '');
+    const previousTime = current?.time;
     next.reset().fadeIn(fade).play();
+    // The grip variant changes only arm tracks. Keep the support foot in
+    // phase when grabbing or releasing rather than restarting the same stride.
+    if (sharedLocomotion) next.time = previousTime * target.duration / previous.duration;
     current?.fadeOut(fade);
     current = next;
     return true;
@@ -159,7 +178,9 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       if (name.startsWith('grip_') && !actions.has(name)) name = name.slice(5);
       const changed = actions.has(name) && current !== actions.get(name);
       if (changed && pendingMixerTime > 0) sampleMixer();
-      play(name, clipRate(name, motion.speed ?? 0));
+      const speed = motion.speed ?? 0;
+      play(name, correctedCrouch.has(name)
+        ? crouchRate(actions.get(name).getClip().duration, speed) : clipRate(name, speed));
       pendingMixerTime += dt;
       if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
     },
