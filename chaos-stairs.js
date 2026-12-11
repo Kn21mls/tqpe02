@@ -31,9 +31,24 @@ export function findChaosStairs(arena, hit) {
   if (start<0 || end-start<10 || end-start>30 ||
       primary[start].position.y-primary[end].position.y<2.6) return null;
   const mid = primary[Math.min(start+5,end)].position;
-  const course = [primary[start],...arena.route(primary[start],primary[end],(a,b)=>
-    b.position.distanceToSquared(mid)<8**2 &&
-    clearStairEdge(hit,a.position,b.position) && clearStairEdge(hit,b.position,a.position))];
+  // The shared navigation route only promises connectivity. Keep the
+  // bidirectional walking clearance requirement here even when the shared
+  // router has no edge predicate.
+  const parent = new Map([[primary[start],null]]), queue = [primary[start]];
+  for (const a of queue) {
+    if (a===primary[end]) break;
+    for (const b of a.links) {
+      if (parent.has(b) || b.position.distanceToSquared(mid)>=8**2 ||
+          !clearStairEdge(hit,a.position,b.position) || !clearStairEdge(hit,b.position,a.position)) continue;
+      parent.set(b,a);
+      queue.push(b);
+    }
+  }
+  const course=[];
+  if (parent.has(primary[end])) {
+    for (let node=primary[end];node;node=parent.get(node)) course.push(node);
+    course.reverse();
+  }
   if (course.length<12 || course.length>32 || course.at(-1)!==primary[end]) return null;
   const gates = Array.from({length:5},(_,i)=>course[Math.round(i*(course.length-1)/4)].position.toArray());
   if (gates.some((p,i)=>i&&p[1]>=gates[i-1][1]-.14)) return null;

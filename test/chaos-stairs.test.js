@@ -27,7 +27,7 @@ test('the real school stairway routes around its railing and only ordered, suppo
   const data=await json(navigationURL(map));
   const {hit}=await loadMapCollision(await readFile(new URL('../dist/'+map.geometry.url,import.meta.url)),{extended:true});
   const arena=readArenaNavigation(data,map,hit);
-  const grand=findChaosStairs(arena,hit);
+  const grand=findChaosStairs({...arena,route:(start,finish)=>arena.route(start,finish)},hit);
   assert.ok(grand,'derived from the actual shipped GLB and navigation');
   assert.equal(grand.gates.length,5);
   assert.ok(grand.nodes.length>=20 && grand.nodes.length<=22);
