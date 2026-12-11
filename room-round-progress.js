@@ -16,15 +16,17 @@ export function createLanRoundProgress() {
     },
 
     settle(game) {
+      if (game.phase !== 'final') return;
       const tracked = open.get(game);
       if (!tracked || tracked.round !== game.round || tracked.final) return;
       tracked.final = new Map();
-      if (game.phase !== 'final' || game.resultReason !== 'time' || !['blue','red','draw'].includes(game.winner)) return;
+      if (game.resultReason !== 'time' || !['blue','red','draw'].includes(game.winner)) return;
       for (const id of tracked.contributors) {
         const role = game.roster.get(id);
         if (!role || !game.ready.has(id) || !['blue','red'].includes(role.team)) continue;
         tracked.final.set(id, Object.freeze({
           version:1, scope:'lan-preview', mode:'chaos', round:game.round,
+          receiptId:crypto.randomUUID(),
           sources: Object.freeze(role.team === game.winner ? ['panel','team-win'] : ['panel']),
           previewXp: role.team === game.winner ? 10 : 5,
         }));

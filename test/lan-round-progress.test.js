@@ -3,6 +3,7 @@ import test from 'node:test';
 import {Vector3} from 'three';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub} from '../room-hub.js';
+import {createLanRoundProgress} from '../room-round-progress.js';
 import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
 
 const version = 'a'.repeat(64);
@@ -43,7 +44,7 @@ function fixture(enabled) {
 test('only an accepted panel earns a private frozen round preview receipt; no duplicate or cross-round reward', () => {
   const {host,guest,begin,final,advance}=fixture(true);
   begin(1);
-  const arbitrary={scope:'lan-preview',previewXp:999,version:1,round:1};
+  const arbitrary={scope:'lan-preview',previewXp:999,version:1,round:1,receiptId:'fake'};
   guest.send('roundReceipt', {round:1,roundReceipt:arbitrary});
   guest.send('panel',{round:1,index:999,previewXp:999});
   // Server accepts genuine travel and recomputes panel range; the claimed XP field is irrelevant.
@@ -55,7 +56,9 @@ test('only an accepted panel earns a private frozen round preview receipt; no du
   assert.equal(host.latest.game.red,0);
   assert.equal(host.latest.game.roundReceipt,undefined);
   final();
-  assert.deepEqual(host.latest.game.roundReceipt,{version:1,scope:'lan-preview',mode:'chaos',round:1,sources:['panel','team-win'],previewXp:10});
+  const {receiptId,...record} = host.latest.game.roundReceipt;
+  assert.match(receiptId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.deepEqual(record,{version:1,scope:'lan-preview',mode:'chaos',round:1,sources:['panel','team-win'],previewXp:10});
   assert.equal(guest.latest.game.roundReceipt,undefined);
   assert.doesNotMatch(JSON.stringify(guest.latest),/previewXp|team-win/);
   const received=host.latest.game.roundReceipt;
@@ -89,4 +92,32 @@ test('an abandoned round never grants preview XP even after an accepted panel', 
   assert.equal(host.latest.game.phase,'final');
   assert.equal(host.latest.game.winner,'abandoned');
   assert.equal(host.latest.game.roundReceipt,undefined);
+});
+
+test('the same private receipt is stable across retries, distinct by contributor and rematch', () => {
+  const ledger=createLanRoundProgress();
+  const ready=new Set(['a','b']), roster=new Map([['a',{team:'blue'}],['b',{team:'red'}]]);
+  const game={phase:'round',round:1,ready,roster,winner:null,resultReason:null};
+  const a={id:'a'}, b={id:'b'}, spectator={id:'observer'};
+  ledger.panelAccepted(game,a.id);
+  ledger.settle(game); // early calls never poison the eventual result.
+  ledger.panelAccepted(game,b.id);
+  Object.assign(game,{phase:'final',winner:'draw',resultReason:'time'});
+  ledger.settle(game);
+  const first=ledger.view(game,a), other=ledger.view(game,b);
+  assert.notEqual(first.receiptId,other.receiptId);
+  assert.equal(first.previewXp,5);
+  assert.equal(other.previewXp,5);
+  assert.ok(Object.isFrozen(first));
+  assert.equal(ledger.view(game,spectator),undefined);
+  game.winner='red';
+  ledger.settle(game);
+  assert.equal(ledger.view(game,a),first);
+  assert.equal(ledger.view(game,b),other);
+  Object.assign(game,{phase:'round',round:2,winner:null,resultReason:null});
+  ledger.panelAccepted(game,a.id);
+  Object.assign(game,{phase:'final',winner:'blue',resultReason:'time'});
+  ledger.settle(game);
+  assert.notEqual(ledger.view(game,a).receiptId,first.receiptId);
+  assert.equal(ledger.view(game,b),undefined);
 });
