@@ -1,6 +1,9 @@
+import {createVoiceBudget} from './audio-voices.js';
+
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
 let context, bus, exterior, hum, steps;
 let enabled = false, insideCover = false;
+const effects = createVoiceBudget();
 
 function setup() {
   context = new Audio();
@@ -55,6 +58,7 @@ export function unlockSchoolAudio() {
 }
 
 export function setSchoolAudio(active) {
+  if (enabled && !active) effects.clear();
   enabled = active;
   bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
 }
@@ -67,21 +71,10 @@ export function setCoverAudio(covered) {
 
 export function playStep(strength = 1, pan = 0, surface = 'hard') {
   if (!enabled || context?.state !== 'running') return;
-  const source = context.createBufferSource();
-  source.buffer = steps[Math.floor(Math.random() * steps.length)];
-  source.playbackRate.value = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
-  const gain = context.createGain();
-  gain.gain.value = strength * 0.34;
-  const tone = context.createBiquadFilter();
-  tone.type = 'lowpass';
-  tone.frequency.value = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
-  source.connect(tone).connect(gain);
-  if (context.createStereoPanner) {
-    const panner = context.createStereoPanner();
-    panner.pan.value = pan;
-    gain.connect(panner).connect(bus);
-  } else gain.connect(bus);
-  source.start();
+  const sample = steps[Math.floor(Math.random() * steps.length)];
+  const rate = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
+  const frequency = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
+  playBuffered(sample, strength * 0.34, rate, pan, frequency);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -100,7 +93,7 @@ export function playMonitorBreath(strength = 1) {
       data[i] = previous * Math.sin(Math.PI * p) ** 2 * (.65 + Math.sin(p * Math.PI * 2) * .35);
     }
   }
-  playBuffered(breathSample, strength * .11, 1, 0, 460);
+  playBuffered(breathSample, strength * .11, 1, 0, 460, 'lowpass', true);
 }
 
 export function playSpark(strength = 1, pan = 0) {
@@ -116,47 +109,39 @@ export function playSpark(strength = 1, pan = 0) {
       buffer[i] = (Math.random() * 2 - 1) * level * Math.exp(-t * 5.5);
     }
   }
-  const source = context.createBufferSource();
-  source.buffer = sparkSample;
-  const filter = context.createBiquadFilter();
-  filter.type = 'highpass';
-  filter.frequency.value = 1800;
-  const gain = context.createGain();
-  gain.gain.value = strength * 0.22;
-  source.connect(filter).connect(gain);
-  if (context.createStereoPanner) {
-    const panner = context.createStereoPanner();
-    panner.pan.value = pan;
-    gain.connect(panner).connect(bus);
-  } else gain.connect(bus);
-  source.start();
+  playBuffered(sparkSample, strength * 0.22, 1, pan, 1800, 'highpass', true);
 }
 
 let doorLatchSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false) {
   if (!enabled || context?.state !== 'running') return;
-  const source = context.createBufferSource();
-  source.buffer = sample;
-  source.playbackRate.value = rate;
-  const gain = context.createGain();
-  gain.gain.value = volume;
-  let tail = source;
-  if (filterFreq > 0) {
-    const filter = context.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = filterFreq;
-    tail.connect(filter);
-    tail = filter;
-  }
-  tail.connect(gain);
-  if (context.createStereoPanner) {
-    const panner = context.createStereoPanner();
-    panner.pan.value = Math.max(-1, Math.min(1, pan));
-    gain.connect(panner).connect(bus);
-  } else gain.connect(bus);
-  source.start();
+  effects.play(important, () => {
+    const source = context.createBufferSource();
+    source.buffer = sample;
+    source.playbackRate.value = rate;
+    const gain = context.createGain();
+    gain.gain.value = volume;
+    const nodes = [source, gain];
+    let tail = source;
+    if (filterFreq > 0) {
+      const filter = context.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.value = filterFreq;
+      tail.connect(filter);
+      tail = filter;
+      nodes.push(filter);
+    }
+    tail.connect(gain);
+    if (context.createStereoPanner) {
+      const panner = context.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner).connect(bus);
+      nodes.push(panner);
+    } else gain.connect(bus);
+    return {source, nodes};
+  });
 }
 
 export function playDoor(open = true, pan = 0) {

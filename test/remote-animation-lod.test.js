@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {AnimationClip, AnimationMixer, Group, NumberKeyframeTrack} from 'three';
+import {createRemoteStudents} from '../remote-students.js';
+import {createStudentActor} from '../student-model.js';
+
+const dt = 1 / 60;
+const gltf = {scene: new Group(), animations: ['idle', 'walk', 'jump', 'land'].map(name =>
+  new AnimationClip(name, 2, [new NumberKeyframeTrack('.position[y]', [0, 2], [0, 1])]))};
+
+test('distant skeletal sampling flushes elapsed time and immediately applies jump and land', () => {
+  const student = createStudentActor(gltf);
+  try {
+    for (let frame = 0; frame < 3; frame++) student.update(dt, {}, 1 / 15);
+    assert.equal(student.mixer.time, 0);
+    student.update(dt, {}, 1 / 15);
+    assert.ok(Math.abs(student.mixer.time - 4 * dt) < 1e-9);
+    student.update(dt, {air: true}, 1 / 15);
+    assert.equal(student.clip, 'jump');
+    student.update(dt, {air: false}, 1 / 15);
+    assert.equal(student.clip, 'land');
+    assert.ok(Math.abs(student.mixer.time - 6 * dt) < 1e-9);
+    student.update(dt, {}, 1 / 15);
+    student.update(dt, {});
+    assert.ok(Math.abs(student.mixer.time - 8 * dt) < 1e-9, 'near animation resumes without losing time');
+  } finally { student.dispose(); }
+});
+
+test('distance cadence preserves position playback, handles missing self pose and removes omitted players', t => {
+  const original = AnimationMixer.prototype.update;
+  let samples = 0;
+  t.mock.method(AnimationMixer.prototype, 'update', function(delta) {
+    samples++;
+    return original.call(this, delta);
+  });
+  const students = createRemoteStudents(new Group(), null, gltf);
+  const self = {id: 'self', pose: [0, 0, 0, 0]};
+  const far = {id: 'fa', pose: [26, 0, 0, 0]};
+  try {
+    students.sync([self, far], self.id, 0, 0);
+    students.sync([self, {...far, pose: [27, 0, 0, 0]}], self.id, 100, 100);
+    const initial = students.positionOf(far.id).x;
+    students.update(dt, 116);
+    assert.ok(students.positionOf(far.id).x > initial, 'translation updates before the first skeletal sample');
+    // Initial interpolation can switch the clip once and force a first sample.
+    samples = 0;
+    for (let frame = 1; frame <= 24; frame++) students.update(dt, 116 + frame * 1000 * dt);
+    assert.ok(samples >= 6 && samples < 12, `expected ~15 Hz with motion transitions; got ${samples}/24`);
+
+    samples = 0;
+    students.sync([{...self, pose: null}, far], self.id, 520, 520);
+    for (let frame = 1; frame <= 8; frame++) students.update(dt, 520 + frame * 1000 * dt);
+    assert.ok(samples >= 8, 'fallback remains full-rate when viewer pose is unavailable');
+
+    students.sync([self], self.id, 700, 700);
+    assert.equal(students.positionOf(far.id), undefined, 'filtered peers do not leave cached actors');
+  } finally { students.dispose(); }
+});
