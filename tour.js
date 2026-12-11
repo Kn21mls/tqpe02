@@ -11,7 +11,7 @@ import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
-import {aimedShoveTarget, createShoveRecovery} from './player-shove.js';
+import {aimedShoveTarget, carryChoice, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
@@ -158,7 +158,11 @@ export function remoteSnapshot(snapshot, self) {
   if (multiplayer.mode === 'chaos') {
     const recovery = multiplayer.shoveRecovery ??= createShoveRecovery();
     recovery.reset(game.round);
-    if (game.myShove) receiveShove(game.myShove);
+    if (game.myShove) {
+      receiveShove(game.myShove);
+      if (recovery.followCarry(game.myShove, game.round, typeof game.carriedBy === 'string',
+        (feet, carrying) => sandbox?.moveRagdollAnchor(feet, carrying))) dirty = true;
+    }
     else if (recovery.reconcile(game.round, serverTime, game.myShove, ownPlayer, completeShoveStand)) dirty = true;
   }
   if (ownPose && !ragdollActive() && !networkStopped() && !game.myCover && !cover && !coverMotion) {
@@ -177,6 +181,7 @@ export function remoteSnapshot(snapshot, self) {
     }
   }
   multiplayer.spectating = caught && game.phase === 'round' ? spectateView(snapshot, game, self) : null;
+  if (networkStopped()) carryControls.hidden = true;
   if (touch) $('pad').hidden = networkStopped();
 }
 
@@ -193,7 +198,7 @@ export function remoteEvent(event, self) {
   }
   if (event.from === self) {
     if (event.action === 'fall' && event.cause === 'shove') receiveShove(event);
-    if (event.action === 'stand') multiplayer.shoveRecovery?.accept(multiplayer.game?.round, event.pose, completeShoveStand);
+    if (event.action === 'stand' && !multiplayer.game?.carriedBy) multiplayer.shoveRecovery?.accept(multiplayer.game?.round, event.pose, completeShoveStand);
     return;
   }
   if (event.action === 'fall') {
@@ -1296,6 +1301,7 @@ function receiveShove(message) {
 function getUp() {
   const recovery = multiplayer?.shoveRecovery;
   if (recovery?.down) {
+    if (multiplayer.game?.carriedBy) return;
     recovery.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command);
     return;
   }
@@ -1350,6 +1356,69 @@ function shovePlayer() {
   return true;
 }
 shoveTouch.onclick = shovePlayer;
+
+// Keep desktop pointer-lock consent keyboard-accessible; touch uses the same
+// explicit actions, and neither transport nor rendering infers consent.
+const carryControls = document.createElement('div');
+carryControls.id = 'carry-controls';
+carryControls.hidden = true;
+Object.assign(carryControls.style, {position: 'fixed', left: '50%', bottom: '25%', transform: 'translateX(-50%)',
+  zIndex: '10', textAlign: 'center', background: 'rgba(0,0,0,.75)', padding: '.5rem'});
+const carryLabel = document.createElement('div');
+carryLabel.setAttribute('aria-live', 'polite');
+carryControls.append(carryLabel);
+const carryMain = document.createElement('button'), carryDecline = document.createElement('button');
+for (const el of [carryMain, carryDecline]) { el.type = 'button'; carryControls.append(el); }
+document.body.append(carryControls);
+function carryTarget() {
+  const game = multiplayer?.game;
+  if (!active || paused || multiplayer?.mode !== 'chaos' || game?.phase !== 'round' || game.carryPartner ||
+      !grounded || cover || coverMotion || ragdollActive() || wheel.open || repairPanel.open || $('panel').open ||
+      networkStopped() || itemAction || sandbox?.heldInfo() || !Array.isArray(game.carryTargets)) return null;
+  const feet = [camera.position.x, camera.position.y - eye, camera.position.z];
+  let best = null, closest = Infinity;
+  for (const candidate of multiplayer.players ?? []) {
+    const pose = candidate.pose;
+    if (!game.carryTargets.includes(candidate.id) || !pose) continue;
+    const dx = pose[0] - feet[0], dz = pose[2] - feet[2], distance = Math.hypot(dx, dz);
+    if (distance < .01 || distance > 1.55 || Math.abs(pose[1] - feet[1]) > .45 || distance >= closest ||
+        (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) < .35 * distance || !shoveLineClear(feet, pose)) continue;
+    best = candidate.id;
+    closest = distance;
+  }
+  return best;
+}
+function carryCommand(action) {
+  if (!active || paused || multiplayer?.mode !== 'chaos' || networkStopped()) return false;
+  const request = carryChoice(multiplayer.game, action, action === 'offer' ? carryTarget() : null);
+  return Boolean(request && multiplayer.command('carry', request));
+}
+function carryMainAction() {
+  const game = multiplayer?.game;
+  if (carryChoice(game, 'accept')) return 'accept';
+  if (carryChoice(game, 'cancel')) return 'cancel';
+  return 'offer';
+}
+carryMain.onclick = () => carryCommand(carryMainAction());
+carryDecline.onclick = () => carryCommand('decline');
+function updateCarryControls() {
+  const game = multiplayer?.game;
+  const action = carryMainAction();
+  const visible = active && !paused && multiplayer?.mode === 'chaos' && !networkStopped() &&
+    (action !== 'offer' || Boolean(carryTarget()));
+  carryControls.hidden = !visible;
+  if (!visible) return;
+  const label = action === 'accept' ? say('Союзник предлагает перенести вас', 'An ally offers to carry you')
+    : action === 'cancel' ? (game.carriedBy ? say('Вас несёт союзник', 'Ally is carrying you') : say('Вы несёте союзника', 'Carrying an ally')) : '';
+  if (carryLabel.textContent !== label) carryLabel.textContent = label;
+  const prefix = touch ? '' : action === 'accept' ? 'Y · ' : action === 'cancel' ? 'N · ' : `${keyHint('G', language)} · `;
+  const mainText = prefix + (action === 'accept' ? say('Согласиться', 'Accept')
+    : action === 'cancel' ? say('Прекратить перенос', 'End carry') : say('Предложить перенос', 'Offer carry'));
+  if (carryMain.textContent !== mainText) carryMain.textContent = mainText;
+  carryDecline.hidden = action !== 'accept';
+  const declineText = (touch ? '' : 'N · ') + say('Отказаться', 'Decline');
+  if (!carryDecline.hidden && carryDecline.textContent !== declineText) carryDecline.textContent = declineText;
+}
 function toggleFall() {
   if (!ragdollActive()) fallOver(.7);
   else if (sandbox.ragdollReady()) getUp();
@@ -1637,6 +1706,7 @@ function resetSchoolLobby() {
   stamina = 100;
   exhausted = false;
   $('stamina').value = stamina;
+  carryControls.hidden = true;
   for (const id of ['touch-shove', 'item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
 }
 
@@ -1845,6 +1915,7 @@ export function leave() {
   setFlying(false);
 }
 export function pause() {
+  carryControls.hidden = true;
   if (!active || hunt?.finished) return;
   stopPerfRoute('interrupted');
   paused = true;
@@ -2041,6 +2112,11 @@ function pressMovement(key) {
 }
 window.addEventListener('keydown', event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || $('panel').open || $('repair-panel').open || event.target instanceof HTMLSelectElement) return;
+  if (!wheel.open && !event.repeat && (event.code === 'KeyY' && carryCommand('accept') ||
+      event.code === 'KeyN' && (carryCommand('decline') || carryCommand('cancel')))) {
+    event.preventDefault();
+    return;
+  }
   const key = boundKey(event.code);
   if (key === null) return;
   if (wheel.open) {
@@ -2065,7 +2141,7 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'KeyG') {
     if (multiplayer?.mode === 'free') throwPlane();
-    else if (shovePlayer()) event.preventDefault();
+    else if (carryCommand('offer') || shovePlayer()) event.preventDefault();
   }
   if (key === 'KeyB' && !cover) playEmote();
   if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
@@ -2371,10 +2447,11 @@ function frame(time) {
       updatePropReadout();
       if (time >= nextPromptCheck) {
         nextPromptCheck = time + 120;
+        updateCarryControls();
         const target = aimedShove();
         shoveTouch.hidden = !touch || !target;
         if (!shoveTouch.hidden) shoveTouch.textContent = say('Толкнуть игрока', 'Shove player');
-        emitPrompt(interactPrompt(target));
+        emitPrompt(interactPrompt(carryTarget() ? null : target));
       }
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();

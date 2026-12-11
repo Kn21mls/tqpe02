@@ -52,8 +52,22 @@ export function createShoveRecovery() {
       seen = fall.at; down = fall; nextStand = attempts = 0;
       return true;
     },
+    followCarry(data, currentRound, carried, follow) {
+      if (!down || currentRound !== round) return false;
+      const update = parseShoveFall(data);
+      if (!update || update.at !== down.at) return false;
+      if (!carried && !down.carried) return false;
+      const moved = update.feet.some((value, index) => value !== down.feet[index]);
+      if (moved || Boolean(down.carried) !== carried) {
+        if (!follow(update.feet, carried)) return false;
+        down.feet = update.feet;
+        down.carried = carried;
+        nextStand = attempts = 0;
+      }
+      return true;
+    },
     request(now, spot, send) {
-      if (!down || now < nextStand || !spot) return false;
+      if (!down || down.carried || now < nextStand || !spot) return false;
       const target = attempts % 2 === 0 ? [spot.x, spot.y, spot.z] : down.feet;
       const pose = [...target, spot.yaw];
       if (!isVector(pose, 4)) return false;
@@ -63,7 +77,7 @@ export function createShoveRecovery() {
       return true;
     },
     accept(currentRound, pose, rise) {
-      if (!down || round !== currentRound || !isVector(pose, 4)) return false;
+      if (!down || down.carried || round !== currentRound || !isVector(pose, 4)) return false;
       rise({x: pose[0], y: pose[1], z: pose[2], yaw: pose[3]});
       down = null;
       return true;
@@ -73,4 +87,18 @@ export function createShoveRecovery() {
       return this.accept(currentRound, own?.pose, rise);
     },
   };
+}
+
+
+// Only a fresh server offer can produce an accept/decline. Candidate IDs
+// permit sending requests, not moving a body; private partner state drives it.
+export function carryChoice(game, action, target) {
+  if (game?.phase !== 'round' || !Number.isSafeInteger(game.round)) return null;
+  const {round} = game;
+  if (action === 'cancel' && typeof game.carryPartner === 'string') return {round, action};
+  if (action === 'offer' && Array.isArray(game.carryTargets) && game.carryTargets.includes(target) && typeof target === 'string') {
+    return {round, action, target};
+  }
+  const offer = Array.isArray(game.carryOffers) && game.carryOffers.find(value => Number.isSafeInteger(value?.id) && typeof value.from === 'string');
+  return offer && (action === 'accept' || action === 'decline') ? {round, action, offerId: offer.id} : null;
 }

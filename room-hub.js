@@ -73,6 +73,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.panelRepair = options.panelRepair === true;
     player.huntLid = options.huntLid === true;
     player.bodyShove = options.shove === true;
+    player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
     const writeSnapshot = options.format === compactSnapshots ? createSnapshotWriter() : null;

@@ -407,7 +407,18 @@ test('a ragdoll falls as one jointed body, the camera follows the head, and the 
     assert.ok(reached, 'the body settles and is ready to get up');
     assert.ok(lowest > .04 && lowest < .6, 'the head ends up near the floor, not inside it: ' + lowest);
     assert.ok(reached.z < -1, 'the fall carried the body forward: ' + reached.z);
+    assert.equal(sandbox.moveRagdollAnchor([2, 0, 0], true), true);
+    sandbox.ragdollPose(headPosition, headTurn);
+    const anchored = headPosition.clone();
+    assert.equal(sandbox.moveRagdollAnchor([3, .3, 2], true), true);
+    for (let i = 0; i < 30; i++) sandbox.update(1 / 60, 1.62);
+    sandbox.ragdollPose(headPosition, headTurn);
+    assert.ok(headPosition.distanceTo(anchored.add(new Vector3(1, .3, 2))) < .001,
+      'disabled contact bodies keep the accepted relative pose when carried');
+    assert.equal(sandbox.moveRagdollAnchor([3, 0, 2], false), true);
+    for (let i = 0; i < 120; i++) sandbox.update(1 / 60, 1.62);
     const spot = sandbox.endRagdoll();
+    assert.ok(Math.hypot(spot.x - 3, spot.z - 2) < 1.5, 'recovery remains near the accepted drop anchor');
     assert.ok(Math.abs(spot.y) < .05, 'stands on the floor: ' + spot.y);
     assert.ok(Number.isFinite(spot.yaw));
     assert.equal(sandbox.stats().ragdoll, false);
