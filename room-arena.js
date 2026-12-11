@@ -225,7 +225,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (game.phase !== 'wait' && game.phase !== 'prep' && game.phase !== 'round') return false;
     carry.clearPlayer(game, player.id);
     if (school.ownCover(game, player.id)) school.release(game, player, time);
-    items.release(game, player.id, time);
+    items.release(game, player.id, time, room);
     const fall = {at: time, until: time + 1200, feet: player.pose.slice(0, 3), yaw: Number.isFinite(message.yaw) ? message.yaw : player.pose[3]};
     if (shove) fall.shove = shove;
     (game.fallen ??= new Map()).set(player.id, fall);
@@ -427,6 +427,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
+      if (room.game.items && [...room.game.items.values()].some(item =>
+        item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
+        items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
       // clear an existing forced fall, so keep its accepted feet and recover.
@@ -437,21 +440,23 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       player.shoveProtectedUntil = time + shoveRecoveryGrace;
       if (player.pose) broadcastBody(room, player, {type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
     },
-    disconnected({game}, player, time) {
+    disconnected(room, player, time) {
+      const {game} = room;
       carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       school.release(game, player, time);
-      items.release(game, player.id, time);
+      items.release(game, player.id, time, room);
       game.fallen?.delete(player.id);
       game.witnessed?.delete(player.id);
     },
-    removed({game}, player) {
+    removed(room, player) {
+      const {game} = room;
       carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       // Expiring a restored ticket can remove a cover holder without a live disconnect.
       // There is no player at the cover to animate opening it now.
       school.release(game, player);
-      items.release(game, player.id, Number.MAX_SAFE_INTEGER);
+      items.release(game, player.id, Number.MAX_SAFE_INTEGER, room);
       game.fallen?.delete(player.id);
       if (!game.roster.delete(player.id)) return;
       game.ready.delete(player.id);
@@ -486,7 +491,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (from.fromArray(start).distanceToSquared(to.fromArray(pose)) > reach ** 2) return false;
         from.y += .65;
         to.y += .65;
-        return school.visible(game, from, to);
+        if (!school.visible(game, from, to)) return false;
+        items.motion(room, player, pose, time);
+        return true;
       }
       if (!game.ready.has(player.id) || game.caught.has(player.id) || !['prep', 'round'].includes(game.phase)) return false;
       if (game.phase === 'prep' && (isChaos || player.id === game.hunter)) return false;
@@ -505,6 +512,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       to.y += .7;
       if (!school.visible(game, from, to)) return false;
       carry.follow(room, player, pose, time);
+      items.motion(room, player, pose, time);
       return true;
     },
     command(room, player, message, time) {
@@ -599,6 +607,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         } : {}),
       };
     },
+    afterSnapshot({game}) { items.clearSteps(game); },
     snapshotFor(room, self, snapshot) {
       const {game} = room;
       const time = snapshot.serverTime;
@@ -616,6 +625,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
+      if (self.grip2) {
+        extra.grip2 = true;
+        if (snapshot.game.items) extra.items = items.withGrips(game, self, players, snapshot.game.items, time);
+      }
       if (canShove(game, self, time)) {
         extra.shoveAvailable = true;
         extra.shoveTargets = [...room.players.values()].filter(target =>

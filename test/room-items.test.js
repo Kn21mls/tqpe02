@@ -7,7 +7,7 @@ import {createRoomItems} from '../room-items.js';
 
 const version = '5'.repeat(64);
 
-function setup(mode = 'chaos') {
+function setup(mode = 'chaos', obstacle = () => null) {
   let clock = 1000;
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
@@ -16,18 +16,18 @@ function setup(mode = 'chaos') {
   };
   function hit(point, direction, range) {
     if (direction.y < -.99) return point.y <= range ? {point: new Vector3(point.x, 0, point.z)} : null;
-    return null;
+    return obstacle(point, direction, range);
   }
   const hub = createRoomHub({mapVersion: version, modes: {[mode]: createArenaRoomRules(mode, arena, hit)}, now: () => clock});
   const peers = [];
-  function peer(code, ticket) {
+  function peer(code, ticket, grip2) {
     const frames = [];
     const socket = {
       readyState: 1, bufferedAmount: 0,
       send: payload => frames.push(JSON.parse(payload)),
       close() { this.readyState = 3; },
     };
-    hub.receive(socket, {type: 'enter', mode, version, code, ticket, name: 'Игрок'});
+    hub.receive(socket, {type: 'enter', mode, version, code, ticket, grip2, name: 'Игрок'});
     const entry = {
       socket, frames, welcome: frames[0],
       send: (type, data) => hub.receive(socket, {type, ...data}),
@@ -236,4 +236,176 @@ test('heavy centre sweep checks an accepted remote player on this floor but lets
   assert.equal(send('hold',.35),true,'allow existing overlap to move away monotonically');
   assert.equal(send('drop',.40),false,'even a small movement deeper into an overlap is rejected');
   assert.equal(items.snapshot(room.game).items[0].p[0],.35);
+});
+
+
+test('2.0 negotiates a single driver, bounds helper motion, preserves pose on handoff and accepts legacy peers', () => {
+  const c = setup(), a = c.peer(null, null, true), b = c.peer(a.welcome.code, null, true);
+  const legacy = c.peer(a.welcome.code);
+  stand(c,a,[0,0,0,0]); stand(c,b,[0,0,1.7,0]); stand(c,legacy,[-2.3,0,0,0]);
+  const id = 'desk_laminate#cooperative', pose = prop();
+  const send = (p, action, fields = {}) => p.send('item',{id,action,round:0,pose,heavy:true,...fields});
+  send(a,'grab',{contact:[0,0,-.32]});
+  send(b,'grab',{contact:[0,0,.40]});
+  c.tick();
+  let item = a.snapshot.game.items[0];
+  assert.equal(a.snapshot.game.grip2,true);
+  assert.equal(legacy.snapshot.game.grip2,undefined);
+  assert.equal(legacy.snapshot.game.items[0].grips,undefined);
+  assert.deepEqual(item.grips.map(g => g.id),[a.welcome.id,b.welcome.id]);
+  assert.equal(item.owner,a.welcome.id);
+  assert.deepEqual(item.grips[1].local,[0,0,.40]);
+  send(b,'hold',{pose:[.40,1,.8,0,0,0,1]});
+  send(legacy,'grab',{contact:[0,0,.4]});
+  assert.equal(b.event.reason,'owner');
+  assert.equal(legacy.event.reason,'busy');
+  c.advance(60);
+  b.send('pose',{pose:[.24,0,1.7,0]});
+  c.tick();
+  item=a.snapshot.game.items[0];
+  assert.ok(item.grips[1].step[0] > 0 && item.grips[1].step[0] < .20);
+  assert.equal(item.grips[1].step[1],0);
+  assert.equal(b.snapshot.game.items[0].grips.some(g => g.step),false,'only driver receives intent');
+  c.tick(500);
+  assert.equal(a.snapshot.game.items[0].grips[1].step,undefined);
+  send(a,'hold',{pose:[.16,1,.8,0,0,0,1]});
+  send(a,'drop',{pose:[14,1,14,0,0,0,1]});
+  c.tick();
+  assert.deepEqual(b.snapshot.game.items[0].p,[.16,1,.8]);
+  assert.equal(b.snapshot.game.items[0].owner,b.welcome.id);
+  assert.deepEqual(b.snapshot.game.items[0].grips.map(g => g.id),[b.welcome.id]);
+  b.send('fall',{round:0});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].state,'idle');
+  assert.deepEqual(a.snapshot.game.items[0].p,[.16,1,.8]);
+});
+
+test('2.0 checks a fixed local contact, prevents impossible grabs, overlong driver steps and cleans disconnects', () => {
+  const c = setup('chaos',(point,dir,range) => {
+    if (!dir.z) return null;
+    const distance = (1.15-point.z)/dir.z;
+    return distance > 0 && distance < range ? {distance,point:point.clone().addScaledVector(dir,distance)} : null;
+  });
+  const a=c.peer(null,null,true), b=c.peer(a.welcome.code,null,true);
+  stand(c,a,[0,0,0,0]); const peer=stand(c,b,[0,0,1.65,0]);
+  const id='desk_laminate#contact';
+  const send = (p,action,fields={}) => p.send('item',{id,action,round:0,heavy:true,pose:prop(),...fields});
+  send(a,'grab',{contact:[100,0,0]});
+  assert.equal(a.event.reason,'reach');
+  send(a,'grab',{contact:[0,0,-.3]});
+  send(b,'grab',{contact:[0,0,.27]});
+  assert.equal(b.event.reason,'busy','wall between accepted body and contact');
+  peer.pose=[.9,0,.8,0];
+  send(b,'grab',{contact:[.35,0,0]});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].grips.length,2);
+  // A helper's invalid transform is not used to leave its own grip.
+  send(b,'drop',{pose:null});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].owner,a.welcome.id);
+  assert.equal(a.snapshot.game.items[0].grips.length,1);
+  send(b,'grab',{contact:[.35,0,0]});
+  a.lose();
+  c.tick();
+  assert.equal(b.snapshot.game.items[0].owner,b.welcome.id);
+  send(b,'hold',{pose:[1.6,1,.8,0,0,0,1]});
+  c.tick();
+  assert.equal(b.event.reason,'blocked');
+  assert.equal(b.snapshot.game.items[0].state,'idle');
+  assert.deepEqual(b.snapshot.game.items[0].p,prop().slice(0,3));
+});
+
+test('only the last orderly 2.0 driver can coast, bounded by total travel, floor height, time and new grabs', () => {
+  const c=setup(), a=c.peer(null,null,true), b=c.peer(a.welcome.code,null,true);
+  stand(c,a,[0,0,0,0]); stand(c,b,[0,0,1.7,0]);
+  const id='desk_laminate#coast';
+  const send=(p, action, x=0, extra={})=>p.send('item',{id,action,round:0,heavy:true,pose:[x,1,.8,0,0,0,1],...extra});
+  const state=p=>p.snapshot.game.items[0];
+  send(a,'grab',0,{contact:[0,0,-.3]});
+  send(b,'grab',0,{contact:[0,0,.3]});
+  send(a,'drop',0,{coast:true});
+  send(a,'settle',.1);
+  c.tick();
+  assert.equal(state(b).owner,b.welcome.id,'handoff does not open a coast lease');
+  assert.equal(state(b).p[0],0);
+  send(b,'drop',0,{coast:true});
+  send(a,'settle',.08);
+  send(b,'settle',.15);
+  c.tick();
+  assert.equal(state(a).owner,null);
+  assert.equal(state(a).state,'idle');
+  assert.equal(state(a).p[0],.15);
+  assert.equal(state(a).coast,undefined,'lease is never in public snapshots');
+  send(b,'settle',0); // 0.15 m out and another 0.15 m back; net zero is not free
+  send(b,'settle',.17);
+  c.tick();
+  assert.equal(state(a).p[0],.15,'overtravel revokes the tail');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  send(b,'settle',.16,{pose:[.16,1.081,.8,0,0,0,1]});
+  c.tick();
+  assert.equal(state(a).p[0],.15,'vertical cap');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  c.tick(550);
+  send(b,'settle',.16);
+  c.tick();
+  assert.equal(state(a).p[0],.15,'time cap');
+  send(b,'grab',.15,{contact:[0,0,.3]});
+  send(b,'drop',0,{coast:true});
+  send(a,'grab',.15,{contact:[0,0,-.3]});
+  send(b,'settle',.18);
+  c.tick();
+  assert.equal(state(a).owner,a.welcome.id);
+  assert.equal(state(a).p[0],.15,'fresh grab revokes previous tail');
+});
+
+test('2.0 coast cannot cross wall or survive blocked sweep, disconnect, fall or reconnect', () => {
+  const c=setup('chaos',(point,dir,reach)=>{
+    if (!dir.x) return null;
+    const distance=(.1-point.x)/dir.x;
+    return distance>0&&distance<reach ? {distance,point:point.clone().addScaledVector(dir,distance)} : null;
+  });
+  const a=c.peer(null,null,true), observer=c.peer(a.welcome.code);
+  stand(c,a,[0,0,0,0]); stand(c,observer,[0,0,3,0]);
+  const id='desk_laminate#coast-wall';
+  const send=(p, action, x=0, coast=true)=>p.send('item',{id,action,round:0,heavy:true,coast,contact:[0,0,-.3],pose:[x,1,.8,0,0,0,1]});
+  send(a,'grab'); send(a,'drop',0,false); send(a,'settle',.03); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'forced drop does not grant a tail');
+  send(a,'grab'); send(a,'drop'); send(a,'settle',.15); send(a,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'wall crossing revokes lease');
+  send(a,'grab'); send(a,'drop'); a.lose();
+  const back=c.peer(a.welcome.code,a.welcome.ticket,true);
+  send(back,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'disconnect and reconnect do not restore a coast lease');
+  send(back,'grab'); send(back,'drop');
+  back.send('fall',{round:0});
+  send(back,'settle',.02); c.tick();
+  assert.equal(observer.snapshot.game.items[0].p[0],0,'fall revokes lease');
+});
+
+test('a 2.0 driver losing contact cannot move or drop its remaining crew before tick', () => {
+  const c = setup(), a = c.peer(null, null, true), b = c.peer(a.welcome.code, null, true);
+  const driver = stand(c, a, [0, 0, 0, 0]);
+  stand(c, b, [0, 0, 1.7, 0]);
+  const id = 'desk_laminate#reach-handoff';
+  const send = (p, action, fields = {}) => p.send('item',
+    {id, action, round: 0, pose: prop(), heavy: true, ...fields});
+  send(a, 'grab', {contact: [0, 0, -.32]});
+  send(b, 'grab', {contact: [0, 0, .40]});
+  c.advance(100);
+  // The current accepted avatar position is less than 5 m from the desk,
+  // but can no longer physically reach its own grasp point.
+  driver.pose = [0, 0, -2.1, 0];
+  send(a, 'hold', {pose: [.16, 1, .8, 0, 0, 0, 1]});
+  assert.equal(a.event.reason, 'reach');
+  assert.equal(b.event.owner, b.welcome.id, 'handoff is announced at once');
+  c.tick();
+  const item = b.snapshot.game.items[0];
+  assert.deepEqual(item.p, prop().slice(0, 3), 'do not commit the rejected pose');
+  assert.equal(item.owner, b.welcome.id);
+  assert.deepEqual(item.grips.map(({id}) => id), [b.welcome.id]);
+  send(b, 'hold', {pose: [.16, 1, .8, 0, 0, 0, 1]});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].p[0], .16);
 });
