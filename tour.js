@@ -43,7 +43,7 @@ import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger} from './camera-stagger.js';
+import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
@@ -484,6 +484,7 @@ function updateMultiplayer(time, dt, force = false) {
 let language = 'ru';
 const doorSwings = new DoorSwings();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+reducedMotion.addEventListener?.('change', () => { dirty = true; });
 const doorDirection=new T.Vector3();
 let yaw=0,pitch=0,prev=0,frames=0,last=0;
 const keys=new Set(),meshes=[],ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3(),down=new T.Vector3(0,-1,0);
@@ -1402,7 +1403,7 @@ function advanceCover(dt) {
 }
 
 // A fall: the capsule is switched off, a jointed body tumbles and the camera rides on its head.
-const riseOffset = new T.Vector3();
+const riseOffset = new T.Vector3(), riseRay = new T.Vector3(), riseEnd = new T.Vector3();
 let lastHead = new T.Vector3();
 function ragdollActive() { return Boolean(sandbox?.ragdollActive()); }
 // The authority freezes the capsule while the client tumbles the model, so a fall is a
@@ -1478,8 +1479,8 @@ function completeShoveStand(accepted) {
   if (spot) applyGetUp(spot);
 }
 function applyGetUp(spot) {
-  riseOffset.copy(lastHead).sub(new T.Vector3(spot.x, spot.y + eye, spot.z)).clampLength(0, 2.5);
   camera.position.set(spot.x, spot.y + eye, spot.z);
+  prepareRecoveryCameraOffset(riseOffset, lastHead, camera.position, reducedMotion.matches);
   yaw = spot.yaw;
   pitch = 0;
   velocity.set(0, 0);
@@ -1714,10 +1715,13 @@ function renderFrame() {
   if (!dancer) {
     const {roll, y: visualOffset} = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: reducedMotion.matches, flying, monitorBob: monitorView?.bob});
+    // Cancel a residual glide if the live space closes or the comfort setting changes.
+    const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
+      reducedMotion.matches || flying || cover || coverMotion || ragdollActive());
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
     camera.rotation.z = roll;
-    if (nameplates && prefs['player-nameplates'] === true && !paused
+    if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
         && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
         && !monitorView && !ragdollActive()) {
       nameplates.render(camera, id => multiplayer.students.positionOf(id));
