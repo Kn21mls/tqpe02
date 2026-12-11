@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {corridorStaticGLSL, fetchCorridorDepth} from './corridor-static-probe.js';
+import {lockerStaticGLSL, fetchLockerDepth} from './locker-static-probe.js';
+import {lockerStaticSources} from './corridor-static-probe-params.js';
 import {corridorFade, corridorFixtureMaterial} from './corridor-lights.js';
 
 // Spatial fixtures surveyed on the existing packed school, not edits to the map.
@@ -24,7 +26,14 @@ const regions = {
   ]},
 };
 
+const lockerSources = lockerStaticSources.map(position => ({position}));
+const lockerPowers = [3.3,3.4,3.15];
+const inLockerCorridor = ({x,y,z}) => {
+  const w=(x+z)*Math.SQRT1_2, s=(z-x)*Math.SQRT1_2;
+  return w>87.85 && w<99 && y>3.5 && y<6.7 && Math.abs(s+31.75)<1.8;
+};
 export const lightLabViews = {
+  locker: {position:[86.09,5.20,41.19],target:[97.26,4.95,52.36],region:'locker'},
   corridor: {position: [71.35,5.19,30.45], target: [70.6,4.65,40.6], region: 'corridor'},
   atrium: {position: [71.6,1.55,40.8], target: [69.9,1.3,46.9], region: 'atrium'},
   classroom: {position: [82,5.18,33], target: [81.05,4.60,26], region: 'classroom'},
@@ -37,6 +46,7 @@ export const lightLabViews = {
 const linear = (ambient, powers, beam, aim, colors) => ({ambient, powers, beam, aim, colors});
 const presets = {
   baseline: null,
+  'locker-baked': null,
   baked: linear(.86, [4.2, 3.6], [0,0], [[0,0],[0,0]], [0xffffff,0xffffff]),
   // Both fluorescent sources contribute, broad penumbra and moderate existing bounce.
   fluorescent: linear(.53, [42, 38], [.79, .78], [[.35, .10], [-.32, -.30]], [0xf4f7ff, 0xf1f5ff]),
@@ -73,7 +83,9 @@ function regionAt(p) {
     p.x < max[0] && p.y < max[1] && p.z < max[2])?.[0];
 }
 
-export function createSchoolLightLab(model, renderer, scene, {baked = false, loadDepth = fetchCorridorDepth} = {}) {
+export function createSchoolLightLab(model, renderer, scene, {baked = false, locker = false, loadDepth = fetchCorridorDepth, loadLocker = fetchLockerDepth} = {}) {
+  const lockerDepth = {value:null}, lockerPower = {value:new T.Vector3()};
+  if (locker) loadLocker().then(texture => { lockerDepth.value = texture; }, () => {});
   const corridorDepth = {value:null}, corridorPower = {value:new T.Vector2()};
   if (baked) loadDepth().then(texture => { corridorDepth.value = texture; }, () => {});
   const minimum = {value:new T.Vector3()}, maximum = {value:new T.Vector3()};
@@ -87,10 +99,11 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loa
     tuned.add(material);
     const isFixture = corridorFixtureMaterial(material.name) || /Тёплая нить|Стекло подвесок/.test(material.name);
     const previous = material.onBeforeCompile, key = material.customProgramCacheKey;
-    material.customProgramCacheKey = () => key.call(material) + (baked ? '|school-light-lab-depth1' : '|school-light-lab-v1');
+    material.customProgramCacheKey = () => key.call(material) + (locker ? '|locker-depth1' : baked ? '|school-light-lab-depth1' : '|school-light-lab-v1');
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
       Object.assign(shader.uniforms, {llMin:minimum,llMax:maximum,llAmbient:ambient,llLamp:lamp});
+      if (locker) Object.assign(shader.uniforms,{llLockerDepth:lockerDepth,llLockerPower:lockerPower});
       if (baked) Object.assign(shader.uniforms, {llCorridorDepth:corridorDepth, llCorridorPower:corridorPower});
       shader.vertexShader = 'varying vec3 lightLabPosition;\n' + shader.vertexShader.replace('#include <project_vertex>', `
         vec4 llPosition = vec4(transformed, 1.);
@@ -105,6 +118,7 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loa
         uniform float llAmbient;
         uniform vec4 llLamp[2];
         ${baked ? corridorStaticGLSL : ''}
+        ${locker ? lockerStaticGLSL : ''}
         float llRegion(vec3 p) {
           vec3 enter = smoothstep(llMin - vec3(.25,.2,.25),llMin + vec3(.7,.2,.7),p);
           vec3 exit = 1. - smoothstep(llMax - vec3(.7,.2,.7),llMax + vec3(.35,.35,.35),p);
@@ -112,6 +126,14 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loa
         }
         ` + shader.fragmentShader.replace('#include <aomap_fragment>', `
           #include <aomap_fragment>
+          ${locker ? `if (dot(llLockerPower,vec3(1.)) > 0.) {
+            float mask=llLockerMask(lightLabPosition);
+            if (mask>.001) {
+              vec3 llLockerNormal = inverseTransformDirection(normal,viewMatrix);
+              reflectedLight.indirectDiffuse += mask*material.diffuseColor *
+                llLockerIrradiance(lightLabPosition,llLockerNormal);
+            }
+          }` : ''}
           if (llAmbient < .999) {
             float llMask = llRegion(lightLabPosition);
             reflectedLight.indirectDiffuse *= mix(1., llAmbient, llMask);
@@ -168,6 +190,11 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loa
   }
   return {
     configure(view, mode, {zone, off} = {}) {
+      const lockerMode = mode === 'locker-baked';
+      const lockerActive = Boolean(lockerMode && lockerDepth.value &&
+        (zone ? zone === 'locker' : inLockerCorridor(view.position)));
+      lockerPower.value.set(0,0,0);
+      if (lockerActive) lockerSources.forEach((source,i) => lockerPower.value.setComponent(i, i === off ? 0 : powerUnderCue(source,lockerPowers[i])));
       const state = presets[mode];
       const name = state && (zone ?? regionAt(view.position));
       const staticMode = mode === 'baked';
@@ -196,7 +223,7 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loa
         light.shadow.camera.far = source.reach;
         lamp.value[i].set(x,y+.055,z,Math.min(1,strength/(state.powers[i] || 1)));
       }
-      return {region:region ? name : null, spots:lights.filter(light=>light.visible).length, shadowResolution:shadowing ? 512 : 0, ...(staticMode ? {bakedActive:Boolean(region)} : {})};
+      return {region:lockerActive ? 'locker' : region ? name : null, spots:lights.filter(light=>light.visible).length, shadowResolution:shadowing ? 512 : 0, ...(staticMode || lockerMode ? {bakedActive:Boolean(region) || lockerActive} : {})};
     },
   };
 }

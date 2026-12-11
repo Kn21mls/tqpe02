@@ -798,7 +798,7 @@ async function load(){
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
-  if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked'});
+  if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked',locker:lightLabRequest === 'locker-baked'});
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -1684,7 +1684,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
 // Reproducible local captures rotate a second camera, never the real player or their controls.
 if (lightLabRequest) window.nisLightLabShot = (name, mode, off = null) => {
   if (!active || !lightLab || !inLightLab() || !Object.hasOwn(lightLabViews,name) ||
-    !lightLabModes.includes(mode) || ![null,0,1].includes(off)) return null;
+    !lightLabModes.includes(mode) || ![null,0,1,2].includes(off)) return null;
   const {position,target,pupil,region} = lightLabViews[name];
   if (pupil && !studentModel) return null;
   lightLabCamera ??= new T.PerspectiveCamera();
