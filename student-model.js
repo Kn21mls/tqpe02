@@ -2,6 +2,7 @@ import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} f
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {createGripArmIK} from './grip-arm-ik.js';
 
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
 export const studentModelURL = 'characters/student-v2.glb';
@@ -55,7 +56,7 @@ const gripCache = new WeakMap();
 const gripArm = /^(upper_arm|forearm)[_.]?[LR]\.quaternion$/;
 
 // Keep the authored walk/crouch locomotion and only swap the exact four
-// upper/forearm tracks. No new rig, generated meshes or run-time IK.
+// upper/forearm tracks. Used as the base for IK and as the distant fallback.
 function withGripClips(clips) {
   if (gripCache.has(clips)) return gripCache.get(clips);
   const carry = clips.find(clip => clip.name === 'carry');
@@ -95,6 +96,8 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     object.frustumCulled = false;     // skinned bounds do not follow the pose
   });
   const mixer = new AnimationMixer(root);
+  const gripIK = createGripArmIK(root);
+  let canPoseGrip = false;
   const actions = new Map(withGripClips(gltf.animations).map(clip => {
     const action = mixer.clipAction(clip);
     if (oneShot.has(clip.name)) { action.setLoop(LoopOnce, 1); action.clampWhenFinished = true; }
@@ -130,6 +133,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
     // Distant actors reduce skeletal sampling, never state changes or clip selection.
     update(dt, motion, mixInterval = 0) {
+      gripIK?.restore();
       // Falling holds the final grounded pose. Recover exactly once when that state ends;
       // seated holds and exits through blend, without playing the prone recovery.
       const down = Boolean(motion.fallen && actions.has('fall'));
@@ -145,6 +149,8 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
         air = Boolean(motion.air);
         landing = Math.max(0, landing - dt);
       }
+      canPoseGrip = !down && !recovering && !seated && !motion.air;
+      if (!canPoseGrip) gripIK?.reset();
       let name = chooseClip({...motion, fallen, seated, recovering, landing: landing > 0});
       if (name.startsWith('grip_') && !actions.has(name)) name = name.slice(5);
       const changed = actions.has(name) && current !== actions.get(name);
@@ -153,8 +159,10 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       pendingMixerTime += dt;
       if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
     },
+    setFurnitureGrip(contact, dt) { return canPoseGrip && Boolean(gripIK?.pose(contact, dt)); },
     // The old procedural rigs were posed by time; this plays the matching clip at that time.
     emote(id, time) {
+      gripIK?.reset();
       const name = emoteClips[id];
       const action = actions.get(name);
       if (!action) return;
@@ -164,6 +172,8 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       mixer.update(0);
     },
     stop() {
+      gripIK?.reset();
+      canPoseGrip = false;
       air = fallen = recovering = false;
       landing = pendingMixerTime = 0;
       if (current?.getClip().name !== 'idle') {

@@ -12,3 +12,13 @@ test('a heavy sofa slows the player more than a heavy desk, with safe gait bound
   assert.equal(furnitureGripWalkSpeed(desk), 1.17);
   assert.equal(furnitureGripWalkSpeed(NaN), furnitureGripWalkSpeed(sofa));
 });
+
+test('a resisted or stretched grip slows the same object monotonically and remains escapable', () => {
+  const free = furnitureGripWalkSpeed(40);
+  const glide = furnitureGripWalkSpeed(40, {effort: .3, stretch: .1});
+  const staticFriction = furnitureGripWalkSpeed(40, {effort: .8, stretch: .35});
+  const pinned = furnitureGripWalkSpeed(40, {effort: 1, stretch: 1});
+  assert.ok(free > glide && glide > staticFriction && staticFriction > pinned && pinned > .1);
+  assert.equal(furnitureGripWalkSpeed(40, {effort: 7, stretch: 2}), pinned);
+  assert.equal(furnitureGripWalkSpeed(40, {effort: NaN, stretch: -1}), free);
+});
