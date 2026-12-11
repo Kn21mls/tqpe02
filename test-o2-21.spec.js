@@ -95,6 +95,10 @@ async function command(page, packet) {
   return page.evaluate(seq => window.physicsProbe.acks[seq], seq);
 }
 
+// Start a new independent door attempt after the server's deliberate
+// 120 ms school-action cooldown, including when the previous attempt failed.
+const nextDoorAttempt = page => page.waitForTimeout(150);
+
 const itemId = 'desk_laminate_001#lan-physics-probe';
 const furniture = (action, p) => ({type: 'item', action, id: itemId, heavy: true, pose: [...p, 0, 0, 0, 1]});
 
@@ -133,7 +137,7 @@ test('two LAN browser clients share a furniture barricade, shove and ownership r
     expect(await command(host, door)).toBe(true);
     await Promise.all(pages.map(page => page.waitForFunction(key =>
       window.physicsProbe.snapshot.game.doorsOpen.some(([id, side]) => id === key && side === 1), key)));
-    await host.waitForTimeout(150); // server's deliberate 120 ms school interaction cooldown
+    await nextDoorAttempt(host);
     expect(await command(host, door)).toBe(true);
 
     // Drive the regular room protocol from independently connected browsers. The test
@@ -144,6 +148,8 @@ test('two LAN browser clients share a furniture barricade, shove and ownership r
     const shoved = await itemState(pages, blocked, a.id, 'push');
     expect(shoved[0]).toEqual(shoved[1]);
     expect(await command(guest, furniture('grab', blocked))).toBe(false);
+    // Prove both clients hit the barricade rather than the door cooldown.
+    await nextDoorAttempt(host);
     expect(await command(guest, door)).toBe(false);
     expect(await command(host, door)).toBe(false);
     for (const page of pages) {
@@ -156,6 +162,7 @@ test('two LAN browser clients share a furniture barricade, shove and ownership r
     expect(await command(guest, furniture('hold', clear))).toBe(true);
     await itemState([guest], clear, b.id, 'push');
     expect(await command(guest, furniture('drop', clear))).toBe(true);
+    await nextDoorAttempt(guest);
     expect(await command(guest, door)).toBe(true);
     await guest.waitForFunction(key => window.physicsProbe.snapshot.game.doorsOpen.some(([id]) => id === key), key);
   } finally {

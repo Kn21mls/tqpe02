@@ -32,6 +32,7 @@ import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
 import {renderQuality} from './render-quality.js';
+import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
@@ -433,9 +434,13 @@ $('touch-crouch').onclick = () => {
 let prefs, adaptiveResolution;
 const qualityPosition = new T.Vector3();
 let qualityYaw, qualityPitch, qualityLastRender, qualitySampling = false;
-function resize(){ dirty=true;
-  const v=$('viewport');if(!renderer||!v.clientWidth)return;
-  renderer.setSize(v.clientWidth,v.clientHeight,false);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();
+const viewportSize = new T.Vector2();
+function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.quality).scale) {
+  dirty = true;
+  if (!renderer) return;
+  const viewport = $('viewport');
+  syncRenderViewport(renderer, camera, viewportSize, viewport.clientWidth, viewport.clientHeight,
+    scale, Number(prefs?.fov ?? camera.fov));
 }
 export function configure(settings){
   if (prefs && ['quality', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
@@ -456,11 +461,10 @@ export function configure(settings){
       qualitySampling = false;
     }
     perfDiagnostics?.useAdaptiveTimer(Boolean(adaptiveResolution));
-    renderer.setPixelRatio(adaptiveResolution?.scale ?? profile.scale);
-    camera.fov=Number(prefs.fov);resize();
+    resize(adaptiveResolution?.scale ?? profile.scale);
   }
 }
-window.addEventListener('resize',resize);
+window.addEventListener('resize', () => resize());
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
 let cover = null, coverMotion = null;
