@@ -11,6 +11,7 @@ const {version}=JSON.parse(await readFile(new URL('../internet/assets/pin.json',
 const peers=[];
 const emote = process.env.NIS_OPERATORS_EVENT === 'emote';
 const expectedScore = emote ? 12 : 20;
+const rematch = process.env.NIS_OPERATORS_REMATCH === '1';
 async function until(fn, label) {
   for(let i=0;i<200;i++){const value=fn();if(value)return value;await wait(25);}
   throw Error(label+': '+JSON.stringify(peers.map(p=>({error:p.error,phase:p.game?.phase}))));
@@ -70,6 +71,11 @@ try {
     assert.equal(a.game.operators.clips[0]?.score,expectedScore);
     assert.ok(await command(a,'operators-play',{clip:1}));
     await until(()=>a.game?.operators?.view?.clip===1 && b.game?.operators?.view?.clip===1,'shared review');
+    if (rematch) {
+      assert.ok(await command(a,'operators-clip',{clip:1}));
+      assert.ok(await command(b,'operators-clip',{clip:1}));
+      await until(()=>a.game.operators.clips[0].reviewers===2,'distinct reviewers');
+    }
     // Wait for the explicit local checkpoint interval before stopping Workerd.
     await wait(1600);
     await writeFile(stateFile,JSON.stringify({code:a.welcome.code,players:[a,b].map(p=>[p.welcome.id,p.welcome.ticket,p.seq]),
@@ -80,8 +86,10 @@ try {
     const stranger=await connect(s.code);
     await until(()=>stranger.error,'reject new guest after archive restore');
     assert.equal(stranger.error,'room-in-progress');
+    const restored=[];
     for(const [id,ticket,seq] of s.players){
       const p=await connect(s.code,ticket);
+      restored.push(p);
       await until(()=>p.game?.operators?.view,'restored snapshot');
       assert.equal(p.welcome.id,id);
       p.seq=seq; // Real browser transport retains its sequence on reconnect.
@@ -95,6 +103,17 @@ try {
       assert.equal(event.clip.frames[0].camera[4],-.3);
       assert.deepEqual(event.clip.events.map(e=>e.kind),[emote ? 'comedy' : 'stunt']);
       if (emote) assert.equal(event.clip.events[0].animation?.emote,'clap');
+    }
+    if (rematch) {
+      for (const p of restored) await until(()=>p.game?.operators?.clips?.[0]?.reviewers===2,'deduped restored reviewers');
+      assert.equal(await command(restored[1],'operators-rematch'),false);
+      assert.equal(await command(restored[0],'operators-rematch'),true);
+      for (const p of restored) {
+        await until(()=>p.game?.round===2,'fresh Workerd-based rematch');
+        assert.equal(p.game.operators.view,null);
+        assert.deepEqual(p.game.operators.clips,[]);
+      }
+      console.log('PASS two unique clip requests persisted without inflation; restored owner starts fresh rematch for both sessions.');
     }
     console.log('PASS fresh Workerd process restored two ticketed players, sealed scored clip and identical advancing-clock anchor; stranger blocked.');
   }
