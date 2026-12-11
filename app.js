@@ -13,7 +13,7 @@ import {mountBindings} from './bindings-ui.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
@@ -524,6 +524,7 @@ function applyLanguage() {
   }
   renderRoom();
   $('game-language').value = gameLanguage;
+  $('player-nameplates-label').textContent = language === 'en' ? 'Show player names' : 'Показывать ники игроков';
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : 'К обзору';
@@ -568,7 +569,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture']) {
+for (const id of ['quality', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture', 'player-nameplates']) {
   const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
