@@ -97,6 +97,24 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     player.noisePos = position;
   }
 
+  // Keep pose-bearing events and snapshots on the same Seek visibility rule.
+  function seekCanSeePose(game, viewer, subjectId, pose) {
+    if (!isSeek || viewer.id !== game.hunter || viewer.id === subjectId) return true;
+    if (game.phase === 'prep') return false;
+    if (game.phase !== 'round') return true;
+    if (!viewer.pose || !pose) return false;
+    playerPoint(from, viewer, 1.15);
+    to.fromArray(pose).y += 1.15;
+    return from.distanceToSquared(to) <= 20 ** 2 && school.visible(game, from, to);
+  }
+
+  function broadcastBody(room, player, event) {
+    const {game} = room;
+    room.broadcast?.(event, viewer => !isSeek || viewer.id === player.id ||
+      (!game.caught.has(player.id) && !school.ownCover(game, player.id) &&
+        seekCanSeePose(game, viewer, player.id, player.pose)));
+  }
+
   // A fall is short and authority-bound: the room freezes position updates, tells
   // everyone to tumble the model, and accepts a stand-up only in a free capsule
   // near the place the player went down.
@@ -110,7 +128,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     (game.fallen ??= new Map()).set(player.id, fall);
     player.nextFallAt = time + 1500;
     player.poseAt = time;
-    room.broadcast?.({type: 'event', action: 'fall', from: player.id, at: time, feet: fall.feet, yaw: fall.yaw});
+    broadcastBody(room, player, {type: 'event', action: 'fall', from: player.id, at: time, feet: fall.feet, yaw: fall.yaw});
     return true;
   }
 
@@ -133,7 +151,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     player.pose = [x, floor.point.y, z, yaw];
     player.body = 0;
     player.poseAt = time;
-    room.broadcast?.({type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
+    broadcastBody(room, player, {type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
     return true;
   }
 
@@ -461,13 +479,12 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         const fallen = game.fallen?.get(peer.id);
         let pose = caught || school.ownCover(game, peer.id) ? null
           : fallen ? [...fallen.feet, fallen.yaw] : peer.pose;
-        if (seeker && game.phase === 'prep' && peer.id !== self.id) pose = null;
         if (looking && pose && peer.id !== self.id) {
           playerPoint(from, self, 1.15);
           playerPoint(to, peer, 1.15);
           if (from.distanceToSquared(to) <= seekerRange ** 2 && Math.abs(from.y - to.y) < 1.8) nearby++;
-          if (from.distanceToSquared(to) > 20 ** 2 || !school.visible(game, from, to)) pose = null;
         }
+        if (pose && !seekCanSeePose(game, self, peer.id, pose)) pose = null;
         const {body, ...player} = peer;
         const flags = fallen && !caught && time < fallen.until + 600 ? poseDown : body;
         return {...player, pose, ...(pose && flags !== undefined ? {body: flags} : {}),
