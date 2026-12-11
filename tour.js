@@ -196,6 +196,12 @@ export function remoteSnapshot(snapshot, self) {
 
 export function remoteEvent(event, self) {
   if (!multiplayer?.students) return;
+  if (event.action === 'seek-decoy' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round &&
+      Array.isArray(event.position) && event.position.length === 3 && event.position.every(Number.isFinite)) {
+    const source = schoolSoundAt(new T.Vector3(...event.position), 13);
+    if (source) playImpact(.85, 0, [105, 1400], source);
+    return;
+  }
   // A refused grab is the authority telling this client to let go of a contested piece.
   if (event.action === 'item-reject') {
     if (event.from === self && sandbox?.rejectItem(event.id)) dirty = true;
@@ -399,6 +405,11 @@ function updateMultiplayer(time, dt, force = false) {
     const special = multiplayer.caught || game?.role === 'monitor';
     $('hunt-ability').hidden = !(round && special);
     if (special) $('hunt-use').hidden = !round;
+  }
+  if (touch && multiplayer.mode === 'seek') {
+    const ability = $('hunt-ability');
+    ability.hidden = !multiplayer.game?.seekDecoy;
+    if (!ability.hidden) ability.textContent = say('Ложный стук', 'Decoy knock');
   }
   if (captureView?.network) return;
   const view = multiplayer.spectating;
@@ -824,6 +835,11 @@ export function holdUse(on) {
 // Q: «Рывок» for the Hall Monitor; for a caught student, light the monitor up for the living (D-003).
 export function huntAbility() {
   const game = multiplayer?.game;
+  if (multiplayer?.mode === 'seek') {
+    if (!active || paused || !game?.seekDecoy) return false;
+    multiplayer.command('seek-decoy', {round: game.round});
+    return true;
+  }
   if (!active || paused || multiplayer?.mode !== 'hunt' || game?.phase !== 'round') return;
   if (multiplayer.caught) {
     if (game.mark === 0) {
@@ -2239,6 +2255,7 @@ window.addEventListener('keydown', event => {
     if (sandbox) showItems(false);
     else huntAbility();
   }
+  if (key === 'KeyV' && multiplayer?.mode === 'seek' && huntAbility()) event.preventDefault();
   if (key === 'KeyG') {
     if (multiplayer?.mode === 'free') throwPlane();
     else if (carryCommand('offer') || shovePlayer()) event.preventDefault();

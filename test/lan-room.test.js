@@ -801,3 +801,33 @@ test('a barricade of furniture keeps a door shut on the side it would swing into
   game.items.clear();
   assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });
+
+test('Seek hider can arm one delayed anonymous knock at a nearby map node', () => {
+  const ctx = arenaContext('seek', undefined, false);
+  const [seeker, hider] = begin(ctx);
+  const events = peer => peer.frames.filter(frame => frame.type === 'event' && frame.action === 'seek-decoy');
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action'); // prep
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(peer => peer.id === hider.welcome.id).pose;
+  assert.equal(hider.snapshot.game.seekDecoy, true);
+  assert.equal(seeker.snapshot.game.seekDecoy, undefined);
+  seeker.send('seek-decoy', {round: 1});
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  hider.send('pose', {pose: [...pose.slice(0, 3), Math.PI]}); // aim along +Z
+  hider.send('seek-decoy', {round: 1, position: [99, 99, 99]});
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  ctx.tick(2990);
+  assert.equal(events(seeker).length, 0);
+  assert.equal(hider.snapshot.game.seekDecoy, false);
+  assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  ctx.tick(20);
+  assert.equal(events(seeker).length, 1);
+  assert.equal(events(hider).length, 0);
+  const [{position, ...event}] = events(seeker);
+  assert.deepEqual(event, {type: 'event', action: 'seek-decoy', round: 1});
+  assert.ok(position[2] > pose[2] + 2.5 && position[2] < pose[2] + 5.5);
+  ctx.tick(500);
+  assert.equal(events(seeker).length, 1);
+});
