@@ -261,6 +261,47 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     return true;
   }
 
+  function armDecoy(game, player, time) {
+    if (game.phase !== 'round' || time >= game.until - 3200 || player.id === game.hunter ||
+        !game.ready.has(player.id) || game.caught.has(player.id) || !player.pose ||
+        player.seekDecoyRound === game.round || (player.nextSeekDecoyAt ?? 0) > time ||
+        school.ownCover(game, player.id)) return false;
+    player.nextSeekDecoyAt = time + 400;
+    playerPoint(from, player, .8);
+    // Use a nearby map position that can plausibly be reached with a short
+    // toss, not a hidden player's current or future position.
+    const [x, y, z, yaw] = player.pose;
+    let source = null, bestDistance = 0;
+    for (const {position} of arena.nodes) {
+      const dx = position.x - x, dz = position.z - z;
+      const distance = dx * dx + dz * dz;
+      if (distance < 2.5 ** 2 || distance > 5.5 ** 2 || distance <= bestDistance ||
+          Math.abs(position.y - y) > .35 || -Math.sin(yaw) * dx - Math.cos(yaw) * dz < Math.sqrt(distance) * .65) continue;
+      if (!school.visible(game, from, to.set(position.x, position.y + .8, position.z))) continue;
+      source = [position.x, position.y + .35, position.z];
+      bestDistance = distance;
+    }
+    if (!source) return false;
+    player.seekDecoyRound = game.round;
+    (game.seekDecoys ??= new Map()).set(player.id, {source, at: time + 3000});
+    return true;
+  }
+
+  function tickDecoys(room, time) {
+    const {game} = room;
+    if (!game.seekDecoys?.size) return;
+    if (game.phase !== 'round') { game.seekDecoys.clear(); return; }
+    const seeker = room.players.get(game.hunter);
+    for (const [id, {source, at}] of game.seekDecoys) {
+      if (at > time) continue;
+      game.seekDecoys.delete(id);
+      if (!seeker?.socket || !seeker.pose || time - at > 1000 ||
+          playerPoint(from, seeker, 1.2).distanceToSquared(to.fromArray(source)) > 13 ** 2) continue;
+      room.broadcast({type: 'event', action: 'seek-decoy', round: game.round, position: source},
+        recipient => recipient.id === seeker.id);
+    }
+  }
+
   function begin(room, time) {
     const game = room.game;
     const peers = [...room.players.values()].filter(player => player.socket);
@@ -279,7 +320,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
-      fallen: new Map(), carry: null,
+      fallen: new Map(), carry: null, seekDecoys: null,
     });
     school.reset(game);
     items.reset(game);
@@ -444,6 +485,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       items.release(game, player.id, time);
       game.fallen?.delete(player.id);
       game.witnessed?.delete(player.id);
+      game.seekDecoys?.delete(player.id);
     },
     removed({game}, player) {
       carry.clearPlayer(game, player.id);
@@ -458,6 +500,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.caught.delete(player.id);
       game.witnessed?.delete(player.id);
       game.captures?.delete(player.id);
+      game.seekDecoys?.delete(player.id);
       if (!['loading', 'prep', 'round'].includes(game.phase)) return;
       const opponentsRemain = isChaos
         ? new Set([...game.roster.values()].map(record => record.team)).size === 2
@@ -467,6 +510,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     tick(room, time) {
       items.tick(room, time);
       evaluate(room, time);
+      if (isSeek) tickDecoys(room, time);
       carry.maintain(room, time);
       proximity?.tick(room, time, school.coverEntry);
       rps.tick(room, time);
@@ -519,6 +563,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       // A fallen player has no movement and has released their held props and
       // cover. Delay new world actions until a stand is accepted by authority.
       if (game.fallen?.has(player.id) || carry.carrying(game, player.id)) return false;
+      if (message.type === 'seek-decoy') return isSeek && armDecoy(game, player, time);
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;
@@ -632,6 +677,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         extra.rpsAvailable = true;
         const duel = rps.view(room, self, time);
         if (duel) extra.rps = duel;
+      }
+      if (isSeek && record?.role === 'hider' && game.phase === 'round' && game.ready.has(self.id)) {
+        extra.seekDecoy = self.seekDecoyRound !== game.round && !game.caught.has(self.id) &&
+          !ownFall && !school.ownCover(game, self.id) && time < game.until - 3200;
       }
       if ((seeker || (isHunt && self.id === game.hunter)) && extra.busyCovers) delete extra.busyCovers;
       if (self.id === game.hunter && game.lastAttackAt != null && time <= game.lastAttackAt + 1000) {
