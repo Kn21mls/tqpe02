@@ -1459,7 +1459,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
-      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
+      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
       bottleBest,
       onBottleFlip: score => {
         bottleScore = score;

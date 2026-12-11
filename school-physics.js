@@ -5,6 +5,7 @@ import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
 import {createWallTennis, tennisContact} from './wall-tennis.js';
+import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 
 const timestep = 1 / 60;
@@ -61,7 +62,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -96,7 +97,32 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
   const chalk = new LineBasicMaterial({color: 0xf1deac});
-  let stroke;
+  let stroke, chalkDirty = false;
+  const chalkBoards = activities && mapVersion ? indexChalkBoards(meshes) : null;
+  const chalkStorage = chalkBoards && createChalkStorage(mapVersion, chalkBoards.boards, getChalkStorage);
+
+  function addStroke(board, points = []) {
+    const line = new Line(new BufferGeometry().setFromPoints(points), chalk);
+    const next = {board, line, points};
+    strokes.push(next);
+    scene.add(line);
+    if (strokes.length > maxChalkStrokes) {
+      const old = strokes.shift().line;
+      scene.remove(old);
+      old.geometry.dispose();
+    }
+    return next;
+  }
+  for (const saved of chalkStorage?.load() ?? []) {
+    addStroke(saved.board, saved.points.map(point => new Vector3().fromArray(point)));
+  }
+
+  function stopDrawing() {
+    stroke = null;
+    if (!chalkDirty) return;
+    chalkDirty = false;
+    chalkStorage?.save(strokes, chalkBoards.signatureOf);
+  }
 
   function panFor(point) {
     camera.updateMatrixWorld();
@@ -109,25 +135,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function draw() {
     camera.getWorldDirection(look);
     const contact = hit(camera.position, look, 1.9);
-    if (!contact || !/chalkboard|whiteboard/.test(contact.object.material?.name)) {
-      stroke = null;
+    if (!isChalkBoard(contact?.object)) {
+      stopDrawing();
       return false;
     }
     const point = contact.point.clone().addScaledVector(look, -.007);
     if (stroke?.points.at(-1).distanceToSquared(point) < .0004) return false;
-    if (!stroke || stroke.board !== contact.object || stroke.points.length >= 96 ||
+    if (!stroke || stroke.board !== contact.object || stroke.points.length >= maxChalkPoints ||
         stroke.points.at(-1).distanceToSquared(point) > .09) {
-      const line = new Line(new BufferGeometry(), chalk);
-      stroke = {board: contact.object, line, points: []};
-      strokes.push(line);
-      scene.add(line);
-      if (strokes.length > 256) {
-        const old = strokes.shift();
-        scene.remove(old);
-        old.geometry.dispose();
-      }
+      stroke = addStroke(contact.object);
     }
     stroke.points.push(point);
+    chalkDirty ||= Boolean(chalkStorage);
     stroke.line.geometry.dispose();
     stroke.line.geometry = new BufferGeometry().setFromPoints(stroke.points);
     return true;
@@ -1170,7 +1189,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },
-    stopDrawing() { stroke = null; },
+    stopDrawing,
     draw,
     doorBlocked,
     equip(id) {
@@ -1210,7 +1229,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     canDraw() {
       if (held?.name !== 'chalk') return false;
       const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
-      return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '');
+      return isChalkBoard(contact?.object);
     },
     aim() {
       const aimed = aimedAt(1.9);
@@ -1537,6 +1556,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return dirty;
     },
     dispose() {
+      stopDrawing();
       release();
       endRagdoll();
       for (const prop of [...pocket]) discard(prop);
@@ -1549,7 +1569,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         mesh.geometry = original;
       }
       for (const geometry of collisionOf.values()) geometry.dispose();
-      for (const line of strokes) { scene.remove(line); line.geometry.dispose(); }
+      for (const {line} of strokes) { scene.remove(line); line.geometry.dispose(); }
       for (const material of new Set(fixtures.map(fixture => fixture.material))) material.dispose();
       for (const fixture of fixtures) {
         scene.remove(fixture);
