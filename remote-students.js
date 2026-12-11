@@ -19,7 +19,15 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const students = new Map();
   let carrying = new Set(), gripping = new Set();
   const playback = createSnapshotClock();
-  let dancers, currentRound;
+  let dancers, currentRound, roomFallAuthority = false;
+  const isDown = (actor, now) => actor.snapshotDown ?? ((actor.fallUntil ?? 0) > now);
+  function anchorPose(actor, pose, body) {
+    if (!Array.isArray(pose) || pose.length !== 4 || !pose.every(Number.isFinite)) return false;
+    actor.track.rebase(pose, body);
+    actor.root.position.fromArray(pose);
+    actor.root.rotation.y = pose[3];
+    return true;
+  }
   const fallClips = ['fall', 'getup'].every(name =>
     studentModel?.animations.some(clip => clip.name === name));
   scene.add(shells);
@@ -68,12 +76,14 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   let hasViewer = false;
   const pose = [0, 0, 0, 0];
   return {
-    sync(peers, self, serverTime, arrival, round) {
+    sync(peers, self, serverTime, arrival, round, authoritativeFall = false) {
       if (serverTime != null && !playback.receive(serverTime, arrival)) return false;
+      roomFallAuthority = authoritativeFall;
       if (round != null && round !== currentRound) {
         if (currentRound != null) {
           for (const actor of students.values()) {
             actor.fallUntil = actor.tilt = 0;
+            delete actor.snapshotDown;
             actor.root.rotation.z = 0;
             if (actor.model?.clip === 'fall' || actor.model?.clip === 'getup') actor.model.stop();
           }
@@ -107,8 +117,19 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           student.root.rotation.y = pose[3];
           changed = true;
         }
-        if (body & poseDown) student.fallUntil = performance.now() + 1900;
-        else if (student.fallUntil && student.fallUntil <= performance.now()) student.fallUntil = 0;
+        if (roomFallAuthority) {
+          const down = Boolean(body & poseDown);
+          if (down !== isDown(student, performance.now())) {
+            if (down && fallClips) student.model?.update(0, {fallen: true});
+            changed = anchorPose(student, pose, body) || changed;
+          }
+          student.snapshotDown = down;
+          student.fallUntil = 0;
+        } else {
+          delete student.snapshotDown;
+          if (body & poseDown) student.fallUntil = performance.now() + 1900;
+          else if (student.fallUntil && student.fallUntil <= performance.now()) student.fallUntil = 0;
+        }
       }
       for (const [id, student] of students) {
         if (active.has(id)) continue;
@@ -121,10 +142,12 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       return changed;
     },
     monitorOf(id) { return students.get(id)?.monster; },
-    fall(id) {
+    fall(id, pose) {
       const actor = students.get(id);
       if (!actor || actor.monster) return;
+      if (roomFallAuthority) actor.snapshotDown = true;
       actor.fallUntil = performance.now() + 1200;
+      anchorPose(actor, pose, poseDown);
       // Events can arrive together before a slow renderer paints; latch the fall
       // edge so the accepted stand can still select recovery on the next frame.
       if (fallClips) actor.model?.update(0, {fallen: true});
@@ -133,11 +156,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       const actor = students.get(id);
       if (!actor) return;
       actor.fallUntil = 0;
-      if (Array.isArray(pose) && pose.length === 4 && pose.every(Number.isFinite)) {
-        actor.track.rebase(pose, 0);
-        actor.root.position.fromArray(pose);
-        actor.root.rotation.y = pose[3];
-      }
+      if (roomFallAuthority) actor.snapshotDown = false;
+      anchorPose(actor, pose, 0);
     },
     emote(id, emote) {
       const actor = students.get(id);
@@ -158,7 +178,10 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
     setCarrying(ids, grips = new Set()) { carrying = ids; gripping = grips; },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
-      return [...students].map(([id, {root, model, fallUntil}]) => ({id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now: performance.now(), falling: (fallUntil ?? 0) > performance.now(), clip: model?.clip}));
+      return [...students].map(([id, actor]) => {
+        const {root, model, fallUntil} = actor, now = performance.now();
+        return {id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now, falling: isDown(actor, now), clip: model?.clip};
+      });
     },
     update(dt, now) {
       const time = playback.at(now);
@@ -169,7 +192,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         const body = track.sample(time, pose);
         target.fromArray(pose);
         const distance = root.position.distanceTo(target);
-        const down = (actor.fallUntil ?? 0) > now;
+        const down = isDown(actor, now);
         const skeletalFall = fallClips && Boolean(actor.model);
         const tilt = down && !monster && !skeletalFall ? Math.PI / 2 : 0;
         actor.tilt = (actor.tilt ?? 0) + (tilt - (actor.tilt ?? 0)) * Math.min(1, dt * 12);
