@@ -77,16 +77,48 @@ test('static depth leaves shadow flags untouched and never bleeds outside the co
   assert.equal(lab.configure(camera,'baseline').region,null);
 });
 
-test('locker result is opt-in, bounded, and has no dynamic shadow pass', async () => {
+test('locker lights stay attached to world surfaces when the view crosses the prior cutoff', async () => {
   const scene=new Scene(), renderer={shadowMap:{enabled:false}};
   const camera=new PerspectiveCamera();
   camera.position.fromArray(lightLabViews.locker.position);
-  const lab=createSchoolLightLab(scene,renderer,scene,{locker:true,loadLocker:async()=>({})});
+  const material = new MeshStandardMaterial();
+  const desk = new Mesh(new BoxGeometry(), material);
+  scene.add(desk);
+  let loads = 0;
+  const lab=createSchoolLightLab(scene,renderer,scene,{locker:true,loadLocker:async()=>{ loads++; return {}; }});
+  const shader = {uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <aomap_fragment>'};
+  material.onBeforeCompile(shader, renderer);
+  const uniform = shader.uniforms.llLockerPower.value;
+  assert.match(shader.fragmentShader,/float mask=llLockerMask\(lightLabPosition\)/);
   assert.equal(lab.configure(camera,'locker-baked').bakedActive,false);
   await Promise.resolve();
   assert.deepEqual(lab.configure(camera,'locker-baked'),{region:'locker',spots:0,shadowResolution:0,bakedActive:true});
   assert.equal(lab.configure(camera,'locker-baked',{zone:'classroom'}).bakedActive,false);
-  camera.position.fromArray(lightLabViews.corridor.position);
-  assert.equal(lab.configure(camera,'locker-baked').bakedActive,false);
+  const cameraAt = w=>camera.position.set((w+31.75)*Math.SQRT1_2,5.2,(w-31.75)*Math.SQRT1_2);
+  cameraAt(87.84);
+  assert.equal(lab.configure(camera,'locker-baked').bakedActive,true);
+  const before = uniform.toArray();
+  cameraAt(87.86);
+  assert.ok(before.every(power=>power>0));
+  assert.equal(lab.configure(camera,'locker-baked').bakedActive,true);
+  assert.deepEqual(uniform.toArray(), before);
+  assert.equal(lab.configure(camera,'locker-baked',{off:1}).bakedActive,true);
+  assert.deepEqual(uniform.toArray(), [before[0],0,before[2]]);
+  assert.equal(lab.configure(camera,'baseline').region,null);
+  assert.deepEqual(uniform.toArray(), [0,0,0]);
+  assert.equal(loads,1);
   assert.equal(renderer.shadowMap.enabled,false);
+});
+
+test('a different lab mode does not fetch or initialize locker depth', () => {
+  const scene=new Scene(), renderer={shadowMap:{enabled:false}};
+  const material=new MeshStandardMaterial();
+  scene.add(new Mesh(new BoxGeometry(), material));
+  let touched=false;
+  const lab=createSchoolLightLab(scene,renderer,scene,{loadLocker:async()=>{touched=true;}});
+  const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <aomap_fragment>'};
+  material.onBeforeCompile(shader,renderer);
+  assert.equal(touched,false);
+  assert.equal(shader.uniforms.llLockerDepth,undefined);
+  assert.equal(lab.configure(new PerspectiveCamera(),'locker-baked').bakedActive,false);
 });

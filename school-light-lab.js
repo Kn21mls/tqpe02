@@ -28,10 +28,6 @@ const regions = {
 
 const lockerSources = lockerStaticSources.map(position => ({position}));
 const lockerPowers = [2.9,3.0,2.75];
-const inLockerCorridor = ({x,y,z}) => {
-  const w=(x+z)*Math.SQRT1_2, s=(z-x)*Math.SQRT1_2;
-  return w>87.85 && w<99 && y>3.5 && y<6.7 && Math.abs(s+31.75)<1.8;
-};
 export const lightLabViews = {
   locker: {position:[86.09,5.20,41.19],target:[97.26,4.95,52.36],region:'locker'},
   corridor: {position: [71.35,5.19,30.45], target: [70.6,4.65,40.6], region: 'corridor'},
@@ -191,8 +187,11 @@ export function createSchoolLightLab(model, renderer, scene, {baked = false, loc
   return {
     configure(view, mode, {zone, off} = {}) {
       const lockerMode = mode === 'locker-baked';
-      const lockerActive = Boolean(lockerMode && lockerDepth.value &&
-        (zone ? zone === 'locker' : inLockerCorridor(view.position)));
+      // World-space falloff already masks the actual receiving surfaces.
+      // Gating the same lamps by camera position pops in visible light ahead
+      // of the player before they reach that falloff. Only explicit locker
+      // lab mode has a loaded atlas and can do any probe shading.
+      const lockerActive = Boolean(lockerMode && lockerDepth.value && (!zone || zone === 'locker'));
       lockerPower.value.set(0,0,0);
       if (lockerActive) lockerSources.forEach((source,i) => lockerPower.value.setComponent(i, i === off ? 0 : powerUnderCue(source,lockerPowers[i])));
       const state = presets[mode];
