@@ -7,7 +7,7 @@ const edgeOffsets = [.82, .96, 1.06];
 const moveAngles = [Math.PI / 2, -Math.PI / 2, 0];
 export const detectionTime = .2;
 
-export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep} = {}) {
+export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, directed = false} = {}) {
   const figure = rig.root;
   const shadow = new MeshBasicMaterial({color: 0x070809});
   figure.traverse(part => { if (part.isMesh) part.material = shadow; });
@@ -18,7 +18,7 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
   const screen = new Vector3(), direction = new Vector3(), floorPoint = new Vector3();
   const lastSpot = new Vector3(), lastHead = new Vector3(), lastGaze = new Vector3();
   const stepOrigin = new Vector3(), stepDirection = new Vector3();
-  let time = 0, eligibleAt = 24 + random() * 21, sampleAt = 0;
+  let time = 0, eligibleAt = directed ? 0 : 24 + random() * 21, sampleAt = 0;
   let expiry = 0, seenFor = 0, unseenFor = 0, wasSeen = false, relocated = false;
   let sampled = false, wasMoving = false, appeared = false, steps = 0, stepAt = 0;
 
@@ -99,8 +99,23 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     figure.rotation.y = Math.atan2(figure.position.x - camera.position.x, figure.position.z - camera.position.z);
   }
 
+  function appear(camera, eye) {
+    if (!camera || figure.visible) return false;
+    camera.getWorldDirection(gaze);
+    if (!findSpot(camera, eye)) return false;
+    lastSpot.copy(figure.position);
+    appeared = true;
+    expiry = time + 6.5 + random() * 3.5;
+    seenFor = unseenFor = steps = 0;
+    relocated = wasSeen = false;
+    facePlayer(camera);
+    figure.visible = true;
+    return true;
+  }
+
   return {
     root: figure,
+    requestAppearance: appear,
     update(dt, camera, eye) {
       if (!camera) return false;
       time += dt;
@@ -115,7 +130,7 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         unseenFor = hasView ? 0 : unseenFor + dt;
         if (seenFor + 1e-9 >= detectionTime || (time >= expiry && (!hasView || time >= expiry + 4))) {
           figure.visible = false;
-          eligibleAt = time + 55 + random() * 55;
+          if (!directed) eligibleAt = time + 55 + random() * 55;
           return true;
         }
         if (!hasView && unseenFor >= .85 && !relocated) {
@@ -133,7 +148,7 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         }
         return false;
       }
-      if (time < sampleAt) return false;
+      if (directed || time < sampleAt) return false;
       sampleAt = time + .38;
       const moving = sampled && lastHead.distanceToSquared(camera.position) > .36 ** 2;
       const turning = sampled && lastGaze.dot(gaze) < .975;
@@ -145,15 +160,7 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
       const chance = turning || cameToRest ? .24 : moving ? .10 : .035;
       if (time < eligibleAt || random() >= chance) return false;
       eligibleAt = time + 3.5;
-      if (!findSpot(camera, eye)) return false;
-      lastSpot.copy(figure.position);
-      appeared = true;
-      expiry = time + 6.5 + random() * 3.5;
-      seenFor = unseenFor = steps = 0;
-      relocated = wasSeen = false;
-      facePlayer(camera);
-      figure.visible = true;
-      return true;
+      return appear(camera, eye);
     },
     dispose() { figure.removeFromParent(); shadow.dispose(); }
   };
