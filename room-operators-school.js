@@ -9,7 +9,7 @@ import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial, playtestScary = false, mimicRandom}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial, playtestScary = false, mimicRandom, sessionHighlights = false}) {
   const school = createSchoolInteractions(interactions, hit);
 
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
@@ -44,7 +44,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, author
     grounded(pose) {const floor=floorAt(pose);return floor && Math.abs(floor.y-pose[1])<=.12;},
   }) : null;
   const rules = createOperatorsRoomRules({
-    editorial,
+    editorial, sessionHighlights,
     visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
     cameraPose([x, y, z, yaw], body, id, pitch) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];

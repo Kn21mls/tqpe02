@@ -220,3 +220,30 @@ A school `stunt` can represent a supported-to-air-to-supported pose sequence
 accepted against the school geometry. It is not evidence of authoritative
 physical impacts, throws, or ragdoll falls, and remains ineligible for
 personal progression. No client can submit a scored film event directly.
+
+### NIS Tube: private LAN session highlights (opt-in)
+
+Set `NIS_PLAYTEST_OPERATORS=1 NIS_PLAYTEST_OPERATORS_HIGHLIGHTS=1` on
+the local LAN authority. The flag is off by default and not registered with
+the public Worker. Review snapshots on that authority may include
+`game.operators.sessionHighlights = {best, recent}`. Older viewers can
+ignore this additive field; the existing `result.bestClip`, play command,
+clip data and fetch rate limit are unchanged.
+
+`best` is null or `{clip, score, simulatedViews}` for the current round.
+It is determined by the authority from sealed takes with at least one
+original recorded contribution: actual comedy, witnessed apparition/anomaly
+or accepted furniture motion. Rank by score, then simulated views, then
+earliest take. Housekeeping-only footage and unsupported stunts never become
+a session highlight. Send `{type:"operators-play-highlight",round}` as a
+current admitted member in review. The authority chooses the clip (there is no
+client clip override) and sets the existing shared playback state; request the
+tape privately through the existing `operators-clip` path.
+
+`recent` contains up to three qualifying prior rounds, oldest first, each
+with only `{round, score, simulatedViews}`. No historical frames, clip IDs,
+coordinates, account or player identifiers are retained here. It survives a
+local checkpoint restart and is cleared when the rematch crew changes, even
+if only one member leaves. Historical tape playback is not offered. Prior
+version-1 saves without recaps still restore, and disabling the flag removes
+the extension without changing current-round playback.

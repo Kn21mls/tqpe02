@@ -4,13 +4,15 @@ import {mimicDurationMs, mimicEmote, readMimicCue} from './mimic-cue.js';
 // and gameplay signals; this module never reads a screen, microphone or device.
 export const operatorsRules = Object.freeze({
   version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: 24_000,
-  sampleMs: 125, maxClips: 6, maxRecordedProps:2, handoffMetres: 2.5, signalRange: 18,
+  sampleMs: 125, maxClips: 6, maxEvents:16, maxRecordedProps:2, handoffMetres: 2.5, signalRange: 18,
 });
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
 // Do not turn housekeeping (a lens transfer or opening a door) or a
 // not-yet-wired stunt signal into a personal progression contribution.
 const contributionKinds = new Set(['anomaly','creature','comedy','prop-motion']);
+const isContribution = clip => clip.events.some(event=>event.original===true && contributionKinds.has(event.kind));
+const outranks = (clip, best) => !best || clip.score>best.score || (clip.score===best.score && clip.views>best.views);
 const maxDoors = 96, maxDoorChanges = 32;
 const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4, 'prop-motion':10, 'camera-handoff':6});
 const categories=Object.freeze({comedy:'funny',anomaly:'scary',creature:'scary',door:'unusual',
@@ -20,6 +22,10 @@ const combos=Object.freeze([
   ['crew-beat','comedy','camera-handoff',6],
   ['door-reaction','door','comedy',5],
 ]);
+export const operatorsClipScoreLimit = operatorsRules.maxEvents*Math.max(...Object.values(weights)) +
+  Math.max(...combos.map(combo=>combo[3]));
+export const operatorsSimulatedViews = score => Math.min(100_000,score * 12 + Math.floor(score ** 1.35));
+
 function editingSummary(events,previous) {
   const counts={};
   for (const event of events) if (event.original && Object.hasOwn(categories,event.kind)) {
@@ -59,7 +65,7 @@ function sealEvents(events, covered, previous, editorial) {
   });
   const edit=editorial ? editingSummary(sealed,previous) : undefined;
   score+=edit?.bonus ?? 0;
-  return {sealed,edit,score,views:Math.min(100_000,score * 12 + Math.floor(score ** 1.35))};
+  return {sealed,edit,score,views:operatorsSimulatedViews(score)};
 }
 
 // Checkpoint metadata is not an independent source of event originality,
@@ -125,7 +131,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         archive.clips.some((clip,index,all) => clip?.id !== index + 1 || clip.version !== operatorsRules.version ||
           !team.includes(clip.owner) || !Number.isFinite(clip.duration) || clip.duration < 500 || clip.duration > operatorsRules.clipMs ||
           !Array.isArray(clip.frames) || clip.frames.length < 2 || clip.frames.length > operatorsRules.clipMs / operatorsRules.sampleMs + 1 ||
-          !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedWorldFrames(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
+          !Array.isArray(clip.events) || clip.events.length > operatorsRules.maxEvents || !validRecordedWorldFrames(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
           !validSealedEvents(clip,covered,all.slice(0,index),editorial,team)) ||
         (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
           !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
@@ -236,7 +242,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         else {
           trace.at=elapsed;
           const travelled = Math.hypot(position[0]-trace.position[0],position[2]-trace.position[2]);
-          if (travelled >= .18 && active.events.length < 16 && !active.creditedProps.has(id)) {
+          if (travelled >= .18 && active.events.length < operatorsRules.maxEvents && !active.creditedProps.has(id)) {
             active.events.push({at:elapsed,kind:'prop-motion',position:[...position]});
             active.creditedProps.add(id);
           }
@@ -252,7 +258,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (cue?.emote && inFrame(camera,[cue.pose[0],cue.pose[1]+1.26,cue.pose[2]])) {
         captured=[...cue.pose.map(round3),cue.appearance,cue.emote,Math.floor(mimicDurationMs-(cue.until-time))];
         const previous=active.frames.at(-1);
-        if (!active.capturedCreature && active.events.length<16 && previous?.apparition &&
+        if (!active.capturedCreature && active.events.length<operatorsRules.maxEvents && previous?.apparition &&
             elapsed-previous.at<=350) {
           active.capturedCreature=true;
           active.events.push({at:elapsed,kind:'creature',position:[captured[0],round3(captured[1]+1.26),captured[2]]});
@@ -283,7 +289,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         else result.originalEvents++;
       }
       for (const member of opened.get(clip.id) ?? []) requesters.add(member);
-      if (!best || clip.score > best.score || (clip.score === best.score && clip.views > best.views)) best = clip;
+      if (outranks(clip,best)) best = clip;
     }
     result.teamRequesters = requesters.size;
     result.bestClip = best?.id ?? null;
@@ -303,7 +309,13 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     qualifiedClips(id) {
       if (phase !== 'review' || !team.includes(id)) return 0;
       return clips.filter(clip=>clip.owner===id &&
-        clip.events.some(event=>event.original===true && contributionKinds.has(event.kind))).length;
+        isContribution(clip)).length;
+    },
+    // Read only sealed, meaningful takes. An exact tie keeps the first take.
+    highlight(id) {
+      if (phase!=='review' || !team.includes(id)) return null;
+      const best=clips.reduce((best,clip)=>isContribution(clip) && outranks(clip,best) ? clip : best,null);
+      return best ? {clip:best.id,score:best.score,simulatedViews:best.views} : null;
     },
     checkpoint() {
       return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(editorial && {editorial:true,edition}),
@@ -349,7 +361,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         if (handoff?.to !== id || handoff.from !== holder) return false;
         const from = livePose(holder), to = livePose(id);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
-        if (editorial && active && active.events.length<16 && inFrame(from,to)) {
+        if (editorial && active && active.events.length<operatorsRules.maxEvents && inFrame(from,to)) {
           active.events.push({at:Math.round(time-active.start),kind:'camera-handoff',position:to.slice(0,3)});
         }
         stop(time);
@@ -378,7 +390,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     // Only the authoritative mode invokes this, never a socket command.
     signal(kind, position, stamp, animation) {
       if (kind === 'prop-motion' || kind === 'camera-handoff' || (editorial && ['creature','anomaly'].includes(kind)) || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
-          active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
+          active.events.length >= operatorsRules.maxEvents || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
       let recordedAnimation;
       if (animation != null) {

@@ -1,8 +1,23 @@
-import {createOperatorsRound, operatorsRules} from './operators-round.js';
+import {createOperatorsRound, operatorsRules, operatorsClipScoreLimit, operatorsSimulatedViews} from './operators-round.js';
+
+const historyLimit=3;
+function validHistory(entries, activeRound) {
+  if (!Array.isArray(entries) || entries.length>historyLimit) return false;
+  let previous=0;
+  for (const entry of entries) {
+    if (!entry || Object.keys(entry).length!==3 || !Number.isSafeInteger(entry.round) ||
+        entry.round<=previous || entry.round>=activeRound ||
+        !Number.isSafeInteger(entry.score) || entry.score<1 || entry.score>operatorsClipScoreLimit ||
+        !Number.isSafeInteger(entry.simulatedViews) || entry.simulatedViews!==
+          operatorsSimulatedViews(entry.score)) return false;
+    previous=entry.round;
+  }
+  return true;
+}
 
 // An opt-in mode adapter for createRoomHub. No production room registration.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
-export function createOperatorsRoomRules({visible, cameraPose, school, editorial}) {
+export function createOperatorsRoomRules({visible, cameraPose, school, editorial, sessionHighlights = false}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {
     throw new TypeError('Operators requires explicit visibility and lens rules');
   }
@@ -57,12 +72,16 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
       return game;
     },
     restoreGame(room, at) {
-      const {operatorsArchive, operatorsFurniture, ...game} = room.game;
+      const {operatorsArchive, operatorsFurniture, operatorsHighlightHistory, ...game} = room.game;
       if (game.phase === 'wait') return !operatorsArchive && operatorsFurniture === undefined && !game.items;
       if (!operatorsArchive || !Number.isFinite(game.startedAt) || at < operatorsArchive.time ||
           !Number.isSafeInteger(game.round) || !Array.isArray(game.members) ||
           (game.phase === 'final') !== (operatorsArchive.phase === 'review') ||
           !game.members.some(id => room.players.has(id))) return false;
+      if (sessionHighlights && operatorsHighlightHistory !== undefined) {
+        if (!validHistory(operatorsHighlightHistory,game.round)) return false;
+        game.operatorsHighlightHistory=structuredClone(operatorsHighlightHistory);
+      }
       if (game.items || (operatorsFurniture !== undefined &&
           !school?.furniture?.restore(game,operatorsFurniture,at))) return false;
       try { rounds.set(room, make(room, game.members, game.startedAt, operatorsArchive)); }
@@ -86,7 +105,20 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
             (rematch && message.round !== room.game.round)) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
-        const edition=rematch ? rounds.get(room)?.nextEdition() : 0;
+        const previous=rounds.get(room);
+        const edition=rematch ? previous?.nextEdition() : 0;
+        let highlightHistory;
+        if (sessionHighlights && rematch) {
+          // Previous summaries are private to precisely the same admitted crew.
+          const sameCrew=members.length===room.game.members.length &&
+            members.every(id=>room.game.members.includes(id));
+          highlightHistory=sameCrew ? room.game.operatorsHighlightHistory ?? [] : [];
+          const highlight=sameCrew && previous?.highlight(player.id);
+          if (highlight) {
+            const {score,simulatedViews}=highlight;
+            highlightHistory=[...highlightHistory,{round:room.game.round,score,simulatedViews}].slice(-historyLimit);
+          }
+        }
         if (rematch) {
           for (const record of room.players.values()) {
             pullAfter.delete(record);
@@ -97,7 +129,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
           school?.rematch?.(room);
         }
         rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at,undefined,edition));
-        room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
+        room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at,
+          ...(highlightHistory && {operatorsHighlightHistory:highlightHistory})};
         return true;
       }
       const round = refresh(room,at);
@@ -121,6 +154,11 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
         if (room.owner !== player.id || !round.finish(at)) return false;
         enterReview(room,at);
         return true;
+      }
+      if (message.type === 'operators-play-highlight') {
+        if (!sessionHighlights || message.round!==room.game.round) return false;
+        const highlight=round.highlight(player.id);
+        return !!highlight && round.command(player.id,'play',at,highlight.clip);
       }
       if (message.type === 'operators-clip') {
         if (at < (pullAfter.get(player) ?? 0)) return false;
@@ -149,7 +187,9 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
       return {
         ...snapshot,
         ...(view.phase === 'review' ? {players: snapshot.players.map(({id, name}) => ({id, name, pose: null}))} : {}),
-        game: {...snapshot.game, ...state, operators: view},
+        game: {...snapshot.game, ...state, operators: sessionHighlights && view.phase==='review'
+          ? {...view,sessionHighlights:{best:rounds.get(room).highlight(player.id),recent:room.game.operatorsHighlightHistory ?? []}}
+          : view},
       };
     },
     // Never expose this method to room command dispatch.
