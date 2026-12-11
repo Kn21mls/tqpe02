@@ -48,14 +48,17 @@ function validRecordedObjects(clip) {
       Math.abs(Math.hypot(...record[2])-1) <= .01)));
 }
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible, editorial = false} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible, editorial = false, edition = 0} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
   // Old archives keep their original rule set even if the host now opts in.
   if (archive?.editorial === true && !editorial) throw new TypeError('Operators editorial opt-in is required for this archive');
   editorial = archive ? archive.editorial === true : editorial;
-  const target = {kind:'simulatedViews', amount:viewTargets[team.length]};
+  edition=editorial ? (archive ? archive.edition ?? 0 : edition) : 0;
+  if (!Number.isInteger(edition) || edition<0 || edition>2) throw new TypeError('Invalid Operators target edition');
+  const target = {kind:'simulatedViews', amount:viewTargets[team.length],
+    ...(edition===1 && {categories:2}), ...(edition===2 && {categories:3,combinations:1})};
   const poses = new Map();
   const clips = [];
   const lastSignal = new Map();
@@ -230,14 +233,19 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     }
     result.teamRequesters = requesters.size;
     result.bestClip = best?.id ?? null;
-    result.targetReached = result.simulatedViews >= target.amount;
+    result.targetReached = result.simulatedViews >= target.amount &&
+      Object.keys(editing.counts).length >= (target.categories ?? 0) &&
+      (!target.combinations || editing.bonus>0);
     return editorial ? {...result,editing} : result;
   }
 
   return {
     get phase() { return phase; },
+    nextEdition() {
+      return editorial && phase==='review' && teamResult().targetReached ? Math.min(2,edition+1) : edition;
+    },
     checkpoint() {
-      return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(editorial && {editorial:true}),
+      return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(editorial && {editorial:true,edition}),
         opened:[...opened].map(([id,members])=>[id,[...members]])});
     },
     finish(stamp) {

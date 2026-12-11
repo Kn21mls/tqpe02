@@ -9,7 +9,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
 
   const rounds = new WeakMap();
   const pullAfter = new WeakMap();
-  const make = (room, team, at, archive) => createOperatorsRound(team, at, {editorial,
+  const make = (room, team, at, archive, edition) => createOperatorsRound(team, at, {editorial,edition,
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
     props:school?.furniture && (() => school.furniture.props(room)),
     propVisible:school?.furniture && ((camera,item) => school.furniture.visible(room,camera,item)),
@@ -78,6 +78,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
             (rematch && message.round !== room.game.round)) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
+        const edition=rematch ? rounds.get(room)?.nextEdition() : 0;
         if (rematch) {
           for (const record of room.players.values()) {
             pullAfter.delete(record);
@@ -87,7 +88,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
           }
           school?.rematch?.(room);
         }
-        rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at));
+        rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at,undefined,edition));
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }

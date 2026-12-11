@@ -39,3 +39,16 @@ test('an accepted in-frame handoff preserves the original sealed take, is credit
   assert.equal(legacy.snapshot('host').result.editing,undefined);
   assert.equal(legacy.clip('guest',1).score,0);
 });
+
+test('higher editorial target is immutable through restore and an empty miss never advances it',()=>{
+  const team=['host','guest'];
+  const opts={visible:()=>true,editorial:true,edition:2};
+  const highest=createOperatorsRound(team,0,opts);
+  const expected={kind:'simulatedViews',amount:160,categories:3,combinations:1};
+  assert.deepEqual(highest.snapshot('host').target,expected);
+  highest.finish(1000);
+  assert.equal(highest.snapshot('host').result.targetReached,false);
+  assert.equal(highest.nextEdition(),2);
+  assert.deepEqual(createOperatorsRound(team,0,{...opts,edition:0,archive:highest.checkpoint()})
+    .snapshot('guest').target,expected);
+});

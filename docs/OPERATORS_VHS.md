@@ -148,3 +148,11 @@ editorial archive requires retaining the flag. Coverage does not include a
 rendered or mobile test. The loopback protocol probe
 `node tools/check-operators-editorial.mjs 4771` uses accepted team clap and
 consented camera transfer in the authored school.
+
+Optional editorial goals use the same team-size-specific views threshold.
+After a sealed success, a rematch adds two distinct original categories;
+the next successful rematch needs three original categories and at least
+one combination. The third stage caps progression; a miss retries the
+same stage. No phase, stage, or score is changed by clip views or reconnects.
+NIS Tube reads optional `target.categories` / `target.combinations`
+from the stable per-round target. Legacy views-only targets are unchanged.

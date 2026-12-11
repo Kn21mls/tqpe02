@@ -69,6 +69,18 @@ try {
   assert.deepEqual(event.clip.edit,{counts:{funny:1,team:1},bonus:6,combo:'crew-beat'});
   assert.equal(a.events.some(e=>e.action==='operators-clip'),false);
   console.log('PASS actual school: authorized in-frame clap + accepted camera transfer sealed a +6 crew-beat bonus, same totals on both clients and private clip.');
+  assert.equal(a.game.operators.result.targetReached,true);
+  assert.ok(await command(a,'operators-rematch'));
+  await until(()=>a.game?.round===2 && b.game?.round===2,'both advanced');
+  assert.deepEqual(a.game.operators.target,{kind:'simulatedViews',amount:160,categories:2});
+  assert.deepEqual(a.game.operators.target,b.game.operators.target);
+  assert.ok(await command(a,'operators-review'));
+  await until(()=>a.game?.operators?.phase==='review','empty challenge sealed');
+  assert.equal(a.game.operators.result.targetReached,false);
+  assert.ok(await command(a,'operators-rematch'));
+  await until(()=>a.game?.round===3 && b.game?.round===3,'same stage retry');
+  assert.deepEqual(a.game.operators.target,{kind:'simulatedViews',amount:160,categories:2});
+  console.log('PASS two school clients: succeeded first challenge then requested rematch; empty diversity goal fails and retry preserves required categories.');
 }finally {
   for(const p of peers) p.socket.close();
 }
