@@ -17,6 +17,7 @@ export function createStudentBody(gltf) {
   return {
     root,
     get clip() { return actor.clip; },
+    get footstepAction() { return actor.footstepAction; },
     reset() { smooth = 0; actor.root.position.z = standingBodyRear; actor.stop(); },
     recoverFromFall() {
       this.reset();

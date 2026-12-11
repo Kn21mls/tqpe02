@@ -132,6 +132,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   return {
     root, mixer,
     get clip() { return current?.getClip().name; },
+    get footstepAction() { return current; },
     get needsFrame() { return Boolean(current && this.clip !== 'idle' && current.isRunning()); },
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
     // Distant actors reduce skeletal sampling, never state changes or clip selection.
