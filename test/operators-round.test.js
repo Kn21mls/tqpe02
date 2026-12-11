@@ -218,3 +218,33 @@ test('crew target is static at filming and sealed views, not replay requests, de
   assert.deepEqual(restored.snapshot('a').target,r.snapshot('a').target);
   assert.deepEqual(restored.snapshot('a').result,r.snapshot('a').result);
 });
+
+test('camera-visible accepted object movement is bounded, interpolated and scored without a direct command', () => {
+  let x=.12, pass=true;
+  const r=createOperatorsRound(['a','b'],start,{visible:()=>true,
+    props:()=>[{id:'authored-sofa',p:[x,1,-2],q:[0,0,0,1]}],
+    propVisible:()=>pass,
+  });
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  const tick=(ms)=>{r.pose('a',camera,start+ms);r.tick(start+ms);};
+  assert.equal(r.signal('prop-motion',[0,1,-2],start),false);
+  x=.22;tick(250);
+  pass=false;tick(500);
+  x=.32;pass=true;tick(750);
+  x=.58;tick(1000);
+  r.finish(start+1100);
+  assert.equal(r.snapshot('a').clips[0].objectIds,undefined);
+  const clip=r.clip('a',1);
+  assert.deepEqual(clip.objectIds,['authored-sofa']);
+  assert.equal(clip.score,10);
+  assert.equal(clip.events[0].at,1000);
+  assert.ok(Math.abs(sampleOperatorsClip(clip,125).objects[0][1][0]-.17)<1e-9);
+  assert.deepEqual(sampleOperatorsClip(clip,500).objects,[],'no interpolation through an occluded interval');
+  const restored=createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  assert.deepEqual(restored.clip('b',1),clip);
+  const bad=r.checkpoint();bad.clips[0].objectIds=['other'];
+  assert.throws(()=>createOperatorsRound(['a','b'],start,{archive:bad}),/Invalid Operators archive/);
+  const old={...clip,frames:clip.frames.map(({objects,...frame})=>frame)};delete old.objectIds;
+  assert.equal(sampleOperatorsClip(old,900).objects,undefined,'old formats do not invent prop state');
+});

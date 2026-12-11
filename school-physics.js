@@ -1,3 +1,4 @@
+import {withOperatorsPropView} from './operators-prop-view.js';
 import {planeFlightEnd} from './paper-plane-flight.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
@@ -1637,6 +1638,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           id, name, centre, min: box.min, max: box.max, parts: parts.length, visual: prop?.mesh,
         })),
       };
+    },
+    // The private replay layer draws only existing activated school meshes.
+    // Never activates a body or mutates the paused collider world to replay.
+    withOperatorsReplayProps(frame,touched,draw) {
+      return withOperatorsPropView(frame,id=>propById.get(id)?.mesh,draw,touched);
     },
     // Pieces the map yielded: whole furniture accepted, and what stayed static and why.
     pieces() { return {...pieceStats}; },

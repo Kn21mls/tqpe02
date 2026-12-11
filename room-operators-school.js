@@ -1,14 +1,16 @@
 import {Vector3} from 'three';
 import {createOperatorsRoomRules} from './room-operators.js';
 import {operatorsRules} from './operators-round.js';
+import {createOperatorsFurniture} from './operators-furniture.js';
 import {createSchoolInteractions} from './room-school.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture}) {
   const school = createSchoolInteractions(interactions, hit);
+
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
   const origin = new Vector3(), target = new Vector3();
   const starts = [];
@@ -33,12 +35,16 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
   }
 
   const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
+  const furniture = authoredFurniture?.length ? createOperatorsFurniture({authored:authoredFurniture,hit,school,
+    grounded(pose) {const floor=floorAt(pose);return floor && Math.abs(floor.y-pose[1])<=.12;},
+  }) : null;
   const rules = createOperatorsRoomRules({
     visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
     cameraPose([x, y, z, yaw], body, id, pitch) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];
     },
     school: {
+      furniture,
       acceptPose(room, player, pose, at, {pitch}) {
         if (pitch === undefined || Math.abs(pose[3]) > 3.142 || !['wait', 'filming'].includes(room.game.phase)) return false;
         const floor = floorAt(pose);
@@ -54,6 +60,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
           if (!school.visible(room.game, origin.fromArray(previous).addScaledVector(down, -height),
             target.fromArray(pose).addScaledVector(down, -height))) return false;
         }
+        if (room.game.phase === 'filming') furniture?.motion(room,player,pose,at);
         return true;
       },
       poseAccepted(room, player, at) {
@@ -92,6 +99,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
       },
       rematch(room) {
         school.reset(room.game);
+        furniture?.reset(room);
         for (const player of room.players.values()) {
           motion.delete(player);
           player.nextOperatorsEmote = 0;
@@ -111,7 +119,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         const spawn = start(room, player);
         const game = room.game;
         const current = player.pose ?? spawn;
-        return {...school.snapshot(game), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
+        return {...school.snapshot(game), ...furniture?.state(room,player,at), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
           seconds: game.phase === 'filming' ? Math.max(0, Math.ceil((game.startedAt + operatorsRules.roundMs - at) / 1000)) : 0};
       },
     },
