@@ -36,7 +36,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const mimic = isChaos && playtestMimic ? createLobbyMimic({
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
-  const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
+  const items = createRoomItems(hit, school.propMotionClear, school.ownCover, isHunt ? {onImpact: recordHuntImpact} : undefined);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
@@ -144,7 +144,22 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         points.push(player.noisePos.slice(0, 3));
       }
     }
+    for (const cue of game.impacts ?? []) {
+      if (time - cue.at > seconds(huntRules.listenLookback)) continue;
+      if (from.distanceToSquared(to.fromArray(cue.point)) <= cue.radius ** 2) points.push(cue.point.slice());
+    }
     return points;
+  }
+
+  function recordHuntImpact({game}, point, speed, time) {
+    if (game.phase !== 'round' || speed < 2.2) return;
+    const impacts = game.impacts ??= [];
+    // The room simulates the contact; no client position or student identity
+    // is accepted here. Keep recent cues bounded across all thrown props.
+    const previous = impacts.at(-1);
+    if (previous && time - previous.at < 300 && Math.hypot(...point.map((x, i) => x - previous.point[i])) < 1) return;
+    impacts.push({point: point.slice(), at: time, radius: Math.min(huntRules.listenRadius, 3 + speed * .8)});
+    if (impacts.length > 6) impacts.shift();
   }
 
   function makeNoise(player, position, time, radius) {
@@ -344,7 +359,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       chaosRelay: isChaos && panels >= 2 && (game.round + 1) % 2 === 0,
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
-      firstCaught: null, sparks: [], markUntil: 0, heard: null,
+      firstCaught: null, sparks: [], markUntil: 0, heard: null, impacts: isHunt ? [] : null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
       fallen: new Map(), carry: null, seekDecoys: null,
     });
