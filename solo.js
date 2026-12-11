@@ -124,7 +124,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       return true;
     },
     cancelEmote,
-    update(dt, camera, eye, observationDelta = dt, observerEligible = true, walking = false, corridorBlocked = false) {
+    update(dt, camera, eye, observationDelta = dt, observerEligible = true, walking = false, corridorBlocked = false, observerActive = true) {
       let changed = plane.visible;
       if (plane.visible && updateFlight(local, dt)) finishFlight();
       for (const [id, flight] of remote) {
@@ -139,6 +139,12 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
         if (danceElapsed >= emoteDuration) cancelEmote();
         else dancer.emote(dance, danceElapsed);
         changed = true;
+      }
+      if (!observerActive) {
+        // Hidden-frame races cannot spend opportunities or count as quiet,
+        // even when the browser delivers a frame before pausing.
+        director?.noteActivity();
+        return Boolean(changed);
       }
       const lightingChanged = lights?.update(observationDelta, camera, walking, corridorBlocked);
       const observerChanged = presence?.update(observationDelta, camera, eye);
