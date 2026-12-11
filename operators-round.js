@@ -4,6 +4,7 @@ export const operatorsRules = Object.freeze({
   version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: 24_000,
   sampleMs: 125, maxClips: 6, handoffMetres: 2.5, signalRange: 18,
 });
+const maxDoors = 96, maxDoorChanges = 32;
 const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12});
 const round3 = n => Math.round(n * 1000) / 1000;
 const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
@@ -15,7 +16,7 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
-export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
@@ -32,12 +33,13 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
   };
   const stop = stamp => {
     if (!active) return;
-    const {frames, events} = active;
+    const {frames, events, doorTrack} = active;
     const duration = Math.round(stamp - active.start);
     if (frames.length >= 2 && duration >= 500) {
       const score = events.reduce((sum, event) => sum + weights[event.kind], 0);
       const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
-      clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views});
+      clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
+        ...(doorTrack.length && {doorTrack})});
     }
     active = null;
   };
@@ -66,6 +68,31 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
       Math.sin(pitch) * (position[1] - camera[1]) -
       Math.cos(camera[3]) * Math.cos(pitch) * (position[2] - camera[2])) / dist;
     return dot >= Math.cos(Math.PI / 5) && visible(camera, position);
+  };
+  const recordDoors = () => {
+    if (!active || typeof doors !== 'function' || active.doorsOverflow) return;
+    const state = doors();
+    if (!Array.isArray(state) || state.length > maxDoors ||
+        !state.every(pair => Array.isArray(pair) && pair.length === 2 &&
+          typeof pair[0] === 'string' && pair[0].length > 0 && pair[0].length <= 100 &&
+          (pair[1] === -1 || pair[1] === 1))) return;
+    // A bounded baseline plus one-entry deltas for normal door commands. A
+    // large or over-budget transition explicitly ends historical coverage.
+    const open = new Map(state);
+    if (open.size !== state.length) return;
+    const before = active.doorState;
+    const changes = [...new Set([...before.keys(), ...open.keys()])].flatMap(id => {
+      const side = open.get(id) ?? 0;
+      return (before.get(id) ?? 0) === side ? [] : [[id, side]];
+    });
+    if (before.size === 0 && active.doorTrack.length === 0 || changes.length) {
+      const delta = active.doorTrack.length === 0 || (active.doorTrack.length < maxDoorChanges && changes.length <= 4)
+        ? changes : null;
+      active.doorTrack.push({at:Math.round(time - active.start), delta});
+      active.doorState = open;
+      if (!delta) active.doorsOverflow = true;
+    }
+
   };
   const sample = () => {
     if (!active) return;
@@ -130,13 +157,15 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
         return true;
       }
       if (type === 'record' && !active && clips.length < operatorsRules.maxClips && livePose(id)) {
-        active = {owner: id, start: time, frames: [], events: []};
+        active = {owner: id, start: time, frames: [], events: [], doorTrack: [], doorState:new Map()};
+        recordDoors();
         sample();
         return true;
       }
       if (type === 'stop' && active) { sample(); stop(time); return true; }
       return false;
     },
+    captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
     signal(kind, position, stamp) {
       if (!Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
@@ -154,7 +183,7 @@ export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
-        clips: phase === 'review' ? clips.map(({frames, events, ...summary}) => summary) : [],
+        clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => summary) : [],
         view,
       });
     },
@@ -177,8 +206,22 @@ export function sampleOperatorsClip(clip, position) {
     return a.map((n, i) => i === 3 ? angle(0, n + ratio * angle(n, b[i])) : n + ratio * (b[i] - n));
   }
   const future = new Map(after.actors);
+  let doors;
+  if (clip.doorTrack?.length) {
+    const state = new Map();
+    let known = true;
+    for (const entry of clip.doorTrack) {
+      if (entry.at > at) break;
+      if (!entry.delta) { known = false; break; }
+      for (const [id, side] of entry.delta) {
+        if (side === 0) state.delete(id); else state.set(id, side);
+      }
+    }
+    if (known) doors = [...state];
+  }
   return {
     at, camera: lerp(before.camera, after.camera),
+    doors,
     actors: before.actors.map(([id, pose]) => [id, future.has(id) ? lerp(pose, future.get(id)) : [...pose]]),
     events: clip.events.filter(event => event.at <= at).map(event => ({...event, position: [...event.position]})),
   };

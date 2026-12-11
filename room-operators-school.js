@@ -76,6 +76,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         }
         motion.set(player, state);
       },
+      doors: room => school.snapshot(room.game).doorsOpen,
       door(room, player, message, at) {
         if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;
         return true;

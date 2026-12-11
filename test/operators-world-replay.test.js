@@ -29,3 +29,19 @@ test('school replay renders on a separate camera and disposes its scoped actor/e
   replay.dispose();
   assert.equal(scene.children.length, 0);
 });
+
+test('door film angles apply only within replay rendering and restore on an error', () => {
+  const scene = new Scene(), replay = createOperatorsWorldReplay(scene);
+  const doors = new Map([['x', new Scene()], ['y', new Scene()]]);
+  const x = doors.get('x'), y = doors.get('y');
+  x.rotation.y = .45;
+  y.rotation.y = .9;
+  replay.setFrame({at:0, camera:[0,0,0,0], actors:[],events:[],doors:[['x',-1]]});
+  assert.throws(() => replay.withDoors(doors, () => {
+    assert.equal(x.rotation.y, -Math.PI/2);
+    assert.equal(y.rotation.y, 0);
+    throw new Error('render failed');
+  }), /render failed/);
+  assert.equal(x.rotation.y, .45);
+  assert.equal(y.rotation.y, .9);
+});

@@ -1623,7 +1623,7 @@ function renderFrame() {
     const wasVisible = player.root.visible;
     player.root.visible = false;
     try {
-      renderSchoolView(replay);
+      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
     } finally { player.root.visible = wasVisible; }
     return;

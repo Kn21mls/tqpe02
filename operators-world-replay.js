@@ -14,11 +14,12 @@ export function createOperatorsWorldReplay(scene) {
   markers.add(...panel);
   markers.visible = false;
   scene.add(markers);
-  let pose;
+  let pose, openDoors;
 
   return {
     setFrame(frame) {
       pose = frame?.camera;
+      openDoors = frame?.doors;
       markers.visible = !!pose;
       if (!frame) return;
       for (const [index, mesh] of actors.entries()) {
@@ -37,6 +38,28 @@ export function createOperatorsWorldReplay(scene) {
       camera.rotation.set(pose[4] ?? 0, pose[3], 0, 'YXZ');
       camera.updateMatrixWorld();
       return camera;
+    },
+    withDoors(keys, draw) {
+      if (!openDoors || !keys) return draw();
+      const open = new Map(openDoors);
+      const edited = [];
+      try {
+        for (const [id, hinge] of keys) {
+          const angle = (open.get(id) ?? 0) * Math.PI / 2;
+          if (Math.abs(hinge.rotation.y - angle) < 1e-7) continue;
+          edited.push([hinge, hinge.rotation.y]);
+          hinge.rotation.y = angle;
+          hinge.updateMatrix();
+          hinge.updateMatrixWorld(true);
+        }
+        return draw();
+      } finally {
+        for (const [hinge, angle] of edited) {
+          hinge.rotation.y = angle;
+          hinge.updateMatrix();
+          hinge.updateMatrixWorld(true);
+        }
+      }
     },
     dispose() {
       scene.remove(markers);

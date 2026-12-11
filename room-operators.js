@@ -32,11 +32,15 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         if (room.game.phase !== 'wait' || room.owner !== player.id) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
-        rounds.set(room, createOperatorsRound([player.id, ...members.filter(id => id !== player.id)], at, {visible: (from, to) => visible(from, to, room)}));
+        rounds.set(room, createOperatorsRound([player.id, ...members.filter(id => id !== player.id)], at, {visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room))}));
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
-      if (school && message.type === 'door') return school.door(room, player, message, at);
+      if (school && message.type === 'door') {
+        if (!school.door(room, player, message, at)) return false;
+        rounds.get(room)?.captureDoors(at);
+        return true;
+      }
       const round = refresh(room, at);
       if (!round || !room.game.members.includes(player.id)) return false;
       if (message.type === 'operators-review') {

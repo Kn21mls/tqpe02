@@ -102,3 +102,24 @@ test('sampling is bounded and the round closes on the authoritative deadline', (
     assert.ok(r.clip('a', id).frames.length <= (operatorsRules.clipMs / operatorsRules.sampleMs + 1));
   }
 });
+
+test('private replay stores authoritative door states as bounded time changes', () => {
+  let open = [];
+  const r = createOperatorsRound(['a','b'],start,{doors:() => open});
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  open = [['door.1',-1]];
+  r.captureDoors(start+175);
+  r.captureDoors(start+180); // no duplicate
+  r.pose('a',camera,start+260);
+  r.tick(start+260);
+  open = [];
+  r.captureDoors(start+530);
+  r.finish(start+610);
+  assert.equal(r.snapshot('a').clips[0].doorTrack, undefined);
+  const clip = r.clip('b',1);
+  assert.equal(clip.doorTrack.length,3);
+  assert.deepEqual(sampleOperatorsClip(clip,0).doors,[]);
+  assert.deepEqual(sampleOperatorsClip(clip,300).doors,[['door.1',-1]]);
+  assert.deepEqual(sampleOperatorsClip(clip,600).doors,[]);
+});
