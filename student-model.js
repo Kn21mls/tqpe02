@@ -3,13 +3,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 
-// The NIS student: one skinned model (characters/student-v1.glb, built by tools/student) with
-// idle, walk, run, crouch, jump, land, carry, reach, wave, clap and two dances. Everything here
-// is presentation: it picks a clip from the motion it is told about and cross-fades into it.
+// The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
+export const studentModelURL = 'characters/student-v2.glb';
 
 let pending;
 export function prepareStudentModel() {
-  pending ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('characters/student-v1.glb')
+  pending ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(studentModelURL)
     .then(gltf => gltf)
     .catch(error => { pending = null; throw error; });
   return pending;
@@ -21,11 +20,15 @@ export const emoteClips = {'heel-step': 'dance_a', 'side-step': 'dance_b', hinge
 const skin = [0xc48c69, 0xa76d52, 0xd6a17b, 0x93614e];
 const hair = [0x252021, 0x302625, 0x38281d];
 const teams = {blue: 0x476db8, red: 0xa24546};
-const oneShot = new Set(['jump', 'land', 'reach']);
+const oneShot = new Set(['jump', 'land', 'reach', 'fall', 'getup']);
 const fade = .2;
 
 // speed (m/s on the floor), then the pose flags. Returns the clip that should be playing.
-export function chooseClip({speed = 0, crouched = false, air = false, carry = false, landing = false, reach = false, emote = null}) {
+export function chooseClip({speed = 0, crouched = false, air = false, carry = false, landing = false, reach = false, emote = null,
+  seated = false, fallen = false, recovering = false}) {
+  if (fallen) return 'fall';
+  if (recovering) return 'getup';
+  if (seated) return 'sit';
   if (emote && emoteClips[emote]) return emoteClips[emote];
   if (air) return 'jump';
   if (landing) return 'land';
@@ -85,24 +88,37 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   }
 
   play('idle');
-  let air = false, landing = 0;
+  let air = false, landing = 0, fallen = false, recovering = false;
   let pendingMixerTime = 0;
 
   function sampleMixer() {
     mixer.update(pendingMixerTime);
     pendingMixerTime = 0;
+    if (recovering && current === actions.get('getup') && !current.isRunning()) recovering = false;
   }
   return {
     root, mixer,
     get clip() { return current?.getClip().name; },
+    get needsFrame() { return Boolean(current && this.clip !== 'idle' && current.isRunning()); },
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
-    // The optional cadence only reduces skeletal sampling; flags still update
-    // every frame, and changing clips never waits for the cadence budget.
+    // Distant actors reduce skeletal sampling, never state changes or clip selection.
     update(dt, motion, mixInterval = 0) {
-      if (air && !motion.air) landing = .35;
-      air = Boolean(motion.air);
-      landing = Math.max(0, landing - dt);
-      const name = chooseClip({...motion, landing: landing > 0});
+      // Falling holds the final grounded pose. Recover exactly once when that state ends;
+      // seated holds and exits through blend, without playing the prone recovery.
+      const down = Boolean(motion.fallen && actions.has('fall'));
+      if (down) recovering = false;
+      else if (fallen && actions.has('getup')) recovering = true;
+      fallen = down;
+      const seated = Boolean(motion.seated && actions.has('sit'));
+      if (down || recovering || seated) {
+        air = false;
+        landing = 0;
+      } else {
+        if (air && !motion.air) landing = .35;
+        air = Boolean(motion.air);
+        landing = Math.max(0, landing - dt);
+      }
+      const name = chooseClip({...motion, fallen, seated, recovering, landing: landing > 0});
       const changed = actions.has(name) && current !== actions.get(name);
       if (changed && pendingMixerTime > 0) sampleMixer();
       play(name, clipRate(name, motion.speed ?? 0));
@@ -119,7 +135,15 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       action.time = time % action.getClip().duration;
       mixer.update(0);
     },
-    stop() { play('idle'); },
+    stop() {
+      air = fallen = recovering = false;
+      landing = pendingMixerTime = 0;
+      if (current?.getClip().name !== 'idle') {
+        mixer.stopAllAction();
+        current = null;
+        play('idle');
+      }
+    },
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);

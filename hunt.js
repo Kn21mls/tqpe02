@@ -14,7 +14,7 @@ const chaseSpeed = 4.6;
 const sightRange = 16;
 const up = new Vector3(0, 1, 0);
 const sightCone = Math.cos(50 * Math.PI / 180);   // 100° cone
-const senseRange = 1.5;                           // notices a player brushing past from any side
+const senseRange = 1.5;                           // ignores the view cone, not solid occluders
 const reaction = .5;
 const loseAfter = 2;
 const searchTime = 6;
@@ -100,11 +100,12 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function sees(player, distance) {
-    if (distance <= senseRange) return true;
     if (distance > sightRange) return false;
-    facingVector.set(-Math.sin(heading), 0, -Math.cos(heading));
-    ray.set(playerFeet.x - monitor.root.position.x, 0, playerFeet.z - monitor.root.position.z).normalize();
-    if (facingVector.dot(ray) < sightCone) return false;
+    if (distance > senseRange) {
+      facingVector.set(-Math.sin(heading), 0, -Math.cos(heading));
+      ray.set(playerFeet.x - monitor.root.position.x, 0, playerFeet.z - monitor.root.position.z).normalize();
+      if (facingVector.dot(ray) < sightCone) return false;
+    }
     origin.copy(monitor.root.position).y += 1.46;
     return clearRay(origin, player);
   }

@@ -32,7 +32,7 @@ bpy.context.view_layer.update()
 
 
 def pose(frame, spec):
-    """spec: {bone: {fwd, out, twist (degrees), up/side (metres, hips)}}. Every bone is keyed in every
+    """spec: {bone: {fwd, out, twist (degrees), up/side (legacy local metres, hips), height (world vertical metres, hips)}}. Every bone is keyed in every
     clip, so a crossfade in the game never inherits a stray pose from the clip before."""
     for pb in rig.pose.bones:
         values = spec.get(pb.name, {})
@@ -47,6 +47,8 @@ def pose(frame, spec):
         pb.keyframe_insert("rotation_euler", frame=frame)
         if pb.name == "hips":
             pb.location = Vector((values.get("side", 0), 0, values.get("up", 0)))
+            # New anchored poses specify their vertical displacement in world metres.
+            pb.location += pb.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, values.get("height", 0)))
             pb.keyframe_insert("location", frame=frame)
 
 
@@ -183,6 +185,39 @@ def dance_b(frames):
 
 clip("dance_a", 32, dance_a)
 clip("dance_b", 32, dance_b)
+
+
+def seated_spec(breath=0):
+    spec = idle_spec(breath, {"hips": {"height": -.43}, "spine": {"fwd": 5}, "head": {"fwd": -3}})
+    for side in "LR":
+        spec.update({f"thigh.{side}": {"fwd": 86, "out": 5},
+                     f"shin.{side}": {"fwd": -87},
+                     f"upper_arm.{side}": {"fwd": 25, "out": 9},
+                     f"forearm.{side}": {"fwd": 48 + breath}})
+    return spec
+
+
+def down_spec(twist=0):
+    return idle_spec(0, {"hips": {"height": -.77, "fwd": -68, "twist": twist},
+                         "spine": {"fwd": -10}, "head": {"fwd": 12},
+                         "thigh.L": {"fwd": 18, "out": 7}, "thigh.R": {"fwd": 26, "out": 8},
+                         "shin.L": {"fwd": -8}, "shin.R": {"fwd": -15},
+                         "upper_arm.L": {"fwd": 7, "out": 31}, "upper_arm.R": {"fwd": 18, "out": 45},
+                         "forearm.L": {"fwd": 29}, "forearm.R": {"fwd": 27}})
+
+
+def brace_spec():
+    return idle_spec(0, {"hips": {"height": -.34, "fwd": 11}, "spine": {"fwd": 16},
+                         "thigh.L": {"fwd": 55}, "thigh.R": {"fwd": 48},
+                         "shin.L": {"fwd": -103}, "shin.R": {"fwd": -91},
+                         "foot.L": {"fwd": 33}, "foot.R": {"fwd": 30},
+                         "upper_arm.L": {"fwd": 37, "out": 10}, "upper_arm.R": {"fwd": 44, "out": 13},
+                         "forearm.L": {"fwd": 35}, "forearm.R": {"fwd": 28}})
+
+
+clip("sit", 48, lambda n: [(0, seated_spec()), (24, seated_spec(1)), (48, seated_spec())])
+clip("fall", 18, lambda n: [(0, idle_spec()), (5, brace_spec()), (13, down_spec(-5)), (18, down_spec())], loop=False)
+clip("getup", 22, lambda n: [(0, down_spec()), (7, seated_spec()), (14, brace_spec()), (22, idle_spec())], loop=False)
 reset_pose()
 bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -195,7 +230,7 @@ for name, (action, frames) in ACTIONS.items():
     strip.name = name
 
 # ---- pose previews
-for name, frame in (("walk", 3), ("walk", 9), ("run", 4), ("crouch_idle", 0), ("carry", 0), ("jump", 14), ("dance_a", 6), ("dance_b", 6), ("wave", 6), ("clap", 3)):
+for name, frame in (("walk", 3), ("walk", 9), ("run", 4), ("crouch_idle", 0), ("carry", 0), ("jump", 14), ("dance_a", 6), ("dance_b", 6), ("wave", 6), ("clap", 3)) if PREVIEW else ():
     for track in rig.animation_data.nla_tracks:
         track.mute = track.name != name
     scene.frame_set(frame)

@@ -12,7 +12,10 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
+  await page.addInitScript(() => {
+    localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false}));
+    localStorage.setItem('nis-basketball-record', '4');
+  });
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
   await page.click('#start-solo');
@@ -25,6 +28,7 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   expect(stats.awake + stats.sleeping + stats.frozen).toBe(stats.bodies);
   expect(stats.cells).toBeGreaterThan(0);
   expect(stats.cover).toBeGreaterThan(0);
+  await expect(page.locator('#basket-score')).toHaveText('Баскетбол: 0 (рекорд 4)');
   expect(stats.awakeFurniture).toBe(0);
 
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
