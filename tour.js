@@ -5,6 +5,7 @@ import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession} from './solo.js';
+import {createBasketRecord} from './basket-record.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairSequence as panelSequence} from './panel-repair.js';
