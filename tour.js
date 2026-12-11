@@ -57,6 +57,8 @@ const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
 let nightOutput;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
+import {createOperatorsWorldReplay} from './operators-world-replay.js';
+
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate, captureView, monitorView;
@@ -129,6 +131,12 @@ export function remoteSnapshot(snapshot, self) {
   const ownPose = ownPlayer?.pose;
   if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
+  if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
+    multiplayer.operatorsReplay.dispose();
+    multiplayer.operatorsReplay = null;
+    multiplayer.operatorsPlaybackFrames = 0;
+    dirty = true;
+  }
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
     resetToNetworkSpawn(game.spawn);
@@ -382,7 +390,7 @@ function placeCamera(index) {
 function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
-    const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
+    const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
@@ -390,7 +398,7 @@ function startMultiplayer(options, arena) {
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
       multiplayer.openDoors = new Set();
     }
-    if (arena && mode !== 'seek') multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
+    if (arena && ['hunt','chaos'].includes(mode)) multiplayer.panels = createHuntPanels(scene, arena.taskNodes);
 
     return;
   }
@@ -413,6 +421,7 @@ function stopMultiplayer() {
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
   multiplayer.mimic?.dispose();
+  multiplayer.operatorsReplay?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -433,7 +442,7 @@ function updateMultiplayer(time, dt, force = false) {
     multiplayer.lastSent = time - overshoot;
     const {x, y, z} = camera.position;
     const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
-    sendPose([x, y - eye, z], yaw, body);
+    sendPose([x, y - eye, z], yaw, body, pitch);
   }
   if (students?.update(dt, time)) dirty = true;
   if (touch && multiplayer.mode === 'hunt') {
@@ -1068,7 +1077,13 @@ function playBotStep(position, chasing = false) {
 }
 
 export function playEmote() {
-  if (!active || !solo || !grounded || paused || cover || ragdollActive()) return;
+  if (!active || !grounded || paused || cover || ragdollActive()) return;
+  if (multiplayer?.mode === 'operators' && multiplayer.game?.operators?.phase === 'filming') {
+    updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command('emote', {emote:$('emote-choice').value, round:multiplayer.game.round});
+    return;
+  }
+  if (!solo) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   const emote = $('emote-choice').value;
@@ -1604,7 +1619,25 @@ function renderSchoolView(view, exposure = 1) {
   }
 }
 
+export function setOperatorsReplayFrame(frame) {
+  if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
+  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
+  if (!multiplayer.operatorsReplay) return;
+  multiplayer.operatorsReplay.setFrame(frame);
+  dirty = true;
+}
+
 function renderFrame() {
+  const replay = multiplayer?.operatorsReplay?.view(camera);
+  if (replay) {
+    const wasVisible = player.root.visible;
+    player.root.visible = false;
+    try {
+      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+      multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
+    } finally { player.root.visible = wasVisible; }
+    return;
+  }
   const nameplates = multiplayer?.nameplates;
   if (perfRouteRun?.view) {
     const {view} = perfRouteRun;
@@ -2080,7 +2113,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

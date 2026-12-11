@@ -21,7 +21,7 @@ export async function discoverRoomService() {
 export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
   let socket, closed = false, ticket, code, options, version;
   let deadline = 0, retryTimer, openTimer, pingTimer;
-  let lastPose, lastBody, nextPoseRefresh = 0;
+  let lastPose, lastBody, lastPitch, nextPoseRefresh = 0, operators = false;
   let localId, ownerEpoch, round, welcome = false, latency = null;
   let commandAcks = false, commandSeq = 0, replayOnSnapshot = false;
   const unacknowledged = new Map();
@@ -72,9 +72,11 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         code = message.code;
 
         localId = message.id;
+        operators = config.kind === 'lan' && config.operatorsPreview === true && message.mode === 'operators';
         if (!returning) {
           const invite = new URL('/', config.base);
           invite.searchParams.set('room', code);
+          if (operators) invite.searchParams.set('operators', '1');
           if (grip2Requested()) invite.searchParams.set('grip2', '1');
           onCode(code, invite.href, message.mode, message.max);
         }
@@ -126,15 +128,17 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
       options = roomOptions;
       connect();
     },
-    send(pose, yaw, body) {
+    send(pose, yaw, body, pitch) {
       const time = performance.now();
       const packed = [...pose, Math.atan2(Math.sin(yaw), Math.cos(yaw))]
         .map(value => Math.round(value * 1000) / 1000);
-      if (lastPose && lastBody === body && time < nextPoseRefresh && packed.every((value, index) => value === lastPose[index])) return;
-      if (send({type: 'pose', pose: packed, body})) {
+      const cameraPitch = operators && Number.isFinite(pitch) ? Math.min(1.57, Math.max(-1.57, Math.round(pitch * 1000) / 1000)) : undefined;
+      if (lastPose && lastPitch === cameraPitch && lastBody === body && time < nextPoseRefresh && packed.every((value, index) => value === lastPose[index])) return;
+      if (send({type: 'pose', pose: packed, body, ...(cameraPitch !== undefined ? {pitch:cameraPitch} : {})})) {
         lastPose = packed;
         lastBody = body;
-        nextPoseRefresh = time + 1000;
+        lastPitch = cameraPitch;
+        nextPoseRefresh = time + (operators ? 250 : 1000);
       }
     },
     command(type, data) {

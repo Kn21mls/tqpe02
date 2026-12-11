@@ -26,8 +26,9 @@ export function readRoomService(data, pageOrigin) {
       if (url.origin !== listing.origin || url.username || url.password || url.search || url.hash) return null;
       listingURL = url.href;
     }
-    return {listingURL, kind: data.kind, modes: data.modes, base: lobby.origin, socketURL: socket.href,
-      localPreview: data.kind === 'online' && loopback(socket.hostname)};
+    return {listingURL, kind: data.kind, modes: data.modes.filter(mode => mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
+      localPreview: data.kind === 'online' && loopback(socket.hostname),
+      ...(data.kind === 'lan' && data.operatorsPreview === true ? {operatorsPreview: true} : {})};
   } catch {
     return null;
   }

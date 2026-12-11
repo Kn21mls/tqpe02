@@ -92,8 +92,9 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       do code = randomHex(5).toUpperCase(); while (rooms.has(code));
     }
     const rules = modes[mode];
-    const limit = options.capacity === 8 ? Math.min(8, capacity) : capacity;
-    const room = {code, mode, rules, capacity: limit, public: options.public === true,
+    const requested = options.capacity === 8 ? Math.min(8, capacity) : capacity;
+    const limit = Math.min(requested, rules.capacity ?? requested);
+    const room = {code, mode, rules, capacity: limit, public: !rules.privateOnly && options.public === true,
       firstCaughtLeads: options.firstCaughtLeads === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
     room.broadcast = (payload, accepts) => {
       for (const player of connected(room)) {
@@ -107,8 +108,9 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       for (const record of restored.players) {
         room.players.set(record.id, {...record, socket: null, disconnectedAt: record.disconnectedAt ?? restored.savedAt});
       }
-      expireSlots(room, now());
-      if (!room.players.size) return null;
+      const restoredAt = now();
+      expireSlots(room, restoredAt);
+      if (!room.players.size || rules.restoreGame?.(room, restoredAt) === false) return null;
     }
     rooms.set(code, room);
     return room;
@@ -188,12 +190,17 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       const pose = safePose(message.pose);
       if (!pose || (player.nextPoseAt ?? 0) > now()) return;
       player.nextPoseAt = now() + 30;
-      if (!room.rules.acceptPose || room.rules.acceptPose(room, player, pose, now())) {
-        const body = readPoseFlags(message.body);
+      const body = readPoseFlags(message.body);
+      const time = now();
+      const pitch = room.rules.cameraPitch && Number.isFinite(message.pitch) && Math.abs(message.pitch) <= Math.PI / 2
+        ? roundNumber(message.pitch) : undefined;
+      if (!room.rules.acceptPose || room.rules.acceptPose(room, player, pose, time, {body, pitch})) {
         if (!player.pose || player.body !== body || pose.some((value, index) => value !== player.pose[index])) room.lobbyDirty = true;
         player.pose = pose;
         player.body = body;
-        player.poseAt = now();
+        player.poseAt = time;
+        if (room.rules.cameraPitch) player.cameraPitch = pitch;
+        room.rules.poseAccepted?.(room, player, time);
       }
       return;
     }
@@ -260,7 +267,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
         const {socket} = peer;
         if (socket.readyState !== 1 || socket.bufferedAmount >= snapshotBackpressure) continue;
         const writeSnapshot = clients.get(socket).writeSnapshot;
-        const view = room.rules.snapshotFor?.(room, peer, snapshot) ?? snapshot;
+        const view = room.rules.snapshotFor?.(room, peer, snapshot, time) ?? snapshot;
         if (writeSnapshot) socket.send(writeSnapshot(view));
         else if (view === snapshot) socket.send(sharedPayload ??= JSON.stringify(snapshot));
         else socket.send(JSON.stringify(view));
@@ -274,7 +281,8 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     if (!room) return null;
     return structuredClone({
       version: mapVersion, code, mode: room.mode, capacity: room.capacity, public: room.public, firstCaughtLeads: room.firstCaughtLeads,
-      savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch, game: room.game,
+      savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch,
+      game: room.rules.checkpointGame?.(room) ?? room.game,
       players: [...room.players.values()].map(({socket, ...player}) => player),
     });
   }
