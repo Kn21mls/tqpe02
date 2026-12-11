@@ -7,3 +7,7 @@ build/
 internet/.wrangler/
 internet/assets/*.bin
 internet/assets/*.bin.gz
+
+# Current browser output; tracked top-level JS and historical chunks keep legacy URLs.
+/dist/_build/
+/dist/.nis-build-*/

@@ -27,6 +27,11 @@ export function createRpsHud(parent, send) {
   const title = document.createElement('summary');
   const area = document.createElement('div');
   box.append(title, area);
+  // Leave native button/summary/select activation intact, but don't let a
+  // focused HUD control's Space/arrows trigger the game's global bindings.
+  box.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' && event.target.closest('summary, button, select')) event.stopPropagation();
+  });
   parent.append(box);
   let signature, seen;
   const button = (label, action) => {
@@ -57,10 +62,15 @@ export function createRpsHud(parent, send) {
       const copy = words[language] ?? words.ru;
       const duel = game.rps;
       const peers = snapshot.players.filter(player => player.id !== self && player.pose);
-      const next = JSON.stringify([language, game.round, duel, peers.map(({id, name}) => [id, name])]);
+      // Only include rendered state. The opponent's lock flag doesn't
+      // change the available controls or their text.
+      const visibleDuel = duel && [duel.id, duel.stage, duel.opponent, duel.incoming,
+        duel.locked, duel.result, duel.selfChoice, duel.opponentChoice];
+      const next = JSON.stringify([language, game.round, visibleDuel, peers.map(({id, name}) => [id, name])]);
       box.hidden = false;
       if (next === signature) return;
       signature = next;
+      const focused = area.contains(parent.ownerDocument.activeElement);
       const mountedSelect = area.querySelector('select')?.value;
       area.replaceChildren();
       title.textContent = copy.title;
@@ -70,7 +80,11 @@ export function createRpsHud(parent, send) {
       const command = (action, data = {}) => send(action, {round: game.round,
         ...(duel ? {match: duel.id} : {}), ...data});
       if (!duel) {
-        if (!peers.length) { area.append(status(copy.unavailable)); return; }
+        if (!peers.length) {
+          area.append(status(copy.unavailable));
+          if (focused) title.focus();
+          return;
+        }
         const select = document.createElement('select');
         select.setAttribute('aria-label', copy.player);
         for (const peer of peers) {
@@ -96,6 +110,7 @@ export function createRpsHud(parent, send) {
         area.append(status(copy[duel.result] + ': ' + copy[duel.selfChoice]
           + ' ' + copy.versus + ' ' + copy[duel.opponentChoice]));
       }
+      if (focused) (area.querySelector('select, button') ?? title).focus();
     }
   };
 }
