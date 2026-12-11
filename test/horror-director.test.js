@@ -26,17 +26,14 @@ test('quiet gate, no retry on unsuitable geometry, repeat suppression and dispos
   let tries = 0;
   let valid = false;
   const director = createHorrorDirector({random: () => 0, tryCue: () => { tries++; return valid; }});
-  assert.equal(director.update(44, false), false);
-  assert.equal(director.update(1, true), false);
-  assert.equal(tries, 0);
-  assert.equal(director.update(44, true), false);
+  assert.equal(director.update(45, false), false);
+  assert.equal(director.update(3, true), false);
   director.noteActivity();
-  assert.equal(director.update(1, true), false);
-  assert.equal(tries, 0);
-  assert.equal(director.update(45, true), false);
+  assert.equal(director.update(4, true), false); // tries, but geometry is obstructed
   assert.equal(tries, 1);
+
   valid = true;
-  assert.equal(director.update(44, true), false);
+  assert.equal(director.update(37, true), false); // no geometry retry
   assert.equal(director.update(1, true), true);
   assert.equal(director.update(90, true), false);
   assert.equal(tries, 2);
@@ -45,6 +42,17 @@ test('quiet gate, no retry on unsuitable geometry, repeat suppression and dispos
   director.dispose();
   assert.equal(director.update(450, true), false);
   assert.equal(tries, 3);
+});
+
+test('a window expires while busy and does not stack after a long pause', () => {
+  let tried = 0;
+  const director = createHorrorDirector({random: () => 0, tryCue: () => { tried++; return true; }});
+  director.update(45, false);
+  director.update(14, false);
+  assert.equal(director.update(4, true), false);
+  assert.equal(tried, 0);
+  assert.equal(director.update(150, true), true);
+  assert.equal(tried, 1);
 });
 
 test('solo director owns appearance, preserves the 0.2s gaze rule and resets on exit', () => {
