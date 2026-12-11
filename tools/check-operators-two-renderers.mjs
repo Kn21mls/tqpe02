@@ -14,6 +14,7 @@ const browser = await chromium.launch({
 const errors = [];
 const debug = [[],[]], welcomes = [[],[]], clips = [[],[]];
 const emoteRun = process.env.NIS_OPERATORS_EVENT === 'emote';
+const rematchOnly = process.env.NIS_OPERATORS_REMATCH_ONLY === '1';
 const expected = emoteRun ? {score:12,kind:'comedy'} : {score:20,kind:'stunt'};
 try {
   const [a,b] = await Promise.all([0,1].map(async index => {
@@ -68,25 +69,30 @@ try {
   await aim();
   await a.locator('#operators-record-button').click();
   await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording);
-  await b.locator('#viewport canvas').click({position:{x:32,y:245}});
-  await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
-  await aim();
-  if (emoteRun) {
-    await b.evaluate(() => { document.getElementById('emote-choice').value = 'clap'; });
-    await b.keyboard.press('KeyB');
+  if (rematchOnly) {
+    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 1800);
+    await a.locator('#operators-record-button').click();
   } else {
-    await b.keyboard.press('Space');
-    await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
-    await b.waitForFunction(y => Math.abs(window.nisNetworkPose()?.[1]-y) < .08, bp[1],{timeout:12000});
+    await b.locator('#viewport canvas').click({position:{x:32,y:245}});
+    await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
+    await aim();
+    if (emoteRun) {
+      await b.evaluate(() => { document.getElementById('emote-choice').value = 'clap'; });
+      await b.keyboard.press('KeyB');
+    } else {
+      await b.keyboard.press('Space');
+      await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
+      await b.waitForFunction(y => Math.abs(window.nisNetworkPose()?.[1]-y) < .08, bp[1],{timeout:12000});
+    }
+    await b.evaluate(() => document.exitPointerLock());
+    await a.waitForTimeout(850);
+    const firstHolder = (await op(a)).holder;
+    const consent = b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null,
+      {timeout:18000,polling:50}).then(()=>b.keyboard.press('KeyJ'));
+    await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
+    await consent;
+    await a.waitForFunction(holder => window.nisSchoolRoom()?.operators?.holder !== holder, firstHolder);
   }
-  await b.evaluate(() => document.exitPointerLock());
-  await a.waitForTimeout(850);
-  const firstHolder = (await op(a)).holder;
-  const consent = b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null,
-    {timeout:18000,polling:50}).then(()=>b.keyboard.press('KeyJ'));
-  await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
-  await consent;
-  await a.waitForFunction(holder => window.nisSchoolRoom()?.operators?.holder !== holder, firstHolder);
   await a.locator('#operators-review-button').click();
   await a.locator('#operators-clip-1').click();
   for (const page of [a,b]) {
@@ -94,19 +100,23 @@ try {
     assert.match(await page.locator('#operators-hud output').textContent(), /^VHS 1/);
   }
   assert.deepEqual((await op(a)).view,(await op(b)).view);
-  for (const page of [a,b]) assert.match(await page.locator('#operators-clip-1').textContent(), new RegExp('#1 · ' + expected.score + ' ·'));
-  for (const [index,list] of clips.entries()) assert.ok(list[0]?.events.some(event => event.kind === expected.kind &&
-    (!emoteRun || event.animation?.id === welcomes[1][0])), 'matching reported event on peer ' + index);
-  const saved = (await op(a)).view;
-  await b.evaluate(() => globalThis.__operatorsQASocket.close(4000,'qa network interruption'));
-  await b.waitForFunction(() => globalThis.__operatorsQASocket?.readyState === 1);
-  for (let retry=0; welcomes[1].length < 2 && retry<100; retry++) await wait(50);
-  assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
-  assert.deepEqual((await op(b)).view,saved);
-  if (process.env.NIS_OPERATORS_REMATCH === '1') {
+  if (!rematchOnly) {
+    for (const page of [a,b]) assert.match(await page.locator('#operators-clip-1').textContent(), new RegExp('#1 · ' + expected.score + ' ·'));
+    for (const [index,list] of clips.entries()) assert.ok(list[0]?.events.some(event => event.kind === expected.kind &&
+      (!emoteRun || event.animation?.id === welcomes[1][0])), 'matching reported event on peer ' + index);
+    const saved = (await op(a)).view;
+    await b.evaluate(() => globalThis.__operatorsQASocket.close(4000,'qa network interruption'));
+    await b.waitForFunction(() => globalThis.__operatorsQASocket?.readyState === 1);
+    for (let retry=0; welcomes[1].length < 2 && retry<100; retry++) await wait(50);
+    assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
+    assert.deepEqual((await op(b)).view,saved);
+  }
+  if (rematchOnly || process.env.NIS_OPERATORS_REMATCH === '1') {
     for (const page of [a,b]) await page.waitForFunction(() => window.nisSchoolRoom()?.operators?.result?.teamRequesters === 2);
     assert.deepEqual((await op(a)).result,(await op(b)).result);
-    assert.equal((await op(a)).result.score,expected.score);
+    assert.equal((await op(a)).result.score,rematchOnly ? 0 : expected.score);
+    const first = clips[0][0];
+    if (rematchOnly) assert.ok(first.frames.some(frame=>frame.camera[4] < -.25),'first take saw pitched recorder');
     await a.locator('#operators-rematch-button').click();
     for (const page of [a,b]) {
       await page.waitForFunction(() => window.nisSchoolRoom()?.round === 2 && window.nisSchoolRoom()?.operators?.phase === 'filming');
@@ -116,7 +126,7 @@ try {
       assert.equal(await page.evaluate(()=>window.__nisDebug().operatorsPlaybackFrames),0);
     }
     await a.locator('#operators-record-button').click();
-    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 650);
+    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 1800);
     await a.locator('#operators-record-button').click();
     await a.locator('#operators-review-button').click();
     await a.locator('#operators-clip-1').click();
@@ -126,11 +136,13 @@ try {
       assert.equal((await op(page)).result.score,0);
       assert.equal(clips[i].at(-1).score,0);
       assert.deepEqual(clips[i].at(-1).events,[]);
+      if (rematchOnly) assert.ok(clips[i].at(-1).frames.every(frame=>Math.abs(frame.camera[4])<.15),
+        'second recorded take has new level camera path after authentic school respawn');
     }
     console.log('PASS: ordinary host Rematch starts a new round for both rendered clients, old replay removed, reused clip ID safely records and renders distinct footage.');
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
+  if (!rematchOnly) console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
 } catch(error) {
   console.error('Browser page errors:', errors);
   console.error('Pose and clip diagnostics:', JSON.stringify({poses:debug.map(log=>log.slice(-15)),events:clips.map(list=>list.map(clip=>clip.events))}));
