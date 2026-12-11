@@ -1,3 +1,4 @@
+import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
@@ -569,7 +570,7 @@ window.addEventListener('resize', () => {
 });
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
-let hoopChallenge, bottleChallenge;
+let hoopChallenge, bottleChallenge, tennisVolley;
 let cover = null, coverMotion = null;
 const activeCovers = new Set();
 let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
@@ -1932,6 +1933,23 @@ const {output: hoopChallengeOutput, menus: hoopChallengeMenus} =
   activityControls('hoop', () => hoopChallenge, showHoopChallenge, $('basket-score'));
 const {output: bottleChallengeOutput, menus: bottleChallengeMenus} =
   activityControls('bottle', () => bottleChallenge, showBottleChallenge, hoopChallengeOutput);
+const {output: tennisVolleyOutput, menus: tennisVolleyMenus} =
+  activityControls('tennis-volley', () => tennisVolley, showTennisVolley, bottleChallengeOutput);
+function showTennisVolley() {
+  const status = tennisVolley?.state();
+  const running = status?.phase === 'running';
+  for (const {action, cancel} of tennisVolleyMenus) {
+    action.hidden = !status;
+    cancel.hidden = !running;
+    action.textContent = running ? say('Начать серию заново', 'Restart clean catches')
+      : say('Теннис: три ловли до отскока от пола', 'Wall tennis: three clean catches');
+    cancel.textContent = say('Отменить серию тенниса', 'Cancel tennis drill');
+  }
+  tennisVolleyOutput.hidden = !status || status.phase === 'idle';
+  if (tennisVolleyOutput.hidden) { tennisVolleyOutput.textContent = ''; return; }
+  tennisVolleyOutput.textContent = say('Поймано до пола: ', 'Caught before the bounce: ') +
+    status.catches + '/' + tennisVolleyGoal + (running ? '' : say(' · цель выполнена', ' · goal reached'));
+}
 function showBottleChallenge() {
   const status = bottleChallenge?.state();
   const running = status?.phase === 'running';
@@ -1982,7 +2000,8 @@ function showHoopChallenge() {
 
 function stopLocalMode(keepPhysics = false) {
   if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
-  hoopChallenge = bottleChallenge = null;
+  hoopChallenge = bottleChallenge = tennisVolley = null;
+  showTennisVolley();
   showHoopChallenge();
   showBottleChallenge();
   captureView = null;
@@ -2125,6 +2144,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
+  if (options.mode === 'solo' && tennisVolleyEnabled(location.search)) {
+    tennisVolley = createTennisVolley();
+    showTennisVolley();
+  }
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
@@ -2148,6 +2171,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         } catch {}
         showScore();
       },
+      onTennisVolley: tennisVolley ? event => { if (tennisVolley?.observe(event)) showTennisVolley(); } : undefined,
       onTennis: ({streak, phase}) => {
         tennisStreak = streak;
         tennisPhase = phase;

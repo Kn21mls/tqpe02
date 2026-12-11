@@ -7,6 +7,7 @@ export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {deliveryTeam} from './chaos-delivery.js';
 import {createItemMesh, schoolItems} from './school-items.js';
 import {createWallTennis, tennisContact} from './wall-tennis.js';
+import {tennisHasSupport} from './tennis-support.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 import {nearestChalkStroke} from './chalk-eraser.js';
@@ -95,7 +96,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, onTennisVolley, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -122,7 +123,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
-  const tennis = activities ? createWallTennis(onTennis) : null;
+  const tennis = activities ? createWallTennis(onTennis, onTennisVolley) : null;
   const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
   const schoolStatics = tennis ? new Set() : null;
   let tennisBall;
@@ -1854,6 +1855,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         stepBottleFlip();
         if (tennisFlight) {
           const after = tennisBall.body.linvel();
+          if (onTennisVolley && tennisHasSupport(world, tennisBall.body, tennisBall.collider, player, tennisBall.item.size[1] / 2))
+            tennis.noteFloor();
           let impact = null;
           world.contactPairsWith(tennisBall.collider, other => {
             if (!schoolStatics.has(other.handle)) return;
