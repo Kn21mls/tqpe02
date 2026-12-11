@@ -18,3 +18,16 @@ Build then serve `dist` on loopback. Enter Free Play as usual with `/?finishLab=
 `CHROMIUM_EXECUTABLE_PATH=... node tools/check-surface-finish.mjs http://127.0.0.1:8878 /tmp/nis-finish-shots` copies the live game camera at the same FOV and render buffer, and takes pairs with the original stock shaders and the experimental shader hooks. The live game camera, player visibility, per-frame statistics, physics and lighting are restored when a shot completes. For each pair the capture checks unchanged draw and geometry counts and actual different pixels. The classroom wide view is separate from the desk close view (the latter's center ray hits the real shipped `desk_laminate` top, above floor `floor_f1`).
 
 This is a UX/visual experiment, not a physical FPS claim. Texture budget is 64 KiB base / 85.33 KiB with mips, plus one texture per opted-in WebGL renderer. Shader instructions and GPU timings can still change even when draw/triangle counts do not. Readback measurements include software rasterization, synchronization and PNG compression, so they are not frame timings. Safari, motion stability at grazing angles, color/quality judgment and weak school laptop timings remain acceptance gates.
+
+### Real-school comparison, exact shader toggle
+
+Chromium / SwiftShader, Low, post effects off, 748×382, FOV 72, same shipped geometry and lighting. Each pair starts with the real stock shader hooks, not a disabled mix of the experimental shader. No WebGL shader or page errors.
+
+| View | Draws per frame (same A/B) | Triangles (same A/B) | Mean absolute RGB delta (% full scale) |
+|---|---:|---:|---:|
+| Upper gallery | 1,576 | 2,981,439 | 1.26% |
+| Classroom | 185 | 714,267 | 1.05% |
+| Atrium | 1,173 | 2,325,249 | 0.33% |
+| Dining furniture | 279 | 1,110,587 | 1.78% |
+
+In the furniture crop 56.29% of pixels changed by more than six RGB levels (2.68% mean absolute RGB delta). The floor and ceiling differences remain subtle at these distances. This supports a local material comparison, not promotion to default, nor a claim that this fixes the larger lighting issue. Renders use the untouched stock lighting; no change to contact-shadow behavior was made here.
