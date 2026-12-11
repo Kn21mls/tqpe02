@@ -4,7 +4,7 @@ import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
-import {createSoloSession} from './solo.js';
+import {createSoloSession, directorMode} from './solo.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
@@ -1456,7 +1456,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (!options.schoolLobby) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
-    const directed = options.mode === 'solo' && !options.lan && !options.networkMode && !options.schoolLobby;
+    const directed = directorMode(options);
     const corridorCue = directed ? createCorridorLightCue(position => {
       const ceiling = hit(position, up, 2.1);
       if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;

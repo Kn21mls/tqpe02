@@ -6,8 +6,11 @@ import {createUnknownStudent} from './unknown-student.js';
 import {paperPlaneGeometry} from './school-items.js';
 
 const forward = new Vector3(0, 0, -1);
+export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
+  mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
 export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, directed = true, directorRandom, corridorCue}) {
+  const lights = directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
   // The emote dancer uses the skinned student when it has loaded, the procedural rig otherwise.
@@ -20,7 +23,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   let observerCamera, observerEye;
   const director = presence && directed ? createHorrorDirector({
     random: directorRandom,
-    tryCue: () => (corridorCue && (directorRandom ?? Math.random)() < .30 && corridorCue.tryCue(observerCamera)) ||
+    tryCue: () => (lights && (directorRandom ?? Math.random)() < .30 && lights.tryCue(observerCamera)) ||
       presence.requestAppearance(observerCamera, observerEye),
   }) : null;
   const planeMaterial = new MeshBasicMaterial({color: 0xdddddd, side: DoubleSide});
@@ -78,7 +81,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     return Boolean(collision || flight.time >= 5);
   }
   return {
-    resetCorridor() { corridorCue?.reset(); },
+    resetCorridor() { lights?.reset(); },
     noteActivity() { director?.noteActivity(); },
     recordPhysicalPlane(distance) {
       if (distance == null) {
@@ -137,7 +140,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
         else dancer.emote(dance, danceElapsed);
         changed = true;
       }
-      const lightingChanged = corridorCue?.update(observationDelta, camera, walking, corridorBlocked);
+      const lightingChanged = lights?.update(observationDelta, camera, walking, corridorBlocked);
       const observerChanged = presence?.update(observationDelta, camera, eye);
       observerCamera = camera;
       observerEye = eye;
@@ -148,7 +151,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     dispose() {
       scene.remove(actors);
       director?.dispose();
-      corridorCue?.reset();
+      lights?.reset();
       presence?.dispose();
       dancer.dispose?.();
       models.dispose();

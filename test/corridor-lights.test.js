@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {PerspectiveCamera, Vector3, Vector4} from 'three';
+import {PerspectiveCamera, Scene, Vector3, Vector4} from 'three';
+import {createSoloSession, directorMode} from '../solo.js';
 import {corridorFixtureMaterial, corridorShade, createCorridorLightCue} from '../corridor-lights.js';
 
 function setup() {
@@ -71,4 +72,20 @@ test('filter authored panel materials and only modify assigned light contributio
   const floor = shader();
   corridorShade(floor, 'surfaceWorld');
   assert.match(floor.fragmentShader, /indirectDiffuse \*= 1\. - \.72 \* corridorDim\(surfaceWorld\)/);
+});
+
+test('corridor cues never tick in multiplayer, lobby, Hunt or walkthrough modes', () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  const create = options => createSoloSession({
+    scene, hit: () => null, observer: false, directed: directorMode(options),
+    corridorCue: {update: () => { throw new Error('called in wrong mode'); }}
+  });
+  assert.equal(directorMode({mode:'solo'}),true);
+  for (const options of [{}, {mode:'hunt'}, {mode:'solo',lan:true}, {networkMode:'free'}, {schoolLobby:true}]) {
+    assert.equal(directorMode(options),false);
+    const session = create(options);
+    session.update(.25,camera,1.62);
+    session.dispose();
+  }
 });
