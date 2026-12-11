@@ -10,6 +10,7 @@ import {createWallTennis, tennisContact} from './wall-tennis.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 import {nearestChalkStroke} from './chalk-eraser.js';
+import {crossedBasket} from './basket-scoring.js';
 import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal} from './grip-link.js';
 import {createGripSurfaceProbe} from './grip-surface.js';
 
@@ -696,7 +697,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     hoopHeading = heading;
     break;
   }
-  let baskets = 0, previousBallY;
+  let baskets = 0;
   if (rim) {
     rim.y = base.y;
     rim.y += 2.65;
@@ -1817,6 +1818,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
         if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
         const gripVelocity = pushing?.prop.body.linvel();
+        // Test only displacement produced by this free-ball physics substep.
+        const beforeBasket = ball && rim && held !== ball && ball.body.translation();
         world.step();
         if (gripVelocity && pushing && !pushing.helper) {
           const v = pushing.prop.body.linvel();
@@ -1888,12 +1891,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
           }
         }
-        if (ball && rim) {
-          const position = ball.body.translation();
-          if (held !== ball && previousBallY > rim.y && position.y <= rim.y &&
-              Math.hypot(position.x - rim.x, position.z - rim.z) < .103) onBasket?.(++baskets);
-          previousBallY = position.y;
-        }
+        if (beforeBasket && crossedBasket(beforeBasket, ball.body.translation(), rim)) onBasket?.(++baskets);
         accumulator -= timestep;
       }
       for (const prop of props.values()) {
