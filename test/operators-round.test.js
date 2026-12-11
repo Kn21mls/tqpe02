@@ -102,3 +102,167 @@ test('sampling is bounded and the round closes on the authoritative deadline', (
     assert.ok(r.clip('a', id).frames.length <= (operatorsRules.clipMs / operatorsRules.sampleMs + 1));
   }
 });
+
+test('private replay stores authoritative door states as bounded time changes', () => {
+  let open = [];
+  const r = createOperatorsRound(['a','b'],start,{doors:() => open});
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  open = [['door.1',-1]];
+  r.captureDoors(start+175);
+  r.captureDoors(start+180); // no duplicate
+  r.pose('a',camera,start+260);
+  r.tick(start+260);
+  open = [];
+  r.captureDoors(start+530);
+  r.finish(start+610);
+  assert.equal(r.snapshot('a').clips[0].doorTrack, undefined);
+  const clip = r.clip('b',1);
+  assert.equal(clip.doorTrack.length,3);
+  assert.deepEqual(sampleOperatorsClip(clip,0).doors,[]);
+  assert.deepEqual(sampleOperatorsClip(clip,300).doors,[['door.1',-1]]);
+  assert.deepEqual(sampleOperatorsClip(clip,600).doors,[]);
+});
+
+test('clip tracks only visible actors and authentic feet/posture independently of the eye trajectory', () => {
+  const r = createOperatorsRound(['a','b','c'],start,{visible:(_,point)=>point[0]<.9});
+  r.pose('a',camera,start);
+  r.pose('b',friend,start,start,[0,0]);
+  r.pose('c',[1,1.6,-2,0],start,start,[0,0]);
+  r.command('a','record',start);
+  r.pose('a',camera,start+250);
+  r.pose('b',[.25,1.26,-2,0],start+250,start+250,[.34,2]);
+  r.pose('c',[1,1.6,-2,0],start+250,start+250,[0,0]);
+  r.tick(start+250);
+  r.finish(start+620);
+  const clip=r.clip('a',1);
+  const [id,cam,motion]=sampleOperatorsClip(clip,125).actors[0];
+  assert.equal(id,'b');
+  assert.equal(cam[0],.125);
+  assert.equal(motion.feet,.17);
+  assert.equal(motion.speed,1);
+  assert.equal(sampleOperatorsClip(clip,250).actors[0][2].flags,2);
+  assert.equal(sampleOperatorsClip(clip,250).actors.length,1);
+});
+
+test('the same approved event spot cannot inflate originality/views, even after an archive resumes', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  const record = (stamp, kind, position) => {
+    r.pose('a',camera,stamp);
+    assert.ok(r.command('a','record',stamp));
+    assert.ok(r.signal(kind,position,stamp));
+    r.pose('a',camera,stamp+250); r.tick(stamp+250);
+    r.pose('a',camera,stamp+510); r.tick(stamp+510);
+    r.command('a','stop',stamp+600);
+  };
+  record(start,'door',[0,1.2,-4]);
+  record(start+3000,'door',[.1,1.25,-3.99]);
+  record(start+6000,'stunt',[.1,1.25,-3.99]);
+  r.finish(start+6700);
+  assert.deepEqual(r.snapshot('b').clips.map(clip=>clip.score),[4,0,20]);
+  assert.equal(r.clip('b',2).events[0].original,false,'same category in the accepted cell is a retained but unscored event');
+  assert.equal(r.snapshot('b').clips[1].views,0);
+  r.reviewRequest('a',1);
+  assert.equal(r.snapshot('b').clips[0].reviewers,0,'opening requests only count after shared selection');
+  assert.ok(r.command('b','play',start+6800,1));
+  r.reviewRequest('outsider',1);
+  r.reviewRequest('a',1); r.reviewRequest('a',1); r.reviewRequest('b',1);
+  const before = r.snapshot('b').clips[0];
+  assert.equal(before.reviewers,2);
+  const rr = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  rr.reviewRequest('b',1);
+  assert.deepEqual(rr.snapshot('b').clips[0],before,'reconnect/re-request does not add an extra person or views');
+});
+
+test('team result is viewer-independent after review and never exposes requester identities or world poses', () => {
+  const r = createOperatorsRound(['a','b','c'],start,{visible:()=>true});
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  r.signal('door',[0,1.6,-4],start);
+  r.pose('a',camera,start+300);
+  r.tick(start+300);
+  assert.equal(r.snapshot('b').result,undefined,'no running score feed during capture');
+  r.finish(start+610);
+  r.command('a','play',start+700,1);
+  r.reviewRequest('a',1);
+  r.reviewRequest('a',1);
+  r.reviewRequest('b',1);
+  const a = r.snapshot('a'), b = r.snapshot('b');
+  assert.deepEqual(a.result,b.result);
+  assert.deepEqual(a.result,{clips:1,score:4,simulatedViews:a.clips[0].views,originalEvents:1,
+    repeatedEvents:0,teamRequesters:2,bestClip:1,targetReached:false});
+  assert.equal(r.snapshot('outsider'),null);
+  assert.ok(!JSON.stringify(a.result).includes('"a"'));
+  assert.ok(!('frames' in a.clips[0]));
+  assert.equal(createOperatorsRound(['a','b','c'],start,{archive:r.checkpoint()}).snapshot('b').result.teamRequesters,2);
+});
+
+test('crew target is static at filming and sealed views, not replay requests, decide success', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  assert.deepEqual(r.snapshot('a').target,{kind:'simulatedViews',amount:160});
+  assert.equal(r.snapshot('a').result,undefined);
+  assert.equal(createOperatorsRound(['a','b','c'],start).snapshot('b').target.amount,320);
+  assert.equal(createOperatorsRound(['a','b','c','d'],start).snapshot('d').target.amount,500);
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  assert.ok(r.signal('stunt',[0,1.4,-4],start));
+  r.pose('a',camera,start+400); r.tick(start+400);
+  r.finish(start+620);
+  const before=r.snapshot('b').result;
+  assert.equal(before.targetReached,true);
+  assert.ok(r.command('a','play',start+630,1));
+  for (let i=0;i<5;i++) r.reviewRequest('a',1);
+  assert.equal(r.snapshot('b').result.simulatedViews,before.simulatedViews);
+  assert.equal(r.snapshot('b').result.targetReached,true);
+  const restored = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  assert.deepEqual(restored.snapshot('a').target,r.snapshot('a').target);
+  assert.deepEqual(restored.snapshot('a').result,r.snapshot('a').result);
+});
+
+test('opt-in framing needs fresh authority pairs and unbroken centered school visibility, once per subject', () => {
+  let clear=true;
+  const subject=[0,1.6,-2,0];
+  const r=createOperatorsRound(['a','b'],start,{visible:()=>clear,framing:true});
+  const pair=(at,hidden=false)=>{
+    clear=!hidden;
+    r.pose('a',camera,start+at);
+    r.pose('b',subject,start+at);
+    r.tick(start+at);
+  };
+  pair(0);
+  r.command('a','record',start);
+  assert.equal(r.signal('framing',[0,1.35,-2],start),false,'cannot manufacture the event even via generic trusted signal');
+  for(let t=200;t<=1000;t+=200) pair(t);
+  pair(1200,true); // A wall or closed door resets the streak.
+  for(let t=1400;t<=2400;t+=200) pair(t);
+  for(let t=2600;t<=3600;t+=200) {
+    r.pose('a',camera,start+t); r.tick(start+t); // a frozen subject never earns credit
+  }
+  for(let t=3800;t<=5600;t+=200) pair(t);
+  r.command('a','stop',start+5800);
+  const saved=r.checkpoint();
+  assert.deepEqual(saved.framedMembers,['b']);
+  const resumed=createOperatorsRound(['a','b'],start,{visible:()=>true,framing:true,archive:saved});
+  resumed.pose('a',camera,start+5900);
+  assert.ok(resumed.command('a','claim',start+5900));
+  assert.ok(resumed.command('a','record',start+5900));
+  for(let t=6100;t<=7900;t+=200){
+    resumed.pose('a',camera,start+t);
+    resumed.pose('b',subject,start+t);
+    resumed.tick(start+t);
+  }
+  resumed.finish(start+8000);
+  const first=resumed.clip('a',1), second=resumed.clip('a',2);
+  assert.equal(first.score,8);
+  assert.deepEqual(first.events.map(e=>e.kind),['framing']);
+  assert.ok(first.events[0].at>=5300,'no score across occluded or lost samples');
+  assert.equal(second.score,0);
+  assert.deepEqual(second.events,[]);
+  const disabled=createOperatorsRound(['a','b'],start,{visible:()=>true});
+  disabled.pose('a',camera,start);
+  disabled.command('a','record',start);
+  for(let t=200;t<=2000;t+=200){disabled.pose('a',camera,start+t);disabled.pose('b',subject,start+t);disabled.tick(start+t);}
+  disabled.finish(start+2010);
+  assert.equal(disabled.clip('a',1).score,0);
+  assert.equal(disabled.snapshot('a').framing,undefined);
+});

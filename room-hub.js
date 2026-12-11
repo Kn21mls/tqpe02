@@ -106,8 +106,9 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       for (const record of restored.players) {
         room.players.set(record.id, {...record, socket: null, disconnectedAt: record.disconnectedAt ?? restored.savedAt});
       }
-      expireSlots(room, now());
-      if (!room.players.size) return null;
+      const restoredAt = now();
+      expireSlots(room, restoredAt);
+      if (!room.players.size || rules.restoreGame?.(room, restoredAt) === false) return null;
     }
     rooms.set(code, room);
     return room;
@@ -277,7 +278,8 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     if (!room) return null;
     return structuredClone({
       version: mapVersion, code, mode: room.mode, capacity: room.capacity, public: room.public, firstCaughtLeads: room.firstCaughtLeads,
-      savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch, game: room.game,
+      savedAt: now(), tick: room.tick, ownerEpoch: room.ownerEpoch,
+      game: room.rules.checkpointGame?.(room) ?? room.game,
       players: [...room.players.values()].map(({socket, ...player}) => player),
     });
   }

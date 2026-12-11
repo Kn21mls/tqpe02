@@ -2,11 +2,12 @@ import {Vector3} from 'three';
 import {createOperatorsRoomRules} from './room-operators.js';
 import {operatorsRules} from './operators-round.js';
 import {createSchoolInteractions} from './room-school.js';
-import {poseCrouched} from './room-snapshots.js';
+import {poseAirborne, poseCrouched} from './room-snapshots.js';
+import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, framing = false}) {
   const school = createSchoolInteractions(interactions, hit);
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
   const origin = new Vector3(), target = new Vector3();
@@ -17,6 +18,8 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
   }
   if (starts.length < 4) throw new Error('Operators preview requires four safe navigation starts');
   const motion = new WeakMap();
+  const doorCenters = new Map((interactions?.doors ?? []).map(({key,center}) => [key,center]));
+
 
   function start(room, player) {
     if (!player.operatorsSpawn) {
@@ -31,6 +34,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
 
   const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
   const rules = createOperatorsRoomRules({
+    framing,
     visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
     cameraPose([x, y, z, yaw], body, id, pitch) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];
@@ -75,6 +79,30 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
           state.groundedAt = at;
         }
         motion.set(player, state);
+      },
+      emote(room, player, message, at) {
+        if (room.game.phase !== 'filming' || !player.pose || at - player.poseAt > 450 ||
+            player.body & poseAirborne || !emoteIds.includes(message.emote) || (player.nextOperatorsEmote ?? 0) > at) return null;
+        const floor = floorAt(player.pose);
+        if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
+        player.nextOperatorsEmote = at + 4000;
+        return {
+          position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
+          animation:{id:player.id, emote:message.emote},
+        };
+      },
+      rematch(room) {
+        school.reset(room.game);
+        for (const player of room.players.values()) {
+          motion.delete(player);
+          player.nextOperatorsEmote = 0;
+          player.nextSchoolActionAt = 0;
+        }
+      },
+      doors: room => school.snapshot(room.game).doorsOpen,
+      doorEvent(key) {
+        const center = doorCenters.get(key);
+        return center ? [...center] : null;
       },
       door(room, player, message, at) {
         if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;

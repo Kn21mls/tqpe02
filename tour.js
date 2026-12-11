@@ -131,6 +131,12 @@ export function remoteSnapshot(snapshot, self) {
   const ownPose = ownPlayer?.pose;
   if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
   if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
+  if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
+    multiplayer.operatorsReplay.dispose();
+    multiplayer.operatorsReplay = null;
+    multiplayer.operatorsPlaybackFrames = 0;
+    dirty = true;
+  }
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
     resetToNetworkSpawn(game.spawn);
@@ -1075,7 +1081,13 @@ function playBotStep(position, chasing = false) {
 }
 
 export function playEmote() {
-  if (!active || !solo || !grounded || paused || cover || ragdollActive()) return;
+  if (!active || !grounded || paused || cover || ragdollActive()) return;
+  if (multiplayer?.mode === 'operators' && multiplayer.game?.operators?.phase === 'filming') {
+    updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command('emote', {emote:$('emote-choice').value, round:multiplayer.game.round});
+    return;
+  }
+  if (!solo) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   const emote = $('emote-choice').value;
@@ -1611,7 +1623,7 @@ function renderSchoolView(view, exposure = 1) {
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
-  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene);
+  if (frame) multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
   if (!multiplayer.operatorsReplay) return;
   multiplayer.operatorsReplay.setFrame(frame);
   dirty = true;
@@ -1623,7 +1635,7 @@ function renderFrame() {
     const wasVisible = player.root.visible;
     player.root.visible = false;
     try {
-      renderSchoolView(replay);
+      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
     } finally { player.root.visible = wasVisible; }
     return;

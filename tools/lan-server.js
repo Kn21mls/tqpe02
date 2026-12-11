@@ -59,7 +59,8 @@ const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameMode
 const modeIds = Object.keys(modes);
 const operatorsPreview = process.env.NIS_PLAYTEST_OPERATORS === '1' && !process.env.NIS_DEV_ROOM_SOCKET_URL;
 const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions})} : modes});
+  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions,
+    framing:process.env.NIS_PLAYTEST_OPERATORS_FRAMING === '1'})} : modes});
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');

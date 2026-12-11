@@ -96,4 +96,22 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
   assert.equal(sampleOperatorsClip(delivered.clip, 125).camera[0], .5);
   assert.equal(b.messages.some(m => m.action === 'operators-clip'), false);
   assert.equal(extra.messages.some(m => m.action === 'operators-clip'), false);
+  await b.send({type:'operators-rematch',round:1});
+  assert.equal(b.messages.some(m => m.game?.round === 2),false,'guest cannot start rematch');
+  await a.send({type:'operators-rematch',round:1});
+  hub.tick();
+  const rematchA = await a.wait(m => m.game?.round === 2);
+  const rematchB = await b.wait(m => m.game?.round === 2);
+  for (const next of [rematchA,rematchB]) {
+    assert.equal(next.game.operators.phase,'filming');
+    assert.equal(next.game.operators.view,null);
+    assert.deepEqual(next.game.operators.clips,[]);
+    assert.equal(next.game.operators.recording,null);
+    assert.ok(next.players.every(player=>player.pose===null),'no cached feet become new-round evidence');
+  }
+  const errorsBefore = a.messages.filter(m=>m.error==='room-action').length;
+  await a.send({type:'operators-clip',clip:1,round:1});
+  await a.wait(m=>m.error==='room-action'); // distinct count below guards use of this recorded old command
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(a.messages.filter(m=>m.error==='room-action').length,errorsBefore+1);
 });

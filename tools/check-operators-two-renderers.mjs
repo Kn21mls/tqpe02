@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import {setTimeout as wait} from 'node:timers/promises';
+import {chromium} from '@playwright/test';
+
+const url = new URL(process.argv[2] ?? 'http://127.0.0.1:4699');
+assert.equal(url.hostname, '127.0.0.1', 'local-only playtest');
+assert.equal(url.protocol, 'http:');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+  args: ['--no-sandbox', '--disable-dev-shm-usage',
+    ...(process.env.NIS_OPERATORS_SOFTWARE === '1' ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
+});
+const errors = [];
+const debug = [[],[]], welcomes = [[],[]], clips = [[],[]];
+const emoteRun = process.env.NIS_OPERATORS_EVENT === 'emote';
+const rematchOnly = process.env.NIS_OPERATORS_REMATCH_ONLY === '1';
+const expected = emoteRun ? {score:12,kind:'comedy'} : {score:20,kind:'stunt'};
+try {
+  const [a,b] = await Promise.all([0,1].map(async index => {
+    const page = await browser.newPage({viewport:{width:480,height:340},deviceScaleFactor:1});
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('websocket', socket => {
+      socket.on('framesent', ({payload}) => {
+        const message = JSON.parse(payload);
+        if (message.type === 'pose') debug[index].push([Date.now(),message.pose,message.pitch,message.body]);
+      });
+      socket.on('framereceived', ({payload}) => {
+        const message = JSON.parse(payload);
+        if (message.type === 'welcome') welcomes[index].push(message.id);
+        if (message.action === 'operators-clip') clips[index].push(message.clip);
+      });
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato', effects:false}));
+      const BrowserSocket = globalThis.WebSocket;
+      globalThis.WebSocket = class extends BrowserSocket {
+        constructor(url, protocols) {
+          super(url, protocols);
+          if (new URL(url).pathname === '/api/lan/socket') globalThis.__operatorsQASocket = this;
+        }
+      };
+    });
+    return page;
+  }));
+  const entry = url.origin+'/?operators=1&debug=1#play';
+  await a.goto(entry);
+  await a.waitForFunction(() => !document.querySelector('#mode-operators').classList.contains('is-locked'));
+  await a.locator('#create-room').click();
+  await a.waitForFunction(() => /^[0-9A-F]{10}$/.test(document.querySelector('#room-invite-code').textContent.trim()));
+  const code = (await a.locator('#room-invite-code').textContent()).trim();
+  await a.waitForSelector('#tour.live-view', {timeout:120000});
+  await b.goto(entry);
+  await b.locator('#room-code').fill(code);
+  await b.locator('#join-room-submit').click();
+  await b.waitForSelector('#tour.live-view', {timeout:120000});
+  await a.locator('#school-room-start').click({timeout:30000});
+  console.log('Both rendered authored school; started via normal room HUD.');
+  const op = async page => page.evaluate(() => window.nisSchoolRoom()?.operators);
+  const pose = async page => page.evaluate(() => window.nisNetworkPose());
+  await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisNetworkPose(),null,{timeout:30000})));
+  await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisSchoolRoom()?.operators?.phase === 'filming')));
+  const bp = await pose(b);
+  const aim = () => a.evaluate(({other,height}) => {
+    const {camera} = window.nisScene();
+    const lens = camera.position.toArray();
+    window.nisFurnitureAim(lens, [other[0], other[1]+height, other[2]]);
+  }, {other:bp,height:emoteRun ? 1.20 : .78});
+  await aim();
+  await a.locator('#operators-record-button').click();
+  await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording);
+  if (rematchOnly) {
+    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 1800);
+    await a.locator('#operators-record-button').click();
+  } else {
+    await b.locator('#viewport canvas').click({position:{x:32,y:245}});
+    await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
+    await aim();
+    if (emoteRun) {
+      await b.evaluate(() => { document.getElementById('emote-choice').value = 'clap'; });
+      await b.keyboard.press('KeyB');
+    } else {
+      await b.keyboard.press('Space');
+      await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
+      await b.waitForFunction(y => Math.abs(window.nisNetworkPose()?.[1]-y) < .08, bp[1],{timeout:12000});
+    }
+    await b.evaluate(() => document.exitPointerLock());
+    await a.waitForTimeout(850);
+    const firstHolder = (await op(a)).holder;
+    const consent = b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null,
+      {timeout:18000,polling:50}).then(()=>b.keyboard.press('KeyJ'));
+    await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
+    await consent;
+    await a.waitForFunction(holder => window.nisSchoolRoom()?.operators?.holder !== holder, firstHolder);
+  }
+  await a.locator('#operators-review-button').click();
+  await a.locator('#operators-clip-1').click();
+  for (const page of [a,b]) {
+    await page.waitForFunction(() => window.__nisDebug?.()?.operatorsPlaybackFrames > 0);
+    assert.match(await page.locator('#operators-hud output').textContent(), /^VHS 1/);
+  }
+  assert.deepEqual((await op(a)).view,(await op(b)).view);
+  if (!rematchOnly) {
+    for (const page of [a,b]) assert.match(await page.locator('#operators-clip-1').textContent(), new RegExp('#1 · ' + expected.score + ' ·'));
+    for (const [index,list] of clips.entries()) assert.ok(list[0]?.events.some(event => event.kind === expected.kind &&
+      (!emoteRun || event.animation?.id === welcomes[1][0])), 'matching reported event on peer ' + index);
+    const saved = (await op(a)).view;
+    await b.evaluate(() => globalThis.__operatorsQASocket.close(4000,'qa network interruption'));
+    await b.waitForFunction(() => globalThis.__operatorsQASocket?.readyState === 1);
+    for (let retry=0; welcomes[1].length < 2 && retry<100; retry++) await wait(50);
+    assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
+    assert.deepEqual((await op(b)).view,saved);
+  }
+  if (rematchOnly || process.env.NIS_OPERATORS_REMATCH === '1') {
+    for (const page of [a,b]) await page.waitForFunction(() => window.nisSchoolRoom()?.operators?.result?.teamRequesters === 2);
+    assert.deepEqual((await op(a)).result,(await op(b)).result);
+    assert.equal((await op(a)).result.score,rematchOnly ? 0 : expected.score);
+    const first = clips[0][0];
+    if (rematchOnly) assert.ok(first.frames.some(frame=>frame.camera[4] < -.25),'first take saw pitched recorder');
+    await a.locator('#operators-rematch-button').click();
+    for (const page of [a,b]) {
+      await page.waitForFunction(() => window.nisSchoolRoom()?.round === 2 && window.nisSchoolRoom()?.operators?.phase === 'filming');
+      assert.equal(await page.locator('#operators-clip-1').count(),0);
+      assert.equal(await page.locator('#operators-hud output').textContent(),'');
+      assert.equal(await page.locator('#operators-team-result').isHidden(),true);
+      assert.equal(await page.evaluate(()=>window.__nisDebug().operatorsPlaybackFrames),0);
+    }
+    await a.locator('#operators-record-button').click();
+    await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 1800);
+    await a.locator('#operators-record-button').click();
+    await a.locator('#operators-review-button').click();
+    await a.locator('#operators-clip-1').click();
+    for (const [i,page] of [a,b].entries()) {
+      await page.waitForFunction(() => window.__nisDebug()?.operatorsPlaybackFrames > 0);
+      assert.match(await page.locator('#operators-clip-1').textContent(),/#1 · 0 ·/);
+      assert.equal((await op(page)).result.score,0);
+      assert.equal(clips[i].at(-1).score,0);
+      assert.deepEqual(clips[i].at(-1).events,[]);
+      if (rematchOnly) assert.ok(clips[i].at(-1).frames.every(frame=>Math.abs(frame.camera[4])<.15),
+        'second recorded take has new level camera path after authentic school respawn');
+    }
+    console.log('PASS: ordinary host Rematch starts a new round for both rendered clients, old replay removed, reused clip ID safely records and renders distinct footage.');
+  }
+  assert.deepEqual(errors,[]);
+  if (!rematchOnly) console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
+} catch(error) {
+  console.error('Browser page errors:', errors);
+  console.error('Pose and clip diagnostics:', JSON.stringify({poses:debug.map(log=>log.slice(-15)),events:clips.map(list=>list.map(clip=>clip.events))}));
+  throw error;
+} finally {
+  await browser.close();
+}
