@@ -41,6 +41,21 @@ test('fresh private authority restores sealed clip and clock, requires tickets a
   step(350,initial);
   assert.equal(replacement.hub.restore({...saving,version:'b'.repeat(64)}),false);
   assert.equal(replacement.hub.restore({...saving,game:{...saving.game,operatorsArchive:{version:-1}}}),false);
+  const changedArchive=edit=>{
+    const bad=structuredClone(saving);
+    edit(bad.game.operatorsArchive.clips[0]);
+    return bad;
+  };
+  for (const edit of [
+    clip=>{clip.events[0].original=false;},
+    clip=>{clip.events[0].at=clip.duration+1;},
+    clip=>{clip.events[0].kind='unrecognized';},
+    clip=>{clip.events[0].at=-1;},
+    clip=>{clip.events[0].position=[0,1];},
+    clip=>{clip.events[0].unrecognized='ignored-by-old-reader';},
+    clip=>{clip.views++;},
+    clip=>{clip.score++;},
+  ]) assert.equal(replacement.hub.restore(changedArchive(edit)),false);
   assert.equal(replacement.hub.restore(saving),true);
   const outsider = peer(replacement,code);
   assert.equal(outsider.welcome.error,'room-in-progress');

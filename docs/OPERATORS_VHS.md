@@ -202,3 +202,21 @@ rematch. No coordinates, identities, event details or score are returned.
 The method is not callable by clients, is not in snapshots, and does not
 itself award experience or bind a profile; deduplication of any eventual
 award belongs to the authority-side consumer.
+
+### NIS Tube: sealed checkpoint consistency
+
+No playback payload or public protocol version change. Within one clip,
+`events` remain timestamp-ordered from the beginning of the take to its
+duration. `original`, `score`, simulated `views`, and any editorial
+counts/combination are authority output, not inputs to NIS Tube or
+independently writable profile data. On restore the authority validates the
+bounded event records and re-derives the seal in capture order, including
+the original-event deduplication shared by all clips in that round.
+Inconsistent checkpoints fail closed; compatible version-1 clips retain their
+scores. This is a consistency check on trusted room storage, not an
+authentication mechanism for external archives.
+
+A school `stunt` can represent a supported-to-air-to-supported pose sequence
+accepted against the school geometry. It is not evidence of authoritative
+physical impacts, throws, or ragdoll falls, and remains ineligible for
+personal progression. No client can submit a scored film event directly.

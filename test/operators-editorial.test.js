@@ -32,6 +32,13 @@ test('an accepted in-frame handoff preserves the original sealed take, is credit
   assert.deepEqual([a.clips[0].score,a.clips[1].score],[6,0]);
   assert.equal(round.clip('guest',1).events[0].kind,'camera-handoff');
   assert.equal(round.clip('guest',2).events[0].original,false);
+  const sealed=round.checkpoint(), inconsistent=structuredClone(sealed);
+  inconsistent.clips[1].events[0].original=true;
+  inconsistent.clips[1].score=6;
+  inconsistent.clips[1].views=inconsistent.clips[0].views;
+  inconsistent.clips[1].edit=structuredClone(inconsistent.clips[0].edit);
+  assert.throws(()=>createOperatorsRound(teams,0,{...setup,archive:inconsistent}),/Invalid Operators archive/);
+  assert.deepEqual(createOperatorsRound(teams,0,{...setup,archive:sealed}).snapshot('host').result,a.result);
   assert.throws(()=>createOperatorsRound(teams,0,{visible:()=>true,archive}),/opt-in/);
   const legacy=createOperatorsRound(teams,0,{visible:()=>true});
   record(legacy,0);
