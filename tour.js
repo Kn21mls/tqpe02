@@ -784,6 +784,10 @@ function updateHuntActions(dt) {
     const near = lid.round === null ? hunt?.taskAt(camera.position) ?? -1 : networkPanel();
     if (!useHeld || near !== lid.task) lid = null;
     else {
+      const agreed = lid.round === null ? null : multiplayer.game.lidHold;
+      if (agreed?.index === lid.task && [huntRules.lidSeconds, huntRules.lidTogetherSeconds].includes(agreed.seconds)) {
+        lid.needed = agreed.seconds;
+      }
       lid.elapsed += dt;
       lid.noise -= dt;
       if (lid.round === null && lid.noise <= 0) {

@@ -412,7 +412,14 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     const panel = message.index;
     if (type === 'lid') {
       if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
-      player.lid = {index: panel, since: time};
+      const together = students(game).some(id => {
+        const peer = room.players.get(id);
+        return id !== player.id && peer?.socket && game.ready.has(id) && !game.caught.has(id) &&
+          !game.fallen?.has(id) && !school.ownCover(game, id) && atPanel(game, peer, panel);
+      });
+      // Classmates help start the lid; the agreed duration is fixed for this
+      // attempt so a helper moving away later cannot invalidate a valid action.
+      player.lid = {index: panel, since: time, duration: lidSecondsFor(together)};
       makeNoise(player, stations[panel].toArray(), time, huntRules.lidNoise);
       return true;
     }
@@ -581,11 +588,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (player.huntLid) {
         // Two steps: the lid has to stay open long enough, faster with a second student at the panel.
         if (player.lid?.index !== panel) return false;
-        const together = students(game).some(id => {
-          const other = room.players.get(id);
-          return id !== player.id && other?.socket && !game.caught.has(id) && atPanel(game, other, panel);
-        });
-        if (time - player.lid.since < seconds(lidSecondsFor(together)) - 150) return false;
+        const duration = player.lid.duration ?? huntRules.lidSeconds;
+        if (time - player.lid.since < seconds(duration) - 150) return false;
       }
       if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
       game.done.add(panel);
@@ -657,8 +661,13 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           if (game.heard?.until > time) extra.heard = game.heard.points;
         } else if (game.caught.has(self.id)) {
           extra.mark = left(self.nextMarkAt);
-        } else if (game.markUntil > time) {
-          extra.marked = school.ownCover(game, game.hunter) ? null : room.players.get(game.hunter)?.pose ?? null;
+        } else {
+          if (self.lid && !game.done.has(self.lid.index)) {
+            extra.lidHold = {index: self.lid.index, seconds: self.lid.duration ?? huntRules.lidSeconds};
+          }
+          if (game.markUntil > time) {
+            extra.marked = school.ownCover(game, game.hunter) ? null : room.players.get(game.hunter)?.pose ?? null;
+          }
         }
       }
       return {...snapshot, players, game: {...snapshot.game, ...record, nearby: proximity?.forPlayer(room, self.id) ?? null, ...extra}};
