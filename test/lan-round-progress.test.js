@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {deserialize, serialize} from 'node:v8';
 import {applyPrivateRoomSettlement} from '../room-private-progress.js';
-import {createTestAccountProgress, profileAchievementCatalog} from '../room-test-profile.js';
+import {createTestAccountProgress, profileAchievementCatalog, withOperatorsTestAccountProgress} from '../room-test-profile.js';
 import {repairSequence} from '../panel-repair.js';
 import {gameModes} from '../game-modes.js';
 import {Vector3} from 'three';
@@ -516,7 +516,7 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
     records:{chaos:{bestRelayClears:2}},
   });
   assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
-  assert.deepEqual(new Set(profileAchievementCatalog.filter(x=>x.status==='test-active').map(x=>x.mode)),new Set(['chaos','hunt','seek']));
+  assert.deepEqual(new Set(profileAchievementCatalog.filter(x=>x.status==='test-active').map(x=>x.mode)),new Set(['chaos','hunt','seek','operators']));
 
   const after=lab.authority(), newHandle=after.issue('test:host');
   assert.equal(after.progress.readTestProfile(originalHandle),undefined);
@@ -908,4 +908,54 @@ test('Seek contact-only, idle and public outcomes earn no account achievement', 
   const publicRoom=fixture(false,{storage:progress,mode:'seek',publicRoom:true});
   assert.equal(publicRoom.hub.bindTestProfile(publicRoom.host.socket,lease),false);
   assert.equal(publicRoom.hub.checkpoint(publicRoom.host.welcome.code).game.privateProgress,undefined);
+});
+
+test('Operators test-profile adapter consumes only bounded sealed counts from an injected authority', t => {
+  const lab=testAccountLab(t), {issue,progress}=lab.authority();
+  const recorder=issue('test:recorder'), idle=issue('test:idle');
+  const a={id:'abcdef0123'}, b={id:'abcdef0124'};
+  let qualify;
+  const mode={create:()=>({phase:'wait',round:0}), command:()=>false,
+    metaprogressionResult:(room,slot)=>slot===a.id ? qualify : null};
+  assert.equal(withOperatorsTestAccountProgress(mode,undefined),mode);
+  const rules=withOperatorsTestAccountProgress(mode,progress);
+  const publicRoom={public:true}; publicRoom.game=rules.create(publicRoom);
+  assert.equal(rules.bindTestProfile(publicRoom,a,recorder),false);
+  const room={public:false}; room.game=rules.create(room);
+  assert.equal(rules.bindTestProfile(room,a,recorder),true);
+  assert.equal(rules.bindTestProfile(room,b,idle),true);
+  room.game={phase:'filming',round:1,members:[a.id,b.id]};
+  qualify={round:1,qualifiedClips:2};
+  rules.tick(room,0);
+  assert.equal(progress.readTestProfile(recorder).xp,0);
+  room.game.phase='final';
+  for (const result of [{round:2,qualifiedClips:2},{round:1,qualifiedClips:7},undefined]) {
+    qualify=result;
+    rules.tick(room,1);
+    assert.equal(progress.readTestProfile(recorder).xp,0);
+    assert.equal(lab.read().rooms.size,0);
+  }
+  qualify={round:1,qualifiedClips:2};
+  lab.interrupt(); rules.tick(room,10);
+  assert.equal(progress.readTestProfile(recorder).xp,0);
+  qualify=null;
+  room.game={phase:'filming',round:2,members:[a.id,b.id]};
+  rules.tick(room,1009); assert.equal(progress.readTestProfile(recorder).xp,0);
+  rules.tick(room,1010);
+  const earned=progress.readTestProfile(recorder);
+  assert.equal(earned.xp,5);
+  assert.deepEqual(earned.stats.operators,{qualifiedRounds:1,qualifiedClips:2});
+  assert.deepEqual(earned.records.operators,{bestQualifiedClips:2});
+  assert.deepEqual(earned.achievements,['operators-accepted-clip']);
+  assert.deepEqual(earned.unlockedTitles,['operators-field-recorder']);
+  assert.deepEqual(earned.entitlementIds,['cosmetic.operators-tape-seal']);
+  assert.equal(progress.readTestProfile(idle).xp,0);
+  assert.doesNotMatch(JSON.stringify(room),/qualifiedClips|test:|incarnation/);
+  room.game.phase='final'; rules.tick(room,2000);
+  qualify={round:2,qualifiedClips:3}; rules.tick(room,3000);
+  const restarted=lab.authority();
+  assert.deepEqual(restarted.progress.readTestProfile(restarted.issue('test:recorder')),earned);
+  const restored={public:false,game:structuredClone(room.game)};
+  withOperatorsTestAccountProgress(mode,restarted.progress).tick(restored,4000);
+  assert.deepEqual(restarted.progress.readTestProfile(restarted.issue('test:recorder')),earned);
 });
