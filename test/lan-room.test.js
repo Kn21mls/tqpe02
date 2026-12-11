@@ -610,6 +610,69 @@ test('the Hall Monitor can catch from a locker only after seeing the student ent
   }
 });
 
+test('Seek sends fall and stand poses only to recipients entitled to see the hider', () => {
+  const context = arenaContext('seek');
+  let [seeker, hider] = begin(context);
+  const room = context.hub.rooms.get(seeker.welcome.code);
+  const hiderId = hider.welcome.id;
+  const hiderPose = [0, 0, 1.3, 0];
+  const player = room.players.get(hiderId);
+  player.pose = hiderPose.slice();
+  const events = peer => peer.frames.filter(f => f.type === 'event' && f.from === hiderId && ['fall', 'stand'].includes(f.action));
+  const view = peer => peer.snapshot.players.find(p => p.id === hiderId);
+  const fall = () => hider.send('fall', {round: 1, yaw: 0});
+  const raise = () => hider.send('stand', {round: 1, pose: hiderPose});
+
+  // Prep is private even if the seeker happens to be on the same side.
+  room.players.get(seeker.welcome.id).pose = [0, 0, 0, 0];
+  fall();
+  context.tick();
+  assert.equal(view(seeker).pose, null);
+  assert.equal(view(hider).body, poseDown);
+  assert.deepEqual(events(seeker), []);
+  assert.equal(events(hider).at(-1).action, 'fall');
+  context.tick(1300);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker), []);
+  assert.equal(events(hider).at(-1).action, 'stand');
+
+  context.tick(15_010);
+  assert.equal(seeker.snapshot.game.phase, 'round');
+  const seekerId = seeker.welcome.id;
+  room.players.get(seekerId).pose = [4, 0, 1.3, 0]; // behind the test wall x=2
+  fall();
+  context.tick();
+  assert.equal(view(seeker).pose, null);
+  assert.deepEqual(events(seeker), []);
+  // The same seeker reconnects while the hider is down. Neither the first
+  // fresh snapshot nor the later stand event should disclose that hider.
+  const {code, ticket} = seeker.welcome;
+  seeker.lose();
+  seeker = context.peer(code, ticket);
+  context.tick(1300);
+  assert.equal(seeker.welcome.id, seekerId);
+  assert.equal(view(seeker).pose, null);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker), []);
+  assert.equal(view(seeker).body, undefined);
+
+  context.tick(500);
+  room.players.get(seekerId).pose = [0, 0, 0, 0];
+  fall();
+  context.tick();
+  assert.deepEqual(view(seeker).pose, hiderPose);
+  assert.equal(view(seeker).body, poseDown);
+  assert.deepEqual(events(seeker).at(-1).feet, hiderPose.slice(0, 3));
+  context.tick(1300);
+  raise();
+  context.tick();
+  assert.deepEqual(events(seeker).map(f => f.action), ['fall', 'stand']);
+  assert.deepEqual(events(seeker).at(-1).pose, hiderPose);
+  assert.equal(view(seeker).body, 0);
+});
+
 test('the room freezes a fallen player and accepts only a clear stand nearby', () => {
   const context = arenaContext('chaos');
   const [host, guest] = begin(context);
