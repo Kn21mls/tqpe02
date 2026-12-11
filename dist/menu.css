@@ -267,4 +267,7 @@ html[data-v=b] .cam.is-locked img{filter:brightness(1.04) saturate(.52)}
 html[data-v=b] .dossier{background:rgba(25,23,19,.96)}
 @media(max-width:640px){
   html[data-v=b] .stage-shade{background:linear-gradient(0deg,rgba(13,12,10,.38),rgba(13,12,10,.13) 55%,rgba(13,12,10,.19))}
+  /* Long Russian names and two-line network status need independent space. */
+  html[data-v=b] .cam{min-height:116px}
+  html[data-v=b] .cam-name{bottom:34px;font-size:clamp(14px,4.25vw,18px)}
 }
