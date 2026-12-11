@@ -257,6 +257,14 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return byCell.get(key);
   }
 
+  function setEntryCell(entry, key) {
+    if (key === entry.cell) return;
+    const old = entriesInCell(entry.cell), index = old.indexOf(entry);
+    if (index >= 0) old.splice(index, 1);
+    entriesInCell(key).push(entry);
+    entry.cell = key;
+  }
+
   // Parts of every furniture and hardware mesh, grouped into whole pieces. Instanced meshes are
   // one part per instance and never need grouping.
   const catalogue = scanSchoolProps(meshes);
@@ -557,6 +565,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function revert(entry) {
     const {prop} = entry;
+    if (propById.get(prop.id) === prop) propById.delete(prop.id);
     disposeVisual(prop);
     hide(entry, false);
     entry.prop = null;
@@ -884,7 +893,19 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         discard(prop);
         continue;
       }
-      if (!prop.entry?.id || !prop.body) continue;
+      const entry = prop.entry;
+      if (!entry?.id) continue;
+      const homeCell = cellKey(prop.home.x, prop.home.z);
+      pendingColliders.delete(entry);
+      setEntryCell(entry, homeCell);
+      if (!prop.body || !loaded.has(homeCell)) {
+        // Restore the source, not a detached converted mesh from a previous
+        // round. Near cells restore the fixed collider via the stream budget.
+        detachColliders(entry);
+        revert(entry);
+        if (loaded.has(homeCell)) pendingColliders.add(entry);
+        continue;
+      }
       delete prop.remoteOwner;
       delete prop.remotePose;
       wake(prop);
@@ -1925,12 +1946,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         if (prop.entry) {
           const entry = prop.entry;
           const key = cellKey(position.x, position.z);
-          if (key !== entry.cell) {
-            const old = entriesInCell(entry.cell);
-            old.splice(old.indexOf(entry), 1);
-            entriesInCell(key).push(entry);
-            entry.cell = key;
-          }
+          setEntryCell(entry, key);
         }
         if (!prop.moved && !prop.item && (Math.hypot(position.x - prop.home.x, position.y - prop.home.y, position.z - prop.home.z) > .03 || Math.abs(rotation.w) < .998)) prop.moved = true;
         if (mesh.position.equals(position) && mesh.quaternion.dot(rotation) > .99999999) continue;
