@@ -17,6 +17,7 @@ import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
 import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
+import {createLocalAchievements} from './local-achievements.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
@@ -1922,6 +1923,23 @@ function walledCorridor(point, forward) {
   if (!left || !right || left.distance < .27 || right.distance < .27 || left.distance + right.distance < 1.5) return false;
   return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
 }
+const localProgressPreview = new URLSearchParams(location.search).get('localProgress') === '1';
+let localProgress = null, newestLocalAward = null;
+
+function publishLocalProgress() {
+  // Read-only adapter. No listener accepts an award from the page or a network peer.
+  window.dispatchEvent(new CustomEvent('nis:localProgress', {detail: localProgress?.snapshot() ?? null}));
+}
+
+function noteLocalPlane(distance) {
+  if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return false;
+  const earned = localProgress.observe('plane', distance);
+  if (!earned) return false;
+  newestLocalAward = earned;
+  publishLocalProgress();
+  return true;
+}
+
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   perfDiagnostics?.stage('enter');
   potatoGlassSoloFree = options.mode === 'solo';
@@ -1958,6 +1976,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('stamina').value = stamina;
   spawn();
   const basketScore = $('basket-score');
+  const hadLocalProgress = localProgress !== null;
+  localProgress = localProgressPreview && options.mode === 'solo' ? createLocalAchievements() : null;
+  newestLocalAward = null;
+  if (localProgress || hadLocalProgress) publishLocalProgress();
   const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
   let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
@@ -1990,6 +2012,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         : bottleScore.outcome === 'missed' ? say('Серия сброшена', 'Streak reset')
         : say('В полёте', 'In flight');
       parts.push(score + ' · ' + hint);
+    }
+    if (localProgress) {
+      const {level, xp, featuredTitle} = localProgress.snapshot();
+      const title = featuredTitle ? ' · ' + say(featuredTitle.ru, featuredTitle.en) : '';
+      const award = newestLocalAward ? ' · ' + say(newestLocalAward.ru, newestLocalAward.en) : '';
+      parts.push(say('На этом устройстве: уровень ', 'On this device: level ') + level + ' · ' + xp + ' XP' + title + award);
     }
     basketScore.textContent = parts.join(' · ');
   };
@@ -2040,7 +2068,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
-      onPlane: distance => solo?.recordPhysicalPlane(distance),
+      onPlane: (distance, completed) => {
+        solo?.recordPhysicalPlane(distance);
+        if (completed && noteLocalPlane(distance)) showScore();
+      },
     });
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
@@ -2118,6 +2149,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   return selected.name;
 }
 export function leave() {
+  if (localProgress) {
+    localProgress = null;
+    newestLocalAward = null;
+    publishLocalProgress();
+  }
   potatoGlassSoloFree = false;
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
