@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {BoxGeometry, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Vector4} from 'three';
+import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabViews,powerUnderCue,requestedLightLab} from '../school-light-lab.js';
+
+test('lighting lab needs explicit owner loopback, pinned geometry, Solo Free Play and non-Potato', () => {
+  assert.deepEqual(lightLabModes, ['baseline','fluorescent','liminal','analog']);
+  for (const name of lightLabModes) {
+    const query = '?schoolLightLab=' + name;
+    for (const host of ['localhost','127.0.0.1','[::1]']) assert.equal(requestedLightLab(host,query),name);
+    for (const host of ['production.example','127.0.0.1.other','192.168.1.2']) assert.equal(requestedLightLab(host,query),null);
+    assert.equal(canUseLightLab(name,lightLabMap,true,null,'low'),true);
+    assert.equal(canUseLightLab(name,'other-map',true,null,'low'),false);
+    assert.equal(canUseLightLab(name,lightLabMap,false,null,'low'),false);
+    assert.equal(canUseLightLab(name,lightLabMap,true,{},'low'),false);
+    assert.equal(canUseLightLab(name,lightLabMap,true,null,'potato'),false);
+  }
+  assert.equal(requestedLightLab('localhost','?lightingProbe=fluorescent'),null,'previous unaccepted experiment stays separate');
+  assert.equal(requestedLightLab('localhost','?schoolLightLab=__proto__'),null);
+  assert.equal(canUseLightLab(null,lightLabMap,true,null,'low'),false);
+});
+
+test('real emitters fade only for a matching same-floor corridor switch-off', () => {
+  const source = {position:[10,4.945,20]};
+  assert.equal(powerUnderCue(source,60,[new Vector4(10,5,20,1)]),0);
+  assert.equal(powerUnderCue(source,60,[new Vector4(10,5,20,.5)]),30);
+  assert.equal(powerUnderCue(source,60,[new Vector4(10,2,20,1)]),60);
+  assert.equal(powerUnderCue(source,60,[new Vector4(11,5,20,1)]),60);
+});
+
+test('three spatial schemes use real shadowed emitters and restore default scene flags', () => {
+  const scene = new Scene(), renderer = {shadowMap:{enabled:false}};
+  const bounce = new HemisphereLight(0xffffff,0xffffff,.17);
+  const material = new MeshStandardMaterial(), glass = new MeshStandardMaterial({transparent:true});
+  const desk = new Mesh(new BoxGeometry(),material), window = new Mesh(new BoxGeometry(),glass);
+  scene.add(bounce,desk,window);
+  const lab = createSchoolLightLab(scene,renderer,scene);
+  const camera = new PerspectiveCamera();
+  camera.position.fromArray(lightLabViews.corridor.position);
+  const lights = scene.children.filter(o => o.isSpotLight);
+  assert.equal(lights.length,2);
+  assert.deepEqual(lab.configure(camera,'baseline'),{region:null,spots:0,shadowResolution:0});
+  assert.deepEqual(lab.configure(camera,'fluorescent'),{region:'corridor',spots:2,shadowResolution:512});
+  assert.ok(lights.every(o => o.decay === 2 && o.castShadow && o.visible));
+  assert.equal(desk.castShadow,true);
+  assert.equal(window.castShadow,false);
+  const a = lights[0].target.position.clone();
+  assert.equal(lab.configure(camera,'liminal').spots,1);
+  assert.ok(!lights[0].target.position.equals(a),'contrast changes spatial beam, not just RGB');
+  assert.equal(lab.configure(camera,'analog').spots,2);
+  assert.ok(lights[1].color.b < lights[1].color.r,'warm accent is local to one source');
+  assert.equal(lab.configure(camera,'fluorescent',{off:0}).spots,1);
+  camera.position.set(0,0,0);
+  assert.deepEqual(lab.configure(camera,'liminal'),{region:null,spots:0,shadowResolution:0});
+  assert.equal(renderer.shadowMap.enabled,false);
+  assert.equal(desk.castShadow,false);
+  assert.equal(desk.receiveShadow,false);
+  assert.equal(bounce.intensity,.17);
+});
