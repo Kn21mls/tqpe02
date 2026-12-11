@@ -488,6 +488,52 @@ test('a replacement authority restores players, map pin, active round and scores
   assert.equal(expired.hub.restore(checkpoint), false);
 });
 
+for (const cover of [
+  {id: 'locker:restore', entry: [0, 1.62, 0], threshold: [0, 1.15, .55]},
+  {id: 'under:wood_desk#restore', prop: 'wood_desk#restore', entry: [0, 1.62, 0], threshold: [0, .48, .55]},
+]) {
+  test('expired restored seat releases ' + cover.id + ' without a new animation', () => {
+    const layout = {covers: [cover]};
+    const before = arenaContext('chaos', layout);
+    const holder = before.peer(), other = before.peer(holder.welcome.code);
+    const {code} = holder.welcome;
+    const original = before.hub.rooms.get(code);
+    for (const player of original.players.values()) player.pose = [0, 0, 0, 0];
+    holder.send('cover-enter', {key: cover.id, round: 0});
+    before.tick();
+    assert.equal(holder.snapshot.game.myCover, cover.id);
+
+    // Save an occupied room before a transport disconnect handler can clear it.
+    const checkpoint = before.hub.checkpoint(code);
+    const recovered = arenaContext('chaos', layout);
+    recovered.tick(checkpoint.savedAt - 1000 + 500);
+    assert.equal(recovered.hub.restore(checkpoint), true);
+    const guest = recovered.peer(code, other.welcome.ticket, {format: compactSnapshots});
+    assert.equal(guest.welcome.id, other.welcome.id);
+    const room = recovered.hub.rooms.get(code);
+    assert.equal(room.game.school.occupants.get(cover.id), holder.welcome.id);
+
+    recovered.tick(reconnectGrace);
+    assert.equal(room.players.has(holder.welcome.id), false);
+    assert.equal(room.game.school.occupants.has(cover.id), false);
+    assert.equal(room.game.school.hiding.has(holder.welcome.id), false);
+    assert.equal(room.game.school.motions.has(cover.id), false);
+
+    // Another player can use the same physical cover after the old seat expires.
+    guest.send('cover-enter', {key: cover.id, round: 0});
+    recovered.tick();
+    assert.equal(room.game.school.occupants.get(cover.id), guest.welcome.id);
+    assert.equal(room.game.school.hiding.get(guest.welcome.id), cover.id);
+    if (cover.prop) {
+      guest.send('cover-leave', {key: cover.id, feet: [0, 0, -.6], round: 0});
+      recovered.tick(250);
+      guest.send('item', {action: 'grab', id: cover.prop, pose: [0, .4, .55, 0, 0, 0, 1], round: 0});
+      recovered.tick();
+      assert.equal(room.game.items.get(cover.prop).owner, guest.welcome.id);
+    }
+  });
+}
+
 test('sequenced room commands apply once across reconnect and reject an old round', () => {
   let applied = 0;
   const context = setup('hunt', {

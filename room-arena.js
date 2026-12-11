@@ -310,6 +310,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     },
     removed({game}, player) {
       rps.release(game, player.id);
+      // Expiring a restored ticket can remove a cover holder without a live disconnect.
+      // There is no player at the cover to animate opening it now.
+      school.release(game, player);
       items.release(game, player.id, Number.MAX_SAFE_INTEGER);
       game.fallen?.delete(player.id);
       if (!game.roster.delete(player.id)) return;
