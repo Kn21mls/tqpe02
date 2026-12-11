@@ -1143,6 +1143,45 @@ test('Seek hider can arm one delayed anonymous knock at a nearby map node', () =
   assert.equal(events(seeker).length, 1);
 });
 
+test('Seek sends a bent knock as a near-side acoustic proxy to the seeker only', () => {
+  for (const closeBeforePlayback of [false, true]) {
+    const node = (x, z) => ({position: new Vector3(x, 0, z), links: []});
+    const west = node(-1, 0), left = node(-1, 1.2), right = node(1, 1.2), east = node(1, -2.8);
+    const nodes = [west, east, left, right];
+    for (const [a,b] of [[west,left], [left,right], [right,east]]) {
+      a.links.push(b);
+      b.links.push(a);
+    }
+    let closed = false;
+    const arena = {nodes, hunterStart: west, taskNodes: nodes.slice(0, 3), contains: () => true,
+      nearestNode: point => nodes.reduce((best, value) =>
+        best.position.distanceToSquared(point) < value.position.distanceToSquared(point) ? best : value)};
+    const hit = (point, direction, range) => {
+      if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
+      const wall = -point.x / direction.x;
+      return wall > 0 && wall < range && (closed || point.z + direction.z * wall < .9) ? {distance: wall} : null;
+    };
+    const ctx = setup('seek', createArenaRoomRules('seek', arena, hit));
+    const [seeker,hider] = begin(ctx, {seekTools:true});
+    ctx.tick(15_050);
+    const room = ctx.hub.rooms.get(seeker.welcome.code);
+    room.players.get(seeker.welcome.id).pose = [-1, 0, 0, 0];
+    room.players.get(hider.welcome.id).pose = [1, 0, -2.8, Math.PI];
+    hider.send('seek-decoy', {round: 1});
+    ctx.tick();
+    assert.equal(hider.snapshot.game.seekDecoy, false);
+    assert.deepEqual(room.game.seekDecoys.get(hider.welcome.id).source, [1,.35,1.2]);
+    closed = closeBeforePlayback;
+    ctx.tick(2950);
+    const event = seeker.frames.find(frame => frame.action === 'seek-decoy');
+    if (closed) assert.equal(event, undefined);
+    else assert.deepEqual(event, {
+      type: 'event', action: 'seek-decoy', round: 1, position: [-1,.8,1.2], strength: .625,
+    });
+    assert.equal(hider.frames.some(frame => frame.action === 'seek-decoy'), false);
+  }
+});
+
 test('Seek checks authored cover only after a reachable, aimed inspection by the seeker', () => {
   const occupied = {id: 'locker:private', entry: [0,1.62,1.3], threshold: [0,1.15,1.6]};
   const empty = {id: 'locker:empty', entry: [0,1.62,2.1], threshold: [0,1.15,2.4]};

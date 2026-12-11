@@ -11,6 +11,7 @@ import {tennisHasSupport} from './tennis-support.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 import {nearestChalkStroke} from './chalk-eraser.js';
+import {createBinPrecisionShot} from './bin-precision.js';
 import {crossedBasket} from './basket-scoring.js';
 import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal} from './grip-link.js';
 import {createGripSurfaceProbe} from './grip-surface.js';
@@ -96,7 +97,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, onTennisVolley, bottleBest, onBottleFlip}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onBinPrecision, onImpact, onHit, onThrow, onPlane, onTennis, onTennisVolley, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -769,6 +770,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         .setRotation(new Quaternion().setFromAxisAngle(up, -angle + Math.PI / 2)));
     }
   }
+  const binPrecision = activities && bin && onBinPrecision ? createBinPrecisionShot(bin) : null;
   const player = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
     .setTranslation(camera.position.x, camera.position.y - .72, camera.position.z));
   world.createCollider(RAPIER.ColliderDesc.capsule(.38, .26), player);
@@ -916,14 +918,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       delete prop.remoteOwner;
       delete prop.remotePose;
-      wake(prop);
-      prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-      prop.body.recomputeMassPropertiesFromColliders();
+      // Restore authored collision behavior, not merely a sleeping body.
+      // Dormant pieces may overlap by design; the next interaction re-livens it.
+      prop.live = false;
+      for (const collider of prop.colliders) collider.setCollisionGroups(groups.rest);
+      prop.body.setLinvel({x: 0, y: 0, z: 0}, false);
+      prop.body.setAngvel({x: 0, y: 0, z: 0}, false);
+      park(prop);
+      const rotation = {x: 0, y: 0, z: 0, w: 1};
       prop.body.setTranslation(prop.home, true);
-      prop.body.setRotation({x: 0, y: 0, z: 0, w: 1}, true);
-      prop.body.setLinvel({x: 0, y: 0, z: 0}, true);
-      prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
-      prop.body.sleep();
+      prop.body.setRotation(rotation, true);
+      // Parked bodies do not update their visual transform in the render loop.
+      prop.mesh.position.copy(prop.home);
+      prop.mesh.quaternion.copy(rotation);
+      prop.mesh.updateMatrixWorld(true);
       prop.moved = false;
       prop.calm = 0;
     }
@@ -1089,6 +1097,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function discard(prop) {
+    binPrecision?.clear(prop);
     cancelBottleFlip(prop);
     if (prop === held) release();
     if (prop === tennisBall) {
@@ -1108,6 +1117,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function placeInHand(prop) {
+    binPrecision?.clear(prop);
     cancelBottleFlip(prop);
     // A visible item can still be rescued during its cleanup fade. Reunite
     // the visual with the unchanged full-size collider before it can be dropped.
@@ -1580,6 +1590,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   return {
     hasHoop: Boolean(rim),
+    hasBin: Boolean(bin),
     refreshGeometryNear(position) {
       const keys = new Set();
       for (const dx of [-1.5, 1.5]) for (const dz of [-1.5, 1.5]) keys.add(cellKey(position.x + dx, position.z + dz));
@@ -1793,6 +1804,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
             prop.mesh.visible = true;
             prop.launched = true;
+            if (binPrecision) {
+              target.copy(camera.position).y -= eye;
+              binPrecision.launch(prop, target);
+            }
             const flip = bottleFlip && prop.name === 'bottle' ? bottleFlipLaunch(heading, toss.power) : null;
             release();
             if (flip) {
@@ -1853,7 +1868,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         const gripVelocity = pushing?.prop.body.linvel();
         // Test only displacement produced by this free-ball physics substep.
         const beforeBasket = ball && rim && held !== ball && ball.body.translation();
+        const binAttempt = binPrecision?.item;
+        const beforeBin = binAttempt?.body.translation();
         world.step();
+        if (binAttempt) {
+          let touched = false;
+          world.contactPairsWith(binAttempt.collider, other => {
+            if (other.isSensor()) return;
+            world.contactPair(binAttempt.collider, other, manifold => { touched ||= manifold.numSolverContacts() > 0; });
+          });
+          const distance = binPrecision.step(binAttempt, beforeBin, binAttempt.body.translation(), timestep, touched);
+          if (distance !== null) onBinPrecision(distance);
+        }
         if (gripVelocity && pushing && !pushing.helper) {
           const v = pushing.prop.body.linvel();
           const lost = Math.hypot(gripVelocity.x, gripVelocity.z) - Math.hypot(v.x, v.z);

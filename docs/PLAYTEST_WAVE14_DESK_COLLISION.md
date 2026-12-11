@@ -87,3 +87,33 @@ step. Retain the native collision in the gameplay test.
   voluntary release and a second run where the driver disconnects, confirming
   a stable handoff without losing the helper's contact or moving through a
   player. Keep physical-device and public-network acceptance separate.
+
+## Wave 19: client and packed-authority coverage at the workstation
+
+The shipped GLB still has the same hash as above. The locally packed Worker
+fixture verified against `internet/assets/pin.json` (map version
+`6dc2485afc94…`, uncompressed SHA-256 `3a31a9c78ecf…`). The source comparison
+uses the LAN/full-map ray path, not a new rendered doorway run:
+
+| Full-map ray (direction −Z, maximum 0.19 m) | No prop filter | Ignore only `desk_laminate_001#zerjeq` |
+| --- | --- | --- |
+| Stem: `[115.85, 4.41, 63.325]` | 0.043750 m hit | same stem hit |
+| Base: `[115.85, 4.365, 63.4]` | 0.071875 m hit | no hit |
+
+The packed fixture has no hit on either ray, with or without the exact
+desk filter. This is not a different stem ownership verdict: the current
+packed arena is cropped to the navigation bounds plus padding, with
+maximum X = 97.867996 m. That workstation is at X ≈ 115.85 m. The absence
+of a packed hit is not proof the stem is clear, or that the outdoor/full-map
+client should ignore it. If a later public arena includes this room, require
+the same owner-filter diagnostics inside the new packed coverage. The live
+public Worker was not accessed or changed.
+
+**Next Blender handoff:** point the map author to
+`mesh_30_8 / steel_black`, desk `desk_laminate_001#zerjeq`, and the exact two
+bounding boxes above. Ask for an explicit choice: either the base *and*
+touching stem/accessory move together in one rigid authored assembly, or
+the whole workstation is fixed. For a movable assembly, preserve its stable
+root/pivot and full geometry, and verify the exported item ID and static-vs-
+movable triangle ownership before any LAN or packed playtest. Do not simply
+remove the stem or widen automatic attachment heuristics.

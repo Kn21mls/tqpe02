@@ -6,7 +6,7 @@ import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
-import {hearsSeekDecoy, seekDecoyEar, seekDecoyHeight} from './seek-decoy-audio.js';
+import {findSeekDecoyCue, seekDecoyEar, seekDecoyHeight} from './seek-decoy-audio.js';
 import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
@@ -371,10 +371,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (at > time) continue;
       game.seekDecoys.delete(id);
       if (!seeker?.socket || !seeker.pose || time - at > 1000 ||
-          Math.abs(seeker.pose[1] - (source[1] - seekDecoyHeight)) >= seekAudibleFloorDelta ||
-          !hearsSeekDecoy(arena, playerPoint(from, seeker, seekDecoyEar), to.fromArray(source),
-            (a, b) => school.visible(game, a, b))) continue;
-      room.broadcast({type: 'event', action: 'seek-decoy', round: game.round, position: source},
+          Math.abs(seeker.pose[1] - (source[1] - seekDecoyHeight)) >= seekAudibleFloorDelta) continue;
+      const cue = findSeekDecoyCue(arena, playerPoint(from, seeker, seekDecoyEar), to.fromArray(source),
+        (a, b) => school.visible(game, a, b));
+      if (!cue) continue;
+      room.broadcast({type: 'event', action: 'seek-decoy', round: game.round, ...cue},
         recipient => recipient.id === seeker.id);
     }
   }
