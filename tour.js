@@ -4,7 +4,8 @@ import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
-import {createSoloSession} from './solo.js';
+import {createSoloSession, directorMode} from './solo.js';
+import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairSequence as panelSequence} from './panel-repair.js';
@@ -72,7 +73,7 @@ export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
-  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round)) dirty = true;
   if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
     // Trust only the server-filtered snapshot, never remembered player coordinates.
     multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
@@ -897,6 +898,10 @@ function interactPrompt() {
   if (info) {
     if (info.heavy) return {key: touch ? 'E' : say('ПКМ', 'RMB'), action: say('Отпустить мебель', 'Let go of the furniture')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
+    if (info.bottleFlip) return {key: primary, action: info.charging
+      ? say('Отпусти, чтобы подбросить бутылку', 'Release to flip the bottle')
+      : say('Подбрось бутылку на треть силы', 'Try a bottle flip at one-third power')};
     return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
   }
   const aimed = sandbox?.aim();
@@ -1138,7 +1143,8 @@ function getUp() {
   grounded = true;
   airTime = 0;
   look();
-  player.reset();
+  if (player.recoverFromFall && !monitorView) player.recoverFromFall();
+  else player.reset();
   bodyGraph.reset();
   dirty = true;
 }
@@ -1354,6 +1360,7 @@ function spawn(){
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
+  solo?.resetCorridor();
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
@@ -1434,6 +1441,14 @@ function stopLocalMode(keepPhysics = false) {
   doorSwings.moving = savedDoors.swings;
   savedDoors = null;
 }
+const corridorSide = new T.Vector3();
+function walledCorridor(point, forward) {
+  corridorSide.set(-forward.z, 0, forward.x);
+  const left = hit(point, corridorSide, 3.3);
+  const right = hit(point, corridorSide.negate(), 3.3);
+  if (!left || !right || left.distance < .27 || right.distance < .27 || left.distance + right.distance < 1.5) return false;
+  return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
+}
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   stopLocalMode();
   stopMultiplayer();
@@ -1446,8 +1461,13 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (!options.schoolLobby) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
+    const directed = directorMode(options);
+    const corridorCue = directed ? createCorridorLightCue(position => {
+      const ceiling = hit(position, up, 2.1);
+      if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
+    }, corridorFade, walledCorridor) : null;
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby, directed: options.mode === 'solo' && !options.lan && !options.networkMode,
+      scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
@@ -1464,11 +1484,36 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   spawn();
   const basketScore = $('basket-score');
   let baskets = 0, binShots = 0, binRecord = 0;
+  let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
+  let bottleBest = 0, bottleScore = null;
+  try {
+    const saved = Number(localStorage.getItem('nis-bottle-flip-best'));
+    if (Number.isSafeInteger(saved) && saved > 0) bottleBest = saved;
+  } catch {}
+  try {
+    const saved = Number(localStorage.getItem('nis-wall-tennis-best'));
+    if (Number.isInteger(saved) && saved >= 0 && saved <= 999) tennisBest = saved;
+  } catch {}
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
     const parts = [];
     if (baskets) parts.push((language === 'en' ? 'Baskets: ' : 'Попадания: ') + baskets);
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
+    if (tennisPhase !== 'idle') {
+      const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + tennisBest + ')';
+      const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
+        : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
+        : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
+      parts.push(hint ? score + ' · ' + hint : score);
+    }
+    if (bottleScore) {
+      const score = say('Переворот бутылки', 'Bottle flip') + ': ' + bottleScore.streak +
+        ' (' + say('рекорд', 'best') + ' ' + bottleScore.best + ')';
+      const hint = bottleScore.outcome === 'landed' ? say('Устойчиво приземлилась', 'Landed upright')
+        : bottleScore.outcome === 'missed' ? say('Серия сброшена', 'Streak reset')
+        : say('В полёте', 'In flight');
+      parts.push(score + ' · ' + hint);
+    }
     basketScore.textContent = parts.join(' · ');
   };
   basketScore.hidden = options.mode !== 'solo';
@@ -1478,13 +1523,31 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
-      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
+      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
+      bottleBest,
+      onBottleFlip: score => {
+        bottleScore = score;
+        if (score.best > bottleBest) {
+          bottleBest = score.best;
+          try { localStorage.setItem('nis-bottle-flip-best', String(score.best)); } catch {}
+        }
+        showScore();
+      },
       onBasket: score => { baskets = score; showScore(); },
       onBin: score => {
         binShots = score;
         try {
           if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
         } catch {}
+        showScore();
+      },
+      onTennis: ({streak, phase}) => {
+        tennisStreak = streak;
+        tennisPhase = phase;
+        if (streak > tennisBest) {
+          tennisBest = streak;
+          try { localStorage.setItem('nis-wall-tennis-best', String(streak)); } catch {}
+        }
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
@@ -1500,7 +1563,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
@@ -1580,6 +1643,8 @@ export function leave() {
 export function pause() {
   if (!active || hunt?.finished) return;
   paused = true;
+  solo?.resetCorridor();
+  dirty = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
   keys.clear();
@@ -1697,6 +1762,7 @@ function startItemAction(event) {
     if (sandbox.heldInfo()?.heavy) kind = 'push-grab';
   } else if (held.heavy) kind = 'push';
   else if (sandbox.canDraw()) kind = 'draw';
+  else if (sandbox.canErase()) kind = 'erase';
   else if (event.currentTarget.id !== 'item-use') kind = 'hold';
   else if (sandbox.charge(performance.now())) kind = 'throw';
   else return;
@@ -2088,11 +2154,15 @@ function frame(time) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
         $('item-use').hidden = Boolean(cover || !held || held.heavy);
-        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
+        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw')
+          : sandbox.canErase() ? say('Стереть', 'Erase')
+          : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }
     }
     if (itemAction?.kind === 'draw' && !cover && !wheel.open) {
       if (sandbox?.draw()) dirty = true;
+    } else if (itemAction?.kind === 'erase' && !cover && !wheel.open) {
+      if (sandbox?.erase()) dirty = true;
     } else sandbox?.stopDrawing();
     updateHuntActions(dt);
     if (touch && (!multiplayer || multiplayer.students) && time >= nextDoorCheck) {
@@ -2110,9 +2180,10 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      const observerEligible = !cover && !coverMotion && !flying && !ragdollActive() &&
-        !itemAction && !wheel.open && velocity.lengthSq() < .12;
-      if (solo.update(dt, camera, eye, clockDelta, observerEligible)) dirty = true;
+      const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView);
+      const walking = grounded && velocity.lengthSq() >= .12;
+      const observerEligible = !corridorBlocked && !itemAction && !wheel.open && velocity.lengthSq() < .12;
+      if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;

@@ -4,6 +4,10 @@ import {computeBoundsTree} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
+import {createWallTennis, tennisContact} from './wall-tennis.js';
+import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
+import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
+import {nearestChalkStroke} from './chalk-eraser.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -59,7 +63,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -86,10 +90,62 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
+  const tennis = activities ? createWallTennis(onTennis) : null;
+  const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
+  const schoolStatics = tennis ? new Set() : null;
+  let tennisBall;
+  const beforeTennis = new Vector3();
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
   const chalk = new LineBasicMaterial({color: 0xf1deac});
-  let stroke;
+  let stroke, chalkDirty = false, lastEraseAt = -Infinity;
+  const chalkBoards = activities && mapVersion ? indexChalkBoards(meshes) : null;
+  const chalkStorage = chalkBoards && createChalkStorage(mapVersion, chalkBoards.boards, getChalkStorage);
+
+  function addStroke(board, points = []) {
+    const line = new Line(new BufferGeometry().setFromPoints(points), chalk);
+    const next = {board, line, points};
+    strokes.push(next);
+    scene.add(line);
+    if (strokes.length > maxChalkStrokes) {
+      const old = strokes.shift().line;
+      scene.remove(old);
+      old.geometry.dispose();
+    }
+    return next;
+  }
+  for (const saved of chalkStorage?.load() ?? []) {
+    addStroke(saved.board, saved.points.map(point => new Vector3().fromArray(point)));
+  }
+
+  function stopDrawing() {
+    stroke = null;
+    if (!chalkDirty) return;
+    chalkDirty = false;
+    chalkStorage?.save(strokes, chalkBoards.signatureOf);
+  }
+
+  function eraserContact() {
+    if (!activities || held?.name !== 'eraser') return null;
+    const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
+    return isChalkBoard(contact?.object) ? contact : null;
+  }
+
+  function erase() {
+    const contact = eraserContact();
+    if (!contact) return false;
+    const time = clock();
+    if (time - lastEraseAt < 80) return false;
+    lastEraseAt = time;
+    const index = nearestChalkStroke(strokes, contact.object, contact.point);
+    if (index < 0) return false;
+    const [removed] = strokes.splice(index, 1);
+    if (stroke === removed) stroke = null;
+    scene.remove(removed.line);
+    removed.line.geometry.dispose();
+    chalkDirty ||= Boolean(chalkStorage);
+    return true;
+  }
 
   function panFor(point) {
     camera.updateMatrixWorld();
@@ -102,25 +158,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function draw() {
     camera.getWorldDirection(look);
     const contact = hit(camera.position, look, 1.9);
-    if (!contact || !/chalkboard|whiteboard/.test(contact.object.material?.name)) {
-      stroke = null;
+    if (!isChalkBoard(contact?.object)) {
+      stopDrawing();
       return false;
     }
     const point = contact.point.clone().addScaledVector(look, -.007);
     if (stroke?.points.at(-1).distanceToSquared(point) < .0004) return false;
-    if (!stroke || stroke.board !== contact.object || stroke.points.length >= 96 ||
+    if (!stroke || stroke.board !== contact.object || stroke.points.length >= maxChalkPoints ||
         stroke.points.at(-1).distanceToSquared(point) > .09) {
-      const line = new Line(new BufferGeometry(), chalk);
-      stroke = {board: contact.object, line, points: []};
-      strokes.push(line);
-      scene.add(line);
-      if (strokes.length > 256) {
-        const old = strokes.shift();
-        scene.remove(old);
-        old.geometry.dispose();
-      }
+      stroke = addStroke(contact.object);
     }
     stroke.points.push(point);
+    chalkDirty ||= Boolean(chalkStorage);
     stroke.line.geometry.dispose();
     stroke.line.geometry = new BufferGeometry().setFromPoints(stroke.points);
     return true;
@@ -298,7 +347,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
     }
     for (const descriptor of cached.statics) {
-      cell.statics.push(world.createCollider(descriptor));
+      const collider = world.createCollider(descriptor);
+      cell.statics.push(collider);
+      schoolStatics?.add(collider.handle);
       yield;
     }
     for (const {hinge, descriptor} of cached.leaves) {
@@ -345,7 +396,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function removeCellGeometry({statics, doors}) {
-    for (const collider of statics) world.removeCollider(collider, false);
+    for (const collider of statics) {
+      schoolStatics?.delete(collider.handle);
+      world.removeCollider(collider, false);
+    }
     for (const {collider} of doors) world.removeCollider(collider, false);
   }
 
@@ -759,6 +813,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function release(reason = null, velocity = null) {
     const leaving = held ?? pushing?.prop ?? null;
+    if (reason === 'drop' && leaving && leaving === tennisBall) tennis.drop();
     if (held?.item) {
       held.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       held.collider.setEnabled(true);
@@ -781,10 +836,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function makeItem(id, item, position) {
     const mesh = createItemMesh(id);
     const [x, y, z] = item.size;
-    const shape = id === 'tennis' || id === 'apple' || id === 'paper'
-      ? RAPIER.ColliderDesc.ball(x / 2)
-      : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
-    const prop = addProp(mesh, position, shape, item.mass, item.bounce, id, item);
+    const flips = bottleFlip && id === 'bottle';
+    const shape = flips ? RAPIER.ColliderDesc.cylinder(y / 2, x / 2)
+      : id === 'tennis' || id === 'apple' || id === 'paper'
+        ? RAPIER.ColliderDesc.ball(x / 2)
+        : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
+    const prop = addProp(mesh, position, shape, item.mass, flips ? .04 : item.bounce, id, item);
+    if (flips) {
+      // A flat base carries most of the bottle's mass. Damping dissipates the
+      // initial spin without any prescribed orientation or landing snap.
+      prop.collider.setMassProperties(item.mass, {x: 0, y: -.05, z: 0},
+        {x: .00006, y: .000013, z: .00006}, {x: 0, y: 0, z: 0, w: 1});
+      prop.body.recomputeMassPropertiesFromColliders();
+      prop.body.setAngularDamping(9);
+    }
     pocket.push(prop);
     return prop;
   }
@@ -856,8 +921,41 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
   }
 
+  function cancelBottleFlip(prop) {
+    const result = bottleFlip?.cancel(prop);
+    if (result) onBottleFlip?.(result);
+  }
+
+  function stepBottleFlip() {
+    const prop = bottleFlip?.active();
+    if (!prop) return;
+    const v = prop.body.linvel(), a = prop.body.angvel();
+    const speed = Math.hypot(v.x, v.y, v.z), spin = Math.hypot(a.x, a.y, a.z);
+    let supported = false;
+    if (speed <= .11 && spin <= .22 && prop.body.isEnabled()) {
+      const q = prop.body.rotation();
+      const up = Math.abs(bottleUpright(q));
+      const [, height] = prop.item.size;
+      const reach = up * height / 2 + Math.sqrt(Math.max(0, 1 - up ** 2)) * prop.item.size[0] / 2;
+      const contact = world.castRayAndGetNormal(new RAPIER.Ray(prop.body.translation(), down), reach + .012,
+        true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, prop.collider, player);
+      // The low speed, flat surface under the bottle and dwell time jointly
+      // distinguish a landing from a peak, graze, or one-frame bounce.
+      supported = Boolean(contact && contact.timeOfImpact > 0 && Math.abs(contact.normal.y) >= .7);
+    }
+    const result = bottleFlip.update(timestep, {
+      upright: bottleUpright(prop.body.rotation()), supported, speed, spin,
+    });
+    if (result) onBottleFlip?.(result);
+  }
+
   function discard(prop) {
+    cancelBottleFlip(prop);
     if (prop === held) release();
+    if (prop === tennisBall) {
+      tennisBall = null;
+      tennis.discard();
+    }
     finishPlane(prop);
     props.delete(prop.mesh);
     propOf.delete(prop.mesh);
@@ -870,6 +968,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function placeInHand(prop) {
+    cancelBottleFlip(prop);
     held = prop;
     const index = meshes.indexOf(prop.mesh);
     if (index !== -1) meshes.splice(index, 1);
@@ -1113,17 +1212,24 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },
-    stopDrawing() { stroke = null; },
+    stopDrawing,
+    canErase: () => Boolean(eraserContact()),
+    erase,
     draw,
     doorBlocked,
     equip(id) {
       const item = schoolItems[id];
       if (!item || toss) return false;
+      if (id === 'tennis' && tennisBall) discard(tennisBall);
       if (held?.item && !held.launched) discard(held);
       else release('drop');
       while (pocket.length >= maxItems) discard(pocket[0]);
       prepareThrowArea();
       const prop = makeItem(id, item, camera.position);
+      if (tennis && id === 'tennis') {
+        tennisBall = prop;
+        tennis.select();
+      }
       placeInHand(prop);
       return true;
     },
@@ -1148,7 +1254,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     canDraw() {
       if (held?.name !== 'chalk') return false;
       const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
-      return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '');
+      return isChalkBoard(contact?.object);
     },
     aim() {
       const aimed = aimedAt(1.9);
@@ -1162,6 +1268,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         : null;
       return {
         name: held.name, mass: held.mass, heavy: false, charging: chargeAt != null && !toss,
+        bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
       };
     },
@@ -1221,6 +1328,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       if (prop.item) {
         finishPlane(prop);
+        if (prop === tennisBall) tennis.retrieve();
         placeInHand(prop);
       } else {
         carryDistance = prop.mass <= 5 ? 1.15 : 1.48;
@@ -1289,10 +1397,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
             prop.mesh.visible = true;
             prop.launched = true;
+            const flip = bottleFlip && prop.name === 'bottle' ? bottleFlipLaunch(heading, toss.power) : null;
             release();
-            heading.y += prop.name === 'plane' ? .06 : .12;
-            prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
-            if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            if (flip) {
+              prop.body.setLinvel(flip.linear, true);
+              prop.body.setAngvel(flip.angular, true);
+              onBottleFlip?.(bottleFlip.start(prop));
+            } else {
+              heading.y += prop.name === 'plane' ? .06 : .12;
+              prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
+              if (prop === tennisBall) tennis.launch();
+              if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            }
             onThrow?.({pan: panFor(prop.body.translation()), speed});
           }
         }
@@ -1335,7 +1451,23 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           prop.speed = Math.hypot(v.x, v.y, v.z);
         }
         for (const prop of props.values()) if (prop.launch && prop.body) glide(prop, timestep);
+        const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
+        if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
         world.step();
+        stepBottleFlip();
+        if (tennisFlight) {
+          const after = tennisBall.body.linvel();
+          let impact = null;
+          world.contactPairsWith(tennisBall.collider, other => {
+            if (!schoolStatics.has(other.handle)) return;
+            world.contactPair(tennisBall.collider, other, manifold => {
+              const contact = tennisContact(manifold.normal(), beforeTennis, after);
+              // A floor contact at the same time as a wall is not a valid return.
+              if (contact === 'ground' || !impact) impact = contact;
+            });
+          });
+          tennis.impact(impact);
+        }
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;
           const v = prop.body.linvel();
@@ -1449,6 +1581,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return dirty;
     },
     dispose() {
+      stopDrawing();
       release();
       endRagdoll();
       for (const prop of [...pocket]) discard(prop);
@@ -1461,7 +1594,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         mesh.geometry = original;
       }
       for (const geometry of collisionOf.values()) geometry.dispose();
-      for (const line of strokes) { scene.remove(line); line.geometry.dispose(); }
+      for (const {line} of strokes) { scene.remove(line); line.geometry.dispose(); }
       for (const material of new Set(fixtures.map(fixture => fixture.material))) material.dispose();
       for (const fixture of fixtures) {
         scene.remove(fixture);

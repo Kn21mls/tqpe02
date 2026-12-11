@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
+import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
@@ -81,6 +82,7 @@ function shadeFloor(material, bake, gain) {
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
+    corridorShade(shader, 'surfaceWorld');
   };
 }
 
@@ -170,6 +172,7 @@ function bakedAmbient(material, bake, gain) {
         float faceReflection = .64 + .36 * max(worldNormal.y, 0.);
         reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
+    corridorShade(shader, 'bakeWorld');
   };
 }
 
@@ -268,6 +271,21 @@ export async function loadSurfaceTextures(renderer) {
   return {light1, light2, light3, max: meta.max, panelAtlas, panelPool, albedo: Object.fromEntries(entries)};
 }
 
+function shadeCorridorFixture(material) {
+  material.customProgramCacheKey = () => 'corridor-fixture';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 fixtureWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 fixturePosition = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        fixturePosition = instanceMatrix * fixturePosition;
+      #endif
+      fixtureWorld = (modelMatrix * fixturePosition).xyz;
+      #include <project_vertex>`);
+    shader.fragmentShader = 'varying vec3 fixtureWorld;\n' + shader.fragmentShader;
+    corridorShade(shader, 'fixtureWorld', true);
+  };
+}
+
 export function finishSurfaces(model, renderer, bake) {
   const gain = bakedExposure;
   // Mineral grain for the granite columns, kept subtle like the render.
@@ -360,7 +378,8 @@ export function finishSurfaces(model, renderer, bake) {
     const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
     if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
     if (material.emissive) {
-      if (/^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(material.name)) {
+      if (corridorFixtureMaterial(material.name)) {
+        shadeCorridorFixture(material);
         material.emissive.set(0xfff9f1);
         material.emissiveIntensity = material.name.endsWith("off") ? 2.7 : 2.25;
       } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
