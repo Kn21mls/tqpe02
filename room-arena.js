@@ -5,7 +5,7 @@ import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
-import {poseAirborne, poseDown} from './room-snapshots.js';
+import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
 import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
@@ -75,7 +75,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const carry = createRoomCarry({
     available: game => isChaos && game.phase === 'round',
     actorEligible: (game, player) => player?.bodyCarry && shoveParticipant(game, player) &&
-      ![...(game.items?.values() ?? [])].some(item => item.owner === player.id),
+      ![...(game.items?.values() ?? [])].some(item => item.owner === player.id || item.grips?.has(player.id)),
     targetEligible: (game, player) => player?.bodyCarry && player.socket && game.ready.has(player.id) &&
       !game.caught.has(player.id) && Boolean(game.fallen?.get(player.id)?.shove),
     visible: (game, actor, feet) => supportedFeet(actor) && Boolean(carryLanding(game, feet)) &&
@@ -722,7 +722,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           : fallen ? [...fallen.feet, fallen.yaw] : peer.pose;
         if (pose && !seekCanSeePose(game, self, peer.id, pose)) pose = null;
         const {body, ...player} = peer;
-        const flags = fallen && !caught ? poseDown : body;
+        const flags = fallen && !caught ? poseDown : carry.carrying(game, peer.id) ? (body ?? 0) | poseCarryingPeer : body;
         return {...player, pose, ...(pose && flags !== undefined ? {body: flags} : {}),
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });

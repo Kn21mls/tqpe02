@@ -2731,11 +2731,14 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
+    const match = multiplayer?.game;
+    const holdingPeer = Boolean(match?.phase === 'round' && match.carryPartner && !match.carriedBy);
     const weights = bodyGraph.update(dt, {
       grounded, wasGrounded, crouched, running: sprint && distance > .003,
-      carrying: Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
+      carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
     });
-    if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights, {gripping: Boolean(gripping)})) dirty = true;
+    if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights,
+      {gripping: Boolean(gripping) || holdingPeer})) dirty = true;
   }
 }
 
