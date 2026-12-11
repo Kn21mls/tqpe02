@@ -28,6 +28,7 @@ const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
+  const objectiveSeed = Math.floor(random() * 0x100000);
   const round = createHuntRound({taskCount: tasks.length, headStart});
   const actors = new Group();
   monitor.root.position.copy(arena.hunterStart.position);
@@ -322,6 +323,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   return {
     contains: arena.contains,
+    objectiveSeed,
     get monitor() { return monitor.root; },
     get capturing() { return Boolean(capture); },
     witnessCover,
