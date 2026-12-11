@@ -797,7 +797,7 @@ async function load(){
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
-  if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene);
+  if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked'});
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
