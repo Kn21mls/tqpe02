@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {Vector3} from 'three';
+import {Matrix4, Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
+import {huntObjective, solvesHuntObjective} from '../hunt-objectives.js';
 
 const version = '4'.repeat(64);
 
 // Same flat test arena as lan-room.test.js: nodes along z, panels at z 1.3 / 5.2 / 9.1,
 // the monitor starts at x=4 behind a wall at x=2.
-function huntRoom() {
+function huntRoom(layout, options) {
   let clock = 1000;
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
@@ -21,7 +22,7 @@ function huntRoom() {
     const wall = (2 - point.x) / direction.x;
     return wall > 0 && wall < range ? {distance: wall} : null;
   }
-  const hub = createRoomHub({mapVersion: version, modes: {hunt: createArenaRoomRules('hunt', arena, hit)}, now: () => clock});
+  const hub = createRoomHub({mapVersion: version, modes: {hunt: createArenaRoomRules('hunt', arena, hit, layout, options)}, now: () => clock});
   function peer(code, custom = {}) {
     const frames = [];
     const socket = {readyState: 1, bufferedAmount: 0, send: payload => frames.push(JSON.parse(payload)), close() { this.readyState = 3; }};
@@ -195,4 +196,176 @@ test('with «Первый пойманный водит» the first caught stude
     const next = firstCaughtLeads ? third : second;
     assert.equal(next.snapshot.game.role, 'monitor');
   }
+});
+
+test('Listen records only accepted footsteps, not a pose rejected by the wall', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  const internal = context.room(owner.welcome.code).players.get(student.welcome.id);
+  const now = internal.pose.slice();
+  for (const x of [.7, 1.5]) {
+    context.tick(300);
+    student.send('pose', {pose: [x, ...now.slice(1)]});
+    assert.equal(internal.pose[0], x);
+  }
+  context.tick(250);
+  student.send('pose', {pose: [2.5, ...now.slice(1)]}); // within movement budget, but across the wall
+  assert.equal(internal.pose[0], 1.5);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, []);
+  assert.equal(student.snapshot.game.heard, undefined);
+});
+
+test('Listen gives the Warden the confirmed door location, not the student position', () => {
+  const center = [.15, 1, 1.6];
+  const context = huntRoom({doors: [{key: 'door.test', center,
+    matrix: new Matrix4().makeTranslation(...center).toArray(), min: [-.5, -1, -.04], max: [.5, 1, .04]}]});
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  student.send('door', {key: 'door.test', side: 1});
+  const internal = context.room(owner.welcome.code).players.get(student.welcome.id);
+  assert.deepEqual(internal.noisePos, center, 'the accepted door produces the cue');
+  context.tick(300);
+  student.send('pose', {pose: [0, 0, .95, 0]});
+  assert.equal(internal.pose[2], .95);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, [center]);
+  assert.equal(student.snapshot.game.heard, undefined);
+});
+
+test('Hunt grants a private fixed lid assist only from an eligible teammate at the start', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const worker = context.peer(owner.welcome.code, {huntLid: true});
+  const helper = context.peer(owner.welcome.code);
+  context.start([owner, worker, helper]);
+  const room = context.room(owner.welcome.code);
+  const state = room.players.get(helper.welcome.id);
+  assert.ok(state.pose);
+  state.pose = [0, 0, 1.3, 0];
+  worker.send('lid', {index: 0});
+  context.tick(100);
+  assert.deepEqual(worker.snapshot.game.lidHold, {index: 0, seconds: 1});
+  assert.equal(helper.snapshot.game.lidHold, undefined);
+  assert.equal(owner.snapshot.game.lidHold, undefined);
+  // The helper can leave after opening work starts.
+  state.pose = [0, 0, 5.2, 0];
+  context.tick(1000);
+  worker.send('panel', {index: 0});
+  context.tick(250);
+  assert.deepEqual(worker.snapshot.game.done, [0]);
+  assert.equal(worker.snapshot.game.lidHold, undefined);
+
+  const active = room.players.get(worker.welcome.id);
+  active.pose = [0, 0, 5.2, 0];
+  room.game.fallen.set(helper.welcome.id, {feet: state.pose.slice(0, 3)});
+  worker.send('lid', {index: 1});
+  context.tick(100);
+  assert.deepEqual(worker.snapshot.game.lidHold, {index: 1, seconds: 2});
+  context.tick(1000);
+  worker.send('panel', {index: 1});
+  assert.equal(worker.error, 'room-action');
+  context.tick(1000);
+  worker.send('panel', {index: 1});
+  context.tick(50);
+  assert.deepEqual(worker.snapshot.game.done, [0, 1]);
+});
+
+test('a mixed-capability Hunt retains legacy switches; a current room validates the seeded circuit objective', () => {
+  const legacy = huntRoom();
+  const owner = legacy.peer();
+  const older = legacy.peer(owner.welcome.code, {panelRepair: true, huntLid: true});
+  legacy.start([owner, older]);
+  assert.equal(older.snapshot.game.huntTaskSet, undefined);
+
+  const current = huntRoom();
+  const warden = current.peer();
+  const student = current.peer(warden.welcome.code, {panelRepair: true, huntLid: true, huntTasks: true});
+  current.start([warden, student]);
+  assert.equal(student.snapshot.game.huntTaskSet, 1);
+  const task = huntObjective(1, 0);
+  assert.equal(task.kind, 'balance');
+  student.send('lid', {index: 0});
+  current.tick(2050);
+  student.send('panel', {index: 0, switches: []});
+  assert.equal(student.error, 'room-action');
+  current.tick(250);
+  const candidates = [[1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3]];
+  student.send('panel', {index: 0, switches: candidates.find(input => solvesHuntObjective(task, input))});
+  current.tick(50);
+  assert.deepEqual(student.snapshot.game.done, [0]);
+});
+
+test('a verified opened lid can be handed to any eligible student, without duplicate credit or rematch carryover', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const caps = {huntLid: true, panelRepair: true, huntTasks: true};
+  const opener = context.peer(owner.welcome.code, caps);
+  const repairer = context.peer(owner.welcome.code, caps);
+  context.start([owner, opener, repairer]);
+  const room = context.room(owner.welcome.code);
+  const resting = room.players.get(repairer.welcome.id);
+  resting.pose = [0, 0, 5.2, 0];
+  opener.send('lid', {index: 0});
+  opener.send('lid-ready', {index: 0});
+  assert.equal(opener.error, 'room-action');
+  opener.send('lid-cancel', {index: 0});
+  context.tick(2050);
+  opener.send('lid-ready', {index: 0});
+  assert.equal(opener.error, 'room-action');
+  opener.send('lid', {index: 0});
+  context.tick(2050);
+  opener.send('lid-ready', {index: 0});
+  context.tick(50);
+  assert.deepEqual(repairer.snapshot.game.openLids, [0]);
+  assert.equal(owner.snapshot.game.openLids, undefined);
+  const moving = room.players.get(opener.welcome.id);
+  moving.pose = [0, 0, 5.2, 0];
+  resting.pose = [0, 0, 1.3, 0];
+  const task = huntObjective(1, 0);
+  const candidates = [[1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3]];
+  const switches = candidates.find(input => solvesHuntObjective(task, input));
+  repairer.send('panel', {index: 0, switches});
+  context.tick(250);
+  assert.deepEqual(repairer.snapshot.game.done, [0]);
+  assert.deepEqual(repairer.snapshot.game.openLids, []);
+  repairer.send('panel', {index: 0, switches});
+  assert.equal(repairer.error, 'room-action');
+  context.tick(huntRules.roundSeconds * 1000 + 50);
+  owner.send('start', {round: 1});
+  context.tick();
+  assert.equal(room.game.round, 2);
+  assert.equal(room.game.huntOpenLids.size, 0);
+});
+
+test('Listen reports a verified thrown-prop landing, not thrower location or a flying object', () => {
+  const context = huntRoom(undefined, {playtestHuntImpacts:true});
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  const id = 'tennis-test';
+  const pose = [0, 1.25, 1.9, 0, 0, 0, 1];
+  student.send('item', {index: 0, id, pose, action: 'grab'});
+  student.send('item', {index: 0, id, pose, action: 'throw', velocity: [2.6, 1, 0]});
+  const {game} = context.room(owner.welcome.code);
+  assert.equal(game.items.get(id).state, 'flying');
+  assert.equal(game.impacts.length, 0);
+  for (let i = 0; i < 20 && game.items.get(id).state === 'flying'; i++) context.tick(50);
+  const item = game.items.get(id);
+  assert.equal(item.state, 'idle');
+  assert.equal(game.impacts.length, 1);
+  assert.notDeepEqual(item.p, [0, 0, 1.3]);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, [item.p]);
+  assert.equal(student.snapshot.game.heard, undefined);
+  context.tick(huntRules.listenCooldown * 1000 + 50);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, []);
 });

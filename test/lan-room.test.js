@@ -1241,3 +1241,15 @@ test('Seek tools require matching clients; a legacy reconnect cannot displace an
     }
   }
 });
+
+test('expanded Hunt keeps a supporting student connection when an older build tries to return', () => {
+  const ctx = arenaContext('hunt',undefined,false);
+  const capabilities = {huntTasks:true,huntLid:true,panelRepair:true};
+  const [warden,student] = begin(ctx,{},capabilities);
+  assert.equal(student.snapshot.game.huntTaskSet,1);
+  const oldStudent = ctx.peer(warden.welcome.code,student.welcome.ticket);
+  assert.equal(oldStudent.frames[0].error,'room-in-progress');
+  assert.equal(student.socket.readyState,1);
+  assert.equal(ctx.peer(warden.welcome.code,student.welcome.ticket,capabilities).welcome.id,student.welcome.id);
+  assert.equal(ctx.peer(warden.welcome.code,warden.welcome.ticket).welcome.id,warden.welcome.id);
+});
