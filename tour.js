@@ -1,3 +1,5 @@
+import {carryLocomotion} from './carry-locomotion.js';
+import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
@@ -567,7 +569,7 @@ window.addEventListener('resize', () => {
 });
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
-let hoopChallenge;
+let hoopChallenge, bottleChallenge;
 let cover = null, coverMotion = null;
 const activeCovers = new Set();
 let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
@@ -835,7 +837,7 @@ function startLid(task, round = null) {
   if (lid?.task === task) return;
   lid = {task, round, elapsed: 0, noise: .5, needed: round === null ? huntRules.lidSeconds : lidSecondsFor(togetherAt(task))};
   if (round !== null) multiplayer.command('lid', {index: task, round});
-  else hunt?.noise(feet(), huntRules.lidNoise);
+  else hunt?.panelLidNoise(camera.position, task);
 }
 
 function updateHuntActions(dt) {
@@ -855,7 +857,7 @@ function updateHuntActions(dt) {
       lid.noise -= dt;
       if (lid.round === null && lid.noise <= 0) {
         lid.noise = .5;
-        hunt?.noise(feet(), huntRules.lidNoise);
+        hunt?.panelLidNoise(camera.position, lid.task);
       }
       if (lid.elapsed >= lid.needed) {
         const {task, round} = lid;
@@ -1060,7 +1062,6 @@ export function useDoor(touchInteraction = false, itemPress = null) {
       doorSwings.toggle(hinge, direction);
       playWorldDoor(hinge, Math.abs(hinge.rotation.y) < 0.2);
     }
-    hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
 function hit(p,d,far){return nearestMeshHit(p,d,far);}
@@ -1102,6 +1103,10 @@ function schoolSoundAt(point, limit = spatialRange) {
   // Avoid counting the source's contact surface or a wall on the far side of it.
   const blocked = range > .35 && Boolean(hit(camera.position, audioRay.divideScalar(range), range - .30));
   return {point, blocked};
+}
+
+function hearMovedDoor(hinge) {
+  hunt?.noise(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95), huntRules.doorNoise);
 }
 
 function playWorldDoor(hinge, open) {
@@ -1893,37 +1898,59 @@ function resetSchoolLobby() {
 }
 
 
-const hoopChallengeOutput = document.createElement('output');
-hoopChallengeOutput.id = 'hoop-challenge-status';
-hoopChallengeOutput.className = 'chip';
-hoopChallengeOutput.hidden = true;
-hoopChallengeOutput.setAttribute('aria-live', 'off');
-$('basket-score').after(hoopChallengeOutput);
-const hoopChallengeMenus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
-  const action = document.createElement('button');
-  const cancel = document.createElement('button');
-  action.type = cancel.type = 'button';
-  action.className = cancel.className = 'ghost';
-  action.dataset.activity = 'hoop';
-  cancel.dataset.activity = 'cancel-hoop';
-  action.hidden = cancel.hidden = true;
-  menu.append(action, cancel);
-  action.onclick = () => {
-    if (!active || !hoopChallenge) return;
-    hoopChallenge.start();
-    showHoopChallenge();
-    if ($('panel').open) $('panel').close();
-    resume(false);
-  };
-  cancel.onclick = () => {
-    if (!active || !hoopChallenge) return;
-    hoopChallenge.cancel();
-    showHoopChallenge();
-    if ($('panel').open) $('panel').close();
-    resume(false);
-  };
-  return {action, cancel};
-});
+function activityControls(id, current, render, after) {
+  const output = document.createElement('output');
+  output.id = id + '-challenge-status';
+  output.className = 'chip';
+  output.hidden = true;
+  output.setAttribute('aria-live', 'off');
+  after.after(output);
+  const menus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
+    const action = document.createElement('button');
+    const cancel = document.createElement('button');
+    action.type = cancel.type = 'button';
+    action.className = cancel.className = 'ghost';
+    action.dataset.activity = id;
+    cancel.dataset.activity = 'cancel-' + id;
+    action.hidden = cancel.hidden = true;
+    menu.append(action, cancel);
+    function activate(method) {
+      const challenge = current();
+      if (!active || !challenge) return;
+      challenge[method]();
+      render();
+      if ($('panel').open) $('panel').close();
+      resume(false);
+    }
+    action.onclick = () => activate('start');
+    cancel.onclick = () => activate('cancel');
+    return {action, cancel};
+  });
+  return {output, menus};
+}
+const {output: hoopChallengeOutput, menus: hoopChallengeMenus} =
+  activityControls('hoop', () => hoopChallenge, showHoopChallenge, $('basket-score'));
+const {output: bottleChallengeOutput, menus: bottleChallengeMenus} =
+  activityControls('bottle', () => bottleChallenge, showBottleChallenge, hoopChallengeOutput);
+function showBottleChallenge() {
+  const status = bottleChallenge?.state();
+  const running = status?.phase === 'running';
+  for (const {action, cancel} of bottleChallengeMenus) {
+    action.hidden = !status;
+    cancel.hidden = !running;
+    action.textContent = running ? say('Начать подбросы заново', 'Restart bottle challenge')
+      : say(`Подбросы бутылки: ${bottlePracticeGoal} из ${bottlePracticeLimit}`, `Bottle flips: ${bottlePracticeGoal} of ${bottlePracticeLimit}`);
+    cancel.textContent = say('Отменить подбросы', 'Cancel bottle challenge');
+  }
+  bottleChallengeOutput.hidden = !status || status.phase === 'idle';
+  if (bottleChallengeOutput.hidden) { bottleChallengeOutput.textContent = ''; return; }
+  const remaining = bottlePracticeLimit - status.used;
+  const tail = running ? (status.inFlight ? say(' · в полёте', ' · airborne')
+    : say(' · попыток осталось: ', ' · tries left: ') + remaining)
+    : status.phase === 'completed' ? say(' · цель выполнена', ' · goal reached')
+      : say(' · попытки закончились', ' · out of tries');
+  bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
+}
 function syncHoopClock() {
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
 }
@@ -1955,8 +1982,9 @@ function showHoopChallenge() {
 
 function stopLocalMode(keepPhysics = false) {
   if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
-  hoopChallenge = null;
+  hoopChallenge = bottleChallenge = null;
   showHoopChallenge();
+  showBottleChallenge();
   captureView = null;
   wheel.close();
   cancelItemAction();
@@ -2104,6 +2132,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onBottleFlip: score => {
         bottleScore = score;
         if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
+        if (bottleChallenge?.observe(score.outcome)) showBottleChallenge();
         showScore();
       },
       onBasket: score => {
@@ -2138,6 +2167,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (completed && noteLocalPlane(distance)) showScore();
       },
     });
+  }
+  if (options.mode === 'solo' && sandbox && bottlePracticeEnabled(location.search)) {
+    bottleChallenge = createBottleChallenge();
+    showBottleChallenge();
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
     hoopChallenge = createHoopChallenge();
@@ -2460,7 +2493,7 @@ $('use-door').onpointerup = $('use-door').onpointercancel = $('use-door').onlost
 $('use-door').onclick = event => { if (!event.detail) useDoor(true); };
 
 function pressMovement(key) {
-  if (key === 'Space' && !keys.has(key) && !gripFurniture()) jumpBuffer = .09;
+  if (key === 'Space' && !keys.has(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
@@ -2687,9 +2720,14 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   const crouched = wantsCrouch || eye < standingEye - .08;
   // The Hall Monitor has no stamina: one steady pace, faster only during «Рывок» (Q).
   const monitorRole = multiplayer?.mode === 'hunt' && multiplayer.game?.role === 'monitor';
-  const sprint = !gripping && !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
+  const carrySpeed = carryLocomotion(multiplayer?.game);
+  const holdingPeer = carrySpeed !== null;
+  // A pending jump may precede the consent snapshot. Never launch on that
+  // buffered input or retain the previous sprint momentum after acceptance.
+  if (holdingPeer) jumpBuffer = 0;
+  const sprint = !gripping && !holdingPeer && !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : monitorRole ? (performance.now() < rushUntil ? huntRules.rushSpeed : huntRules.hunterSpeed)
-    : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : sprint ? 4.3 : 2.4;
+    : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : carrySpeed ?? (sprint ? 4.3 : 2.4);
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
   const difference = desired.sub(velocity);
@@ -2698,7 +2736,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   velocity.add(difference);
   const beforeX = camera.position.x, beforeZ = camera.position.z;
   const wasGrounded = grounded;
-  if (gripping) velocity.clampLength(0, speed);
+  if (gripping || holdingPeer) velocity.clampLength(0, speed);
   move(velocity.x * dt, velocity.y * dt, true, Boolean(gripping));
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
@@ -2732,8 +2770,6 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
-    const match = multiplayer?.game;
-    const holdingPeer = Boolean(match?.phase === 'round' && match.carryPartner && !match.carriedBy);
     const weights = bodyGraph.update(dt, {
       grounded, wasGrounded, crouched, running: sprint && distance > .003,
       carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
@@ -2781,7 +2817,8 @@ function frame(time) {
     const [turnX, turnY] = lookDelta(lookStick.value.x, lookStick.value.y, dt, prefs.touchSensitivity ?? 100);
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
-  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed)) dirty = true;
+  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed,
+    hunt ? hearMovedDoor : undefined)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
   if (hunt?.capturing) {
