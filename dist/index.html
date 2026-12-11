@@ -1,23 +1,25 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-v="b">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b0c0a">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070a0b">
 <meta name="robots" content="noindex">
-<title>NIS Files — школа в 3D</title>
-<meta name="description" content="Пройдись по 3D-модели школы, найди неточность и помоги команде NIS Files её исправить.">
+<title>NIS Files — школа после уроков</title>
+<meta name="description" content="NIS Files: пустая школа после уроков в 3D. Играй в одиночку или в комнатах с друзьями прямо в браузере.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NIS Files">
-<meta property="og:description" content="Школа после уроков в 3D: свободная игра и бумажные самолётики прямо в браузере.">
+<meta property="og:description" content="Школа после уроков в 3D: свободная игра, комнаты с друзьями и бумажные самолётики прямо в браузере.">
 <meta property="og:image" content="https://nisfiles.vercel.app/og-image.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap" media="print" onload="this.media='all'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" as="image" href="night-corridor-800.webp" media="(max-width: 760px)" fetchpriority="high">
 <link rel="stylesheet" href="style.css?v=lan-modes">
 <link rel="stylesheet" href="hud.css?v=hunt">
+<link rel="stylesheet" href="menu.css?v=menu1">
 </head>
 <body>
 
@@ -27,14 +29,6 @@
   <a class="brand" href="#play" aria-label="NIS Files">
     <span class="brand-mark" aria-hidden="true"></span><span class="brand-name">NIS Files</span><span class="rec" aria-hidden="true"><b></b>REC</span>
   </a>
-  <nav aria-label="Разделы сайта">
-    <a href="#play" id="nav-play">игра</a>
-    <a href="#reports" id="nav-reports">неточности карты</a>
-    <a data-report-link href="#tapes">прогулка</a>
-    <a data-report-link href="#send">фото</a>
-    <a data-report-link href="#board">рейтинг</a>
-    <a data-report-link href="#contacts">контакты</a>
-  </nav>
   <div class="header-tools">
     <button id="help" class="tool tool-help" type="button">управление</button>
     <button id="settings" class="tool tool-settings" type="button">графика</button>
@@ -42,283 +36,203 @@
   </div>
 </header>
 
-<main id="game-lobby" class="lobby">
-  <div class="lobby-backdrop" aria-hidden="true">
-    <picture>
+<main id="game-lobby" class="stage" data-screen="title">
+  <div class="stage-bg" aria-hidden="true">
+    <picture class="bg is-on" data-frame="0">
       <source media="(max-width: 760px)" srcset="night-corridor-800.webp">
       <img src="night-corridor.webp" alt="" fetchpriority="high" decoding="async">
     </picture>
+    <picture class="bg" data-frame="1">
+      <source media="(max-width: 760px)" srcset="night-atrium-800.webp">
+      <img src="night-atrium.webp" alt="" loading="lazy" decoding="async">
+    </picture>
+    <picture class="bg" data-frame="2">
+      <source media="(max-width: 760px)" srcset="night-hall-800.webp">
+      <img src="night-hall.webp" alt="" loading="lazy" decoding="async">
+    </picture>
+  </div>
+  <div class="stage-shade" aria-hidden="true"></div>
+  <i class="stage-track" aria-hidden="true"></i>
+
+  <div class="cam-osd" aria-hidden="true">
+    <span class="cam-rec"><b></b>REC</span>
+    <span class="cam-ch" id="cam-ch">CH 01 · КОРИДОР · 2 ЭТАЖ</span>
+    <span class="cam-clock" id="lobbyDate">--.--.---- --:--:--</span>
+    <span class="cam-corner tl"></span><span class="cam-corner tr"></span><span class="cam-corner bl"></span><span class="cam-corner br"></span>
+    <span class="cam-keys" data-m="keys"></span>
   </div>
 
-  <p class="lobby-osd" aria-hidden="true">
-    <span class="rec"><b></b>REC</span><span>SP</span><span class="play">▶ PLAY</span>
-    <span class="lobby-date" id="lobbyDate">--.--.----</span>
-  </p>
+  <div class="menu" id="menu">
+    <header class="menu-head">
+      <svg class="logo-mark" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" focusable="false">
+        <path d="M4 14V4h10M34 4h10v10M44 34v10H34M14 44H4V34" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M17 38V11l15 4v23z" fill="currentColor" opacity=".9"/>
+        <path d="M17 38l-5 1V14l5-3z" fill="currentColor" opacity=".35"/>
+        <circle cx="29" cy="26" r="1.6" fill="#070a0b"/>
+      </svg>
+      <h1 class="logo" aria-label="NIS Files"><span class="logo-nis" aria-hidden="true">NIS</span><span class="logo-files" aria-hidden="true">FILES</span></h1>
+      <p class="tagline" data-m="tagline">Школа после уроков</p>
+    </header>
 
-  <section class="lobby-intro">
-    <p class="eyebrow" data-copy="lobbyEyebrow">Школа после уроков</p>
-    <h1 class="title">NIS Files</h1>
-    <p class="lead" data-copy="lobbyLead">Коридоры пустые, горит только часть ламп. Выбери режим и заходи.</p>
-  </section>
+    <nav class="menu-list" aria-label="Главное меню" data-m-label="navLabel">
+      <button class="m-item" type="button" data-go="play" id="menu-play"><span class="n">01</span><span data-m="navPlay">Играть</span></button>
+      <button class="m-item" type="button" data-go="room" data-tab="create" id="menu-create"><span class="n">02</span><span data-m="navCreate">Создать комнату</span></button>
+      <button class="m-item" type="button" data-go="room" data-tab="join" id="menu-join"><span class="n">03</span><span data-m="navJoin">Присоединиться</span></button>
+      <button class="m-item" type="button" data-action="settings" id="menu-settings"><span class="n">04</span><span data-m="navSettings">Настройки</span></button>
+      <button class="m-item" type="button" data-go="about" id="menu-about"><span class="n">05</span><span data-m="navAbout">Об игре</span></button>
+      <button class="m-item" type="button" data-go="help" id="menu-help"><span class="n">06</span><span data-m="navHelp">Помочь проекту</span></button>
+    </nav>
 
-  <section class="modes" aria-labelledby="modes-title">
-    <h2 class="label" id="modes-title" data-copy="modesTitle">Режимы игры</h2>
-    <ul class="locker-bank">
-      <li>
-        <button class="locker locker--blue is-active" id="mode-free" type="button" aria-pressed="true">
-          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span><span class="locker-status" data-copy="soon">Скоро</span></span>
-          <span class="locker-door">
-            <span class="locker-vents" aria-hidden="true"></span>
-            <span class="locker-plate" aria-hidden="true">01</span>
-            <span class="locker-label"><b data-copy="modeFree">Свободная игра</b><small data-copy="modeFreeShort">1 игрок</small></span>
-            <span class="locker-handle" aria-hidden="true"></span>
-            <span class="locker-vents bottom" aria-hidden="true"></span>
-          </span>
-        </button>
-      </li>
-      <li>
-        <button class="locker locker--red" id="mode-hunt" type="button" aria-pressed="false">
-          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span><span class="locker-status" data-copy="soon">Скоро</span></span>
-          <span class="locker-door">
-            <span class="locker-vents" aria-hidden="true"></span>
-            <span class="locker-plate" aria-hidden="true">02</span>
-            <span class="locker-label"><b data-copy="modeHunt">Охота Дежурного</b><small data-copy="modeHuntShort">Один ищет · задания</small></span>
-            <span class="locker-handle" aria-hidden="true"></span>
-            <span class="locker-vents bottom" aria-hidden="true"></span>
-          </span>
-        </button>
-      </li>
-      <li>
-        <button class="locker locker--steel is-locked" id="mode-chaos" type="button" aria-pressed="false">
-          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span><span class="locker-status" data-copy="soon">Скоро</span></span>
-          <span class="locker-door">
-            <span class="locker-vents" aria-hidden="true"></span>
-            <span class="locker-plate" aria-hidden="true">03</span>
-            <span class="locker-label"><b data-copy="modeChaos">Школьный хаос</b><small data-copy="modeChaosShort">Команды · мини-игры</small></span>
-            <span class="locker-lock" aria-hidden="true"></span>
-            <span class="locker-tape" data-copy="soon">скоро</span>
-            <span class="locker-vents bottom" aria-hidden="true"></span>
-          </span>
-        </button>
-      </li>
-      <li>
-        <button class="locker locker--teal is-locked" id="mode-seek" type="button" aria-pressed="false">
-          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span><span class="locker-status" data-copy="soon">Скоро</span></span>
-          <span class="locker-door">
-            <span class="locker-vents" aria-hidden="true"></span>
-            <span class="locker-plate" aria-hidden="true">04</span>
-            <span class="locker-label"><b data-copy="modeSeek">Прятки</b><small data-copy="modeSeekShort">Фора · поиск</small></span>
-            <span class="locker-lock" aria-hidden="true"></span>
-            <span class="locker-tape" data-copy="soon">скоро</span>
-            <span class="locker-vents bottom" aria-hidden="true"></span>
-          </span>
-        </button>
-      </li>
-      <li>
-        <button class="locker locker--teal is-locked" id="mode-operators" type="button" aria-pressed="false">
-          <span class="locker-inside" aria-hidden="true"><span class="locker-cta" data-copy="modeOpen">Играть</span></span>
-          <span class="locker-door">
-            <span class="locker-vents" aria-hidden="true"></span>
-            <span class="locker-plate" aria-hidden="true">05</span>
-            <span class="locker-label"><b data-copy="modeOperators">Операторы</b><small data-copy="modeOperatorsShort">Съёмка · просмотр</small></span>
-            <span class="locker-lock" aria-hidden="true"></span>
-            <span class="locker-tape" data-copy="soon">скоро</span>
-            <span class="locker-vents bottom" aria-hidden="true"></span>
-          </span>
-        </button>
-      </li>
+    <div class="menu-foot">
+      <label class="lang" for="game-language"><span class="sr-only">Язык / Language</span>
+        <select id="game-language"><option value="ru">RU · Русский</option><option value="en">EN · English</option></select>
+      </label>
+      <button class="hum" id="hum-toggle" type="button" aria-pressed="false"><span class="hum-dot" aria-hidden="true"></span><span data-m="sound">Гул ламп</span> <b id="hum-state">выкл</b></button>
+    </div>
+  </div>
+
+  <!-- 01 · Play: mode selector -->
+  <section class="screen" id="screen-play" data-screen-id="play" hidden aria-labelledby="modes-title">
+    <header class="screen-head">
+      <button class="back" type="button" data-go="title"><span aria-hidden="true">←</span> <span data-m="back">Назад</span></button>
+      <h2 class="screen-title" id="modes-title" data-copy="modesTitle">Режимы игры</h2>
+      <p class="screen-note" data-m="modesNote">Выбери канал. Недоступные режимы помечены.</p>
+    </header>
+    <ul class="cams">
+      <li><button class="cam is-active" id="mode-free" type="button" aria-pressed="true" data-mode="free" data-img="night-corridor-800.webp" style="--tint:#3c6b70;--pos:30% 55%">
+        <span class="cam-ch-no" aria-hidden="true">01</span>
+        <span class="cam-name" data-copy="modeFree">Свободная игра</span>
+        <span class="cam-state" data-state-for="free"></span>
+      </button></li>
+      <li><button class="cam" id="mode-hunt" type="button" aria-pressed="false" data-mode="hunt" data-img="night-hall-800.webp" style="--tint:#7a3a30;--pos:60% 50%">
+        <span class="cam-ch-no" aria-hidden="true">02</span>
+        <span class="cam-name" data-copy="modeHunt">Охота Дежурного</span>
+        <span class="cam-state" data-state-for="hunt"></span>
+      </button></li>
+      <li><button class="cam" id="mode-chaos" type="button" aria-pressed="false" data-mode="chaos" data-img="night-gallery-800.webp" style="--tint:#8a6a2c;--pos:70% 40%">
+        <span class="cam-ch-no" aria-hidden="true">03</span>
+        <span class="cam-name" data-copy="modeChaos">Школьный хаос</span>
+        <span class="cam-state" data-state-for="chaos"></span>
+      </button></li>
+      <li><button class="cam" id="mode-seek" type="button" aria-pressed="false" data-mode="seek" data-img="night-atrium-800.webp" style="--tint:#3a5a86;--pos:20% 60%">
+        <span class="cam-ch-no" aria-hidden="true">04</span>
+        <span class="cam-name" data-copy="modeSeek">Прятки</span>
+        <span class="cam-state" data-state-for="seek"></span>
+      </button></li>
+      <li><button class="cam" id="mode-operators" type="button" aria-pressed="false" data-mode="operators" data-img="night-gallery-800.webp" style="--tint:#59606a;--pos:10% 30%">
+        <span class="cam-ch-no" aria-hidden="true">05</span>
+        <span class="cam-name" data-copy="modeOperators">Операторы</span>
+        <span class="cam-state" data-state-for="operators"></span>
+      </button></li>
+      <li><button class="cam is-locked is-dev" type="button" data-dev="survival" aria-disabled="true" data-img="night-corridor-800.webp" style="--tint:#4d5a2e;--pos:90% 60%">
+        <span class="cam-ch-no" aria-hidden="true">06</span>
+        <span class="cam-name" data-m="modeSurvival">Выживание</span>
+        <span class="cam-state" data-state-for="survival"></span>
+      </button></li>
+      <li><button class="cam is-locked is-dev" type="button" data-dev="escape" aria-disabled="true" data-img="night-hall-800.webp" style="--tint:#5b4a72;--pos:15% 40%">
+        <span class="cam-ch-no" aria-hidden="true">07</span>
+        <span class="cam-name" data-m="modeEscape">Побег из школы</span>
+        <span class="cam-state" data-state-for="escape"></span>
+      </button></li>
     </ul>
-  </section>
 
-  <aside class="lobby-panel">
-    <section class="mode-card" aria-labelledby="mode-title">
+    <section class="dossier" aria-labelledby="mode-title">
       <p class="mode-meta"><span id="selected-mode-number">Режим 01</span><span class="ready" data-copy="modeReady">доступен</span></p>
       <h2 id="mode-title">Свободная игра</h2>
       <p id="solo-intro">Гуляй по школе после уроков. Запускай бумажные самолётики и пробуй побить свой рекорд.</p>
-      <ul class="facts">
+      <ul class="spec">
         <li id="mode-player-count">1 игрок</li><li id="mode-opposition" data-copy="factBots" hidden>Дежурный-бот</li><li id="selected-mode-time">без таймера</li>
       </ul>
-      <div class="mode-row">
+      <p class="dev-note" id="dev-note" hidden></p>
+      <div class="dossier-row">
         <p id="game-profile" class="profile" aria-live="polite"></p>
-        <label class="lang" for="game-language"><span class="sr-only">Язык / Language</span>
-          <select id="game-language"><option value="ru">RU · Русский</option><option value="en">EN · English</option></select>
-        </label>
+        <button class="go" id="start-solo" type="button">Начать игру</button>
       </div>
-      <button class="btn btn-start" id="start-solo" type="button">Начать игру</button>
     </section>
+  </section>
 
-    <section class="room" aria-labelledby="room-title">
-      <h2 id="room-title">Сетевая прогулка</h2>
-      <p class="room-note" id="room-note">Погуляйте по школе вдвоём: создай комнату и отправь код другу.</p>
+  <!-- 02 / 03 · Rooms: create and join -->
+  <section class="screen" id="screen-room" data-screen-id="room" data-tab="create" hidden aria-labelledby="room-title">
+    <header class="screen-head">
+      <button class="back" type="button" data-go="title"><span aria-hidden="true">←</span> <span data-m="back">Назад</span></button>
+      <h2 class="screen-title" id="room-title">Сетевая прогулка</h2>
+      <p class="screen-note" id="room-note">Погуляйте по школе вдвоём: создай комнату и отправь код другу.</p>
+    </header>
+    <div class="mode-chips" role="group" aria-label="Режим">
+      <button class="chip-mode" type="button" data-proxy="hunt" data-copy="modeHunt">Охота Дежурного</button>
+      <button class="chip-mode" type="button" data-proxy="chaos" data-copy="modeChaos">Школьный хаос</button>
+      <button class="chip-mode" type="button" data-proxy="seek" data-copy="modeSeek">Прятки</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" type="button" role="tab" data-tab="create" aria-selected="true" data-m="tabCreate">Создать</button>
+      <button class="tab" type="button" role="tab" data-tab="join" aria-selected="false" data-m="tabJoin">Присоединиться</button>
+    </div>
+    <div class="pane" data-pane="create" role="tabpanel">
       <div class="room-actions">
-        <button class="ghost" id="create-room" type="button">Создать комнату на двоих</button>
+        <button class="go" id="create-room" type="button">Создать комнату на двоих</button>
         <button class="ghost ghost-exit" id="cancel-room" type="button" hidden>Отмена</button>
       </div>
-      <div id="room-options" hidden>
-        <label><input type="checkbox" id="room-public"> <span data-copy="roomPublic">Показывать комнату в списке</span></label>
+      <div id="room-options" class="room-options" hidden>
+        <label class="check"><span data-copy="roomPublic">Показывать комнату в списке</span> <input type="checkbox" id="room-public"></label>
         <label for="room-capacity" data-copy="roomSeats">Мест</label>
         <select id="room-capacity"><option value="12">12</option><option value="8">8</option></select>
-        <label id="room-first-caught-row" hidden><input type="checkbox" id="room-first-caught"> <span data-copy="roomFirstCaught">Первый пойманный водит</span></label>
+        <label class="check" id="room-first-caught-row" hidden><span data-copy="roomFirstCaught">Первый пойманный водит</span> <input type="checkbox" id="room-first-caught"></label>
       </div>
-      <div id="room-discovery" hidden>
-        <button class="ghost" type="button" id="show-rooms" data-copy="roomShow">Найти комнаты</button>
-        <button class="ghost" type="button" id="quick-room" data-copy="roomQuick">Быстрый вход</button>
-        <ul id="room-list"></ul>
-        <p id="room-list-status" role="status"></p>
-      </div>
+    </div>
+    <div class="pane" data-pane="join" role="tabpanel" hidden>
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
         <div class="code-row">
           <input id="room-code" maxlength="10" pattern="[a-fA-F0-9]{10}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
-          <button class="ghost" id="join-room-submit">Подключиться</button>
+          <button class="go" id="join-room-submit">Подключиться</button>
         </div>
       </form>
-      <p id="room-status" class="room-status" role="status"></p>
-      <div id="room-invite" class="room-invite" hidden>
-        <code id="room-invite-code"></code>
-        <button class="ghost" id="copy-room" type="button">Скопировать код</button>
-        <a id="room-invite-link" hidden></a>
-        <img id="room-qr" width="112" height="112" alt="QR-код приглашения" hidden>
-        <p id="room-roster" hidden></p>
-        <button class="btn" id="enter-lan" type="button" hidden>Войти в школу</button>
-      </div>
-    </section>
-    <a href="#reports" id="open-reports" class="wayfinder">Неточности карты и профиль</a>
-  </aside>
-
-</main>
-
-<main id="home" class="reports" hidden>
-  <section class="hero" id="top">
-    <div class="viewfinder">
-      <div class="vf-backdrop" aria-hidden="true"><img src="night-atrium.webp" srcset="night-atrium-800.webp 800w, night-atrium.webp 1600w" sizes="(max-width: 760px) 100vw, 1400px" alt="" loading="lazy" decoding="async"></div>
-      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-      <div class="vf-top"><span class="rec"><b></b>REC</span><span class="osd-small">все этажи</span></div>
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <p class="prompt">3D-модель школы</p>
-          <h1 class="glitch">Найди<br>неточность</h1>
-          <div class="tags"><span>3D-модель</span><span class="alt">все этажи</span><span class="dash">фото = очки</span></div>
-          <p class="lead">Пройдись по 3D-модели школы от первого лица. Если какое-то место в жизни выглядит иначе — сфотографируй его и отправь. За каждое подтверждённое фото начисляются очки.</p>
-          <div class="cta-row">
-            <button class="big" id="enter" data-spawn="atrium" type="button">
-              <span class="ico" aria-hidden="true">▶</span>
-              <span><strong>Начать прогулку</strong><small>3D-модель от первого лица</small></span>
-              <span class="arr" aria-hidden="true">→</span>
-            </button>
-            <a class="big alt" href="#send">
-              <span class="ico" aria-hidden="true">◉</span>
-              <span><strong>Отправить фото</strong><small>фото + описание места</small></span>
-              <span class="arr" aria-hidden="true">→</span>
-            </a>
-          </div>
+      <div id="room-discovery" class="room-discovery" hidden>
+        <div class="room-actions">
+          <button class="ghost" type="button" id="show-rooms" data-copy="roomShow">Найти комнаты</button>
+          <button class="ghost" type="button" id="quick-room" data-copy="roomQuick">Быстрый вход</button>
         </div>
-        <div class="emblem" aria-hidden="true">
-          <i class="ch r"></i><i class="ch c"></i><img class="ch g" src="mark.svg?v=lime" alt=""><i class="ch lines"></i>
-          <span class="callout one">нашёл отличие?</span>
-          <span class="callout two">→ отправь фото</span>
-        </div>
-        <aside class="hero-board" id="board" aria-labelledby="boardTitle">
-          <div class="hb-head"><h2 id="boardTitle">Доска почёта</h2><p class="osd-small">обновлено <span id="boardTime">—</span></p></div>
-          <ol class="board" id="boardList"><li class="muted">пока нет подтверждённых фото</li></ol>
-        </aside>
+        <ul id="room-list"></ul>
+        <p id="room-list-status" role="status"></p>
       </div>
-      <div class="tracking" aria-hidden="true"></div>
-      <div class="vf-bottom"><span class="osd-small" id="tapeDate">НОЯ 22 2026</span><span class="timecode" id="timecode">00:00:00</span></div>
+    </div>
+    <p id="room-status" class="room-status" role="status"></p>
+    <div id="room-invite" class="room-invite" hidden>
+      <code id="room-invite-code"></code>
+      <button class="ghost" id="copy-room" type="button">Скопировать код</button>
+      <a id="room-invite-link" hidden></a>
+      <img id="room-qr" width="112" height="112" alt="QR-код приглашения" hidden>
+      <p id="room-roster" hidden></p>
+      <button class="go" id="enter-lan" type="button" hidden>Войти в школу</button>
     </div>
   </section>
 
-  <section class="block" id="tapes">
-    <div class="block-head"><h2><span>01</span>Точки входа</h2><p class="osd-small">выбери, откуда начать</p></div>
-    <div class="cards" id="cards">
-      <button class="card" data-spawn="atrium" type="button">
-        <span class="card-frame"><img src="atrium.webp" loading="lazy" decoding="async" alt=""></span>
-        <span><strong>Атриум</strong><small>Центральный холл</small></span><span class="chev" aria-hidden="true">КАМ 01</span>
-      </button>
-      <button class="card" data-spawn="glass-gallery" type="button">
-        <span class="card-frame"><img src="gallery.webp" loading="lazy" decoding="async" alt=""></span>
-        <span><strong>Стеклянная галерея</strong><small>Панорамный проход</small></span><span class="chev" aria-hidden="true">КАМ 02</span>
-      </button>
-      <button class="card" data-spawn="information-centre" type="button">
-        <span class="card-frame"><img src="centre.webp" loading="lazy" decoding="async" alt=""></span>
-        <span><strong>Информационный центр</strong><small>Учебное пространство</small></span><span class="chev" aria-hidden="true">КАМ 03</span>
-      </button>
-    </div>
+  <!-- 05 · About -->
+  <section class="screen" id="screen-about" data-screen-id="about" hidden aria-labelledby="about-title">
+    <header class="screen-head">
+      <button class="back" type="button" data-go="title"><span aria-hidden="true">←</span> <span data-m="back">Назад</span></button>
+      <h2 class="screen-title" id="about-title" data-m="aboutTitle">Об игре</h2>
+    </header>
+    <div class="prose" id="about-body"></div>
+    <ul class="spec" id="about-facts"></ul>
+    <p><button class="ghost" id="about-controls" type="button" data-m="aboutControls">Управление</button></p>
   </section>
 
-  <section class="block" id="send">
-    <div class="block-head"><h2><span>02</span>Отправить фото</h2><p class="osd-small">очки только после проверки</p></div>
-    <div class="send-grid">
-      <div class="panel-box" id="joinBox">
-        <p class="tab">бланк 01</p>
-        <h3>Твой ник</h3>
-        <p class="muted">Под ним ты появишься в рейтинге. Код входа сохранится в этом браузере — запиши его, чтобы войти с другого устройства.</p>
-        <form id="joinForm" class="row-form">
-          <input id="joinName" aria-label="Твой ник" name="name" maxlength="24" minlength="2" required placeholder="например: night_owl" autocomplete="off">
-          <button class="btn">продолжить</button>
-        </form>
-        <details class="restore"><summary>У меня есть код входа</summary>
-          <form id="restoreForm" class="row-form"><input id="restoreCode" aria-label="Код входа" required placeholder="код входа" autocomplete="off"><button class="ghost">войти</button></form>
-        </details>
-        <p class="form-msg" id="joinMsg" role="status"></p>
-      </div>
-
-      <div class="panel-box" id="meBox" hidden>
-        <p class="tab">профиль</p>
-        <div class="me-head">
-          <div><p class="osd-small">твой ник</p><h3 id="meName"></h3></div>
-          <div class="score"><span id="mePoints">0</span><small>очков</small></div>
-        </div>
-        <details class="restore"><summary>Код входа</summary><p class="muted">Нужен для входа с другого устройства. Никому не показывай.</p><code id="meCode"></code><button class="ghost small" id="logout" type="button">выйти</button></details>
-        <h4>Мои фото</h4>
-        <ul class="my-list" id="myList"><li class="muted">пока пусто</li></ul>
-      </div>
-
-      <form class="panel-box upload" id="uploadForm" novalidate>
-        <p class="tab">бланк 02</p>
-        <h3>Новое фото</h3>
-        <div class="place-row">
-        <label>Этаж
-          <select id="floor" required>
-            <option value="1 этаж">1 этаж</option><option value="2 этаж" selected>2 этаж</option><option value="3 этаж">3 этаж</option><option value="4 этаж">4 этаж</option>
-            <option value="Подвал">подвал</option><option value="Улица">улица / двор</option><option value="Лестница">лестница</option>
-          </select>
-        </label>
-        <label>Место
-          <input id="place" list="placeList" required maxlength="64" placeholder="коридор у лестницы">
-          <datalist id="placeList"></datalist>
-        </label>
-        </div>
-        <label>Что отличается от модели
-          <textarea id="desc" required minlength="10" maxlength="1200" rows="4" placeholder="В модели здесь стена, а на самом деле стеклянная дверь; нет скамейки у окна…"></textarea>
-        </label>
-        <label class="drop" id="drop">
-          <input id="photo" aria-label="Выбрать фото школы" type="file" accept="image/*" required>
-          <span class="drop-empty"><b>Выбрать фото</b><small>или перетащи сюда · JPG / PNG / WEBP</small></span>
-          <img id="preview" alt="Выбранное фото" hidden>
-        </label>
-        <p class="muted tiny">Перед отправкой фото сжимается, данные о геопозиции и камере удаляются. Не снимай людей.</p>
-        <button class="big submit" id="sendBtn" disabled>
-          <span class="ico" aria-hidden="true">↑</span><span><strong>Отправить</strong><small id="sendHint">сначала введи ник</small></span><span class="arr" aria-hidden="true">→</span>
-        </button>
-        <p class="form-msg" id="sendMsg" role="status"></p>
-      </form>
-    </div>
-  </section>
-
-  <footer id="contacts" class="contacts" aria-labelledby="contacts-title">
-    <div class="flyer">
-      <p class="flyer-pin" aria-hidden="true"></p>
-      <h2 id="contacts-title">Хочешь помочь с моделью школы?</h2>
-      <p>Если умеешь моделировать в 3D или знаешь школу и хочешь подсказать детали, напиши любому из нас в Telegram.</p>
-    </div>
-    <ul class="contact-links" aria-label="Команда в Telegram">
-      <li><a href="https://t.me/Taveer1">@Taveer1<span aria-hidden="true">↗</span></a></li>
-      <li><a href="https://t.me/k4n128">@k4n128<span aria-hidden="true">↗</span></a></li>
-      <li><a href="https://t.me/biden911">@biden911<span aria-hidden="true">↗</span></a></li>
-      <li><a href="https://t.me/eloquenttexas19">@eloquenttexas19<span aria-hidden="true">↗</span></a></li>
+  <!-- 06 · Help the project -->
+  <section class="screen" id="screen-help" data-screen-id="help" hidden aria-labelledby="help-title">
+    <header class="screen-head">
+      <button class="back" type="button" data-go="title"><span aria-hidden="true">←</span> <span data-m="back">Назад</span></button>
+      <h2 class="screen-title" id="help-title" data-m="helpTitle">Помочь проекту</h2>
+    </header>
+    <div class="prose" id="help-body"></div>
+    <h3 class="label" id="contacts-title" data-m="helpContacts">Команда в Telegram</h3>
+    <ul class="contact-links" aria-labelledby="contacts-title">
+      <li><a href="https://t.me/Taveer1" target="_blank" rel="noopener"><span class="cam-ch-no" aria-hidden="true">01</span>@Taveer1<span aria-hidden="true">↗</span></a></li>
+      <li><a href="https://t.me/k4n128" target="_blank" rel="noopener"><span class="cam-ch-no" aria-hidden="true">02</span>@k4n128<span aria-hidden="true">↗</span></a></li>
+      <li><a href="https://t.me/biden911" target="_blank" rel="noopener"><span class="cam-ch-no" aria-hidden="true">03</span>@biden911<span aria-hidden="true">↗</span></a></li>
+      <li><a href="https://t.me/eloquenttexas19" target="_blank" rel="noopener"><span class="cam-ch-no" aria-hidden="true">04</span>@eloquenttexas19<span aria-hidden="true">↗</span></a></li>
     </ul>
-  </footer>
+  </section>
 </main>
 
 <section id="tour" hidden aria-label="Прогулка">
@@ -421,6 +335,8 @@
     <label class="range">Чувствительность мыши <output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
     <label class="range">Чувствительность касаний <output id="touch-sensitivity-value" for="touch-sensitivity"></output><input id="touch-sensitivity" type="range" min="25" max="250" step="5"></label>
     <button id="sensitivity-reset" class="ghost" type="button">Сбросить чувствительность</button>
+    <label>Эффекты экрана меню<select id="fx-level"><option value="full">полные</option><option value="lite">лёгкие</option><option value="off">выключены</option></select></label>
+    <label class="check">Гул ламп в меню <input id="hum-setting" type="checkbox"></label>
     <label class="check">Эффекты VHS <input id="effects" type="checkbox"></label>
     <label class="check">Звуки школы <input id="school-audio" type="checkbox"></label>
     <label class="check">Снизить интенсивность сцен поимки <input id="reduced-capture" type="checkbox"></label>

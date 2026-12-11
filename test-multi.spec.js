@@ -1,10 +1,12 @@
 import {test, expect} from '@playwright/test';
+import {openMenu} from './menu-helpers.js';
 
 test('lobby switches from Free Play to the School Chaos card', async ({page}) => {
   const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
   const response = await page.goto(new URL('/#play', origin).href);
   expect(response?.ok()).toBe(true);
 
+  await openMenu(page, 'menu-play');
   const free = page.locator('#mode-free');
   const chaos = page.locator('#mode-chaos');
   const solo = page.locator('#start-solo');
@@ -31,14 +33,18 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
     const lobby = new URL('/#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await openMenu(a, 'menu-play');
     await a.locator('#mode-chaos').click();
+    await openMenu(b, 'menu-play');
     await b.locator('#mode-chaos').click();
+    await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
     await expect(a.locator('#school-room-mode')).toHaveText('Школьный хаос');
     await expect(a.locator('#school-room .hud-phase')).toBeHidden();
     const code = await a.locator('#school-room-code').textContent();
     expect(code).toMatch(/^[A-F0-9]{10}$/);
+    await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#school-room-code')).toHaveText(code, {timeout: 60000});
@@ -86,7 +92,9 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
       new MutationObserver(() => window.roomEntryStages.push(tour.dataset.loadingStage))
         .observe(tour, {attributeFilter: ['data-loading-stage']});
     });
+    await openMenu(page, 'menu-play');
     await page.locator('#mode-seek').click();
+    await openMenu(page, 'menu-create');
     await page.locator('#create-room').click();
     try {
       await expect(page.locator('#tour')).toHaveAttribute('data-loading-stage', 'geometry', {timeout: 15000});
@@ -142,10 +150,13 @@ test('both network clients run the shared prop sandbox and reset it for the roun
     for (const page of [a, b]) page.on('pageerror', error => errors.push(error.message));
     const lobby = new URL('/?debug=1#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await openMenu(a, 'menu-play');
     await a.locator('#mode-seek').click();
+    await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
     const code = await a.locator('#school-room-code').textContent();
+    await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
@@ -190,10 +201,12 @@ test('a networked fall freezes the body and both clients see it stand up', async
     }));
     const lobby = new URL('/?debug=1#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
-    for (const page of [a, b]) await page.locator('#mode-seek').click();
+    for (const page of [a, b]) { await openMenu(page, 'menu-play'); await page.locator('#mode-seek').click(); }
+    await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
     const code = (await a.locator('#school-room-code').textContent()).trim();
+    await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 90000});
@@ -259,10 +272,13 @@ test('a locker is occupied and released on both lobby clients', async ({browser}
     const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
     const lobby = new URL('/?debug=1#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
+    await openMenu(a, 'menu-play');
     await a.locator('#mode-seek').click();
+    await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
     const code = await a.locator('#school-room-code').textContent();
+    await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});

@@ -3,7 +3,7 @@ import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
-import {currentPlayerName, openReports, prefillPlace} from './portal.js';
+import {initMenu} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
@@ -16,6 +16,7 @@ import {createRpsHud} from './rps-hud.js';
 import {createOperatorsHud} from './operators-hud.js';
 
 const $ = id => document.getElementById(id);
+const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
 const defaultSensitivity = 100;
 const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
@@ -53,7 +54,6 @@ const serviceReady = discoverRoomService().then(info => {
     roomService = {...roomService, modes: [...roomService.modes, 'operators']};
     selectedMode = 'operators';
   }
-  if (location.protocol === 'http:') for (const id of ['nav-reports', 'open-reports']) $(id).href = 'https://tqpe02.vercel.app/#reports';
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (code && /^[A-F0-9]{10}$/.test(code)) {
     $('room-code').value = code;
@@ -529,9 +529,6 @@ function applyLanguage() {
   const copy = gameCopy[language];
   document.documentElement.lang = language;
   document.title = 'NIS Files — ' + (gameArea ? copy.title : 'Неточности карты');
-  $('nav-play').textContent = copy.play;
-  $('nav-reports').textContent = copy.reports;
-  $('open-reports').textContent = copy.profileLink;
   updateModeCard();
   $('hunt-use').textContent = copy.huntUseShort;
   $('start-solo').textContent = roomService ? copy.startSolo : copy.start;
@@ -638,7 +635,6 @@ if ('IntersectionObserver' in window) {
     .forEach(element => reveal.observe(element));
 }
 
-const entryCards = [...document.querySelectorAll('.card[data-spawn]')];
 let bindingsView;
 function openPanel(help, actions = false) {
   tour?.pause();
@@ -695,20 +691,18 @@ async function openTour(button, mode) {
   entryButton = button;
   const spawnId = gameActive ? undefined : button.dataset.spawn;
   const resume = $('resume');
-  const card = gameActive ? entryCards[0] : entryCards.find(entry => entry.dataset.spawn === spawnId);
-  $('tape-still').src = card.querySelector('img').src;
+  $('tape-still').src = 'night-corridor-800.webp';
   $('tour').classList.remove('live-view');
   $('tour').toggleAttribute('data-room-entry', Boolean(networkRound));
   const meter = $('load-meter');
   meter.removeAttribute('value');
 
-  $('place-name').textContent = networkMode ? copy[modeCards[networkMode].title] : multiplayer ? copy.roomTitle : solo ? copy.title : hunt ? copy.modeHunt : card.querySelector('strong').textContent;
+  $('place-name').textContent = networkMode ? copy[modeCards[networkMode].title] : multiplayer ? copy.roomTitle : solo ? copy.title : copy.modeHunt;
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
   $('reset').hidden = Boolean(hunt || networkRound);
   $('room-game-status').hidden = !multiplayer;
   for (const id of ['throw-plane', 'touch-emote', 'solo-status', 'emote-controls', 'stamina']) $(id).hidden = true;
-  $('home').hidden = true;
   $('tour').hidden = false;
   closeLoadingPlane = openLoadingPlane($('loading-plane'), gameActive ? gameLanguage : 'ru');
   $('snap').disabled = $('reset').disabled = true;
@@ -795,11 +789,9 @@ function leaveTour() {
     return;
   }
   stopTour();
-  $('home').hidden = false;
   entryButton?.focus();
 }
 
-const reportHashes = new Set(['#reports', '#top', '#tapes', '#board', '#send', '#contacts']);
 function route() {
   const hash = location.hash;
   const previous = area;
@@ -807,17 +799,13 @@ function route() {
   if (wasTour) stopTour();
   if (hash === '#multiplayer' && ['room-connected','room-lan-ready','room-reconnecting'].includes(roomStatus) && room) area = 'multiplayer';
   else {
-    if (previous === 'multiplayer' || reportHashes.has(hash) || hash === '#solo' || hash === '#hunt') closeRoom();
+    if (previous === 'multiplayer' || hash === '#solo' || hash === '#hunt') closeRoom();
     if (hash === '#multiplayer') history.replaceState(null, '', '#play');
-    area = reportHashes.has(hash) ? 'reports' : hash === '#solo' ? 'solo' : hash === '#hunt' ? 'hunt' : 'play';
+    area = hash === '#solo' ? 'solo' : hash === '#hunt' ? 'hunt' : 'play';
   }
   if (area === 'hunt') selectedMode = 'hunt';
   if (area === 'solo') selectedMode = 'free';
-  const reports = area === 'reports';
-  $('home').hidden = !reports;
   $('game-lobby').hidden = area !== 'play';
-  $('nav-reports').hidden = reports;
-  for (const link of document.querySelectorAll('[data-report-link]')) link.hidden = !reports;
   applyLanguage();
   if (area === 'multiplayer') {
     openTour($('create-room'), 'multiplayer');
@@ -825,28 +813,10 @@ function route() {
     openTour($('start-solo'), 'solo');
   } else if (area === 'hunt') {
     openTour($('start-solo'), 'hunt');
-  } else if (reports) {
-    if (previous !== 'reports') {
-      openReports();
-      loadSchoolMap().then(({spawns}) => {
-        for (const card of entryCards) {
-          const spawn = spawns.find(point => point.id === card.dataset.spawn);
-          card.querySelector('strong').textContent = spawn.name;
-        }
-      }).catch(() => {});
-    }
-    if (hash === '#reports') window.scrollTo(0, 0);
-    else document.getElementById(hash.slice(1))?.scrollIntoView();
   } else {
     window.scrollTo(0, 0);
     if (wasTour) $('mode-' + selectedMode).focus();
   }
-}
-for (const button of document.querySelectorAll('[data-spawn]')) {
-  button.onclick = () => {
-    if (prefs['school-audio']) unlockSchoolAudio();
-    openTour(button);
-  };
 }
 function startSelectedMode() {
   const solo = modeCards[selectedMode].solo;
@@ -884,13 +854,7 @@ $('hunt-use').onpointerdown = event => {
 $('hunt-use').onpointerup = $('hunt-use').onpointercancel = $('hunt-use').onlostpointercapture = () => tour?.holdUse(false);
 $('hunt-ability').onclick = () => tour?.huntAbility();
 $('leave').onclick = leaveTour;
-$('snap').onclick = () => {
-  $('panel').close();
-  const y = tour.elevation();
-  const place = entryPlace;
-  leaveTour();
-  prefillPlace(place, y);
-};
+initMenu();
 window.addEventListener('hashchange', route);
 window.addEventListener('pagehide', closeRoom);
 route();
