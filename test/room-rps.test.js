@@ -87,6 +87,80 @@ test('RPS locks both choices before private reveal, across compact and full room
   assert.equal(a.game.rps, undefined);
 });
 
+const outcomes = [
+  ['rock', 'rock', 'tie', 'tie'],
+  ['rock', 'paper', 'lose', 'win'],
+  ['rock', 'scissors', 'win', 'lose'],
+  ['paper', 'rock', 'win', 'lose'],
+  ['paper', 'paper', 'tie', 'tie'],
+  ['paper', 'scissors', 'lose', 'win'],
+  ['scissors', 'rock', 'lose', 'win'],
+  ['scissors', 'paper', 'win', 'lose'],
+  ['scissors', 'scissors', 'tie', 'tie'],
+];
+
+test('RPS resolves all nine pairs from both player perspectives', async t => {
+  for (const [aPick, bPick, aResult, bResult] of outcomes) {
+    await t.test(`${aPick} versus ${bPick}`, () => {
+      const f = fixture();
+      const a = f.connect(), b = f.connect(true);
+      f.prepare(a, b);
+      assert.equal(a.rps('invite', {target: b.id}), true);
+      f.tick();
+      const match = b.game.rps.id;
+      assert.equal(b.rps('accept', {match}), true);
+      // Lock the invitee first to ensure the result follows seat identity, not arrival order.
+      assert.equal(b.rps('pick', {match, choice: bPick}), true);
+      assert.equal(a.rps('pick', {match, choice: aPick}), true);
+      f.tick();
+      for (const [player, selfChoice, opponentChoice, result] of [
+        [a, aPick, bPick, aResult], [b, bPick, aPick, bResult],
+      ]) {
+        const view = player.game.rps;
+        assert.equal(view.id, match);
+        assert.deepEqual([view.stage, view.selfChoice, view.opponentChoice, view.result],
+          ['result', selfChoice, opponentChoice, result]);
+      }
+    });
+  }
+});
+
+test('RPS choice expiry discards an unrevealed lock and releases both seats', () => {
+  const f = fixture('seek');
+  const a = f.connect(), b = f.connect(true);
+  f.prepare(a, b);
+  assert.equal(a.rps('invite', {target: b.id}), true);
+  f.tick();
+  const expired = b.game.rps.id;
+  assert.equal(b.rps('accept', {match: expired}), true);
+  f.tick(19_000);
+  assert.equal(a.rps('pick', {match: expired, choice: 'rock'}), true);
+  f.tick(500);
+  assert.equal(a.game.rps.locked, true);
+  assert.equal(b.game.rps.opponentLocked, true);
+  assert.equal(b.game.rps.opponentChoice, undefined);
+  assert.equal(b.rps('invite', {target: a.id}), false, 'both seats are occupied before the deadline');
+  f.tick(500);
+  assert.equal(a.game.rps, undefined);
+  assert.equal(b.game.rps, undefined);
+  assert.equal(b.rps('pick', {match: expired, choice: 'paper'}), false);
+  assert.equal(b.rps('invite', {target: a.id}), true);
+  f.tick();
+  const rematch = a.game.rps.id;
+  assert.notEqual(rematch, expired);
+  assert.equal(a.rps('accept', {match: rematch}), true);
+  f.tick();
+  for (const peer of [a, b]) {
+    const view = peer.game.rps;
+    assert.equal(view.stage, 'choose');
+    assert.equal(view.locked, false);
+    assert.equal(view.opponentLocked, false);
+    assert.equal(view.opponentChoice, undefined);
+  }
+  assert.equal(JSON.stringify([a.frames, b.frames]).includes('"rock"'), false,
+    'the abandoned choice is never revealed');
+});
+
 test('decline, invite cooldown, expiry, disconnect and game start clear duel state', () => {
   const f = fixture('seek');
   const a = f.connect(), b = f.connect(), c = f.connect();
