@@ -1,3 +1,4 @@
+import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
@@ -481,6 +482,7 @@ window.addEventListener('resize', () => {
 });
 
 let sandbox, schoolPhysics, schoolCovers, coverIndex, physicsDoors;
+let hoopChallenge;
 let cover = null, coverMotion = null;
 const activeCovers = new Set();
 let coverStreamAt = 0, staggerTime = 0, staggerStrength = 0;
@@ -1568,7 +1570,67 @@ function resetSchoolLobby() {
   for (const id of ['item-select', 'item-use', 'held-prop', 'throw-meter', 'touch-emote', 'emote-controls']) $(id).hidden = true;
 }
 
+
+const hoopChallengeOutput = document.createElement('output');
+hoopChallengeOutput.id = 'hoop-challenge-status';
+hoopChallengeOutput.className = 'chip';
+hoopChallengeOutput.hidden = true;
+hoopChallengeOutput.setAttribute('aria-live', 'off');
+$('basket-score').after(hoopChallengeOutput);
+const hoopChallengeMenus = [$('game-actions'), document.querySelector('.pause-menu')].filter(Boolean).map(menu => {
+  const action = document.createElement('button');
+  const cancel = document.createElement('button');
+  action.type = cancel.type = 'button';
+  action.className = cancel.className = 'ghost';
+  action.dataset.activity = 'hoop';
+  cancel.dataset.activity = 'cancel-hoop';
+  action.hidden = cancel.hidden = true;
+  menu.append(action, cancel);
+  action.onclick = () => {
+    if (!active || !hoopChallenge) return;
+    hoopChallenge.start();
+    showHoopChallenge();
+    if ($('panel').open) $('panel').close();
+    resume(false);
+  };
+  cancel.onclick = () => {
+    if (!active || !hoopChallenge) return;
+    hoopChallenge.cancel();
+    showHoopChallenge();
+    if ($('panel').open) $('panel').close();
+    resume(false);
+  };
+  return {action, cancel};
+});
+function showHoopChallenge() {
+  const status = hoopChallenge?.state();
+  const running = status?.phase === 'running';
+  for (const {action, cancel} of hoopChallengeMenus) {
+    action.hidden = !status;
+    cancel.hidden = !running;
+    action.textContent = running ? say('Начать баскетбол заново', 'Restart hoop challenge')
+      : say(`Баскетбол: ${hoopChallengeTarget} за ${hoopChallengeSeconds} с`, `Hoop challenge: ${hoopChallengeTarget} in ${hoopChallengeSeconds}s`);
+    cancel.textContent = say('Завершить попытку', 'End attempt');
+  }
+  hoopChallengeOutput.hidden = !status || status.phase === 'idle';
+  if (hoopChallengeOutput.hidden) { hoopChallengeOutput.textContent = ''; return; }
+  const time = value => (value / 1000).toLocaleString(language === 'en' ? 'en' : 'ru', {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  }) + say(' с', 's');
+  const leader = say('Три попадания: ', 'Three baskets: ');
+  if (running) {
+    hoopChallengeOutput.textContent = leader + status.hits + '/' + hoopChallengeTarget + ' · ' +
+      status.remainingSeconds + say(' с', 's');
+  } else if (status.phase === 'completed') {
+    hoopChallengeOutput.textContent = leader + time(status.elapsedMs) + ' · ' + say('рекорд ', 'best ') + time(status.bestMs);
+  } else {
+    hoopChallengeOutput.textContent = leader + status.hits + '/' + hoopChallengeTarget + ' · ' + say('время вышло', 'time is up');
+  }
+}
+
 function stopLocalMode(keepPhysics = false) {
+  hoopChallenge = null;
+  showHoopChallenge();
   captureView = null;
   wheel.close();
   cancelItemAction();
@@ -1665,7 +1727,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
       scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
-      onBasket: score => { baskets = score; showScore(); },
+      onBasket: score => {
+        baskets = score;
+        if (!document.hidden && hoopChallenge?.score()) showHoopChallenge();
+        showScore();
+      },
       onBin: score => {
         binShots = score;
         try {
@@ -1683,6 +1749,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onHit: strength => stagger(strength),
       onPlane: distance => solo?.recordPhysicalPlane(distance),
     });
+  }
+  if (options.mode === 'solo' && sandbox?.hasHoop) {
+    hoopChallenge = createHoopChallenge();
+    showHoopChallenge();
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
@@ -2274,6 +2344,7 @@ function frame(time) {
       if (document.pointerLockElement) document.exitPointerLock();
     }
   } else if (!paused && !hunt?.finished && !networkStopped()) {
+    if (!document.hidden && hoopChallenge?.tick(clockDelta)) showHoopChallenge();
 
     streamCovers(time);
     advanceRemoteCovers(time);
