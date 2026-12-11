@@ -1,3 +1,4 @@
+import {createLobbyMimic} from './room-mimic.js';
 import {Vector3} from 'three';
 import {createOperatorsRoomRules} from './room-operators.js';
 import {operatorsRules} from './operators-round.js';
@@ -8,7 +9,7 @@ import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial, playtestScary = false, mimicRandom}) {
   const school = createSchoolInteractions(interactions, hit);
 
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
@@ -35,6 +36,10 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, author
   }
 
   const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
+  const mimic = playtestScary && editorial ? createLobbyMimic({arena,hit,visible:school.visible,covered:school.ownCover,
+    phase:'filming',emotesOnly:true,random:mimicRandom,
+    rememberedRoll:game=>game.operatorsMimicRolled===true,
+    rememberRoll:game=>{game.operatorsMimicRolled=true;}}) : null;
   const furniture = authoredFurniture?.length ? createOperatorsFurniture({authored:authoredFurniture,hit,school,
     grounded(pose) {const floor=floorAt(pose);return floor && Math.abs(floor.y-pose[1])<=.12;},
   }) : null;
@@ -46,6 +51,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, author
     },
     school: {
       furniture,
+      ...(mimic && {mimic}),
       acceptPose(room, player, pose, at, {pitch}) {
         if (pitch === undefined || Math.abs(pose[3]) > 3.142 || !['wait', 'filming'].includes(room.game.phase)) return false;
         const floor = floorAt(pose);
@@ -93,12 +99,14 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, author
         const floor = floorAt(player.pose);
         if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
         player.nextOperatorsEmote = at + 4000;
+        mimic?.observe(room,player,message.emote,at);
         return {
           position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
           animation:{id:player.id, emote:message.emote},
         };
       },
       rematch(room) {
+        delete room.game.operatorsMimicRolled;
         school.reset(room.game);
         furniture?.reset(room);
         for (const player of room.players.values()) {
@@ -120,7 +128,8 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, author
         const spawn = start(room, player);
         const game = room.game;
         const current = player.pose ?? spawn;
-        return {...school.snapshot(game), ...furniture?.state(room,player,at), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
+        const apparition=mimic?.view(room,player,at);
+        return {...(apparition && {operatorsApparition:apparition}), ...school.snapshot(game), ...furniture?.state(room,player,at), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
           seconds: game.phase === 'filming' ? Math.max(0, Math.ceil((game.startedAt + operatorsRules.roundMs - at) / 1000)) : 0};
       },
     },
