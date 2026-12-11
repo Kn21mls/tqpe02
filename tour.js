@@ -915,11 +915,13 @@ export function huntAbility() {
 function startRepair(task, round = null) {
   const panel = $('repair-panel');
   if (panel.open) return;
+  const objective = round === null
+    ? hunt?.objectiveAt(camera.position, task)
+    : huntObjective(round, task, multiplayer.game.huntTaskSet === 1);
+  if (!objective) return;
   repairTask = task;
   repairRound = round;
-  repairObjective = round === null
-    ? huntObjective(Math.floor(Math.random() * 6), 0, false)
-    : huntObjective(round, task, multiplayer.game.huntTaskSet === 1);
+  repairObjective = objective;
   repairInputs = [];
   repairCircuit = repairObjective.initial ?? 0;
   const english = language === 'en';
@@ -977,7 +979,7 @@ for (const button of repairPanel.querySelectorAll('[data-switch]')) {
     }
     updateRepairProgress();
     if (solved) {
-      if (repairRound === null) hunt.repair(camera.position, repairTask);
+      if (repairRound === null) hunt.repair(camera.position, repairTask, repairInputs);
       else multiplayer.command('panel', {index: repairTask, round: repairRound, switches: repairInputs});
       repairPanel.close();
       dirty = true;
