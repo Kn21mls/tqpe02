@@ -6,6 +6,7 @@ import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
+import {hearsSeekDecoy, seekDecoyEar, seekDecoyHeight} from './seek-decoy-audio.js';
 import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
@@ -18,7 +19,6 @@ const loadingTime = 90_000;
 const shoveReach = 1.45, shoveHeight = .55, shoveCooldown = 2000;
 const shoveSpawnGrace = 4000, shoveRecoveryGrace = 3500;
 const seconds = value => value * 1000;
-const seekDecoyHeight = .35;
 const seekAudibleFloorDelta = 1.8;
 
 export function createVisibility(hit) {
@@ -372,7 +372,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.seekDecoys.delete(id);
       if (!seeker?.socket || !seeker.pose || time - at > 1000 ||
           Math.abs(seeker.pose[1] - (source[1] - seekDecoyHeight)) >= seekAudibleFloorDelta ||
-          playerPoint(from, seeker, 1.2).distanceToSquared(to.fromArray(source)) > 13 ** 2) continue;
+          !hearsSeekDecoy(arena, playerPoint(from, seeker, seekDecoyEar), to.fromArray(source),
+            (a, b) => school.visible(game, a, b))) continue;
       room.broadcast({type: 'event', action: 'seek-decoy', round: game.round, position: source},
         recipient => recipient.id === seeker.id);
     }
@@ -601,8 +602,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true))),
     attached(room, player, time) {
+      // A fresh socket has none of the previous page's local grip inputs
+      // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
-        item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
+        item.coast?.owner === player.id || item.grips?.has(player.id)))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and

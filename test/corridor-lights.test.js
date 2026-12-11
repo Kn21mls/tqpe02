@@ -4,7 +4,7 @@ import {PerspectiveCamera, Scene, Vector3, Vector4} from 'three';
 import {createSoloSession, directorMode} from '../solo.js';
 import {corridorFixtureMaterial, corridorShade, createCorridorLightCue} from '../corridor-lights.js';
 
-function setup(segmentClear) {
+function setup(segmentClear, onLampLoss) {
   const out = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
   const camera = new PerspectiveCamera();
   function move(x, y = 1.6, z = 0, dir = 1) {
@@ -13,7 +13,7 @@ function setup(segmentClear) {
     camera.updateMatrixWorld(true);
   }
   move(0);
-  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out, undefined, segmentClear);
+  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out, undefined, segmentClear, onLampLoss);
   function walk(y, z = 0) {
     for (const x of [0, 2.3, 4.6, 6.9]) {
       move(x, y, z);
@@ -133,4 +133,51 @@ test('corridor cues never tick in multiplayer, lobby, Hunt or walkthrough modes'
     session.update(.25,camera,1.62);
     session.dispose();
   }
+});
+
+test('fading real nearby fixtures gently modulates the ambient lamp signal and restores it', () => {
+  const reports = [];
+  const {cue, camera, out, move, walk} = setup(undefined, loss => reports.push(loss));
+  walk();
+  move(7);
+  assert.deepEqual(reports, [], 'a normal walk never changes ballast audio');
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(.2, camera, false, false);
+  const first = reports.at(-1);
+  assert.ok(first > 0 && first < 1);
+  cue.update(.65, camera, false, false);
+  const peak = reports.at(-1);
+  assert.ok(peak > first && peak < 1 && Math.round(peak * 16) === peak * 16);
+  const sampleCount = reports.length;
+  cue.update(.001, camera, false, false);
+  assert.equal(reports.length, sampleCount, 'stable fade bands do not reschedule WebAudio each frame');
+  move(12); // still within the corridor event envelope, but farther from every affected lamp
+  cue.update(.25, camera, false, false);
+  assert.ok(reports.at(-1) < peak);
+  assert.ok(out.value.some(p => p.w > 0));
+  cue.update(9, camera, false, false);
+  assert.equal(reports.at(-1), 0, 'natural expiry restores the full hum');
+  walk();
+  move(7);
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(1, camera, false, false);
+  assert.ok(reports.at(-1) > 0);
+  cue.reset();
+  assert.equal(reports.at(-1), 0, 'pause and dispose use the same cleanup');
+});
+
+test('occlusion from the current listener restores the hum without sharing across rooms', () => {
+  let wall = false;
+  const reports = [];
+  const {cue, camera, out, move, walk} = setup(point => !wall || point.z === 0, loss => reports.push(loss));
+  walk();
+  move(7);
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(1, camera, false, false);
+  assert.ok(reports.at(-1) > 0);
+  wall = true;
+  move(7, 1.6, 1.4);
+  cue.update(.25, camera, false, false);
+  assert.equal(reports.at(-1), 0);
+  assert.ok(out.value.some(slot => slot.w > 0), 'the original corridor still has the visual cue');
 });

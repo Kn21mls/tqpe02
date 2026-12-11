@@ -1253,3 +1253,62 @@ test('expanded Hunt keeps a supporting student connection when an older build tr
   assert.equal(ctx.peer(warden.welcome.code,student.welcome.ticket,capabilities).welcome.id,student.welcome.id);
   assert.equal(ctx.peer(warden.welcome.code,warden.welcome.ticket).welcome.id,warden.welcome.id);
 });
+
+test('replacing a live furniture driver releases its old grip without discarding the nearby helper', () => {
+  const context = arenaContext('chaos', undefined, false);
+  const caps = {grip2:true, commandAcks:true};
+  const driver = context.peer(undefined, undefined, caps);
+  const helper = context.peer(driver.welcome.code, undefined, caps);
+  let seq = 0;
+  function item(peer, packet) {
+    const request = ++seq;
+    peer.send('item', {...packet, round:0, seq:request});
+    return peer.frames.findLast(frame => frame.type === 'command-ack' && frame.seq === request)?.accepted;
+  }
+  context.tick();
+  for (const peer of [driver, helper]) peer.send('pose', {pose:peer.snapshot.game.lobbySpawn});
+  context.tick();
+  const id = 'desk_laminate#replacement';
+  const grab = {action:'grab', id, heavy:true, pose:[0,.55,.65,0,0,0,1]};
+  assert.equal(item(driver, {...grab, contact:[-.12,.15,0]}), true);
+  assert.equal(item(helper, {...grab, contact:[.12,.15,0]}), true);
+  context.tick();
+  const moved = [.08,.55,.65,0,0,0,1];
+  assert.equal(item(driver, {action:'hold', id, pose:moved, heavy:true}), true);
+  context.tick();
+  const activeItem = () => helper.snapshot.game.items.find(row => row.id === id);
+  assert.equal(activeItem().owner, driver.welcome.id);
+  assert.equal(activeItem().grips.length, 2);
+  const before = activeItem().p.slice();
+
+  // A page reload may reattach the ticket before the first socket's close
+  // callback. The fresh client has neither the old held pointer nor the body.
+  const refreshed = context.peer(driver.welcome.code, driver.welcome.ticket, caps);
+  assert.equal(refreshed.welcome.id, driver.welcome.id);
+  context.hub.drop(driver.socket);
+  context.tick();
+  assert.equal(context.hub.hasClient(refreshed.socket), true, 'late close does not remove the live room slot');
+  assert.equal(refreshed.snapshot.owner, refreshed.welcome.id, 'lobby owner is unchanged');
+  assert.equal(activeItem().owner, helper.welcome.id, 'physical ownership transfers to the still-held helper grip');
+  assert.deepEqual(activeItem().p, before, 'handoff does not discard the accepted transform');
+  assert.deepEqual(activeItem().grips.map(row => row.id), [helper.welcome.id]);
+  const next = [.14,.55,.65,0,0,0,1];
+  assert.equal(item(helper, {action:'hold', id, pose:next, heavy:true}), true);
+  context.tick();
+  assert.deepEqual(activeItem().p, next.slice(0,3), 'surviving helper can drive a subsequent normal hold step');
+});
+
+test('Seek consumes a decoy without publishing sound through a sealed partition', () => {
+  const ctx = arenaContext('seek');
+  const [seeker, hider] = begin(ctx, {seekTools: true});
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(p => p.id === hider.welcome.id).pose;
+  hider.send('pose', {pose:[...pose.slice(0, 3), Math.PI]});
+  hider.send('seek-decoy', {round: 1});
+  ctx.tick(3000);
+  assert.equal(hider.snapshot.game.seekDecoy, false, 'the toss was accepted and consumed');
+  assert.equal(hider.frames.some(frame => frame.action === 'seek-decoy'), false);
+  assert.equal(seeker.frames.some(frame => frame.action === 'seek-decoy'), false);
+  assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+});

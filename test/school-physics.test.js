@@ -678,7 +678,7 @@ test('an item dropped into the waste bin is counted once, one that misses it is 
   }
 });
 
-function furnitureScene(build) {
+function furnitureScene(build, settings = {}) {
   const scene = new Scene();
   const floorMaterial = new MeshBasicMaterial();
   const floor = new Mesh(new BoxGeometry(30, .2, 30), floorMaterial);
@@ -702,7 +702,7 @@ function furnitureScene(build) {
   camera.updateMatrixWorld(true);
   const original = new Set(scene.children);
   const sandbox = createSchoolPhysics({
-    scene, meshes, doors: new Map(), camera,
+    scene, meshes, doors: new Map(), camera, ...settings,
     hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
   });
   return {scene, meshes, sandbox, camera, floor, pieces: () => scene.children.filter(child => !original.has(child) && (child.isGroup || /chair_beech|leather_red|desk_laminate/.test(child.material?.name ?? '')))};
@@ -848,4 +848,36 @@ test('a forgotten spawned item is removed after the idle time once it is out of 
     material.dispose();
     floor.geometry.dispose();
   }
+});
+
+test('rescuing a fading ball on a heavy desk restores its visual size when held and dropped', async () => {
+  await preparePhysics();
+  let now = 0;
+  const {sandbox,camera} = furnitureScene(named => [
+    named('desk_laminate', 0, .375, -1.4, 1.4, .75, .7),
+  ], {cleanupAfter:5000, clock:() => now});
+  const step = (frames, ms) => {
+    for (let i = 0; i < frames; i++) {
+      now += ms;
+      sandbox.update(1 / 60, 1.62);
+    }
+  };
+  try {
+    const ball = sandbox.spawnItem('tennis', new Vector3(0, .92, -1.4));
+    const natural = ball.scale.clone();
+    step(120, 20);
+    assert.ok(ball.position.y > .75 && ball.position.y < .86, 'desk provides actual Rapier support');
+    camera.lookAt(ball.position);
+    camera.updateMatrixWorld(true);
+    step(1, 66_000); // idle in view; begin, rather than skip, the visible cleanup fade
+    step(1, 200);    // halfway through the cleanup
+    assert.ok(ball.scale.x > .3 && ball.scale.x < .7, 'ball was shrinking before the grab');
+    assert.equal(sandbox.grab(false), true, 'ordinary view ray can recover it');
+    assert.equal(sandbox.heldInfo().name, 'tennis');
+    assert.ok(ball.scale.equals(natural), 'picked-up visual returns to collider scale in the same frame');
+    sandbox.drop();
+    step(40, 20);
+    assert.ok(ball.scale.equals(natural), 'dropping it again does not resume the old fade');
+    assert.equal(sandbox.stats().temporary, 1);
+  } finally { sandbox.dispose(); }
 });
