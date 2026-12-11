@@ -18,6 +18,7 @@ const senseRange = 1.5;                           // ignores the view cone, not 
 const reaction = .5;
 const loseAfter = 2;
 const searchTime = 6;
+const searchRadius = 2.4;
 const pressureRange = 12;
 const pressureWindow = 40;
 const pressureLimit = 25;
@@ -41,6 +42,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   const patrol = [...tasks.map(task => arena.nearestNode(task.position)), arena.first, arena.hunterStart];
   let current = arena.hunterStart, destination = null, patrolIndex = 0, steps = 0;
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
+  let searchOrigin = null, searchReached = false;
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
   let watchedCover, capture;
@@ -66,6 +68,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       mode = next;
       modeTime = 0;
       destination = null;
+      searchOrigin = next === 'search' ? node : null;
+      searchReached = false;
     }
     goal = node;
   }
@@ -251,9 +255,16 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     } else if (mode === 'check' && goal && current === goal && !destination) {
       setMode('search', goal);
     } else if (mode === 'search') {
-      // Look around the last known spot: step to a random neighbour now and then.
-      if (!destination && current.links?.length && random() < dt * 1.5) goal = current.links[Math.floor(random() * current.links.length)];
       if (modeTime >= searchTime) setMode('patrol');
+      else if (searchOrigin) {
+        searchReached ||= current === searchOrigin;
+        if (!searchReached) goal = searchOrigin;
+        else if (!destination && !goal && current.links?.length && random() < dt * 1.5) {
+          const choices = current.links.filter(node =>
+            node.position.distanceToSquared(searchOrigin.position) <= searchRadius ** 2);
+          if (choices.length) goal = choices[Math.floor(random() * choices.length)];
+        }
+      }
     } else if (mode === 'retreat' && (retreatLeft -= dt) <= 0) {
       pressure.length = 0;
       setMode('patrol');
