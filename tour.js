@@ -1675,7 +1675,8 @@ function renderFrame() {
     player.root.visible = false;
     try {
       multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => {
-        if (sandbox) sandbox.withOperatorsReplayProps(multiplayer.operatorsReplayFrame,()=>renderSchoolView(replay));
+        if (sandbox) sandbox.withOperatorsReplayProps(multiplayer.operatorsReplayFrame,
+          multiplayer.game?.items?.map(item=>item.id) ?? [],()=>renderSchoolView(replay));
         else renderSchoolView(replay);
       });
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;

@@ -1641,8 +1641,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     },
     // The private replay layer draws only existing activated school meshes.
     // Never activates a body or mutates the paused collider world to replay.
-    withOperatorsReplayProps(frame,draw) {
-      return withOperatorsPropView(frame,id=>propById.get(id)?.mesh,draw);
+    withOperatorsReplayProps(frame,touched,draw) {
+      return withOperatorsPropView(frame,id=>propById.get(id)?.mesh,draw,touched);
     },
     // Pieces the map yielded: whole furniture accepted, and what stayed static and why.
     pieces() { return {...pieceStats}; },

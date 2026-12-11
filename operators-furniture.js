@@ -18,7 +18,7 @@ export function createOperatorsFurniture({authored, hit, school, grounded}) {
   const admitted = (player,at) => player.grip2 && player.pose && at-player.poseAt<=350 &&
     !(player.body & poseAirborne) && grounded(player.pose);
   function command(room,player,message,at) {
-    if (room.game.phase !== 'filming') return false;
+    if (room.game.phase !== 'filming' || message.round !== room.game.round) return false;
     const home = catalogue.get(message.id);
     if (!home || !['grab','hold','drop'].includes(message.action)) return false;
     const item = room.game.items?.get(message.id);
@@ -68,11 +68,17 @@ export function createOperatorsFurniture({authored, hit, school, grounded}) {
     command,
     tick(room,at) { physics.tick(room,at); },
     reset(room) { physics.reset(room.game); },
+    finish(room,at) {
+      for (const player of room.players.values()) {
+        readers.delete(player);
+        physics.release(room.game,player.id,at,room);
+      }
+    },
     release(room,player,at) { readers.delete(player); physics.release(room.game,player.id,at,room); },
     motion(room,player,pose,at) { physics.motion(room,player,pose,at); },
     state(room,player,at) {
       const state = physics.snapshot(room.game);
-      return {...state,grip2:true, ...(state.items && {items:physics.withGrips(room.game,player,
+      return {...state,...(player.grip2 && {grip2:true}), ...(state.items && {items:physics.withGrips(room.game,player,
         [...room.players.values()],state.items,at)})};
     },
     props(room) {

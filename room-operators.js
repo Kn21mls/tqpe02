@@ -14,6 +14,11 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     props:school?.furniture && (() => school.furniture.props(room)),
     propVisible:school?.furniture && ((camera,item) => school.furniture.visible(room,camera,item)),
   });
+  const enterReview = (room,at) => {
+    if (room.game.phase === 'final') return;
+    room.game.phase = 'final';
+    school?.furniture?.finish(room,at);
+  };
   const refresh = (room, at) => {
     const round = rounds.get(room);
     if (!round) return null;
@@ -24,7 +29,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     }
     school?.furniture?.tick(room,at);
     round.tick(at);
-    room.game.phase = round.phase === 'review' ? 'final' : round.phase;
+    if (round.phase === 'review') enterReview(room,at);
+    else room.game.phase = round.phase;
     return round;
   };
 
@@ -77,11 +83,12 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
+      const round = refresh(room,at);
       if (message.type === 'item' && school?.furniture) return school.furniture.command(room,player,message,at);
       if (school && message.type === 'emote') {
         const record = school.emote?.(room, player, message, at);
         if (!record) return false;
-        refresh(room, at)?.signal('comedy', record.position, at, record.animation);
+        round?.signal('comedy', record.position, at, record.animation);
         room.broadcast({type:'event', action:'emote', from:player.id, emote:record.animation.emote});
         return true;
       }
@@ -89,14 +96,13 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         if (!school.door(room, player, message, at)) return false;
         rounds.get(room)?.captureDoors(at);
         const position = school.doorEvent?.(message.key);
-        if (position) refresh(room, at)?.signal('door', position, at);
+        if (position) round?.signal('door', position, at);
         return true;
       }
-      const round = refresh(room, at);
       if (!round || !room.game.members.includes(player.id)) return false;
       if (message.type === 'operators-review') {
         if (room.owner !== player.id || !round.finish(at)) return false;
-        room.game.phase = 'final';
+        enterReview(room,at);
         return true;
       }
       if (message.type === 'operators-clip') {

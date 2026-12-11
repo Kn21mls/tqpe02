@@ -245,6 +245,6 @@ test('camera-visible accepted object movement is bounded, interpolated and score
   assert.deepEqual(restored.clip('b',1),clip);
   const bad=r.checkpoint();bad.clips[0].objectIds=['other'];
   assert.throws(()=>createOperatorsRound(['a','b'],start,{archive:bad}),/Invalid Operators archive/);
-  const old={...clip};delete old.objectIds;
+  const old={...clip,frames:clip.frames.map(({objects,...frame})=>frame)};delete old.objectIds;
   assert.equal(sampleOperatorsClip(old,900).objects,undefined,'old formats do not invent prop state');
 });

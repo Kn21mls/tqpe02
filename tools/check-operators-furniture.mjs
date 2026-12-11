@@ -14,11 +14,11 @@ assert.equal(map.geometry.sha256,'d61c2ff1fe8ce791fad3e165a74e39bf0a0a3c1cb1df8f
 const nav=JSON.parse(readFileSync('dist/maps/nav-v1-'+map.version+'.json'));
 const peers=[];
 async function until(f,msg,ms=7500){const stop=Date.now()+ms;while(Date.now()<stop){const a=f();if(a)return a;await wait(23)}throw Error(msg)}
-async function join(code){
+async function join(code,grip2=true){
  const p={s:new WebSocket(address,{origin}),seq:0,events:[]};peers.push(p);
  p.s.on('message',raw=>{const x=JSON.parse(raw);if(x.type==='snapshot')p.snapshot=x;if(x.type==='welcome')p.welcome=x;if(x.type==='command-ack')p.ack=x;if(x.type==='event')p.events.push(x);});
  await once(p.s,'open');
- send(p,{type:'enter',code,version:map.version,mode:'operators',commandAcks:true,grip2:true});
+ send(p,{type:'enter',code,version:map.version,mode:'operators',commandAcks:true,grip2});
  await until(()=>p.snapshot?.game?.lobbySpawn,'school spawn');return p;
 }
 const send=(p,x)=>p.s.send(JSON.stringify(x));
@@ -33,12 +33,14 @@ async function cmd(p,type,fields={}){
  return (await until(()=>p.ack?.seq===seq && p.ack,'ack '+type)).accepted;
 }
 try{
- const a=await join(),b=await join(a.welcome.code);
+ const a=await join(),b=await join(a.welcome.code,false);
  assert.equal(await cmd(a,'start'),true,'owner starts only current epoch');
  await until(()=>a.snapshot.game?.operators?.phase==='filming','filming');
  const node=nearest([64.10813,3.60009765625,29.73395]);
  await move(a,path(nearest(a.snapshot.game.spawn),node));
  await until(()=>a.snapshot.game?.operators?.phase==='filming','filming');
+ assert.equal(a.snapshot.game.grip2,true);
+ assert.equal(b.snapshot.game.grip2,undefined,'do not advertise an unnegotiated capability');
  const driver=[64.10813,3.60009765625,29.73395,0];
  driver[3]=Math.atan2(driver[0]-itemPose[0],driver[2]-itemPose[2]);
  a.pitch=-.55;
@@ -59,10 +61,10 @@ try{
    await until(()=>state(b)?.p[0]===pose[0],'shared accepted transform');
  }
  await wait(200);
- assert.equal(await cmd(a,'item',{id,action:'drop',heavy:true}),true);
- await wait(200);
  assert.equal(await cmd(a,'operators-review'),true);
  await until(()=>a.snapshot.game.operators?.phase==='review','review');
+ assert.equal(state(a)?.owner,null,'review settles active grip before it is published');
+ assert.equal(state(a)?.state,'idle');
  assert.equal(await cmd(b,'operators-play',{clip:1}),true);
  await until(()=>b.snapshot.game.operators?.view?.clip===1,'shared cursor');
  assert.equal(await cmd(b,'operators-clip',{clip:1}),true);

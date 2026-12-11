@@ -352,7 +352,7 @@ export function sampleOperatorsClip(clip, position) {
   return {
     at, clipId:clip.id, camera: lerp(before.camera, after.camera),
     doors,
-    ...(objectIds.length && {objectIds:[...objectIds], objects:objects ?? []}),
+    ...(before.objects !== undefined && {propTrack:true,objectIds:[...objectIds],objects:objects ?? []}),
     actors: before.actors.map(([id, pose, motion]) => {
       const next = future.get(id);
       const local = next ? lerp(pose, next.pose) : [...pose];

@@ -79,13 +79,13 @@ test('replay draw scopes accepted prop visibility and transforms and restores li
   sofa.position.set(7,1,3);
   other.position.set(9,1,2);
   const mesh=id=>({sofa,other})[id];
-  const frame={objects:[['sofa',[1,2,3],[0,0,0,1]]],objectIds:['sofa','other','unknown']};
+  const frame={propTrack:true,objects:[['sofa',[1,2,3],[0,0,0,1]]],objectIds:['sofa']};
   assert.throws(()=>withOperatorsPropView(frame,mesh,()=>{
     assert.deepEqual(sofa.position.toArray(),[1,2,3]);
     assert.equal(sofa.visible,true);
     assert.equal(other.visible,false);
     throw Error('render interrupted');
-  }),/render interrupted/);
+  },['other','unprepared']),/render interrupted/);
   assert.deepEqual(sofa.position.toArray(),[7,1,3]);
   assert.deepEqual(other.position.toArray(),[9,1,2]);
   assert.equal(other.visible,true);
