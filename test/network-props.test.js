@@ -135,3 +135,45 @@ test('a delivered crate uses ordinary Rapier pickup, carry, drop and round clean
     assert.equal(world.sandbox.holdsItem(id),false);
   } finally { world.sandbox.dispose(); }
 });
+
+for (const destination of [100, -5, null]) test(`round reset restores cross-cell furniture (${destination === null ? 'live' : destination < 0 ? 'detached, home loaded' : 'detached, home unloaded'})`, async () => {
+  await preparePhysics();
+  const world = room();
+  try {
+    world.run(20);
+    const id = world.sandbox.aim().id;
+    // Position the observing camera so both cells are streamed in, then follow
+    // the server's moved pose across the x=24 boundary.
+    world.camera.position.x = 15;
+    world.run(30);
+    const moved = {id, state:'held', owner:'first-driver', p:[25,.425,-1.3], q:[0,0,0,1]};
+    assert.equal(world.sandbox.applyRemote(moved, 'host'), true);
+    world.run(4);
+    assert.ok(world.visual().position.x > 24.9, 'first-round moved pose crossed the cell boundary');
+    const loadedBodies = world.sandbox.stats().physicsBodies;
+    if (destination !== null) {
+      world.camera.position.x = destination;
+      for (let i = 0; i < 12 && world.sandbox.stats().physicsBodies === loadedBodies; i++) world.run(20);
+      assert.equal(world.sandbox.stats().physicsBodies, loadedBodies - 1, 'streamed out furniture lost its Rapier body');
+      assert.ok(world.visual().position.x > 24.9, 'streaming alone remembers the within-round move');
+    }
+
+    world.sandbox.resetProps();
+    world.camera.position.x = 0;
+    world.run(30);
+    if (destination !== null) assert.equal(Boolean(world.visual()), false, 'second round should use the untouched authored mesh');
+    else assert.ok(Math.abs(world.visual().position.x) < .02, 'live furniture keeps its body at the authored home');
+    assert.equal(world.sandbox.aim()?.id, id);
+    assert.equal(world.sandbox.applyRemote({...moved, p:[.35,.425,-1.3], state:'held', owner:'next-driver'}, 'host'), true,
+      'new authority snapshot must use a new body, not the disposed visual');
+    world.run(2);
+    assert.ok(Math.abs(world.visual().position.x - .35) < .03);
+    world.sandbox.resetProps();
+    world.run(2);
+    assert.equal(world.sandbox.grab(false), true, 'same authored ID can be grabbed in the new round');
+    const [grab] = world.sandbox.drainNetworkEvents();
+    assert.ok(grab.id === id && Math.abs(grab.pose[0]) < .01, 'reports authored home, not last round’s pose');
+  } finally {
+    world.sandbox.dispose();
+  }
+});

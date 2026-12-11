@@ -182,3 +182,57 @@ test('the solo Warden only retreats after known pressure, never on proximity thr
     'retreat goes away from the last sighting, not the current unseen avatar');
   lost.hunt.dispose();
 });
+
+test('after losing a student, the solo Warden searches the last seen corridor before side branches', () => {
+  const corridor = Array.from({length: 16}, (_, i) => ({position: new Vector3(0, 0, -i)}));
+  const detour = {position: new Vector3(3, 0, 0), links: [corridor[0]]};
+  const unseen = {position: new Vector3(7, 0, 0), links: []};
+  for (const [i, node] of corridor.entries()) {
+    node.links = i === 0 ? [detour, corridor[1]] : [corridor[i - 1], corridor[i + 1]].filter(Boolean);
+  }
+  const currentRoute = [];
+  let roll = 0;
+  const nearestNode = point => [...corridor, detour, unseen].reduce((a, b) =>
+    a.position.distanceToSquared(point) < b.position.distanceToSquared(point) ? a : b);
+  const arena = {first: corridor[0], hunterStart: corridor[0], taskNodes: [corridor[15]], nearestNode,
+    clearStep: () => true, route: (node, goal) => {
+      currentRoute.push(goal);
+      if (goal === unseen || node === goal) return [];
+      if (goal === detour) return [detour];
+      const to = corridor.indexOf(goal), from = corridor.indexOf(node);
+      if (from < 0) return [corridor[0]];
+      if (to < 0) return [];
+      return [corridor[from + Math.sign(to - from)]];
+    }};
+  const hunt = createHuntSession({scene: new Scene(), arena, hit: () => null, headStart: 0,
+    monitor: {root: new Group(), walk() {}, dispose() {}}, random: () => roll});
+  const walk = (point, count, hidden) => {
+    const eye = 1.62;
+    const eyePosition = point.position.clone().setY(eye);
+    for (let i = 0; i < count; i++) hunt.update(.05, .05, eyePosition, eye, 0, 0, hidden);
+  };
+  walk(corridor[15], 15, false);
+  assert.equal(hunt.mode, 'chase');
+  for (let i = 0; i < 45 && hunt.mode === 'chase'; i++) walk(unseen, 1, true);
+  assert.equal(hunt.mode, 'search');
+  assert.ok(hunt.monitor.position.z > -14);
+  currentRoute.length = 0;
+  let reached = false;
+  for (let i = 0; i < 110 && hunt.mode === 'search'; i++) {
+    walk(unseen, 1, true);
+    if (hunt.monitor.position.distanceTo(corridor[15].position) < .01) { reached = true; break; }
+  }
+  assert.ok(reached, 'follow the known route before dispersing into nearby branches');
+  assert.ok(currentRoute.length > 0 && currentRoute.every(node => node === corridor[15]),
+    'do not pick routes to the live hidden position or side/backtrack branches en route');
+  roll = .99;
+  currentRoute.length = 0;
+  walk(unseen, 10, true);
+  assert.equal(hunt.mode, 'search', 'the six-second search is still active');
+  assert.ok(hunt.monitor.position.distanceTo(corridor[15].position) < .01,
+    'between local search moves the Warden waits, rather than returning to patrol');
+  assert.ok(currentRoute.every(node => node === corridor[15]), 'no patrol routes during idle search');
+  walk(unseen, 130, true);
+  assert.equal(hunt.mode, 'patrol', 'the search still expires');
+  hunt.dispose();
+});

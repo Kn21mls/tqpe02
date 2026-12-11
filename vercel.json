@@ -4,7 +4,9 @@
   "git": {
     "deploymentEnabled": {
       "dot/wave14-*": false,
-      "playtest/gameplay-wave-14": false
+      "playtest/gameplay-wave-14": false,
+      "dot/wave15-*": false,
+      "playtest/gameplay-wave-15": false
     }
   },
   "rewrites": [

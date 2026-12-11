@@ -132,6 +132,15 @@ test('ordinary sandbox hoop points enter a challenge, and modes without a hoop c
     camera.lookAt(rim.position.x, rim.position.y - 1, rim.position.z);
     camera.updateMatrixWorld(true);
     step(180);
+    camera.position.y -= 1.3;
+    camera.lookAt(rim.position.x, rim.position.y - 1, rim.position.z);
+    camera.updateMatrixWorld(true);
+    step(180);
+    assert.equal(run.state().hits, 0, 'holding a ball through rim height does not score');
+    camera.position.y += 1.3;
+    camera.lookAt(rim.position.x, rim.position.y - 1, rim.position.z);
+    camera.updateMatrixWorld(true);
+    step(180);
     sandbox.drop();
     step(180);
     assert.equal(run.state().hits, 1);
