@@ -162,7 +162,11 @@ for (const destination of [100, -5, null]) test(`round reset restores cross-cell
     world.camera.position.x = 0;
     world.run(30);
     if (destination !== null) assert.equal(Boolean(world.visual()), false, 'second round should use the untouched authored mesh');
-    else assert.ok(Math.abs(world.visual().position.x) < .02, 'live furniture keeps its body at the authored home');
+    else {
+      assert.ok(Math.abs(world.visual().position.x) < .02, 'live furniture keeps its body at the authored home');
+      assert.equal(world.sandbox.stats().frozen, 1,
+        'a previously moving chair is fixed again until an interaction in the new round');
+    }
     assert.equal(world.sandbox.aim()?.id, id);
     assert.equal(world.sandbox.applyRemote({...moved, p:[.35,.425,-1.3], state:'held', owner:'next-driver'}, 'host'), true,
       'new authority snapshot must use a new body, not the disposed visual');

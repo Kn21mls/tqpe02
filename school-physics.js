@@ -918,14 +918,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       delete prop.remoteOwner;
       delete prop.remotePose;
-      wake(prop);
-      prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-      prop.body.recomputeMassPropertiesFromColliders();
+      // Restore authored collision behavior, not merely a sleeping body.
+      // Dormant pieces may overlap by design; the next interaction re-livens it.
+      prop.live = false;
+      for (const collider of prop.colliders) collider.setCollisionGroups(groups.rest);
+      prop.body.setLinvel({x: 0, y: 0, z: 0}, false);
+      prop.body.setAngvel({x: 0, y: 0, z: 0}, false);
+      park(prop);
+      const rotation = {x: 0, y: 0, z: 0, w: 1};
       prop.body.setTranslation(prop.home, true);
-      prop.body.setRotation({x: 0, y: 0, z: 0, w: 1}, true);
-      prop.body.setLinvel({x: 0, y: 0, z: 0}, true);
-      prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
-      prop.body.sleep();
+      prop.body.setRotation(rotation, true);
+      // Parked bodies do not update their visual transform in the render loop.
+      prop.mesh.position.copy(prop.home);
+      prop.mesh.quaternion.copy(rotation);
+      prop.mesh.updateMatrixWorld(true);
       prop.moved = false;
       prop.calm = 0;
     }
