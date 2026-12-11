@@ -37,7 +37,8 @@ export const lockerStaticGLSL = `
         float depth = d - mix(.15,.059,face);
         float vis = .5*step(depth,dot(texture2D(llLockerDepth,uv+t).rgb,chan)*${range.toFixed(1)})
                   + .5*step(depth,dot(texture2D(llLockerDepth,uv-t).rgb,chan)*${range.toFixed(1)});
-        v = vis * face * (1.-smoothstep(.32,1.44,length(slopes))) / max(3.,d2);
+        float feather = 1.-smoothstep(.90,1.13,max(abs(slopes.x),abs(slopes.y)));
+        v = vis * face * feather * (1.-smoothstep(.32,1.44,length(slopes))) / max(3.,d2);
       }
     }
     // A soft floor return under this fixture. Use the real inward-facing
