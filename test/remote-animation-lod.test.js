@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {AnimationClip, AnimationMixer, Group, NumberKeyframeTrack} from 'three';
 import {createRemoteStudents} from '../remote-students.js';
+import {poseDown} from '../room-snapshots.js';
 import {createStudentActor} from '../student-model.js';
 
 const dt = 1 / 60;
@@ -54,5 +55,91 @@ test('distance cadence preserves position playback, handles missing self pose an
 
     students.sync([self], self.id, 700, 700);
     assert.equal(students.positionOf(far.id), undefined, 'filtered peers do not leave cached actors');
+  } finally { students.dispose(); }
+});
+
+const grounded = {...gltf, animations: [...gltf.animations, ...['fall', 'getup'].map(name =>
+  new AnimationClip(name, .6, [new NumberKeyframeTrack('.position[y]', [0, .6], [0, 1])]))]};
+const near = {id: '00', pose: [0, 0, 0, 0]};
+const far = {id: 'fa', pose: [27, 0, 0, 0]};
+
+test('accepted remote fall and stand use the clips even when events arrive between frames', () => {
+  const students = createRemoteStudents(new Group(), null, grounded);
+  try {
+    const now = performance.now();
+    students.sync([near, far], near.id, now, now, 1);
+    students.fall(far.id);
+    assert.equal(students.review()[0].clip, 'fall');
+    students.stand(far.id, far.pose);
+    students.update(dt, now + dt * 1000);
+    assert.equal(students.review()[0].clip, 'getup');
+    for (let i = 2; i <= 65; i++) {
+      if (i === 15) students.stand(far.id, far.pose);
+      students.update(dt, now + i * dt * 1000);
+    }
+    assert.equal(students.review()[0].clip, 'idle', 'a duplicate stand does not restart getup');
+  } finally { students.dispose(); }
+});
+
+test('a remote late-join down pose plays fall without a root tilt; a new round clears it', () => {
+  const students = createRemoteStudents(new Group(), null, grounded);
+  try {
+    const now = performance.now();
+    students.sync([near, {...far, body: poseDown}], near.id, now, now, 1);
+    students.update(dt, now + 16);
+    assert.equal(students.review()[0].clip, 'fall');
+    assert.equal(students.review()[0].tilt, 0);
+    students.sync([near, far], near.id, now + 50, now + 50, 2);
+    students.update(dt, now + 66);
+    assert.equal(students.review()[0].clip, 'idle', 'round change does not play old getup');
+    assert.equal(students.sync([near, {...far, body: poseDown}], near.id, now + 30, now + 80, 1), false);
+    students.update(dt, now + 82);
+    assert.equal(students.review()[0].clip, 'idle', 'outdated round snapshot is ignored');
+  } finally { students.dispose(); }
+});
+
+test('procedural and old-model remote players keep the existing fall tilt fallback', () => {
+  for (const model of [null, gltf]) {
+    const students = createRemoteStudents(new Group(), null, model);
+    try {
+      const now = performance.now();
+      students.sync([near, far], near.id, now, now, 1);
+      students.fall(far.id);
+      students.update(dt, now + 16);
+      const down = students.review()[0].tilt;
+      assert.ok(down > 0);
+      students.stand(far.id, far.pose);
+      students.update(dt, now + 32);
+      assert.ok(students.review()[0].tilt < down);
+      assert.notEqual(students.review()[0].clip, 'getup');
+    } finally { students.dispose(); }
+  }
+});
+
+test('accepted stand discards buffered fallen coordinates before recovery', () => {
+  const students = createRemoteStudents(new Group(), null, grounded);
+  const start = performance.now();
+  const standing = [26, 0, 2, .5];
+  try {
+    students.sync([near, far], near.id, 100, start, 1);
+    students.fall(far.id);
+    students.sync([near, {...far, body: poseDown}], near.id, 150, start + 50, 1);
+    students.update(dt, start + 51);
+    assert.equal(students.review()[0].clip, 'fall');
+
+    students.stand(far.id, standing);
+    students.update(dt, start + 67);
+    assert.equal(students.review()[0].clip, 'getup');
+    assert.deepEqual(students.positionOf(far.id).toArray(), standing.slice(0, 3),
+      'first recovery frame must not snap back to the buffered fallen position');
+    assert.equal(students.sync([near, {...far, body: poseDown}], near.id, 140, start + 70, 1), false);
+    students.update(dt, start + 83);
+    assert.deepEqual(students.positionOf(far.id).toArray(), standing.slice(0, 3));
+
+    const moved = [25, 0, 2, .5];
+    students.sync([near, {...far, pose: moved, body: 0}], near.id, 200, start + 100, 1);
+    for (let i = 6; i <= 70; i++) students.update(dt, start + i * dt * 1000);
+    assert.deepEqual(students.positionOf(far.id).toArray(), moved.slice(0, 3), 'later movement still plays');
+    assert.equal(students.review()[0].clip, 'idle');
   } finally { students.dispose(); }
 });

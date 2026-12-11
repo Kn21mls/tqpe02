@@ -87,7 +87,7 @@ export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
-  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round)) dirty = true;
   if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
     // Trust only the server-filtered snapshot, never remembered player coordinates.
     multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
@@ -1274,7 +1274,8 @@ function getUp() {
   grounded = true;
   airTime = 0;
   look();
-  player.reset();
+  if (player.recoverFromFall && !monitorView) player.recoverFromFall();
+  else player.reset();
   bodyGraph.reset();
   dirty = true;
 }
@@ -1686,7 +1687,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

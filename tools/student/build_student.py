@@ -2,7 +2,7 @@
 
     blender -b -P tools/student/build_student.py -- build/student
 
-Writes <out>/student.glb and preview PNGs. The character faces +Y in Blender, which the glTF
+Writes <out>/student.glb and preview PNGs; pass --no-preview after the output path for export only. The character faces +Y in Blender, which the glTF
 exporter turns into -Z, the game's forward. Heights are metres: eye at 1.62, top of head 1.72.
 """
 import math
@@ -13,7 +13,9 @@ import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
 
-OUT = Path(sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "build/student").resolve()
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT = Path(next((arg for arg in ARGS if not arg.startswith("--")), "build/student")).resolve()
+PREVIEW = "--no-preview" not in ARGS
 OUT.mkdir(parents=True, exist_ok=True)
 
 # ---- clean scene
@@ -263,8 +265,9 @@ def shoot(path, view, size=(420, 640)):
     bpy.ops.render.render(write_still=True)
 
 
-for view in ("front", "side", "quarter"):
-    shoot(f"preview_{view}.png", view)
+if PREVIEW:
+    for view in ("front", "side", "quarter"):
+        shoot(f"preview_{view}.png", view)
 bpy.ops.object.select_all(action="DESELECT")
 rig.select_set(True); body.select_set(True)
 bpy.context.view_layer.objects.active = rig
