@@ -65,3 +65,57 @@ test('clean-only support detects real furniture and soft floors but not sensors 
     } finally { world.free(); }
   }
 });
+
+test('three consecutive catches certify active time once; a dirty catch clears the clock', () => {
+  const data = new Map(), storage = () => ({getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)});
+  let time = 0;
+  const outcomes = [];
+  const drill = createTennisVolley({now:()=>time,storage,onFinish:s=>outcomes.push(s)});
+  const launch = () => drill.observe('launch'), clean = () => drill.observe('clean');
+  drill.start();
+  launch();
+  time = 500;
+  clean();
+  time = 900;
+  drill.observe('reset');
+  time = 1000;
+  launch();
+  time = 1250;
+  drill.setActive(false);
+  clean(); // no evidence is counted from a suspended scene
+  time = 9250;
+  drill.setActive(true);
+  time = 9500;
+  clean();
+  launch();
+  time = 10_000;
+  clean();
+  launch();
+  time = 10_500;
+  clean();
+  clean();
+  assert.deepEqual(outcomes,[{phase:'completed',catches:3}]);
+  assert.deepEqual(drill.record(),{finishMs:1500,bestMs:1500});
+  const reopened = createTennisVolley({now:()=>time,storage});
+  assert.deepEqual(reopened.record(),{finishMs:null,bestMs:1500});
+  reopened.start();
+  for(let i=0;i<3;i++){ reopened.observe('launch'); time+=600; reopened.observe('clean'); }
+  assert.deepEqual(reopened.record(),{finishMs:1800,bestMs:1500});
+  reopened.start();
+  for(let i=0;i<3;i++){ reopened.observe('launch'); time+=400; reopened.observe('clean'); }
+  assert.deepEqual(reopened.record(),{finishMs:1200,bestMs:1200});
+});
+
+test('unscorable times and blocked storage never fake a clean volley personal record', () => {
+  let time = 0;
+  for (const raw of ['-1','1e3',' 500 ','900000',null]) {
+    const drill = createTennisVolley({now:()=>time,storage:()=>({getItem:()=>raw,setItem:()=>assert.fail()})});
+    drill.start();
+    for(let i=0;i<3;i++){ drill.observe('launch'); time+=300_000; drill.observe('clean'); }
+    assert.deepEqual(drill.record(),{finishMs:null,bestMs:null});
+  }
+  const drill = createTennisVolley({now:()=>time,storage:()=>{throw Error('private storage unavailable');}});
+  drill.start();
+  for(let i=0;i<3;i++){ drill.observe('launch'); time+=400; drill.observe('clean'); }
+  assert.deepEqual(drill.record(),{finishMs:1200,bestMs:1200});
+});

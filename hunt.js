@@ -27,7 +27,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -320,6 +320,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       sparkTask = task;
       sparkUntil = huntRules.sparkMark;
       noise(station.box.position, huntRules.sparkNoise);
+      onSpark?.(station.box.position);
       return true;
     },
     repair(position, task) {

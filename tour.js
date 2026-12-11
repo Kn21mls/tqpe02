@@ -28,9 +28,10 @@ import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectives.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
+import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
-import {spatialRange} from './audio-spatial.js';
+import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
@@ -332,15 +333,6 @@ function stationPoint(index) {
   return box ? [box.position.x, box.position.y - .92, box.position.z] : null;
 }
 
-function soundAt(point, strength, play) {
-  if (!point) return;
-  const x = point[0] - camera.position.x, z = point[2] - camera.position.z;
-  const range = Math.hypot(x, z);
-  if (range > huntRules.sparkNoise) return;
-  const pan = range > .01 ? T.MathUtils.clamp((x * Math.cos(yaw) - z * Math.sin(yaw)) / range, -1, 1) : 0;
-  play(strength * (1 - range / huntRules.sparkNoise), pan);
-}
-
 function toast(key) {
   window.dispatchEvent(new CustomEvent('nis:toast', {detail: {text: gameCopy[language][key]}}));
 }
@@ -353,7 +345,11 @@ function huntSnapshot(game, old) {
   changed = markers.show('heard', game.heard ?? []) || changed;
   const sparks = game.sparks ?? [];
   changed = markers.show('spark', game.role === 'monitor' ? sparks.map(stationPoint).filter(Boolean) : []) || changed;
-  for (const index of sparks) if (!(old?.sparks ?? []).includes(index)) soundAt(stationPoint(index), 1, playSpark);
+  // Even the repairer's own spark is authority-confirmed, not optimistic audio.
+  for (const index of newHuntSparks(game, old)) {
+    const box = multiplayer.panels?.stations[index]?.box;
+    if (box?.visible) playPanelSpark(box.position);
+  }
   if (game.marked && !old?.marked && !multiplayer.caught) toast('huntMarked');
   if (game.heard && !old?.heard) toast(game.heard.length ? 'huntHeard' : 'huntHeardNone');
   if (changed) dirty = true;
@@ -625,6 +621,7 @@ let perfRouteRun, perfRouteCamera;
 function stopPerfRoute(status) {
   if (!perfRouteRun) return;
   perfRouteRun = null;
+  syncTennisClock();
   perfDiagnostics.endRoute(status);
   dirty = true;
 }
@@ -645,6 +642,8 @@ function preparePerfRoute(mode) {
     if (paused) resume(false);
     perfRouteCamera ??= new T.PerspectiveCamera();
     perfRouteRun = {route, start: null, view: null};
+    // Keep a scripted camera benchmark out of the player's local time trial.
+    syncTennisClock();
     perfDiagnostics.startRoute();
     dirty = true;
   }, Boolean(route));
@@ -951,7 +950,6 @@ function startRepair(task, round = null) {
 const repairPanel = $('repair-panel');
 // A wrong switch order sparks: everybody near hears it and the Hall Monitor sees the panel for two seconds.
 function sparkPanel() {
-  playSpark(1, 0);
   if (repairRound === null) hunt?.spark(repairTask);
   else multiplayer?.command('spark', {index: repairTask, round: repairRound});
   $('repair-hint').textContent = gameCopy[language].huntSpark;
@@ -1097,13 +1095,13 @@ function updateAudioPose(time) {
   setSchoolAcoustics(walls >= 3);
 }
 
-function schoolSoundAt(point, limit = spatialRange) {
+function schoolSoundAt(point, limit) {
   if (!schoolAudioRunning()) return null;
-  const range = audioRay.subVectors(point, camera.position).length();
-  if (range >= limit) return null;
-  // Avoid counting the source's contact surface or a wall on the far side of it.
-  const blocked = range > .35 && Boolean(hit(camera.position, audioRay.divideScalar(range), range - .30));
-  return {point, blocked};
+  return worldSoundSource(camera.position, point, audioRay, hit, limit);
+}
+
+function playPanelSpark(point) {
+  playSpark(schoolSoundAt(point, huntRules.sparkNoise));
 }
 
 function hearMovedDoor(hinge) {
@@ -1947,8 +1945,14 @@ function showTennisVolley() {
   }
   tennisVolleyOutput.hidden = !status || status.phase === 'idle';
   if (tennisVolleyOutput.hidden) { tennisVolleyOutput.textContent = ''; return; }
+  const {finishMs, bestMs} = tennisVolley.record();
+  const seconds = ms => (ms / 1000).toLocaleString(language === 'en' ? 'en' : 'ru', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }) + say(' с', 's');
   tennisVolleyOutput.textContent = say('Поймано до пола: ', 'Caught before the bounce: ') +
-    status.catches + '/' + tennisVolleyGoal + (running ? '' : say(' · цель выполнена', ' · goal reached'));
+    status.catches + '/' + tennisVolleyGoal + (running ? '' : say(' · цель выполнена', ' · goal reached')) +
+    (finishMs === null ? '' : ' · ' + seconds(finishMs)) +
+    (bestMs === null ? '' : say(' · рекорд ', ' · best ') + seconds(bestMs));
 }
 function showBottleChallenge() {
   const status = bottleChallenge?.state();
@@ -1969,7 +1973,11 @@ function showBottleChallenge() {
       : say(' · попытки закончились', ' · out of tries');
   bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
 }
-function syncHoopClock() {
+function syncTennisClock() {
+  tennisVolley?.setActive(active && !paused && !document.hidden && !perfRouteRun);
+}
+function syncActivityClocks() {
+  syncTennisClock();
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
 }
 function showHoopChallenge() {
@@ -1999,7 +2007,7 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
-  if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
+  if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
   hoopChallenge = bottleChallenge = tennisVolley = null;
   showTennisVolley();
   showHoopChallenge();
@@ -2056,9 +2064,9 @@ function publishLocalProgress() {
   window.dispatchEvent(new CustomEvent('nis:localProgress', {detail: localProgress?.snapshot() ?? null}));
 }
 
-function noteLocalPlane(distance) {
+function noteLocalAchievement(event, evidence) {
   if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return false;
-  const earned = localProgress.observe('plane', distance);
+  const earned = localProgress.observe(event, evidence);
   if (!earned) return false;
   newestLocalAward = earned;
   publishLocalProgress();
@@ -2145,7 +2153,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' && tennisVolleyEnabled(location.search)) {
-    tennisVolley = createTennisVolley();
+    tennisVolley = createTennisVolley({
+      playing: false,
+      onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
+    });
+    document.addEventListener('visibilitychange', syncActivityClocks);
     showTennisVolley();
   }
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
@@ -2188,7 +2200,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onHit: strength => stagger(strength),
       onPlane: (distance, completed) => {
         solo?.recordPhysicalPlane(distance);
-        if (completed && noteLocalPlane(distance)) showScore();
+        if (completed && noteLocalAchievement('plane', distance)) showScore();
       },
     });
   }
@@ -2198,7 +2210,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
     hoopChallenge = createHoopChallenge();
-    document.addEventListener('visibilitychange', syncHoopClock);
+    document.addEventListener('visibilitychange', syncActivityClocks);
     showHoopChallenge();
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
@@ -2237,6 +2249,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         onCapture: shot => showCapture(monitor, shot),
         reducedCapture: () => prefs['reduced-capture'] || reducedMotion.matches,
         onStep: playBotStep,
+        onSpark: playPanelSpark,
         headStart: huntRules.prepSeconds + (firstRound ? huntRules.firstRoundBonus : 0),
       });
     } catch (error) {
@@ -2255,7 +2268,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   dirty = false;
   active = true;
   paused = false;
-  syncHoopClock();
+  syncActivityClocks();
   $('pad').hidden = !touch;
   $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
   $('hunt-use').hidden = true;
@@ -2300,7 +2313,7 @@ export function pause() {
   if (!active || hunt?.finished) return;
   stopPerfRoute('interrupted');
   paused = true;
-  syncHoopClock();
+  syncActivityClocks();
   solo?.resetCorridor();
   solo?.noteActivity();
   dirty = true;
@@ -2321,7 +2334,7 @@ export function pause() {
 export function resume(capture = true) {
   if (hunt?.finished) return;
   paused = false;
-  syncHoopClock();
+  syncActivityClocks();
   dirty = true;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();

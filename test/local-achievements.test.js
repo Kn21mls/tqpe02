@@ -88,3 +88,13 @@ test('private titles are unlocked by achievement sets rather than editable title
   assert.throws(()=>snapshot.titles.splice(0),TypeError);
   assert.deepEqual(createLocalAchievements({storage}).snapshot(),snapshot);
 });
+
+test('clean volley is a separate once-only device award, never an ordinary or incomplete rally', () => {
+  const storage=store(), progress=createLocalAchievements({storage,clock:()=>9500});
+  for (const bad of [{phase:'completed', catches:2},{phase:'returned',streak:3},{phase:'running',catches:3}])
+    assert.equal(progress.observe('tennisVolley',bad),null);
+  assert.equal(progress.observe('tennis',{phase:'returned',streak:3})?.id,'wall-rally');
+  assert.equal(progress.observe('tennisVolley',{phase:'completed',catches:3})?.id,'clean-wall-rally');
+  assert.equal(progress.observe('tennisVolley',{phase:'completed',catches:3}),null);
+  assert.equal(createLocalAchievements({storage}).snapshot().xp,30);
+});
