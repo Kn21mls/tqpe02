@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {lightingProbeShader} from './lighting-probe.js';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
 
@@ -35,10 +36,10 @@ export function lightInterior(renderer, scene) {
   scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, 0.17));
 }
 
-function shadeFloor(material, bake, gain) {
+function shadeFloor(material, bake, gain, grade) {
   const albedo = bake.albedo[material.name];
   const grout = !albedo && /^(floor_f1|granite)$/.test(material.name);
-  material.customProgramCacheKey = () => 'floor-bake-' + material.name;
+  material.customProgramCacheKey = () => 'floor-bake-' + material.name + (grade ? '-mood-probe' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.floorLight1 = {value: bake.light1};
     shader.uniforms.floorLight2 = {value: bake.light2};
@@ -76,12 +77,14 @@ function shadeFloor(material, bake, gain) {
       vec4 bakedFloor = surfaceWorld.y < 2.1 ? texture2D(floorLight1, bakeUv) : surfaceWorld.y < 7.3 ? texture2D(floorLight2, bakeUv) : texture2D(floorLight3, bakeUv);
       if (all(greaterThan(bakeUv, vec2(0.))) && all(lessThan(bakeUv, vec2(1.)))) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
+        ${grade ? 'radiance *= schoolMood(surfaceWorld);' : ''}
         // Lift the toe of the bake while compressing isolated hotspots near fixtures.
         radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
         vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
+    if (grade) lightingProbeShader(shader,grade);
     corridorShade(shader, 'surfaceWorld');
   };
 }
@@ -90,10 +93,10 @@ function shadeFloor(material, bake, gain) {
 // radiance baked on the floor of that part of the building (floor 1 below 3.3 m, floor 2
 // above), scaled by which way the surface faces. Keep some real-time fill: a
 // floor shadow or missing projection coverage does not make the wall above it black.
-function bakedAmbient(material, bake, gain) {
+function bakedAmbient(material, bake, gain, grade) {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => previousKey.call(material) + '-baked-ambient';
+  material.customProgramCacheKey = () => previousKey.call(material) + '-baked-ambient' + (grade ? '-mood-probe' : '');
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.uniforms.ambientLight1 = {value: bake.light1};
@@ -152,6 +155,7 @@ function bakedAmbient(material, bake, gain) {
         }
         float luminance = dot(energy, vec3(.2126,.7152,.0722));
         vec3 warmBounce = mix(vec3(luminance), energy, ${look.warmth.toFixed(2)});
+        ${grade ? 'warmBounce *= schoolMood(bakeWorld);' : ''}
         vec3 bounce = warmBounce / (1. + .28 * luminance) * ambientGain;
         float facing = .66 + .22 * worldNormal.y;
         float coverage = smoothstep(.15, .88, area.a);
@@ -172,6 +176,7 @@ function bakedAmbient(material, bake, gain) {
         float faceReflection = .64 + .36 * max(worldNormal.y, 0.);
         reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
+    if (grade) lightingProbeShader(shader,grade);
     corridorShade(shader, 'bakeWorld');
   };
 }
@@ -286,7 +291,7 @@ function shadeCorridorFixture(material) {
   };
 }
 
-export function finishSurfaces(model, renderer, bake) {
+export function finishSurfaces(model, renderer, bake, grade) {
   const gain = bakedExposure;
   // Mineral grain for the granite columns, kept subtle like the render.
   const size = 128, pixels = new Uint8Array(size * size);
@@ -311,7 +316,7 @@ export function finishSurfaces(model, renderer, bake) {
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    if (/^(floor_|room_|courtyard$|stair$)/.test(material.name)) shadeFloor(material, bake, gain);
+    if (/^(floor_|room_|courtyard$|stair$)/.test(material.name)) shadeFloor(material, bake, gain, grade);
     // Gloss as in the .blend (coat 0.12-0.2 on a rough base), not a mirror: no fake reflections.
     if (material.name === 'floor_f2') {
       material.roughness = .42;
@@ -373,7 +378,7 @@ export function finishSurfaces(model, renderer, bake) {
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
-    if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain, grade);
     // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
     const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
     if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
