@@ -49,6 +49,7 @@ import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
+import {lightingPresets,lightingViews,lightingProbeMap,lightingProbeRequest,useLightingProbe} from './lighting-probe.js';
 import {createNightOutput} from './night-output.js';
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
@@ -588,6 +589,8 @@ const perfDiagnostics = perfAccess(location.hostname, location.search,
   ? createPerfDiagnostics() : null;
 const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
+const lightingProbe=lightingProbeRequest(location.hostname,location.search);
+let lightingGrade, lightingCaptureCamera, lightingCapturePreset;
 const potatoGlassOptIn = potatoGlassRequested(location.search);
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
@@ -782,7 +785,8 @@ async function load(){
       scene.add(player.root);
     } catch {}
   }
-  finishSurfaces(g.scene, renderer, bake);
+  if (lightingProbe && map.geometry.sha256===lightingProbeMap) lightingGrade={value:new T.Vector3(1,1,1)};
+  finishSurfaces(g.scene, renderer, bake, lightingGrade);
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
@@ -1658,6 +1662,10 @@ function renderSchoolView(view, exposure = 1) {
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
+    if (lightingGrade) {
+      const enabled=useLightingProbe(lightingProbe,map?.geometry.sha256,potatoGlassSoloFree,multiplayer);
+      lightingGrade.value.fromArray(lightingPresets[enabled ? lightingCapturePreset ?? lightingProbe : 'baseline']);
+    }
     ranges?.begin(view);
     glass?.begin();
     nightOutput.render(scene, view, exposure);
@@ -1666,6 +1674,33 @@ function renderSchoolView(view, exposure = 1) {
     ranges?.end();
   }
 }
+
+if (lightingProbe) window.nisLightingShot=(name,preset)=>{
+  if (!active || !renderer || !useLightingProbe(lightingProbe,map?.geometry.sha256,potatoGlassSoloFree,multiplayer) ||
+      !Object.hasOwn(lightingViews,name) || !Object.hasOwn(lightingPresets,preset)) return null;
+  const {position,target}=lightingViews[name], autoReset=renderer.info.autoReset;
+  lightingCaptureCamera??=new T.PerspectiveCamera();
+  lightingCaptureCamera.copy(camera,false);
+  lightingCaptureCamera.position.fromArray(position);
+  lightingCaptureCamera.lookAt(...target);
+  const visible=player.root.visible;
+  renderer.info.autoReset=false;
+  renderer.info.reset();
+  player.root.visible=false;
+  lightingCapturePreset=preset;
+  try {
+    renderSchoolView(lightingCaptureCamera);
+    return {url:renderer.domElement.toDataURL('image/png'),calls:renderer.info.render.calls,
+      triangles:renderer.info.render.triangles,buffer:[renderer.domElement.width,renderer.domElement.height],
+      position,target,quality:prefs.quality,effects:prefs.effects,output:potatoOutput(),map:map.geometry.sha256};
+  } finally {
+    lightingCapturePreset=undefined;
+    player.root.visible=visible;
+    renderer.info.reset();
+    renderer.info.autoReset=autoReset;
+    dirty=true;
+  }
+};
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;
