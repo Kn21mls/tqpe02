@@ -62,15 +62,25 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   }
 
   const target = new Vector3();
+  const viewer = new Vector3();
+  let hasViewer = false;
   const pose = [0, 0, 0, 0];
   return {
     sync(peers, self, serverTime, arrival) {
       if (serverTime != null && !playback.receive(serverTime, arrival)) return false;
       const active = new Set();
       let changed = false;
+      hasViewer = false;
       for (const peer of peers) {
         const {id, pose, role, team, body} = peer;
-        if (id === self || !pose) continue;
+        if (id === self) {
+          // Use only the self pose already present in the accepted room snapshot.
+          hasViewer = Boolean(pose?.length >= 3 && Number.isFinite(pose[0]) &&
+            Number.isFinite(pose[1]) && Number.isFinite(pose[2]));
+          if (hasViewer) viewer.fromArray(pose);
+          continue;
+        }
+        if (!pose) continue;
         active.add(id);
         let student = students.get(id);
         if (student && (student.role !== role || student.team !== team)) {
@@ -166,13 +176,17 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
             actor.emoteTime += dt;
             if (actor.emoteTime > emoteDuration) actor.emote = null;
           }
+          // Preserve per-frame network interpolation, but sample distant skeletons
+          // at up to 15 Hz. Hysteresis prevents jitter around the distance cutoff.
+          const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
+          actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           actor.model.update(dt, {
             speed: actor.speed < .08 ? 0 : actor.speed,
             crouched: Boolean(body & poseCrouched),
             carry: carrying.has(actor.id),
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
-          });
+          }, actor.farAnimation ? 1 / 15 : 0);
           dirty = true;
           continue;
         }
