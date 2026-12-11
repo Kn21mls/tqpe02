@@ -261,6 +261,14 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     return true;
   }
 
+  // Each team runs the same route independently; the authority uses its
+  // existing reach and line-of-sight rules for every checkpoint.
+  function relayTarget(game, team) {
+    if (!game.chaosRelay || !['blue', 'red'].includes(team)) return null;
+    const offset = Math.floor(game.round / 2) - 1;
+    return (offset + game[team]) % game.panels;
+  }
+
   function begin(room, time) {
     const game = room.game;
     const peers = [...room.players.values()].filter(player => player.socket);
@@ -276,6 +284,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
+      chaosRelay: isChaos && panels >= 2 && (game.round + 1) % 2 === 0,
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
@@ -563,9 +572,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const panel = message.index;
       if (!atPanel(game, player, panel)) return false;
       if (isChaos) {
-        if (game.panelUntil[panel] > time) return false;
+        if (game.chaosRelay) {
+          if (!game.ready.has(player.id) || school.ownCover(game, player.id) || relayTarget(game, record.team) !== panel) return false;
+        } else if (game.panelUntil[panel] > time) return false;
         game[record.team]++;
-        game.panelUntil[panel] = time + 5_000;
+        if (!game.chaosRelay) game.panelUntil[panel] = time + 5_000;
         return true;
       }
       if (game.done.has(panel)) return false;
@@ -616,6 +627,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
+      const checkpoint = relayTarget(game, record?.team);
+      if (checkpoint !== null) {
+        // Reuse the disabled-panel view so older clients can still play.
+        extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== checkpoint);
+        extra.chaosCheckpoint = checkpoint;
+      }
       if (canShove(game, self, time)) {
         extra.shoveAvailable = true;
         extra.shoveTargets = [...room.players.values()].filter(target =>

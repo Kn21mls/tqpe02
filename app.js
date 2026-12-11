@@ -431,7 +431,8 @@ function updateLanHud(snapshot, self) {
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
   if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
-    huntHud.setTeams({blue: game.blue, red: game.red, round: game.round});
+    huntHud.setTeams({blue: game.blue, red: game.red, round: Number.isInteger(game.chaosCheckpoint) && game.phase !== 'final'
+      ? copy.chaosRelayTarget.replace('{n}', game.chaosCheckpoint + 1) : game.round});
   }
   if (role === 'spectator') {
     const view = tour?.spectatingView() ?? '';
