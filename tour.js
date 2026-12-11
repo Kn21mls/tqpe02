@@ -1108,7 +1108,8 @@ function getUp() {
   grounded = true;
   airTime = 0;
   look();
-  player.reset();
+  if (player.recoverFromFall && !monitorView) player.recoverFromFall();
+  else player.reset();
   bodyGraph.reset();
   dirty = true;
 }
@@ -1468,7 +1469,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, canStand: sandbox?.ragdollReady() ?? false});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

@@ -96,3 +96,25 @@ test('distance-based sampling preserves one-shot fall and recovery time', async 
     assert.equal(far.clip, 'walk', 'cadence cannot restart or permanently hold recovery');
   } finally { far.dispose(); }
 });
+
+test('the local rig can recover after a physical fall without ticking while hidden', async () => {
+  const body = createStudentBody(await asset());
+  const weights = {crouch: 0, air: 0, carry: 0, reach: 0};
+  try {
+    body.root.position.set(4, 2, 6);
+    body.recoverFromFall();
+    assert.equal(body.clip, 'getup');
+    assert.ok(joint(body.root, 'head').y < 2.5, 'first blended frame starts in the prone pose');
+    assert.equal(body.update(1 / 60, 0, 0, false, 0, weights), true);
+    for (let i = 0; i < 80; i++) body.update(1 / 60, 0, 0, false, 0, weights);
+    assert.equal(body.clip, 'idle');
+    assert.equal(body.update(1 / 60, 0, 0, false, 0, weights), false);
+    assert.deepEqual(body.root.position.toArray(), [4, 2, 6]);
+
+    body.recoverFromFall();
+    assert.equal(body.clip, 'getup', 'another successful stand can start a fresh recovery');
+    body.reset();
+    assert.equal(body.update(1 / 60, 0, 0, false, 0, weights), false);
+    assert.equal(body.clip, 'idle', 'reset does not replay recovery');
+  } finally { body.dispose(); }
+});

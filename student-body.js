@@ -12,11 +12,20 @@ export function createStudentBody(gltf) {
   actor.root.position.z = .1;
   root.add(actor.root);
   actor.root.getObjectByName('head')?.scale.setScalar(.0001);
+  const fallDuration = gltf.animations.find(clip => clip.name === 'fall')?.duration;
   let smooth = 0;
   return {
     root,
     get clip() { return actor.clip; },
     reset() { smooth = 0; actor.stop(); },
+    recoverFromFall() {
+      this.reset();
+      if (!fallDuration) return;
+      // Physics supplied the visible fall. Seed its final pose without ticking a hidden
+      // skeleton during the tumble; the next render can blend into the authored getup.
+      actor.update(fallDuration, {fallen: true});
+      actor.update(0, {});
+    },
     // forward and right are the distance moved this frame in metres; weights come from body-graph.js.
     // Physical poses are supplied explicitly by local gameplay; the animation never moves the player.
     update(dt, forward, right, running, posture, weights, {seated = false, fallen = false} = {}) {
