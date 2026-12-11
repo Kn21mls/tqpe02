@@ -11,7 +11,8 @@ import {repairSequence as panelSequence} from './panel-repair.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, setCoverAudio, setSchoolAudio, unlockSchoolAudio} from './school-audio.js';
+import {playDoor, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {spatialRange} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
@@ -71,7 +72,7 @@ export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
-  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round)) dirty = true;
   if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
     // Trust only the server-filtered snapshot, never remembered player coordinates.
     multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
@@ -778,7 +779,7 @@ export function useDoor(touchInteraction = false) {
       multiplayer.command('door', {key: multiplayer.doorIds.get(hinge), side: direction < 0 ? -1 : 1, round: multiplayer.game.round});
     } else {
       doorSwings.toggle(hinge, direction);
-      playDoor(Math.abs(hinge.rotation.y) < 0.2, 0);
+      playWorldDoor(hinge, Math.abs(hinge.rotation.y) < 0.2);
     }
     hunt?.noise(feet(), huntRules.doorNoise);
   }
@@ -798,13 +799,41 @@ function updateAudio() {
   setSchoolAudio(Boolean(active && !paused && prefs?.['school-audio']));
 }
 
+const audioRay = new T.Vector3(), audioForward = new T.Vector3(), soundPoint = new T.Vector3();
+const audioUp = new T.Vector3(0, 1, 0);
+const acousticDirections = [new T.Vector3(1, 0, 0), new T.Vector3(-1, 0, 0),
+  new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)];
+let nextAcousticCheck = 0;
+
+function updateAudioPose(time) {
+  if (!schoolAudioRunning()) return;
+  updateSchoolListener(camera.position, camera.getWorldDirection(audioForward));
+  if (time < nextAcousticCheck) return;
+  nextAcousticCheck = time + 500;
+  // Derive the acoustic area from the actual scene, not room/material IDs that can change in Blender.
+  let walls = 0;
+  for (const direction of acousticDirections) if (hit(camera.position, direction, 3.8)) walls++;
+  setSchoolAcoustics(walls >= 3);
+}
+
+function schoolSoundAt(point, limit = spatialRange) {
+  if (!schoolAudioRunning()) return null;
+  const range = audioRay.subVectors(point, camera.position).length();
+  if (range >= limit) return null;
+  // Avoid counting the source's contact surface or a wall on the far side of it.
+  const blocked = range > .35 && Boolean(hit(camera.position, audioRay.divideScalar(range), range - .30));
+  return {point, blocked};
+}
+
+function playWorldDoor(hinge, open) {
+  if (!schoolAudioRunning()) return;
+  const source = schoolSoundAt(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95));
+  if (source) playDoor(open, 0, source);
+}
+
 function playBotStep(position, chasing = false) {
-  const x = position.x - camera.position.x, z = position.z - camera.position.z;
-  const range = position.distanceTo(camera.position);
-  if (range > 15 || range < .01) return;
-  const pan = T.MathUtils.clamp((x * Math.cos(yaw) - z * Math.sin(yaw)) / range, -1, 1);
-  const blocked = hit(camera.position, dir.set(x, position.y + 0.2 - camera.position.y, z).normalize(), range - 0.3);
-  playStep((1 - range / 15) * (chasing ? (blocked ? .27 : .77) : (blocked ? .17 : .45)), pan);
+  const source = schoolSoundAt(soundPoint.copy(position).addScaledVector(audioUp, .2), 15);
+  if (source) playStep(chasing ? .77 : .45, 0, 'hard', source);
 }
 
 export function playEmote() {
@@ -912,7 +941,7 @@ function syncSchoolInteractions(game, serverTime, now, ownPose) {
       const hinge = multiplayer.doorKeys.get(key);
       if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
       doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
-      if (!first && hinge.getWorldPosition(impactPoint).distanceToSquared(camera.position) < 4 ** 2) playDoor(next.has(key), 0);
+      if (!first) playWorldDoor(hinge, next.has(key));
     }
     multiplayer.openDoors = new Set(next.keys());
     multiplayer.schoolRevision = game.schoolRevision;
@@ -1459,7 +1488,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
-        playImpact(strength, pan, profile);
+        const source = schoolSoundAt(point);
+        if (source) playImpact(strength, pan, profile, source);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
       onThrow: ({pan}) => playThrow(pan),
@@ -2036,6 +2066,7 @@ function frame(time) {
     advanceRemoteCovers(time);
     advanceCover(clockDelta);
     updateMovement(dt);
+    updateAudioPose(time);
     advanceItemAction(time);
     if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || itemAction?.kind === 'push-grab' || (touch && useHeld))) dirty = true;
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
