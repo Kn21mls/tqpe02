@@ -4,6 +4,7 @@ Photos and the database live in data/ (never committed).
 Moderator password: env MOD_PASSWORD, otherwise data/mod_password.txt
 (generated on first start).
 
+    npm ci                           # once, or after package-lock.json changes
     python server.py                 # http://127.0.0.1:8080
     python server.py --host 0.0.0.0  # reachable from phones on the same network
 """
@@ -14,7 +15,9 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 import webbrowser
@@ -24,7 +27,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 DATA = ROOT / "data"
 UPLOADS = DATA / "uploads"
@@ -329,6 +332,13 @@ def main():
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+    node = shutil.which("node")
+    if node is None:
+        ap.exit(1, "Install Node.js 22 and run npm ci before starting the local site.\n")
+    try:
+        subprocess.run([node, str(ROOT / "tools" / "build-site.mjs")], cwd=ROOT, check=True)
+    except subprocess.CalledProcessError:
+        ap.exit(1, "Browser build failed. Run npm ci and npm run build to diagnose it.\n")
     Handler.password = init()
     Handler.extensions_map = {**Handler.extensions_map, ".glb": "model/gltf-binary",
                               ".webp": "image/webp", ".js": "text/javascript"}
