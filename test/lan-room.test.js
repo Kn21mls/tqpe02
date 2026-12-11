@@ -989,3 +989,57 @@ test('Seek checks authored cover only after a reachable, aimed inspection by the
   assert.equal(hider.snapshot.game.myCover, null);
   assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
 });
+
+test('Chaos delivery moves only real team crates and awards one point for placement, not panels or theft', () => {
+  const ctx = arenaContext('chaos', undefined, false);
+  const host = ctx.peer(undefined, undefined, {chaosDelivery: true});
+  const guest = ctx.peer(host.welcome.code, undefined, {chaosDelivery: true});
+  const start = (round) => {
+    host.send('start');
+    for (const peer of [host, guest]) peer.send('ready', {round});
+    ctx.tick(50);
+    ctx.tick(3010);
+  };
+  start(1);
+  assert.equal(host.snapshot.game.chaosDelivery, undefined);
+  ctx.tick(60_000);
+  start(2);
+  assert.equal(host.snapshot.game.chaosCheckpoint, 0);
+  ctx.tick(60_000);
+  start(3);
+  assert.equal(host.snapshot.game.chaosDelivery, 2);
+  const crates = host.snapshot.game.items.filter(x => x.id.startsWith('chaos-crate:'));
+  assert.deepEqual(crates.map(x => x.id), ['chaos-crate:blue', 'chaos-crate:red']);
+  const blue = crates[0], red = crates[1];
+  const command = (peer, action, id, pose, options = {}) => peer.send('item', {
+    round: 3, action, id, pose: [...pose, 0,0,0,1], ...options,
+  });
+  command(host,'grab','chaos-crate:forged',blue.p);
+  assert.equal(host.frames.at(-1).error,'room-action');
+  command(host,'grab',blue.id,blue.p);
+  command(host,'drop',blue.id,[0,.4,9.1]); // refused teleport
+  assert.equal(host.frames.at(-1).error,'room-action');
+  ctx.advance(300);
+  command(host,'grab',blue.id,blue.p);
+  command(guest,'drop',blue.id,[0,.4,1.5]); // not owner's crate
+  assert.equal(guest.frames.at(-1).error,'room-action');
+  for(let z=.7; z<=8.4; z+=.7){
+    ctx.advance(250);
+    host.send('pose',{pose:[0,0,z,0]});
+    command(host,'hold',blue.id,[0,.45,Math.max(blue.p[2],z+.35)]);
+  }
+  ctx.advance(240);
+  host.send('pose',{pose:[0,0,8.9,0]});
+  host.send('panel',{round:3,index:2}); // ordinary panel cannot score
+  assert.equal(host.frames.at(-1).error,'room-action');
+  command(host,'drop',blue.id,[0,.4,9.1]);
+  command(host,'drop',blue.id,[0,.4,9.1]); // duplicate cannot score
+  assert.equal(host.frames.at(-1).error,'room-action');
+  ctx.tick();
+  assert.equal(guest.snapshot.game.blue,1);
+  assert.equal(guest.snapshot.game.red,0);
+  assert.deepEqual(host.snapshot.game.items.find(x=>x.id===blue.id)?.p,blue.p);
+  assert.deepEqual(host.snapshot.game.items.find(x=>x.id===red.id)?.p,red.p);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner,'blue');
+});

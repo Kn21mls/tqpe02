@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
+import {chaosBag, deliveryCrates, deliveryTeam} from './chaos-delivery.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
@@ -314,6 +315,35 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     }
   }
 
+  let deliveryRoute;
+  function findDelivery() {
+    if (deliveryRoute !== undefined) return deliveryRoute;
+    deliveryRoute = null;
+    const origin = starts[0]?.position;
+    if (!origin || stations.length < 2) return null;
+    const candidates = arena.nodes.filter(({position}) => {
+      const d = origin.distanceToSquared(position);
+      return d >= 1.25 ** 2 && d <= 4.5 ** 2 && Math.abs(position.y - origin.y) < .28 &&
+        !hit(from.set(position.x, position.y + .06, position.z), up, .50);
+    }).map(({position}) => position);
+    // Goal is an existing numbered panel. Start and finish stay on one level.
+    for (const blue of candidates) {
+      const red = candidates.find(pos => {
+        const d = pos.distanceToSquared(blue);
+        return d >= .85 ** 2 && d <= 1.4 ** 2;
+      });
+      if (!red) continue;
+      const panel = stations.findIndex((pos, index) => index < 3 && Math.abs(pos.y - panelHeight - blue.y) < .30 &&
+        [blue, red].every(source => source.distanceToSquared(pos) > 5 ** 2 &&
+          source.distanceToSquared(pos) <= 19 ** 2));
+      if (panel < 0) continue;
+      const asCrate = pos => [pos.x, pos.y + .18, pos.z];
+      deliveryRoute = {panel, blue: asCrate(blue), red: asCrate(red)};
+      break;
+    }
+    return deliveryRoute;
+  }
+
   function begin(room, time) {
     const game = room.game;
     const peers = [...room.players.values()].filter(player => player.socket);
@@ -338,11 +368,15 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     const studentCount = peers.length - (hunter ? 1 : 0);
     // Chaos keeps its three panels; the Hunt scales them with the number of students.
     const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
+    const route = isChaos && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
+    const trial = isChaos ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
-      chaosRelay: isChaos && panels >= 2 && (game.round + 1) % 2 === 0,
+      chaosRelay: trial?.kind === 'relay' && panels >= 2,
+      chaosTrial: trial,
+      chaosDelivery: trial?.kind === 'delivery' ? route : null,
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
@@ -350,6 +384,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     });
     school.reset(game);
     items.reset(game);
+    if (game.chaosDelivery) for (const [team, id] of Object.entries(deliveryCrates)) {
+      items.seedTrialItem(game, id, game.chaosDelivery[team], time);
+    }
     peers.forEach((player, index) => {
       const monster = player.id === hunter;
       const spawn = monster ? arena.hunterStart.position : starts[index].position;
@@ -636,8 +673,27 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const lobby = game.phase === 'wait' && (isChaos || isSeek);
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
-      const interaction = items.command(room, player, message, time, !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter)));
-      if (interaction !== null) return interaction;
+      const team = message.type === 'item' ? deliveryTeam(message.id) : null;
+      if (typeof message.id === 'string' && message.id.startsWith('chaos-crate:') && !team) return false;
+      const itemAllowed = !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter));
+      if (team && (!game.chaosDelivery || !isChaos || !itemAllowed ||
+          game.phase !== 'round' || time >= game.until || !player.chaosDelivery)) return false;
+      const heldCrate = team && message.action === 'drop' && game.items?.get(message.id)?.owner === player.id &&
+        game.items.get(message.id).state === 'held';
+      const interaction = items.command(room, player, message, time, itemAllowed);
+      if (interaction !== null) {
+        if (interaction && heldCrate && game.roster.get(player.id)?.team === team) {
+          const route = game.chaosDelivery, target = stations[route.panel];
+          const [x, y, z] = game.items.get(message.id).p;
+          if ((x - target.x) ** 2 + (z - target.z) ** 2 < 1.45 ** 2 &&
+              Math.abs(y - target.y) <= .82 && atPanel(game, player, route.panel) &&
+              school.visible(game, from.set(x, y, z), target)) {
+            game[team]++;
+            items.seedTrialItem(game, message.id, route[team], time);
+          }
+        }
+        return interaction;
+      }
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
       if (schoolInteraction !== null) {
@@ -674,6 +730,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const panel = message.index;
       if (!atPanel(game, player, panel)) return false;
       if (isChaos) {
+        if (game.chaosDelivery) return false;
         if (game.chaosRelay) {
           if (!game.ready.has(player.id) || school.ownCover(game, player.id) || relayTarget(game, record.team) !== panel) return false;
         } else if (game.panelUntil[panel] > time) return false;
@@ -736,6 +793,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         // Reuse the disabled-panel view so older clients can still play.
         extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== checkpoint);
         extra.chaosCheckpoint = checkpoint;
+      }
+      if (game.chaosDelivery) {
+        extra.chaosDelivery = game.chaosDelivery.panel;
+        extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== extra.chaosDelivery);
       }
       if (canShove(game, self, time)) {
         extra.shoveAvailable = true;

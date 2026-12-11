@@ -800,7 +800,7 @@ export function networkPanel() {
   const game = multiplayer?.game;
   if (!multiplayer?.panels || networkStopped() || game.phase !== 'round' || game.role === 'monitor') return -1;
   return multiplayer.panels.stations.findIndex(({box}, index) => {
-    if (game.done.includes(index) || index >= (game.panels ?? 3)) return false;
+    if (Number.isInteger(game.chaosDelivery) || game.done.includes(index) || index >= (game.panels ?? 3)) return false;
     doorDirection.subVectors(box.position, camera.position);
     const range = doorDirection.length();
     return range > 0 && range < huntRules.reach - .1 && !hit(camera.position, doorDirection.divideScalar(range), range - .09);
@@ -1103,6 +1103,8 @@ function say(ru, en) {
 }
 
 function propLabel(material) {
+  if (material === 'chaos-crate:blue') return say('синий ящик', 'blue crate');
+  if (material === 'chaos-crate:red') return say('красный ящик', 'red crate');
   if (schoolItems[material]) return schoolItems[material][language === 'en' ? 'en' : 'ru'];
   if (/chair/.test(material)) return say('стул', 'chair');
   if (/desk|table_white/.test(material)) return say('стол', 'desk');

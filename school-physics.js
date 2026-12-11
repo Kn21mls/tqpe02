@@ -3,6 +3,7 @@ import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, Do
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
+import {deliveryTeam} from './chaos-delivery.js';
 import {createItemMesh, schoolItems} from './school-items.js';
 import {createWallTennis, tennisContact} from './wall-tennis.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
@@ -839,6 +840,14 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
     if (self && item.owner === self && item.id !== pushing?.prop.id) return false;
     let prop = propById.get(item.id);
+    if (!prop && deliveryTeam(item.id) && item.p.length === 3 && item.p.every(Number.isFinite)) {
+      const crate = createItemMesh(item.id);
+      prop = addProp(crate, new Vector3().fromArray(item.p), RAPIER.ColliderDesc.cuboid(.185,.14,.15),
+        2.8, .1, item.id);
+      prop.id = item.id;
+      prop.networkCrate = true;
+      propById.set(item.id, prop);
+    }
     if (!prop) {
       const entry = entryById.get(item.id);
       if (entry && !entry.dead && loaded.has(entry.cell)) prop = activate(entry);
@@ -866,7 +875,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     if (held || pushing) release();
     networkEvents.length = 0;
     remoteStates.clear();
-    for (const prop of props.values()) {
+    for (const prop of [...props.values()]) {
+      if (prop.networkCrate) {
+        propById.delete(prop.id);
+        discard(prop);
+        continue;
+      }
       if (!prop.entry?.id || !prop.body) continue;
       delete prop.remoteOwner;
       delete prop.remotePose;
@@ -911,7 +925,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       held.mesh.visible = true;
       meshes.push(held.mesh);
     }
-    if (reason && leaving?.entry?.id && leaving.body) {
+    if (reason && (leaving?.entry?.id || leaving?.networkCrate) && leaving.body) {
       networkEvents.push({action: reason, id: leaving.id, pose: poseOf(leaving),
         ...(velocity ? {velocity} : {}),
         ...(coast && coasting?.prop === leaving ? {coast:true} : {})});
@@ -1051,8 +1065,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     finishPlane(prop);
     props.delete(prop.mesh);
     propOf.delete(prop.mesh);
-    pocket.splice(pocket.indexOf(prop), 1);
-    meshes.splice(meshes.indexOf(prop.mesh), 1);
+    const pocketIndex = pocket.indexOf(prop), meshIndex = meshes.indexOf(prop.mesh);
+    if (pocketIndex >= 0) pocket.splice(pocketIndex, 1);
+    if (meshIndex >= 0) meshes.splice(meshIndex, 1);
     scene.remove(prop.mesh);
     prop.mesh.geometry.dispose();
     prop.mesh.material.dispose();
@@ -1622,7 +1637,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     // Network hooks: the owner streams this pose, everybody else applies the authority's copy.
     networkState() {
       const prop = held ?? pushing?.prop;
-      if (!prop?.entry?.id || !prop.body || pushing?.helper) return null;
+      if (!(prop?.entry?.id || prop?.networkCrate) || !prop.body || pushing?.helper) return null;
       return {id: prop.id, pose: poseOf(prop), heavy: Boolean(pushing)};
     },
     holdsItem(id) { return (held ?? pushing?.prop)?.id === id; },

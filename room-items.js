@@ -218,6 +218,21 @@ export function createRoomItems(hit, visible, ownCover) {
     game.itemReset = (game.itemReset ?? 0) + 1;
   }
 
+  function seedTrialItem(game, id, p, time) {
+    table(game).set(id, {id, ...idle, p: p.slice(), q: [0, 0, 0, 1], since: time, trial: true, heavy: false});
+  }
+
+  function trialStep(room, player, item, destination, time) {
+    if (!near(player, destination, 2.65)) return false;
+    const previous = sweepFrom.fromArray(item.p);
+    const next = sweepTo.fromArray(destination);
+    const dt = Math.max(.05, Math.min(.32, (time - item.since) / 1000));
+    const pickup = item.trialPickup === true;
+    if (Math.hypot(previous.x - next.x, previous.z - next.z) > (pickup ? 1.25 : .24 + dt * 7.2) ||
+        Math.abs(previous.y - next.y) > (pickup ? 1.7 : .55 + dt * 4)) return false;
+    return !visible || (visible(room.game, previous, next) && visible(room.game, chest(player, eye), next));
+  }
+
   function command(room, player, message, time, allowed) {
     if (message.type !== 'item') return null;
     if (!allowed || !player.pose) return false;
@@ -280,6 +295,11 @@ export function createRoomItems(hit, visible, ownCover) {
         reject(room, player, id, 'limit');
         return false;
       }
+      if (item?.trial && (item.state === 'flying' || message.heavy === true ||
+          !near(player, item.p, 2.2) || (visible && !visible(room.game, chest(player, eye), sweepTo.fromArray(item.p))))) {
+        reject(room, player, id, 'reach');
+        return false;
+      }
       if (!near(player, item?.p ?? pose.p, grabReach)) {
         reject(room, player, id, 'reach');
         return false;
@@ -297,6 +317,7 @@ export function createRoomItems(hit, visible, ownCover) {
       }
       Object.assign(next, {id, heavy, owner: player.id, state: heavy ? 'push' : 'held', p: item?.p ?? pose.p, q: item?.q ?? pose.q,
         since: time, stepAt: time});
+      if (next.trial) next.trialPickup = true;
       items.set(id, next);
       notify(room, {action: 'item', id, owner: player.id, state: next.state, p: next.p, q: next.q});
       return true;
@@ -305,6 +326,10 @@ export function createRoomItems(hit, visible, ownCover) {
       reject(room, player, id, 'owner');
       return false;
     }
+    if (item.trial && ['hold', 'drop', 'throw'].includes(action) && !trialStep(room, player, item, pose.p, time)) {
+      return blocked(room, player, item, time, 'reach');
+    }
+    if (item.trial) item.trialPickup = false;
     if (action === 'hold') {
       if (item.grips) {
         // The driver sends one bounded pose stream. Local Rapier still owns
@@ -446,5 +471,5 @@ export function createRoomItems(hit, visible, ownCover) {
     }
   }
 
-  return {reset, release, command, tick, snapshot, motion, withGrips, clearSteps};
+  return {reset, seedTrialItem, release, command, tick, snapshot, motion, withGrips, clearSteps};
 }
