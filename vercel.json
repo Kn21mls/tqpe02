@@ -6,7 +6,9 @@
       "dot/wave14-*": false,
       "playtest/gameplay-wave-14": false,
       "dot/wave15-*": false,
-      "playtest/gameplay-wave-15": false
+      "playtest/gameplay-wave-15": false,
+      "dot/wave16-*": false,
+      "playtest/gameplay-wave-16": false
     }
   },
   "rewrites": [
