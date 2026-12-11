@@ -65,6 +65,31 @@ export function createOperatorsFurniture({authored, hit, school, grounded}) {
   }
 
   return {
+    checkpoint(game) {
+      if (!game.items?.size) return undefined;
+      // Keep only accepted transforms. Driver leases, wake state and coast
+      // are runtime-only and must never cross an authority restart.
+      return physics.snapshot(game).items.map(({id,p,q})=>[id,[...p],[...q]]);
+    },
+    restore(game,records,at) {
+      if (records === undefined) return true;
+      const vector=(value,length)=>Array.isArray(value) && value.length===length &&
+        value.every(n=>Number.isFinite(n) && Math.abs(n)<=1000);
+      if (!Array.isArray(records) || records.length>2) return false;
+      const items=new Map();
+      for (const record of records) {
+        if (!Array.isArray(record) || record.length!==3) return false;
+        const [id,p,q]=record, home=catalogue.get(id);
+        if (!home || items.has(id) || !vector(p,3) || !vector(q,4) ||
+          Math.abs(p[1]-home.home[1])>.085 || Math.abs(Math.hypot(...q)-1)>.01 ||
+          Math.hypot(q[0],q[2])>.09) return false;
+        const contact=hit(probe.set(p[0],home.base+.20,p[2]),down,.45,id);
+        if (!contact || Math.abs(contact.point.y-home.base)>.14) return false;
+        items.set(id,{id,p:[...p],q:[...q],heavy:true,owner:null,state:'idle',since:at,v:null});
+      }
+      game.items=items;
+      return true;
+    },
     command,
     tick(room,at) { physics.tick(room,at); },
     reset(room) { physics.reset(room.game); },

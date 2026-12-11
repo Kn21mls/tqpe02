@@ -24,6 +24,7 @@ import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} fro
 import {loadMapCollision} from './check_map_geometry.js';
 import {validateSchoolMap} from '../school-map.js';
 import {buildSite} from './build-site.mjs';
+import {openOperatorsCheckpoint} from './operators-lan-checkpoint.mjs';
 import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 await buildSite();
@@ -63,8 +64,14 @@ const modeIds = Object.keys(modes);
 const operatorsPreview = process.env.NIS_PLAYTEST_OPERATORS === '1' && !process.env.NIS_DEV_ROOM_SOCKET_URL;
 const authoredFurniture = operatorsPreview && process.env.NIS_PLAYTEST_OPERATORS_FURNITURE === '1'
   ? scanSchoolProps(sourceMeshes).entries : undefined;
+const checkpointPath = process.env.NIS_OPERATORS_LOCAL_CHECKPOINT;
+if (checkpointPath && !authoredFurniture) {
+  throw new Error('Local checkpointing requires both private Operators and furniture preview flags');
+}
 const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture})} : modes});
+  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture})} : modes,
+  ...(checkpointPath && {now:Date.now})});
+const saveOperators = checkpointPath && await openOperatorsCheckpoint(hub, checkpointPath, resolve(dist,'..'));
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
@@ -75,7 +82,7 @@ if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
-const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+const interfaces = checkpointPath ? [] : Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
 );
 const preferred = interfaces.find(info => /^(en0|wlan|wi-fi|wireless)/i.test(info.name)) ?? interfaces[0];
@@ -105,7 +112,7 @@ function acceptsGzip(header) {
 
 function joinURL(url) {
   const base = new URL('/', url);
-  if (preferred && ['localhost', '127.0.0.1'].includes(base.hostname)) base.hostname = preferred.address;
+  if (!checkpointPath && preferred && ['localhost', '127.0.0.1'].includes(base.hostname)) base.hostname = preferred.address;
   return base;
 }
 
@@ -219,14 +226,17 @@ sockets.on('connection', socket => {
   });
 });
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
+const checkpointTimer = saveOperators && setInterval(() => {
+  saveOperators().catch(error=>console.error('Local Operators checkpoint failed:',error.code ?? error.name));
+},1000);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
-server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, devRoomSocket ? '127.0.0.1' : '0.0.0.0', () => {
+server.on('close', () => { clearInterval(ticks); clearInterval(pulses); clearInterval(checkpointTimer); });
+server.listen(httpPort, devRoomSocket || checkpointPath ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const hostname = devRoomSocket ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const hostname = devRoomSocket || checkpointPath ? '127.0.0.1' : preferred?.address || '127.0.0.1';
   const link = 'http://' + hostname + ':' + port + '/';
-  console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
-  if (!devRoomSocket) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  console.log('NIS Files · ' + (devRoomSocket || checkpointPath ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
+  if (!devRoomSocket && !checkpointPath) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (sharePerf) for (const {address} of interfaces) {
     if (isPrivateIPv4(address)) console.log('  Профиль на доверенном Wi-Fi: http://' + address + ':' + port + '/?perf=1');
   }
