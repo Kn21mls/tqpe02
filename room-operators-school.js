@@ -7,7 +7,7 @@ import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, framing = false}) {
   const school = createSchoolInteractions(interactions, hit);
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
   const origin = new Vector3(), target = new Vector3();
@@ -34,6 +34,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
 
   const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
   const rules = createOperatorsRoomRules({
+    framing,
     visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
     cameraPose([x, y, z, yaw], body, id, pitch) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];

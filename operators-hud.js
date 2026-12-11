@@ -77,7 +77,7 @@ export function createOperatorsHud(parent, command, onFrame) {
       state = room.game?.operators;
       clock = performance.now();
       const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
+        state?.phase, state?.holder, state?.recording?.owner, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.framing, state?.result]);
       if (key !== nextKey) {
         key = nextKey;
         actions.replaceChildren();
@@ -98,7 +98,8 @@ export function createOperatorsHud(parent, command, onFrame) {
         target.hidden = !state?.target;
         if (state?.target) {
           target.textContent = say('Цель команды: ', 'Team target: ') + state.target.amount +
-            say(' условных просмотров', ' simulated views');
+            say(' условных просмотров', ' simulated views') + (state.framing && state.phase==='filming'
+              ? say(' · удерживайте игрока в центре кадра 1,5 с', ' · hold a teammate centered for 1.5 s') : '');
         }
         result.hidden = !state?.result;
         if (state?.result) {

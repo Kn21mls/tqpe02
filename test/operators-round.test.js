@@ -218,3 +218,51 @@ test('crew target is static at filming and sealed views, not replay requests, de
   assert.deepEqual(restored.snapshot('a').target,r.snapshot('a').target);
   assert.deepEqual(restored.snapshot('a').result,r.snapshot('a').result);
 });
+
+test('opt-in framing needs fresh authority pairs and unbroken centered school visibility, once per subject', () => {
+  let clear=true;
+  const subject=[0,1.6,-2,0];
+  const r=createOperatorsRound(['a','b'],start,{visible:()=>clear,framing:true});
+  const pair=(at,hidden=false)=>{
+    clear=!hidden;
+    r.pose('a',camera,start+at);
+    r.pose('b',subject,start+at);
+    r.tick(start+at);
+  };
+  pair(0);
+  r.command('a','record',start);
+  assert.equal(r.signal('framing',[0,1.35,-2],start),false,'cannot manufacture the event even via generic trusted signal');
+  for(let t=200;t<=1000;t+=200) pair(t);
+  pair(1200,true); // A wall or closed door resets the streak.
+  for(let t=1400;t<=2400;t+=200) pair(t);
+  for(let t=2600;t<=3600;t+=200) {
+    r.pose('a',camera,start+t); r.tick(start+t); // a frozen subject never earns credit
+  }
+  for(let t=3800;t<=5600;t+=200) pair(t);
+  r.command('a','stop',start+5800);
+  const saved=r.checkpoint();
+  assert.deepEqual(saved.framedMembers,['b']);
+  const resumed=createOperatorsRound(['a','b'],start,{visible:()=>true,framing:true,archive:saved});
+  resumed.pose('a',camera,start+5900);
+  assert.ok(resumed.command('a','claim',start+5900));
+  assert.ok(resumed.command('a','record',start+5900));
+  for(let t=6100;t<=7900;t+=200){
+    resumed.pose('a',camera,start+t);
+    resumed.pose('b',subject,start+t);
+    resumed.tick(start+t);
+  }
+  resumed.finish(start+8000);
+  const first=resumed.clip('a',1), second=resumed.clip('a',2);
+  assert.equal(first.score,8);
+  assert.deepEqual(first.events.map(e=>e.kind),['framing']);
+  assert.ok(first.events[0].at>=5300,'no score across occluded or lost samples');
+  assert.equal(second.score,0);
+  assert.deepEqual(second.events,[]);
+  const disabled=createOperatorsRound(['a','b'],start,{visible:()=>true});
+  disabled.pose('a',camera,start);
+  disabled.command('a','record',start);
+  for(let t=200;t<=2000;t+=200){disabled.pose('a',camera,start+t);disabled.pose('b',subject,start+t);disabled.tick(start+t);}
+  disabled.finish(start+2010);
+  assert.equal(disabled.clip('a',1).score,0);
+  assert.equal(disabled.snapshot('a').framing,undefined);
+});

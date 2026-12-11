@@ -7,7 +7,8 @@ export const operatorsRules = Object.freeze({
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
 const maxDoors = 96, maxDoorChanges = 32;
-const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4});
+const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4, framing:8});
+const framingMs = 1500, framingGapMs = 350;
 const round3 = n => Math.round(n * 1000) / 1000;
 const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
   p.every(n => Number.isFinite(n) && Math.abs(n) <= 1000);
@@ -18,7 +19,7 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors, archive} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, framing = false} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
@@ -28,6 +29,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   const lastSignal = new Map();
   const covered = new Set();
   const opened = new Map();
+  const framedMembers = new Set();
   const originalityKey = event => [event.kind, ...event.position.map(value=>Math.floor(value / .75)),
     event.animation?.emote ?? ''].join(':');
   let holder = ids[0], phase = 'filming', active = null, time = now, view = null;
@@ -48,6 +50,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     time = archive.time;
     phase = archive.phase;
     clips.push(...structuredClone(archive.clips));
+    if (Array.isArray(archive.framedMembers)) for (const id of archive.framedMembers.slice(0,team.length)) {
+      if (team.includes(id)) framedMembers.add(id);
+    }
     for (const clip of clips) for (const event of clip.events) covered.add(originalityKey(event));
     for (const pair of Array.isArray(archive.opened) ? archive.opened.slice(0,operatorsRules.maxClips) : []) {
       if (!Array.isArray(pair) || pair.length !== 2) continue;
@@ -74,6 +79,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         event.original = !covered.has(key);
         if (event.original) { covered.add(key); score += weights[event.kind]; }
       }
+      for (const id of active.framedMembers ?? []) framedMembers.add(id);
       const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
       clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
         ...(doorTrack.length && {doorTrack})});
@@ -97,14 +103,14 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     }
     return true;
   };
-  const inFrame = (camera, position) => {
+  const inFrame = (camera, position, min = .2, max = operatorsRules.signalRange, cone = Math.PI / 5) => {
     const dist = distance(camera, position);
-    if (dist < .2 || dist > operatorsRules.signalRange) return false;
+    if (dist < min || dist > max) return false;
     const pitch = camera[4];
     const dot = (-Math.sin(camera[3]) * Math.cos(pitch) * (position[0] - camera[0]) +
       Math.sin(pitch) * (position[1] - camera[1]) -
       Math.cos(camera[3]) * Math.cos(pitch) * (position[2] - camera[2])) / dist;
-    return dot >= Math.cos(Math.PI / 5) && visible(camera, position);
+    return dot >= Math.cos(cone) && visible(camera, position);
   };
   const recordDoors = () => {
     if (!active || typeof doors !== 'function' || active.doorsOverflow) return;
@@ -131,6 +137,36 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     }
 
   };
+  function recordFraming(camera, actors, elapsed) {
+    if (!active.focus || active.events.length >= 16) return;
+    const visibleNow = new Set();
+    const lens = poses.get(holder);
+    for (const [id, actor] of actors) {
+      if (framedMembers.has(id) || active.framedMembers.has(id)) continue;
+      const observed = poses.get(id);
+      const position = [actor[0], actor[1] - .25, actor[2]];
+      if (time - observed.at > framingGapMs || time - lens.at > framingGapMs ||
+          !inFrame(camera, position, .65, 7, Math.PI / 8)) continue;
+      visibleNow.add(id);
+      const pairAt = Math.min(lens.at, observed.at);
+      let span = active.focus.get(id);
+      if (!span || lens.at - span.lens > framingGapMs || observed.at - span.actor > framingGapMs) {
+        span = {first:Math.max(active.start,pairAt), lens:lens.at, actor:observed.at};
+        active.focus.set(id,span);
+      } else if (lens.at > span.lens && observed.at > span.actor) {
+        // Time advances only when the authority saw both a new lens pose and
+        // a new pose of its subject, not when replay draws or client clocks tick.
+        span.lens = lens.at;
+        span.actor = observed.at;
+        if (pairAt - span.first >= framingMs && active.events.length < 16) {
+          active.events.push({at:elapsed,kind:'framing',position:position.map(round3)});
+          active.framedMembers.add(id);
+          active.focus.delete(id);
+        }
+      }
+    }
+    for (const id of active.focus.keys()) if (!visibleNow.has(id)) active.focus.delete(id);
+  }
   const sample = () => {
     if (!active) return;
     const camera = livePose(holder);
@@ -144,6 +180,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
 
     });
     active.frames.push({at: elapsed, camera, actors});
+    recordFraming(camera,actors,elapsed);
   };
 
   function teamResult() {
@@ -171,7 +208,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     get phase() { return phase; },
     checkpoint() {
       return structuredClone({version:operatorsRules.version, phase, time, clips, view,
-        opened:[...opened].map(([id,members])=>[id,[...members]])});
+        opened:[...opened].map(([id,members])=>[id,[...members]]), framedMembers:[...framedMembers]});
     },
     finish(stamp) {
       if (!advance(stamp) || phase !== 'filming') return false;
@@ -226,7 +263,8 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         return true;
       }
       if (type === 'record' && !active && clips.length < operatorsRules.maxClips && livePose(id)) {
-        active = {owner: id, start: time, frames: [], events: [], doorTrack: [], doorState:new Map()};
+        active = {owner: id, start: time, frames: [], events: [], doorTrack: [], doorState:new Map(),
+          ...(framing && {focus:new Map(), framedMembers:new Set()})};
         recordDoors();
         sample();
         return true;
@@ -237,7 +275,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
     signal(kind, position, stamp, animation) {
-      if (!Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
+      if (kind === 'framing' || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
           active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
       let recordedAnimation;
@@ -258,6 +296,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (!team.includes(id)) return null;
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
+        ...(framing && {framing:{minimumMs:framingMs, maxRange:7}}),
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
