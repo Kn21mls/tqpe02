@@ -2,6 +2,7 @@ import {scanSchoolProps} from './school-props.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
+import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession} from './solo.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
@@ -71,6 +72,11 @@ export function remoteSnapshot(snapshot, self) {
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
   if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now)) dirty = true;
+  if (multiplayer.nameplates && (snapshot?.tick ?? Infinity) >= (multiplayer.nameplateTick ?? -Infinity)) {
+    // Trust only the server-filtered snapshot, never remembered player coordinates.
+    multiplayer.nameplateTick = snapshot?.tick ?? multiplayer.nameplateTick;
+    if (multiplayer.nameplates.sync(snapshot?.players ?? [], multiplayer.mode, snapshot?.game, self)) dirty = true;
+  }
   if (multiplayer.mode === 'free' && snapshot?.game) {
     const {open, revision} = snapshot.game;
     if (revision !== multiplayer.doorRevision) {
@@ -293,6 +299,7 @@ function startMultiplayer(options, arena) {
   if (lan) {
     const makeMonster = arena && mode !== 'chaos' ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
       multiplayer.doorIds = new Map([...multiplayer.doorKeys].map(([key, hinge]) => [hinge, key]));
@@ -318,6 +325,7 @@ function stopMultiplayer() {
   if (!multiplayer) return;
   repairPanel.close();
   const {avatar, students, panels} = multiplayer;
+  multiplayer.nameplates?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -419,6 +427,7 @@ function resize(){ dirty=true;
 }
 export function configure(settings){
   prefs=settings;
+  if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   nightOutput?.configure(prefs.quality, prefs.effects);
   updateAudio();
   if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
@@ -1178,7 +1187,9 @@ function showCapture(monitor, shot) {
 }
 
 function renderFrame() {
+  const nameplates = multiplayer?.nameplates;
   if (captureView) {
+    nameplates?.hide();
     const {rotation, monitor, shot} = captureView;
     emoteCamera.copy(camera, false);
     monitor.focus(emoteFocus);
@@ -1197,12 +1208,18 @@ function renderFrame() {
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
     camera.rotation.z = wobble;
+    if (nameplates && prefs['player-nameplates'] === true && !paused
+        && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
+        && !monitorView && !ragdollActive()) {
+      nameplates.render(camera, id => multiplayer.students.positionOf(id));
+    } else nameplates?.hide();
     nightOutput.render(scene, camera, camera.near < .05 ? .77 : 1);
     camera.rotation.z = 0;
     camera.position.sub(riseOffset);
     camera.position.y -= visualOffset;
     return;
   }
+  nameplates?.hide();
   emoteCamera.copy(camera, false);
   emoteFocus.copy(dancer.position).y += 1.13;
   const cameraPitch = T.MathUtils.clamp(pitch, -.45, .35);
@@ -1531,6 +1548,7 @@ export function leave() {
 export function pause() {
   if (!active || hunt?.finished) return;
   paused = true;
+  multiplayer?.nameplates?.hide();
   updateAudio();
   keys.clear();
   velocity.set(0, 0);
@@ -1547,6 +1565,7 @@ export function pause() {
 export function resume(capture = true) {
   if (hunt?.finished) return;
   paused = false;
+  dirty = true;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
   $('resume').hidden = true;
