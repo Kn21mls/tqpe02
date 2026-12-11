@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -177,9 +178,10 @@ export async function repairStudentSkin(sourceBytes, targetBytes) {
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const [source,target,out]=process.argv.slice(2);
-  assert.ok(source && target && out && target!==out,'provide a separate output path');
+  assert.ok(source && target && out,'provide both inputs and a separate new output path');
+  assert.ok([source,target].every(input=>resolve(input)!==resolve(out)),'do not overwrite either input');
   const {glb,maxDelta,vertexCount}=await repairStudentSkin(await readFile(source),await readFile(target));
-  await writeFile(out,glb);
+  await writeFile(out,glb,{flag:'wx'});
   console.log('Rebound %d vertices, max bind delta %s mm; GLB sha256 %s',
     vertexCount,(maxDelta*1000).toFixed(3),sha(glb));
 }
