@@ -3,6 +3,7 @@
 // (is-locked / is-active) and clicks the existing controls (#settings, #help).
 import {gameModes} from './game-modes.js';
 import {menuCopy, menuFrames} from './menu-copy.js';
+import {createMenuHum, stopMenuHum} from './menu-hum.js';
 
 const $ = id => document.getElementById(id);
 const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
@@ -265,38 +266,13 @@ function startHum() {
   audio ??= new AudioContext();
   audio.resume?.();
   if (humNodes) return;
-  const master = audio.createGain();
-  master.gain.value = 0;
-  const filter = audio.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = 520;
-  const oscillators = [[100, .5], [150, .22], [300, .06]].map(([frequency, level]) => {
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.type = frequency === 100 ? 'sine' : 'triangle';
-    oscillator.frequency.value = frequency;
-    gain.gain.value = level;
-    oscillator.connect(gain).connect(filter);
-    oscillator.start();
-    return oscillator;
-  });
-  // Slow wobble, like a tired ballast.
-  const lfo = audio.createOscillator(), lfoGain = audio.createGain();
-  lfo.frequency.value = .18;
-  lfoGain.gain.value = .004;
-  lfo.connect(lfoGain).connect(master.gain);
-  lfo.start();
-  filter.connect(master).connect(audio.destination);
-  master.gain.setTargetAtTime(.03, audio.currentTime, 1.4);
-  humNodes = {master, oscillators: [...oscillators, lfo]};
+  humNodes = createMenuHum(audio);
 }
 
 function stopHum() {
   if (!humNodes) return;
-  const {master, oscillators} = humNodes;
+  stopMenuHum(audio, humNodes);
   humNodes = null;
-  master.gain.setTargetAtTime(0, audio.currentTime, .3);
-  setTimeout(() => { for (const oscillator of oscillators) try { oscillator.stop(); } catch {} }, 1200);
 }
 
 function renderHum() {
