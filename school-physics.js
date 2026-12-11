@@ -612,8 +612,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     attachColliders(entry, true);
     if (!entry.body) return null;
     if (!entry.prop) convert(entry);
-    wake(entry.prop);
-    liven(entry.prop);
+    // A streamed remote-held piece is parked but still owned. Local contact
+    // may inspect its body (for a helper grip), not return it to simulation.
+    if (!entry.prop.remoteOwner) {
+      wake(entry.prop);
+      liven(entry.prop);
+    }
     return entry.prop;
   }
 
@@ -1912,7 +1916,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             const impacted = new Set();
             for (const collider of prop.colliders) world.contactPairsWith(collider, other => {
               const entry = entryFromCollider.get(other.handle);
-              if (entry && entry !== prop.entry && (!entry.prop || entry.prop.parked)) impacted.add(entry);
+              if (entry && entry !== prop.entry && !entry.prop?.remoteOwner && (!entry.prop || entry.prop.parked)) impacted.add(entry);
             });
             for (const entry of impacted) {
               if (awakened >= 2) break;
