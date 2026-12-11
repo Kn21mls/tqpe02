@@ -98,7 +98,9 @@ export function createOperatorsHud(parent, command, onFrame) {
         target.hidden = !state?.target;
         if (state?.target) {
           target.textContent = say('Цель команды: ', 'Team target: ') + state.target.amount +
-            say(' условных просмотров', ' simulated views');
+            say(' условных просмотров', ' simulated views') +
+            (state.target.categories ? say(' · категорий: ', ' · categories: ') + state.target.categories : '') +
+            (state.target.combinations ? say(' · комбинаций: ', ' · combinations: ') + state.target.combinations : '');
         }
         result.hidden = !state?.result;
         if (state?.result) {
@@ -107,6 +109,7 @@ export function createOperatorsHud(parent, command, onFrame) {
             stats.originalEvents + say(' новых событий · ', ' original events · ') +
             stats.simulatedViews + say(' условных просм. · ', ' simulated views · ') +
             stats.teamRequesters + say(' игроков открыли клипы', ' team members opened clips') + ' · ' +
+            (stats.editing?.bonus ? say('монтаж +','editing +') + stats.editing.bonus + say(' очк. · ',' pt · ') : '') +
             (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed'));
         }
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {

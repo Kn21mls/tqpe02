@@ -124,3 +124,35 @@ Reproducible protocol acceptance on the pinned school, on a free local port:
 It kills the first local process after a verified save, starts a fresh one,
 rejoins the same two tickets, and compares the private clip and accepted live
 pose. It is not a two-browser visual acceptance test.
+
+### Editorial categories and combinations (Wave 16)
+
+Default-off private school host flag: `NIS_PLAYTEST_OPERATORS_EDITORIAL=1`
+alongside `NIS_PLAYTEST_OPERATORS=1`. Existing accepted, visible recorded actions
+map to category IDs `funny`, `scary`, `unusual`, `spectacle`, and `team`.
+`scary` is a reserved mapping for authority-driven anomaly/creature events;
+this slice does not add a source for either in Operators. A genuine camera
+handoff earns `team` only if the recipient accepted a nearby offer and was
+inside the previous holder's recorded clear frame. It ends that take normally.
+
+NIS Tube reads optional sealed `clip.edit = {counts, bonus, combo?}`, and
+review-only `result.editing = {counts, bonus}`. Count only original events;
+award at most one combination per clip and each combination once per round.
+Two original visible actions must occur within three seconds: stunt/reaction
++8, cooperative reaction +6, or door/reaction +5. No filming scoreboard or
+new identities/coordinates in team results. Raw frames and events are still
+sent only on existing private clip pull; no new endpoints, tracks, recordings,
+or per-frame fields. The same six clips / 16 events per clip and the optional
+2 MiB LAN archive cap apply. Legacy archives remain legacy; restore of an
+editorial archive requires retaining the flag. Coverage does not include a
+rendered or mobile test. The loopback protocol probe
+`node tools/check-operators-editorial.mjs 4771` uses accepted team clap and
+consented camera transfer in the authored school.
+
+Optional editorial goals use the same team-size-specific views threshold.
+After a sealed success, a rematch adds two distinct original categories;
+the next successful rematch needs three original categories and at least
+one combination. The third stage caps progression; a miss retries the
+same stage. No phase, stage, or score is changed by clip views or reconnects.
+NIS Tube reads optional `target.categories` / `target.combinations`
+from the stable per-round target. Legacy views-only targets are unchanged.
