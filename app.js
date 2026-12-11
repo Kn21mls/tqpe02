@@ -10,6 +10,7 @@ import {gameCopy} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
+import {createRpsHud} from './rps-hud.js';
 
 const $ = id => document.getElementById(id);
 const defaultSensitivity = 100;
@@ -33,6 +34,11 @@ let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
 let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0;
+const rpsHud = createRpsHud($('school-room'), (action, data) => room?.command('rps', {action, ...data}));
+function renderRps(snapshot = roomSnapshot, self = roomSelf) {
+  rpsHud.update({snapshot, self, language: gameLanguage,
+    active: area === 'multiplayer' && roomStatus === 'room-lan-ready'});
+}
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
   if (!roomService) return;
@@ -59,6 +65,7 @@ function roomAvailabilityHint(copy, mode) {
 }
 
 function renderRoom() {
+  renderRps();
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
   const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free';
@@ -233,6 +240,7 @@ async function startRoom(code) {
       if (area === 'multiplayer') {
         tour?.remoteSnapshot(snapshot, self);
         updateLanHud(snapshot, self);
+        renderRps(snapshot, self);
       } else if ((code && roomMode === 'free') || snapshot.game?.lobbySpawn || (snapshot.game?.spawn && snapshot.game.phase === 'loading')) {
         enterLanView();
       }
