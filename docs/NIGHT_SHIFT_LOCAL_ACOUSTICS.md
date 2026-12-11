@@ -1,0 +1,13 @@
+# Night Shift · bounded solo shoe acoustics
+
+The local shoe used to feed only the dry bus, whereas positioned world voices had the school reverb. The local Free Play route now preserves the original dry transient and uses two quiet filtered delayed taps. Rooms receive earlier reflections; the long locker corridor receives later quieter reflections. No new sample, oscillator, panner, voice, convolution impulse, change to hearing range, AI or network behavior. Existing voices and classification (setSchoolAcoustics) are untouched.
+
+- Explicit loopback browser opt-in and Solo Free Play only. Unflagged, LAN and production never initialize the reflection graph or run the extra classifier. Rechecks at most every 500 ms on real shoe contacts, not idle. Four geometry directions at 6.8 m, plus four diagonals only if all cardinal rays hit. This is an approximate return-shape test, not named room volumes or a general acoustic simulation.
+- Packed map fixture (node tools/check-night-acoustics.mjs): real classroom correct as room and open hall as open; narrow locker hall and six centerline points correctly remain corridor. The old positioned-voice mix was intentionally not changed despite differences in classification. Furniture or doors can change individual ray hits; 500 ms sampling and 0.1 s parameter interpolation avoid instant mix toggling.
+- Real Chromium WebAudio offline controlled shoe: same first 10 ms RMS .02824354, no new convolver (two delay nodes), and a distinct early room return (.00173359 RMS at 25–44 ms above the dry waveform) vs 0 at that interval in the corridor. Late return (87–116 ms): corridor .00046579 versus room .00006968. This does not establish preferred real-device loudness or map-wide perceptual acceptance.
+
+## Loopback listening A/B
+
+1. Start the project server as usual, for example open Start Wi-Fi.command on Mac. Use the host's localhost tab (or http://127.0.0.1:4682), not a friend-facing LAN or public URL. Keep school audio on and the same browser/headphones/output volume throughout.
+2. Open the same saved build without the flag, pick Solo Free Play, and walk a short stretch along the second-floor paired-locker corridor. Repeat at the center of a classroom off that floor. Keep ordinary walking and the same flooring in the same spot each time; do not run.
+3. Reload that same host as /?localFootstepSpace=1#play and repeat. Listen for the immediate attack to stay put, an earlier, soft return in the room, and a slightly longer quieter one in the hall. Remove the query and reload to restore the baseline. If the difference is not useful at normal volume, leave it off; an amplified waveform is not approval.

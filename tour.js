@@ -31,7 +31,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setLocalGroundRoom, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -41,6 +41,7 @@ import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
+import {localGroundOptIn, localGroundRoom} from './local-ground-audio.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
@@ -1091,7 +1092,11 @@ const audioRay = new T.Vector3(), audioForward = new T.Vector3(), soundPoint = n
 const audioUp = new T.Vector3(0, 1, 0);
 const acousticDirections = [new T.Vector3(1, 0, 0), new T.Vector3(-1, 0, 0),
   new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)];
-let nextAcousticCheck = 0;
+const acousticDiagonals = [
+  new T.Vector3(1,0,1), new T.Vector3(1,0,-1), new T.Vector3(-1,0,1), new T.Vector3(-1,0,-1),
+].map(vector => vector.normalize());
+const localFootstepSpace = localGroundOptIn(location.hostname,location.search);
+let nextAcousticCheck = 0, nextLocalGroundCheck = 0;
 
 function updateAudioPose(time) {
   if (!schoolAudioRunning()) return;
@@ -1910,6 +1915,7 @@ function spawn(){
   velocity.set(0, 0);
   jumpBuffer = 0;
   localFootsteps.reset();
+  nextLocalGroundCheck = 0;
   clearCover();
   staggerTime = 0;
   staggerStrength = 0;
@@ -2909,7 +2915,17 @@ function playGroundStep(strength) {
   const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
   const material = floor?.object?.material?.name ?? '';
   const surface = groundStepSurface(material, Boolean(monitorView));
-  playStep(strength, 0, surface);
+  const reflect = Boolean(localFootstepSpace && solo && !multiplayer && !monitorView);
+  if (reflect) {
+    const now = performance.now();
+    if (now >= nextLocalGroundCheck) {
+      nextLocalGroundCheck = now + 500;
+      const walls = acousticDirections.map(direction => hit(camera.position, direction, 6.8));
+      setLocalGroundRoom(localGroundRoom(walls,
+        () => acousticDiagonals.map(direction => hit(camera.position, direction, 6.8))));
+    }
+  }
+  playStep(strength, 0, surface, undefined, reflect);
 }
 
 function frame(time) {

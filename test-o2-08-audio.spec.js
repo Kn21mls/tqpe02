@@ -160,3 +160,77 @@ test('floor timbres differ, and furniture occlusion follows the wall instead of 
     footsteps:[3100,1350,1950,580],resistance:[1763],wallOnly:[1763,780],sounds:2,quiet:0
   });
 });
+
+test('local pupil shoe keeps the dry attack and gains a bounded room-dependent WebAudio tail', async ({page}) => {
+  const bundle = await build({
+    entryPoints:['school-audio.js'], format:'iife', globalName:'nisAudio',
+    bundle:true, write:false
+  });
+  const results = [];
+  for (const {reflection,enclosed} of [
+    {reflection:false,enclosed:true},
+    {reflection:true,enclosed:false},
+    {reflection:true,enclosed:true},
+  ]) {
+    await page.goto('about:blank');
+    await page.evaluate(() => {
+      // Real Chromium OfflineAudioContext; make the ordinary lazy unlock
+      // graph available before its one render, with classroom hush silenced
+      // so only the same deterministic shoe event is measured each time.
+      window.AudioContext = function () {
+        const context = new OfflineAudioContext(2, 39690, 44100);
+        Object.defineProperty(context,'state',{value:'running'});
+        let fft=0, played=0, panners=0, delays=0;
+        for (const [method,count] of [
+          ['createConvolver',()=>fft++],
+          ['createDelay',()=>delays++],
+          ['createBufferSource',()=>played++],
+          ['createPanner',()=>panners++]
+        ]) {
+          const old = context[method].bind(context);
+          context[method] = (...args) => { count(); return old(...args); };
+        }
+        const makeOscillator = context.createOscillator.bind(context);
+        context.createOscillator = () => {
+          const osc = makeOscillator();
+          osc.start = () => {};
+          return osc;
+        };
+        window.measure = () => ({fft,played,panners,delays});
+        window.offline = context;
+        Math.random = () => .5;
+        return context;
+      };
+    });
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    results.push(await page.evaluate(async ({reflection,enclosed}) => {
+      nisAudio.setSchoolAudio(true);
+      // Keep the remote reverb classifier fixed; only local shoes change.
+      nisAudio.setSchoolAcoustics(false);
+      nisAudio.setLocalGroundRoom(enclosed);
+      nisAudio.unlockSchoolAudio();
+      nisAudio.playStep(.69,0,'hard',undefined,reflection);
+      const {fft,played,panners,delays} = window.measure();
+      const buffer = await window.offline.startRendering();
+      const samples = buffer.getChannelData(0);
+      const rms = (a,b) => Math.sqrt(samples.slice(a,b).reduce((s,x)=>s+x*x,0)/(b-a));
+      return {fft,played,panners,delays,attack:rms(0,441),window:Array.from(samples.slice(0,5100))};
+    }, {reflection,enclosed}));
+  }
+  const [dry, hall, room] = results;
+  expect(dry).toMatchObject({fft:0, played:1, panners:0, delays:0});
+  for (const wet of [room,hall]) {
+    expect(wet).toMatchObject({fft:0, played:1, panners:0, delays:2});
+    expect(wet.attack).toBeCloseTo(dry.attack,6);
+  }
+  function wetRms(reflection,start,end) {
+    const d = reflection.window.slice(start,end).map((x,i)=>x-dry.window[start+i]);
+    return Math.sqrt(d.reduce((sum,x)=>sum+x*x,0)/d.length);
+  }
+  const after = {earlyHall:wetRms(hall,1102,1940),earlyRoom:wetRms(room,1102,1940),lateHall:wetRms(hall,3850,5100),lateRoom:wetRms(room,3850,5100)};
+  expect(after.earlyHall).toBe(0);
+  expect(after.earlyRoom).toBeGreaterThan(.0005);
+  expect(after.lateHall).toBeGreaterThan(after.lateRoom*2);
+  expect(after.lateHall).toBeLessThan(dry.attack*.20);
+  console.log(JSON.stringify({attack:dry.attack,...after}));
+});

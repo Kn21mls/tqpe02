@@ -1,6 +1,7 @@
 import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
 import {huntRules} from './hunt-rules.js';
 import {createVoiceBudget} from './audio-voices.js';
+import {createLocalGroundReflections} from './local-ground-audio.js';
 import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
@@ -10,6 +11,7 @@ const ballastLevel = .021;
 let lampLoss = 0;
 const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
 let enabled = false, insideCover = false, enclosed = false, reverb;
+let groundRoom = false, groundReflections;
 const effects = createVoiceBudget();
 const furnitureCues = createFurnitureAudioCues();
 const furnitureSamples = new Map();
@@ -96,6 +98,12 @@ export function setSchoolAcoustics(value) {
   reverb?.setEnclosed(value);
 }
 
+export function setLocalGroundRoom(value) {
+  if (value === groundRoom) return;
+  groundRoom = value;
+  groundReflections?.setRoom(value);
+}
+
 export function groundStepSurface(material, monitor = false) {
   if (monitor) return 'monitor';
   if (typeof material !== 'string') return 'hard';
@@ -110,11 +118,11 @@ const stepProfile = Object.freeze({
   sport: [.87, 1950, .34 * .88], monitor: [.68, 1000, .34],
 });
 
-export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
+export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource, localReflection = false) {
   if (!enabled || context?.state !== 'running') return;
   const sample = steps[Math.floor(Math.random() * steps.length)];
   const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
-  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, frequency, 'lowpass', false, worldSource);
+  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, frequency, 'lowpass', false, worldSource, undefined, localReflection);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -155,7 +163,7 @@ export function playSpark(worldSource) {
 let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance, localReflection = false) {
   if (!enabled || context?.state !== 'running') return;
   effects.play(important, () => {
     const source = context.createBufferSource();
@@ -183,6 +191,12 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
       gain.connect(panner).connect(bus);
       nodes.push(panner);
     } else gain.connect(bus);
+    // Grounded self-heard shoes are centered/dry as before. A second connection
+    // gives a short geometry-controlled tail without a panner or voice.
+    if (!worldSource && localReflection) {
+      groundReflections ??= createLocalGroundReflections(context, bus, groundRoom);
+      gain.connect(groundReflections.input);
+    }
     return {source, nodes};
   });
 }
