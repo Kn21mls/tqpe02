@@ -1840,6 +1840,7 @@ function spawn(){
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
   solo?.resetCorridor();
+  solo?.noteActivity();
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
@@ -2249,6 +2250,7 @@ export function pause() {
   stopPerfRoute('interrupted');
   paused = true;
   solo?.resetCorridor();
+  solo?.noteActivity();
   dirty = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
@@ -2869,7 +2871,7 @@ function frame(time) {
       const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView);
       const walking = grounded && velocity.lengthSq() >= .12;
       const observerEligible = !corridorBlocked && !itemAction && !wheel.open && velocity.lengthSq() < .12;
-      if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked)) dirty = true;
+      if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked, !document.hidden)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;

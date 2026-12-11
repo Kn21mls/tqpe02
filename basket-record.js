@@ -15,10 +15,11 @@ export function createBasketRecord(storage = () => globalThis.localStorage) {
     get best() { return best; },
     note(score) {
       score = count(score);
+      if (!score) return;
+      // Refresh on a scored basket, even when it doesn't beat this tab's record.
+      best = Math.max(best, read());
       if (score <= best) return;
-      // Another open tab may already have set a higher record.
-      best = Math.max(score, read());
-      if (score !== best) return;
+      best = score;
       try { storage()?.setItem(key, String(best)); } catch {}
     },
   };

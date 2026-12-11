@@ -38,6 +38,16 @@ test('a stale round does not overwrite another tab’s higher score', () => {
   assert.equal(storage.writes, 1);
 });
 
+test('a stale tab learns the shared best on its next basket even if its own score is lower', () => {
+  const storage = fakeStorage([[basketKey, '2']]);
+  const first = createBasketRecord(() => storage);
+  const second = createBasketRecord(() => storage);
+  first.note(4);
+  second.note(1);
+  assert.equal(second.best, 4);
+  assert.equal(storage.writes, 1);
+});
+
 test('invalid scores and private-mode storage errors are harmless', () => {
   const storage = fakeStorage([[basketKey, 'not a score']]);
   const round = createBasketRecord(() => storage);

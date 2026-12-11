@@ -884,6 +884,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
       const replay = mimic?.view(room, self, time);
       if (replay) extra.mimic = replay;
+      // This opt-in capability is identical for every lobby participant;
+      // it does not indicate whether a cue rolled or who witnessed one.
+      if (mimic && game.phase === 'wait') extra.mimicMotion = true;
       if (rpsEligible(room, self)) {
         extra.rpsAvailable = true;
         const duel = rps.view(room, self, time);

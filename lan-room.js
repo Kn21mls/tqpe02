@@ -1,5 +1,5 @@
 import {grip2Requested} from './grip-preview.js';
-import {compactSnapshots, createSnapshotReader} from './room-snapshots.js';
+import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched, poseDown} from './room-snapshots.js';
 
 import {readRoomService, roomSocketURL} from './room-service.js';
 
@@ -21,7 +21,8 @@ export async function discoverRoomService() {
 export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}) {
   let socket, closed = false, ticket, code, options, version;
   let deadline = 0, retryTimer, openTimer, pingTimer;
-  let lastPose, lastBody, lastPitch, nextPoseRefresh = 0, operators = false;
+  let lastPose, lastBody, lastPitch, lastPoseAt = -Infinity, operators = false;
+  let mimicSampling = false, crouchStart = null;
   let localId, ownerEpoch, round, welcome = false, latency = null;
   let commandAcks = false, commandSeq = 0, replayOnSnapshot = false;
   const unacknowledged = new Map();
@@ -67,6 +68,9 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         commandAcks = message.commandAcks === true;
         replayOnSnapshot = returning && commandAcks;
         lastPose = null;
+        lastPoseAt = -Infinity;
+        mimicSampling = false;
+        crouchStart = null;
         deadline = 0;
         ticket = message.ticket;
         code = message.code;
@@ -93,6 +97,9 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         if (snapshot) {
           ownerEpoch = snapshot.ownerEpoch;
           round = snapshot.game?.round;
+          mimicSampling = config.kind === 'lan' && snapshot.mode === 'chaos' &&
+            snapshot.game?.phase === 'wait' && snapshot.game?.mimicMotion === true;
+          if (!mimicSampling) crouchStart = null;
           if (replayOnSnapshot) {
             replayOnSnapshot = false;
             for (const [seq, command] of unacknowledged) {
@@ -133,12 +140,20 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
       const packed = [...pose, Math.atan2(Math.sin(yaw), Math.cos(yaw))]
         .map(value => Math.round(value * 1000) / 1000);
       const cameraPitch = operators && Number.isFinite(pitch) ? Math.min(1.57, Math.max(-1.57, Math.round(pitch * 1000) / 1000)) : undefined;
-      if (lastPose && lastPitch === cameraPitch && lastBody === body && time < nextPoseRefresh && packed.every((value, index) => value === lastPose[index])) return;
+      // A stationary crouch otherwise sends only its transition and 1s
+      // heartbeats, too sparse for witnessed motion. Sample one short burst
+      // on real crouch input, not for the entire hold or in ordinary rooms.
+      if (mimicSampling && (body & poseCrouched) && !(body & (poseAirborne | poseDown))) crouchStart ??= time;
+      else crouchStart = null;
+      const burst = crouchStart !== null && time - crouchStart < 520;
+      const refresh = burst ? 100 : operators ? 250 : 1000;
+      if (lastPose && lastPitch === cameraPitch && lastBody === body && time - lastPoseAt < refresh &&
+          packed.every((value, index) => value === lastPose[index])) return;
       if (send({type: 'pose', pose: packed, body, ...(cameraPitch !== undefined ? {pitch:cameraPitch} : {})})) {
         lastPose = packed;
         lastBody = body;
         lastPitch = cameraPitch;
-        nextPoseRefresh = time + (operators ? 250 : 1000);
+        lastPoseAt = time;
       }
     },
     command(type, data) {
