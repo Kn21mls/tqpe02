@@ -47,6 +47,11 @@ model.traverse(node => {
   if (node.isMesh && !node.geometry.boundsTree) computeBoundsTree.call(node.geometry);
 });
 await preparePhysics();
+if (process.argv.includes('--authored-door')) {
+  const {checkGripDoorway} = await import('./grip-doorway-fixture.mjs');
+  checkGripDoorway(model);
+  process.exit(0);
+}
 
 const yaw = -.7856880109274352, pitch = -.533908911619223;
 const staging = new Vector3(64.10813, 5.22009765625, 29.73395);
