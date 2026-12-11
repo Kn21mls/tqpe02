@@ -138,3 +138,47 @@ test('the Hall Monitor cannot visually spot a quiet student through a close wall
   assert.equal(statuses.some(status => status.chasing), true, 'the same nearby player can be spotted from the side when unobstructed');
   hunt.dispose();
 });
+
+test('the solo Warden only retreats after known pressure, never on proximity through a wall or in cover', () => {
+  function setup(blocked, hidden) {
+    const hunterStart = {position: new Vector3()};
+    const seen = {position: new Vector3(0, 0, -6)};
+    const currentHidden = {position: new Vector3(6, 0, 0)};
+    const tasks = [{position: new Vector3(-4, 0, 2)}, {position: new Vector3(3, 0, 6)}];
+    let retreatGoals = [];
+    const arena = {first: hunterStart, hunterStart, taskNodes: tasks,
+      nearestNode: point => [hunterStart, seen, currentHidden, ...tasks]
+        .reduce((a, b) => b.position.distanceToSquared(point) < a.position.distanceToSquared(point) ? b : a),
+      route: (from, to) => { if (tasks.includes(to)) retreatGoals.push(to); return []; }};
+    const hunt = createHuntSession({scene: new Scene(), arena, headStart: 0,
+      hit: () => blocked ? {distance: 1} : null,
+      monitor: {root: new Group(), walk() {}, dispose() {}}, random: () => .5});
+    const eye = 1.52;
+    const update = (seconds, playerHidden = hidden, feet = seen.position) => {
+      for (let i = 0; i < Math.round(seconds * 20); i++) {
+        hunt.update(.05, .05, feet.clone().setY(eye), eye, 0, 0, playerHidden);
+      }
+    };
+    return {hunt, update, currentHidden, tasks, goals: () => retreatGoals, clearGoals: () => {retreatGoals = [];}};
+  }
+  for (const [blocked, hidden] of [[true, false], [false, true]]) {
+    const {hunt, update} = setup(blocked, hidden);
+    update(30);
+    assert.equal(hunt.mode, 'patrol', 'unknown proximity must not change Warden behaviour');
+    hunt.dispose();
+  }
+  const known = setup(false, false);
+  known.update(26);
+  assert.equal(known.hunt.mode, 'retreat', 'a long genuine chase still earns breathing room');
+  known.hunt.dispose();
+
+  const lost = setup(false, false);
+  lost.update(24.85);
+  assert.equal(lost.hunt.mode, 'chase');
+  lost.clearGoals();
+  lost.update(.6, true, lost.currentHidden.position);
+  assert.equal(lost.hunt.mode, 'retreat');
+  assert.equal(lost.goals()[0], lost.tasks[1],
+    'retreat goes away from the last sighting, not the current unseen avatar');
+  lost.hunt.dispose();
+});

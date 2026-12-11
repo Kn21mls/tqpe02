@@ -211,8 +211,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     return best;
   }
 
-  function trackPressure(dt, distance) {
-    pressure.push([dt, distance <= pressureRange || mode === 'chase']);
+  function trackPressure(dt, active) {
+    pressure.push([dt, active]);
     let span = 0, pressed = 0;
     for (let i = pressure.length - 1; i >= 0; i--) {
       span += pressure[i][0];
@@ -258,9 +258,13 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       pressure.length = 0;
       setMode('patrol');
     }
-    if (mode !== 'retreat' && trackPressure(dt, distance) > pressureLimit) {
+    // Pressure measures pursuit or witnessed proximity, not where a hidden
+    // player is now. Retreat away from the last witnessed navigation node.
+    const pressureActive = mode === 'chase' || visiblePlayer && lastSeen &&
+      monitor.root.position.distanceTo(lastSeen.position) <= pressureRange;
+    if (mode !== 'retreat' && trackPressure(dt, Boolean(pressureActive)) > pressureLimit && lastSeen) {
       retreatLeft = retreatTime[0] + random() * (retreatTime[1] - retreatTime[0]);
-      setMode('retreat', farthestTask(playerFeet));
+      setMode('retreat', farthestTask(lastSeen.position));
     }
   }
 
