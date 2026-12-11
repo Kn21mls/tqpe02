@@ -13,6 +13,10 @@ function propRadius(id) {
 }
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
+const openingSteps = Array.from({length: 6}, (_, index) => {
+  const angle = (index + 1) * Math.PI / 12;
+  return [Math.cos(angle), Math.sin(angle)];
+});
 
 export function createSchoolInteractions(layout, hit) {
   const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold, prop}) => [id, {
@@ -69,15 +73,21 @@ export function createSchoolInteractions(layout, hit) {
 
   // A barricade: a prop standing where the leaf would swing keeps that door shut. Only props at
   // rest or being pushed count; a carried one moves with its player.
-  const inLeaf = new Vector3();
+  const inLeaf = new Vector3(), expandedLeaf = new Box3();
   function propBlocksDoor(game, key, side) {
-    const door = doors.get(key), pose = door?.poses.get(side);
-    if (!pose || !game.items?.size) return false;
+    const door = doors.get(key);
+    if (!door || !game.items?.size) return false;
     for (const item of game.items.values()) {
       if (item.state !== 'idle' && item.state !== 'push') continue;
-      inLeaf.fromArray(item.p).applyMatrix4(pose.inverse);
-      const radius = propRadius(item.id);
-      if (door.box.clone().expandByScalar(radius * .85).containsPoint(inLeaf)) return true;
+      const {x, y, z} = inLeaf.fromArray(item.p).applyMatrix4(door.closed);
+      const {min, max} = expandedLeaf.copy(door.box).expandByScalar(propRadius(item.id) * .85);
+      if (y < min.y || y > max.y) continue;
+      // Sample the swing, not only the final leaf: props can obstruct the middle of its arc.
+      for (const [cos, sin] of openingSteps) {
+        const localX = cos * x - side * sin * z;
+        const localZ = side * sin * x + cos * z;
+        if (localX >= min.x && localX <= max.x && localZ >= min.z && localZ <= max.z) return true;
+      }
     }
     return false;
   }
