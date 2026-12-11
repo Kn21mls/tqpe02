@@ -86,17 +86,28 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
 
   play('idle');
   let air = false, landing = 0;
+  let pendingMixerTime = 0;
+
+  function sampleMixer() {
+    mixer.update(pendingMixerTime);
+    pendingMixerTime = 0;
+  }
   return {
     root, mixer,
     get clip() { return current?.getClip().name; },
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
-    update(dt, motion) {
+    // The optional cadence only reduces skeletal sampling; flags still update
+    // every frame, and changing clips never waits for the cadence budget.
+    update(dt, motion, mixInterval = 0) {
       if (air && !motion.air) landing = .35;
       air = Boolean(motion.air);
       landing = Math.max(0, landing - dt);
       const name = chooseClip({...motion, landing: landing > 0});
+      const changed = actions.has(name) && current !== actions.get(name);
+      if (changed && pendingMixerTime > 0) sampleMixer();
       play(name, clipRate(name, motion.speed ?? 0));
-      mixer.update(dt);
+      pendingMixerTime += dt;
+      if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
     },
     // The old procedural rigs were posed by time; this plays the matching clip at that time.
     emote(id, time) {
