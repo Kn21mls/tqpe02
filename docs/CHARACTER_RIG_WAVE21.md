@@ -10,7 +10,7 @@ This is an offline audit of packed GLBs and runtime pose code on the Wave 20 bas
 - Source v1 SHA-256: `28fc64ee9d367183fc58785983f62f38dd04c87acb6ce774a95d01a92ed34980`. Original v2 SHA-256: `864d4dc2a56233b223a65e20f43c7d3584cf6cbe6137c9aa6e3529650066fe38`. Fixed v2 SHA-256: `6e29ea18db40cdfce60029320bf9fa683867ee705e7ebb828592155299b53f32` (92,096 bytes, <100 KiB). Reproducible without the Blender source or modifications to map/art:
 
   ```sh
-  git show 961c7df:dist/characters/student-v2.glb > /tmp/student-v2-original.glb
+  git show adda68a80a70b50cbdffae4b1f03de69b2ce8cf3:dist/characters/student-v2.glb > /tmp/student-v2-original.glb
   node tools/student/repair_student_skin.mjs dist/characters/student-v1.glb \
     /tmp/student-v2-original.glb /tmp/student-v2-rebound.glb
   cmp /tmp/student-v2-rebound.glb dist/characters/student-v2.glb
