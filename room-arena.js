@@ -519,6 +519,22 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       // A fallen player has no movement and has released their held props and
       // cover. Delay new world actions until a stand is accepted by authority.
       if (game.fallen?.has(player.id) || carry.carrying(game, player.id)) return false;
+      if (message.type === 'seek-inspect') {
+        if (!isSeek || game.phase !== 'round' || time >= game.until || game.hunter !== player.id ||
+            !game.ready.has(player.id) || (player.nextSeekInspectAt ?? 0) > time) return false;
+        player.nextSeekInspectAt = time + 850;
+        const searched = school.inspect(game, player, message.key, time);
+        if (!searched) return false;
+        const target = room.players.get(searched.occupant);
+        const found = Boolean(target?.socket && game.ready.has(target.id) && !game.caught.has(target.id));
+        if (found) {
+          game.caught.add(target.id);
+          game.firstCaught ??= target.id;
+          school.release(game, target, time);
+        }
+        room.broadcast({type: 'event', action: 'seek-inspect', round: game.round, found}, viewer => viewer.id === player.id);
+        return true;
+      }
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;

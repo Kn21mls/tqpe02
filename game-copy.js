@@ -15,6 +15,7 @@ export const gameCopy = {
     'room-lan-lost': 'Связь с комнатой потеряна. Вернись в лобби и подключись снова.',
     seekIntro: 'У прячущихся 15 секунд форы. Ищущий играет в теле Дежурного и видит, сколько прячущихся находится в пределах 8 м. Чтобы поймать игрока, подойди вплотную.',
     chaosIntro: 'Две команды активируют щитки. После нажатия щиток перезаряжается 5 секунд. За минуту набери больше очков.',
+    seekInspectFound: 'Игрок найден', seekInspectEmpty: 'Здесь никого',
     chaosTeams: {blue: 'Синие', red: 'Красные'},
     lanResultReasons: {
       'not-ready': 'Раунд не начался: не все успели загрузить школу',
@@ -114,6 +115,7 @@ export const gameCopy = {
     'room-lan-lost': 'Connection lost. Return to the lobby and join again.',
     seekIntro: 'Hiders get a 15-second head start. The seeker plays as the Hall Monitor and sees how many hiders are within 8 m. Get close to catch a hider.',
     chaosIntro: 'Two teams activate panels. Each panel takes 5 seconds to recharge. Score as many points as you can in one minute.',
+    seekInspectFound: 'Player found', seekInspectEmpty: 'Nobody here',
     chaosTeams: {blue: 'Blue', red: 'Red'},
     lanResultReasons: {
       'not-ready': 'Round cancelled: not enough players loaded the school',
