@@ -13,10 +13,25 @@ function propRadius(id) {
 }
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
-const openingSteps = Array.from({length: 6}, (_, index) => {
-  const angle = (index + 1) * Math.PI / 12;
-  return [Math.cos(angle), Math.sin(angle)];
-});
+// The inverse swing rotates a stationary centre along a quarter circle in
+// leaf coordinates. The arc intersects a rectangle iff an endpoint is
+// inside or it crosses one of the four edges. No angular sampling gap.
+function touchesSwing(x, z, side, {min, max}) {
+  const inside = (a, b) => a >= min.x && a <= max.x && b >= min.z && b <= max.z;
+  if (inside(x, z) || inside(-side * z, side * x)) return true;
+  const radiusSquared = x * x + z * z;
+  const epsilon = 1e-10 * Math.max(1, radiusSquared);
+  const onArc = (a, b) => x * a + z * b >= -epsilon && side * (x * b - z * a) >= -epsilon;
+  const edge = (fixed, low, high, vertical) => {
+    const remaining = radiusSquared - fixed * fixed;
+    if (remaining < -epsilon) return false;
+    const other = Math.sqrt(Math.max(0, remaining));
+    const crossing = v => v >= low && v <= high && (vertical ? onArc(fixed, v) : onArc(v, fixed));
+    return crossing(other) || crossing(-other);
+  };
+  return edge(min.x, min.z, max.z, true) || edge(max.x, min.z, max.z, true) ||
+    edge(min.z, min.x, max.x, false) || edge(max.z, min.x, max.x, false);
+}
 
 export function createSchoolInteractions(layout, hit) {
   const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold, prop}) => [id, {
@@ -80,14 +95,8 @@ export function createSchoolInteractions(layout, hit) {
     for (const item of game.items.values()) {
       if (item.state !== 'idle' && item.state !== 'push') continue;
       const {x, y, z} = inLeaf.fromArray(item.p).applyMatrix4(door.closed);
-      const {min, max} = expandedLeaf.copy(door.box).expandByScalar(propRadius(item.id) * .85);
-      if (y < min.y || y > max.y) continue;
-      // Sample the swing, not only the final leaf: props can obstruct the middle of its arc.
-      for (const [cos, sin] of openingSteps) {
-        const localX = cos * x - side * sin * z;
-        const localZ = side * sin * x + cos * z;
-        if (localX >= min.x && localX <= max.x && localZ >= min.z && localZ <= max.z) return true;
-      }
+      expandedLeaf.copy(door.box).expandByScalar(propRadius(item.id) * .85);
+      if (y >= expandedLeaf.min.y && y <= expandedLeaf.max.y && touchesSwing(x, z, side, expandedLeaf)) return true;
     }
     return false;
   }
