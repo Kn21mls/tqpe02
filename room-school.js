@@ -98,9 +98,12 @@ export function createSchoolInteractions(layout, hit) {
     const id = ownCover(game, player.id);
     if (!id) return false;
     const state = school(game);
-    state.occupants.delete(id);
     state.hiding.delete(player.id);
-    motion(state, id, time);
+    if (state.occupants.get(id) === player.id) {
+      state.occupants.delete(id);
+      if (Number.isFinite(time)) motion(state, id, time);
+      else state.motions.delete(id);
+    }
     return true;
   }
 
