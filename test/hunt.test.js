@@ -58,8 +58,10 @@ test('routes go around walls and the monitor can catch a stationary player after
   assert.ok(!arena.contains(50, 50, 0));
 
   let status;
+  const sparks = [];
   const hunt = createHuntSession({
     scene, arena, hit, onStatus: value => { status = value; },
+    onSpark: point => sparks.push(point.toArray()),
     monitor: {root: new Group(), walk() {}, dispose() {}}
   });
   const eye = 1.52;
@@ -68,9 +70,14 @@ test('routes go around walls and the monitor can catch a stationary player after
   const checkpoint = arena.taskNodes[0].position.clone();
   checkpoint.y += eye;
   assert.equal(hunt.taskAt(checkpoint), -1);
+  assert.equal(hunt.spark(0), false);
+  assert.deepEqual(sparks, []);
   for (let i = 0; i < 175; i++) hunt.update(.06, .06, checkpoint, eye, 0);
   assert.equal(hunt.taskAt(new Vector3(100, eye, 100)), -1);
   assert.equal(hunt.taskAt(checkpoint), 0);
+  assert.equal(hunt.spark(-1), false);
+  assert.equal(hunt.spark(0), true);
+  assert.deepEqual(sparks, [arena.taskNodes[0].position.clone().add(new Vector3(0, .92, 0)).toArray()]);
   assert.equal(hunt.repair(checkpoint, 1), false);
   assert.equal(hunt.repair(checkpoint, 0), true);
   assert.equal(hunt.repair(checkpoint, 0), false);

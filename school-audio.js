@@ -1,4 +1,5 @@
 import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
+import {huntRules} from './hunt-rules.js';
 import {createVoiceBudget} from './audio-voices.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
@@ -121,8 +122,8 @@ export function playMonitorBreath(strength = 1) {
   playBuffered(breathSample, strength * .11, 1, 0, 460, 'lowpass', true);
 }
 
-export function playSpark(strength = 1, pan = 0) {
-  if (!enabled || context?.state !== 'running') return;
+export function playSpark(worldSource) {
+  if (!worldSource || !schoolAudioRunning()) return;
   if (!sparkSample) {
     sparkSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.42), context.sampleRate);
     const buffer = sparkSample.getChannelData(0);
@@ -134,13 +135,13 @@ export function playSpark(strength = 1, pan = 0) {
       buffer[i] = (Math.random() * 2 - 1) * level * Math.exp(-t * 5.5);
     }
   }
-  playBuffered(sparkSample, strength * 0.22, 1, pan, 1800, 'highpass', true);
+  playBuffered(sparkSample, .22, 1, 0, 1800, 'highpass', true, worldSource, huntRules.sparkNoise);
 }
 
 let doorLatchSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance) {
   if (!enabled || context?.state !== 'running') return;
   effects.play(important, () => {
     const source = context.createBufferSource();
@@ -161,7 +162,7 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
     tail.connect(gain);
     if (worldSource && context.createPanner) {
       reverb ??= createSchoolReverb(context, bus, enclosed);
-      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes);
+      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes, maxDistance);
     } else if (context.createStereoPanner) {
       const panner = context.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
