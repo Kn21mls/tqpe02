@@ -1,9 +1,10 @@
 import {Vector3} from 'three';
-import {mimicChance, mimicDelayMs, mimicDurationMs, mimicEmote} from './mimic-cue.js';
-import {poseAirborne, poseDown} from './room-snapshots.js';
+import {mimicChance, mimicDelayMs, mimicDurationMs, mimicEmote, mimicWalkOffset} from './mimic-cue.js';
+import {poseAirborne, poseCrouched, poseDown} from './room-snapshots.js';
 
 export function createLobbyMimic({arena, hit, visible, covered, random = Math.random}) {
   const eye = new Vector3(), other = new Vector3(), target = new Vector3(), probe = new Vector3();
+  const travel = new Vector3(), endpoint = new Vector3();
   const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0);
   // Ephemeral and scoped to this waiting phase; never serialized with session state.
   const samples = new WeakMap();
@@ -28,7 +29,28 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
     return dot >= minDot && dot <= maxDot;
   }
 
-  function anchor(room, observer, hop) {
+  const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const fictionalYaw = (observer, node) => Math.atan2(node.x - observer.pose[0], node.z - observer.pose[2]);
+
+  function pathClear(room, eye, node, yaw) {
+    const [dx, dz] = mimicWalkOffset(yaw);
+    const length = Math.hypot(dx, dz);
+    travel.set(dx / length, 0, dz / length);
+    endpoint.set(node.x + dx, node.y, node.z + dz);
+    const floor = hit(probe.copy(endpoint).addScaledVector(up, .12), down, .26);
+    if (!floor?.point || Math.abs(floor.point.y - endpoint.y) > .10 ||
+        hit(probe.copy(endpoint).addScaledVector(up, .04), up, 1.72) ||
+        !visible(room.game, eye, target.copy(endpoint).addScaledVector(up, 1.32))) return false;
+    for (const offset of [-.27, 0, .27]) {
+      for (const height of [.12, .65, 1.32]) {
+        probe.set(node.x - travel.z * offset, node.y + height, node.z + travel.x * offset);
+        if (hit(probe, travel, length + .28)) return false;
+      }
+    }
+    return visible(room.game, probe.copy(node).addScaledVector(up, .65), target.copy(endpoint).addScaledVector(up, .65));
+  }
+
+  function anchor(room, observer, action) {
     const pose = observer.pose;
     const options = [];
     // Only use surveyed walkable arena nodes. No off-map or unmapped fallback.
@@ -41,9 +63,10 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
       if ([...room.players.values()].some(peer => peer.socket && peer.pose &&
           Math.abs(peer.pose[1] - node.y) < .7 && Math.hypot(peer.pose[0] - node.x, peer.pose[2] - node.z) < 1.2)) continue;
       if (!visible(room.game, eye, target.copy(node).addScaledVector(up, 1.32))) continue;
-      if (hit(probe.copy(node).addScaledVector(up, .05), up, hop ? 2.18 : 1.72) ||
+      if (hit(probe.copy(node).addScaledVector(up, .05), up, action === 'hop' ? 2.18 : 1.72) ||
           [.28, 1.1].some(height => sides.some(direction =>
             hit(probe.copy(node).addScaledVector(up, height), direction, .30)))) continue;
+      if (action === 'walk' && !pathClear(room, eye, node, fictionalYaw(observer, node))) continue;
       return node;
     }
     return null;
@@ -62,8 +85,10 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
         Math.abs(witness.pose[1] - replay[1]) > .65 ||
         Math.hypot(witness.pose[0] - replay[0], witness.pose[2] - replay[2]) > 8 ||
         !visible(game, eyePoint(eye, witness.pose), eyePoint(other, source.pose)) ||
-        !visible(game, eye, eyePoint(target, replay))) {
+        !visible(game, eye, eyePoint(target, replay)) ||
+        (current.payload.action === 'walk' && !pathClear(room, eye, other.fromArray(replay), replay[3]))) {
       game.mimicTrial.cue = null;
+      room.lobbyDirty = true;
       return null;
     }
     return current;
@@ -83,18 +108,45 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
     if (random() >= mimicChance) return;
     for (const witness of witnesses) {
       eyePoint(eye, witness.pose);
-      const placement = anchor(room, witness, replay.action === 'hop');
+      const placement = anchor(room, witness, replay.action);
       if (!placement) continue;
-      const yaw = Math.atan2(Math.sin(source.pose[3]), Math.cos(source.pose[3]));
+      const yaw = replay.action && replay.action !== 'hop' ? fictionalYaw(witness, placement) : wrap(source.pose[3]);
       const appearance = (Number.parseInt(source.id.slice(0, 2), 16) || 0) % 12;
       trial.cue = {witness: witness.id, source: source.id, payload: {
         pose: [...placement.toArray(), yaw], appearance, ...replay, until: time + mimicDurationMs,
       }};
+      room.lobbyDirty = true;
       return;
     }
   }
 
-  function observeHops(room, time) {
+  // Keep only a short accumulator, never a series of player positions.
+  function observeGround(room, player, current, previous, time) {
+    if (current.air || previous.air || previous.hop || Math.abs(current.y - previous.y) > .10) return;
+    const dt = current.at - previous.at;
+    const step = Math.hypot(current.x - previous.x, current.z - previous.z);
+    const turn = wrap(current.yaw - previous.yaw);
+    const kind = current.crouched && step < .12 ? 'crouch'
+      : !current.crouched && step >= .025 && step <= .63 && step / dt >= .001 && step / dt <= .0045 && Math.abs(turn) < .35 ? 'walk'
+      : !current.crouched && step < .085 && Math.abs(turn) >= .055 && Math.abs(turn) <= .8
+        ? (turn > 0 ? 'turn-left' : 'turn-right') : null;
+    if (!kind) return;
+    const old = previous.gesture?.kind === kind && current.at - previous.gesture.started <= 900 ? previous.gesture : null;
+    const witnesses = witnessesFor(room, player).filter(peer => !old || old.witnessIds.includes(peer.id));
+    if (!witnesses.length) return;
+    const gesture = {kind, started: old?.started ?? previous.at, count: (old?.count ?? 0) + 1,
+      amount: (old?.amount ?? 0) + (kind === 'walk' ? step : Math.abs(turn)),
+      witnessIds: witnesses.map(peer => peer.id)};
+    current.gesture = gesture;
+    if (gesture.count < 3 || current.at - gesture.started < 300 ||
+        gesture.amount < (kind === 'walk' ? .63 : kind === 'crouch' ? 0 : .90)) return;
+    const floor = hit(probe.set(current.x, current.y + .12, current.z), down, .26);
+    if (floor?.point && Math.abs(floor.point.y - current.y) <= .10) {
+      maybeReplay(room, player, witnesses, {action: kind}, time);
+    }
+  }
+
+  function observeMoves(room, time) {
     const {game} = room, trial = game.mimicTrial;
     if (game.phase !== 'wait' || !trial || trial.rolled || time - trial.opened < mimicDelayMs) return;
     let tracks = samples.get(trial);
@@ -107,11 +159,13 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
       }
       const previous = tracks.get(player.id);
       if (previous?.at === player.poseAt) continue;
-      const [x, y, z] = player.pose;
+      const [x, y, z, yaw] = player.pose;
       const air = Boolean(player.body & poseAirborne);
-      const current = {at: player.poseAt, x, y, z, air, hop: null};
+      const current = {at: player.poseAt, x, y, z, yaw, air, crouched: Boolean(player.body & poseCrouched), hop: null, gesture: null};
       tracks.set(player.id, current);
       if (!previous || current.at <= previous.at || current.at - previous.at > 350) continue;
+      observeGround(room, player, current, previous, time);
+      if (trial.rolled) break;
       if (air && !previous.air) {
         // Establish takeoff against actual floor, not just the client's airborne bit.
         const floor = hit(probe.set(previous.x, previous.y + .12, previous.z), down, .26);
@@ -142,7 +196,7 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
     tick(room, time) {
       if (room.game.phase === 'wait') room.game.mimicTrial ??= {opened: time, rolled: false, cue: null};
       active(room, time);
-      observeHops(room, time);
+      observeMoves(room, time);
     },
     observe(room, source, emote, time) {
       const {game} = room, trial = game.mimicTrial;

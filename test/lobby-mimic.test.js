@@ -3,9 +3,9 @@ import test from 'node:test';
 import {Group, Scene, Vector3} from 'three';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub} from '../room-hub.js';
-import {createSnapshotReader, compactSnapshots, poseAirborne} from '../room-snapshots.js';
+import {createSnapshotReader, compactSnapshots, poseAirborne, poseCrouched} from '../room-snapshots.js';
 import {createMimicActor} from '../mimic-actor.js';
-import {mimicDelayMs, mimicDurationMs, readMimicCue} from '../mimic-cue.js';
+import {mimicDelayMs, mimicDurationMs, mimicWalkMeters, readMimicCue} from '../mimic-cue.js';
 
 const version = 'd'.repeat(64);
 const point = (x, z) => ({position: new Vector3(x, 0, z)});
@@ -218,4 +218,76 @@ test('hop replay is a canned vertical motion and never consumes source path or a
   assert.deepEqual(motions.at(-1), {air:false});
   assert.equal(replay.update(2420, .04), true);
   assert.equal(scene.children.length, 0);
+});
+
+function groundSample(f, {x = 0, z = 3, yaw = 0, body = 0, ms = 120} = {}) {
+  f.tick(ms);
+  f.source.send('pose', {pose: [x, 0, z, yaw], body, track: [69, 62, 77]});
+  f.tick(0);
+}
+
+test('continuous witnessed ground locomotion, crouch and turns produce only catalog actions', () => {
+  for (const action of ['walk', 'crouch', 'turn-left', 'turn-right']) {
+    const f = fixture();
+    f.tick(mimicDelayMs);
+    groundSample(f);
+    for (let n = 1; n <= 3; n++) {
+      const signs = {'turn-left':1, 'turn-right':-1};
+      groundSample(f, {
+        z: action === 'walk' ? 3 + n * .24 : 3,
+        yaw: (signs[action] ?? 0) * n * .35,
+        body: action === 'crouch' ? poseCrouched : 0,
+      });
+      if (n < 3) assert.equal(f.draws, 0);
+    }
+    const cue = f.witness.snapshot.game.mimic;
+    assert.equal(cue?.action, action);
+    assert.deepEqual(Object.keys(cue).sort(), ['action', 'appearance', 'pose', 'until']);
+    assert.deepEqual(cue.pose, [4, 0, 4, Math.PI / 4]);
+    assert.equal(f.source.snapshot.game.mimic, undefined);
+    assert.equal(f.other.snapshot.game.mimic, undefined);
+    assert.equal(f.draws, 1);
+  }
+});
+
+test('stale, alternate turn directions and viewing gaps do not create gesture evidence', () => {
+  for (const reason of ['gap', 'alternating', 'invisible', 'stationary']) {
+    const f = fixture();
+    f.tick(mimicDelayMs);
+    groundSample(f);
+    for (let n = 1; n <= 4; n++) {
+      if (n === 2 && reason === 'invisible') f.witness.send('pose', {pose:[0,0,0,0]});
+      if (n === 3 && reason === 'invisible') f.witness.send('pose', {pose:[0,0,0,Math.PI]});
+      groundSample(f, {
+        yaw: reason === 'alternating' ? (n % 2 ? .5 : 0) : reason === 'stationary' ? 0 : n * .33,
+        ms: reason === 'gap' && n === 2 ? 450 : 120,
+      });
+    }
+    assert.equal(f.draws, 0, reason);
+    assert.equal(f.witness.snapshot.game.mimic, undefined);
+  }
+});
+
+test('walk, crouch and turn playback uses bounded canned motion, then disposes', () => {
+  const cue = {pose: [4, 0, 4, 0], appearance: 5, until: 3400, sourcePose: [69, 62, 77]};
+  for (const action of ['walk', 'crouch', 'turn-left', 'turn-right']) {
+    const scene = new Scene(), motions = [];
+    const actor = createMimicActor(scene, {}, () => ({
+      root: new Group(), update(_dt, evidence) { motions.push(evidence); }, dispose() {},
+    }));
+    const parsed = readMimicCue({...cue, action}, 1000);
+    assert.deepEqual(Object.keys(parsed).sort(), ['action', 'appearance', 'pose', 'until']);
+    assert.equal(actor.sync({...cue, action}, 1000, 0), true);
+    actor.update(510, .04);
+    if (action === 'walk') {
+      assert.ok(motions.at(-1).speed > 0);
+      actor.update(1000,.04);
+      assert.ok(Math.abs(scene.children[0].position.distanceTo(new Vector3(...cue.pose)) - mimicWalkMeters) < 1e-6);
+      assert.equal(motions.at(-1).speed, 0);
+    }
+    if (action === 'crouch') assert.equal(motions.at(-1).crouched, true);
+    if (action.includes('turn')) assert.equal(Math.sign(scene.children[0].rotation.y), action === 'turn-left' ? 1 : -1);
+    actor.update(2400, .04);
+    assert.equal(scene.children.length, 0);
+  }
 });
