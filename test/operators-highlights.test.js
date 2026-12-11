@@ -86,3 +86,18 @@ test('private highlight retained only for an unchanged admitted crew',()=>{
   a.act('operators-review');sut.tick();
   assert.deepEqual(a.snapshot.sessionHighlights,{best:null,recent:[]});
 });
+test('a waiting lobby cannot seed highlights for its first round',()=>{
+  const source=fixture(true), host=source.open(), code=host.hello.code;
+  const save=source.hub.checkpoint(code);
+  save.game.operatorsHighlightHistory=[{round:1,score:12,simulatedViews:172}];
+
+  assert.equal(fixture(true).hub.restore(save),false);
+  const off=fixture(false);
+  assert.equal(off.hub.restore(save),true);
+  const a=off.open(code,host.hello.ticket);
+  off.open(code);
+  assert.equal(off.hub.checkpoint(code).game.operatorsHighlightHistory,undefined);
+  a.act('start');off.tick();
+  assert.equal(off.hub.checkpoint(code).game.operatorsHighlightHistory,undefined);
+  assert.equal(a.snapshot.sessionHighlights,undefined);
+});

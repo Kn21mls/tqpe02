@@ -73,7 +73,12 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
     },
     restoreGame(room, at) {
       const {operatorsArchive, operatorsFurniture, operatorsHighlightHistory, ...game} = room.game;
-      if (game.phase === 'wait') return !operatorsArchive && operatorsFurniture === undefined && !game.items;
+      if (game.phase === 'wait') {
+        if (operatorsArchive || operatorsFurniture !== undefined || game.items ||
+            (sessionHighlights && operatorsHighlightHistory !== undefined)) return false;
+        room.game=game; // An opted-out lobby never carries highlight data into the first round.
+        return true;
+      }
       if (!operatorsArchive || !Number.isFinite(game.startedAt) || at < operatorsArchive.time ||
           !Number.isSafeInteger(game.round) || !Array.isArray(game.members) ||
           (game.phase === 'final') !== (operatorsArchive.phase === 'review') ||
@@ -129,7 +134,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school, editorial
           school?.rematch?.(room);
         }
         rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at,undefined,edition));
-        room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at,
+        const {operatorsHighlightHistory: _oldHighlights, ...game}=room.game;
+        room.game = {...game, phase: 'filming', round: game.round + 1, members, startedAt: at,
           ...(highlightHistory && {operatorsHighlightHistory:highlightHistory})};
         return true;
       }
