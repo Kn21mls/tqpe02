@@ -71,6 +71,18 @@ try {
   assert.ok(own(a).every((n,i) => Math.abs(n-aPose[i]) < .001));
   assert.equal(await command(a,'start'),true);
   await until(() => op(a)?.holder === a.welcome.id && op(b)?.phase === 'filming','filming phase');
+  const goalRun = process.env.NIS_OPERATORS_TARGET === '1';
+  if (goalRun) {
+    assert.deepEqual(op(a).target,{kind:'simulatedViews',amount:160});
+    assert.equal(op(a).result,undefined);
+    assert.equal(await command(a,'operators-review'),true);
+    await until(()=>op(a)?.result?.targetReached===false && op(b)?.result?.targetReached===false,'missed target both peers');
+    assert.equal(await command(b,'operators-rematch'),false);
+    assert.equal(await command(a,'operators-rematch'),true);
+    await until(()=>a.game?.round===2 && b.game?.round===2,'fresh goal retry on both peers');
+    assert.deepEqual(op(a).target,op(b).target);
+    assert.equal(op(a).result,undefined);
+  }
   await adopt(a,aPose,-.3);
   await adopt(b,bPose,0);
   assert.equal(await command(a,'operators-record'),true);
@@ -88,6 +100,12 @@ try {
   assert.equal(await command(a,'operators-review'),true);
   await until(() => op(a)?.phase === 'review' && op(b)?.phase === 'review','review phase');
   assert.equal(op(a).clips[0]?.score,20,'recorded supported jump stunt in the real school');
+  if (goalRun) {
+    assert.equal(op(a).result.targetReached,true);
+    assert.equal(op(b).result.targetReached,true);
+    assert.deepEqual(op(a).result,op(b).result);
+    console.log('PASS private school team goal missed → owner retry → approved scored clip meets the same target for both peers.');
+  }
   assert.equal(await command(b,'operators-play',{clip:1}),true);
   await until(() => op(a)?.view?.clip === 1 && op(b)?.view?.clip === 1,'both anchored playback');
   assert.deepEqual(op(a).view,op(b).view);
@@ -97,7 +115,7 @@ try {
   assert.deepEqual(clip.events.map(e=>e.kind),['stunt']);
   assert.equal(b.events.some(e=>e.action==='operators-clip'),false);
   assert.ok(a.poses.every(player => player.pose === null));
-  if (process.env.NIS_OPERATORS_REMATCH === '1') {
+  if (!goalRun && process.env.NIS_OPERATORS_REMATCH === '1') {
     assert.equal(await command(b,'operators-clip',{clip:1}),true);
     await until(()=>op(a)?.result?.teamRequesters===2 && op(b)?.result?.teamRequesters===2,'shared team result exactly two requesters');
     assert.deepEqual(op(a).result,op(b).result);

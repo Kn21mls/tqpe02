@@ -4,6 +4,8 @@ export const operatorsRules = Object.freeze({
   version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: 24_000,
   sampleMs: 125, maxClips: 6, handoffMetres: 2.5, signalRange: 18,
 });
+// Fixed at admission; reconnects do not make a sealed target easier or harder.
+const viewTargets = Object.freeze({2:160, 3:320, 4:500});
 const maxDoors = 96, maxDoorChanges = 32;
 const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4});
 const round3 = n => Math.round(n * 1000) / 1000;
@@ -20,6 +22,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
+  const target = {kind:'simulatedViews', amount:viewTargets[team.length]};
   const poses = new Map();
   const clips = [];
   const lastSignal = new Map();
@@ -160,6 +163,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     }
     result.teamRequesters = requesters.size;
     result.bestClip = best?.id ?? null;
+    result.targetReached = result.simulatedViews >= target.amount;
     return result;
   }
 
@@ -253,7 +257,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     snapshot(id) {
       if (!team.includes(id)) return null;
       return structuredClone({
-        version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline),
+        version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
