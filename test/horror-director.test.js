@@ -85,3 +85,29 @@ test('solo director owns appearance, preserves the 0.2s gaze rule and resets on 
   assert.equal(revisited.observer.visible, false);
   revisited.dispose();
 });
+
+test('a background render cannot spend a foreground opportunity or emit an anomaly', () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(72, 16 / 9, .1, 100);
+  camera.position.y = 1.52;
+  camera.updateMatrixWorld();
+  let lightSteps = 0;
+  const play = createSoloSession({
+    scene, directorRandom: () => 0,
+    corridorCue: {update() { lightSteps++; return false; }, tryCue: () => false, reset() {}},
+    hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
+  });
+  play.update(.02, camera, 1.52, 41);
+  assert.equal(lightSteps, 1);
+  assert.equal(play.observer.visible, false);
+  // Normal rendering can race visibility loss. No observer/light simulation
+  // or director time may advance during those callbacks.
+  play.update(.02, camera, 1.52, 45, true, false, false, false);
+  assert.equal(play.observer.visible, false);
+  assert.equal(lightSteps, 1);
+  play.update(.02, camera, 1.52, 3.99);
+  assert.equal(play.observer.visible, false);
+  play.update(.02, camera, 1.52, .02);
+  assert.equal(play.observer.visible, true);
+  play.dispose();
+});
