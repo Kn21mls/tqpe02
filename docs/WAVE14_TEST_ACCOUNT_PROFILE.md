@@ -58,3 +58,19 @@ Verified through the actual server authority and compact snapshots with independ
 An explicitly injected test-only adapter consumes the Operators authority's sealed per-contributor `{round, qualifiedClips}`. A qualifying review grants 5 XP once per contributor (not per clip), `operators-accepted-clip`, and `operators-field-recorder`. Own-profile fields are `stats.operators.{qualifiedRounds,qualifiedClips}` and `records.operators.bestQualifiedClips`. No clip details, events, positions, or account data enter room snapshots. Empty reviews seal without grants; screening and views are not reward sources. The in-memory retry queue holds at most four previously sealed rounds; a new verified review is captured while earlier settlements recover, without using fresh client input. Final account records survive a store restart; restored room history cannot mint first credit. The focused fixture injects a sealed-result stub and verifies the adapter/ledger, not a live Operators/profile integration or production persistence.
 
 The bounded retry queue can omit a later review if all four slots are occupied during a prolonged failure and the room immediately leaves that review. Production use needs durable intake and multi-writer transactional storage; the current single-process fixture does not certify concurrent writers. A separate local bridge check loaded this adapter with Operators authority commit `1caf9c2` in a fresh checkout: two actual sockets on the school fulfilled the genuine in-frame Scary clip, only the test recorder earned 5 XP, repeated ticks did not change it, and no account fields entered snapshots. That smoke check is not a permanent runtime connection. The symbolic entitlement is `cosmetic.operators-tape-seal`; no art or equipment logic was added.
+
+## Wave 19: local multi-process validation
+
+This fixture uses built-in Node SQLite on a private local directory. The
+write lock is acquired before reading, so the room high-water mark, evidence
+seal, lease checks and account update share one transaction. Two writers
+racing the same review award once; concurrent reviews in distinct rooms keep
+both updates. A killed writer's uncommitted result is absent after reopen and
+the identical retry awards once. A reopened reader enforces the owner's
+synthetic session and its durable revocation.
+
+There is no public route, real identity, or runtime import. The single
+serialized row tests the existing storage contract; it is not a production
+schema. Production authorization, provider failures, network filesystems,
+retention and pruning remain unverified. Use Node 22.13 or newer for the
+built-in SQLite test.
