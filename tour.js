@@ -1,3 +1,4 @@
+import {carryLocomotion} from './carry-locomotion.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
@@ -2460,7 +2461,7 @@ $('use-door').onpointerup = $('use-door').onpointercancel = $('use-door').onlost
 $('use-door').onclick = event => { if (!event.detail) useDoor(true); };
 
 function pressMovement(key) {
-  if (key === 'Space' && !keys.has(key) && !gripFurniture()) jumpBuffer = .09;
+  if (key === 'Space' && !keys.has(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
   keys.add(key);
 }
 window.addEventListener('keydown', event => {
@@ -2687,9 +2688,14 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   const crouched = wantsCrouch || eye < standingEye - .08;
   // The Hall Monitor has no stamina: one steady pace, faster only during «Рывок» (Q).
   const monitorRole = multiplayer?.mode === 'hunt' && multiplayer.game?.role === 'monitor';
-  const sprint = !gripping && !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
+  const carrySpeed = carryLocomotion(multiplayer?.game);
+  const holdingPeer = carrySpeed !== null;
+  // A pending jump may precede the consent snapshot. Never launch on that
+  // buffered input or retain the previous sprint momentum after acceptance.
+  if (holdingPeer) jumpBuffer = 0;
+  const sprint = !gripping && !holdingPeer && !monitorRole && sprintHeld && !crouched && (!usesStamina() || !exhausted);
   const speed = flying ? (sprint ? 14 : 3.5) : monitorRole ? (performance.now() < rushUntil ? huntRules.rushSpeed : huntRules.hunterSpeed)
-    : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : sprint ? 4.3 : 2.4;
+    : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : carrySpeed ?? (sprint ? 4.3 : 2.4);
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
   const difference = desired.sub(velocity);
@@ -2698,7 +2704,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   velocity.add(difference);
   const beforeX = camera.position.x, beforeZ = camera.position.z;
   const wasGrounded = grounded;
-  if (gripping) velocity.clampLength(0, speed);
+  if (gripping || holdingPeer) velocity.clampLength(0, speed);
   move(velocity.x * dt, velocity.y * dt, true, Boolean(gripping));
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
@@ -2732,8 +2738,6 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
-    const match = multiplayer?.game;
-    const holdingPeer = Boolean(match?.phase === 'round' && match.carryPartner && !match.carriedBy);
     const weights = bodyGraph.update(dt, {
       grounded, wasGrounded, crouched, running: sprint && distance > .003,
       carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
