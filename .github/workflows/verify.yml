@@ -19,7 +19,15 @@ jobs:
       - run: npm run check:map
       - run: node --test test/*.test.js
       - run: npm run build
-      - run: git diff --exit-code -- dist
+      - run: npm run check:dist
+      - name: Verify authored static files stayed unchanged
+        run: |
+          git diff --exit-code -- dist
+          unexpected="$(git ls-files --others --exclude-standard -- dist)"
+          if [ -n "$unexpected" ]; then
+            printf 'Unexpected static outputs:\n%s\n' "$unexpected"
+            exit 1
+          fi
   worker:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -85,6 +93,8 @@ jobs:
         run: |
           npm run build:arena
           git diff --exit-code -- internet/assets/pin.json
+      - if: steps.credentials.outputs.configured == 'true'
+        run: npm run build && npm run check:dist
       - name: Wait for the matching Vercel release
         if: steps.credentials.outputs.configured == 'true'
         id: release

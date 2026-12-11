@@ -4,8 +4,9 @@ import {createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 
 const sites = ['https://nisfiles.vercel.app', 'https://tqpe02.vercel.app'];
-const chunks = (await readdir('dist/chunks')).filter(file => file.endsWith('.js'));
-const files = ['school-map.json', 'room-service.json', 'app.js', ...chunks.map(file => 'chunks/' + file)];
+const chunks = (await readdir('dist/_build/chunks')).filter(file => file.endsWith('.js')).sort();
+const files = ['index.html', 'school-map.json', 'room-service.json', '_build/app.js', '_build/room-qr.js',
+  ...chunks.map(file => '_build/chunks/' + file)];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const expected = await Promise.all(files.map(file => readFile('dist/' + file).then(hash)));
 const deadline = Date.now() + 7 * 60_000;
