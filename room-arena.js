@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
+import {advanceStairCourse, findChaosStairs} from './chaos-stairs.js';
 import {chaosBag, deliveryCrates, deliveryTeam} from './chaos-delivery.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
@@ -315,7 +316,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     }
   }
 
-  let deliveryRoute;
+  let deliveryRoute, stairsRoute;
   function findDelivery() {
     if (deliveryRoute !== undefined) return deliveryRoute;
     deliveryRoute = null;
@@ -369,7 +370,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Chaos keeps its three panels; the Hunt scales them with the number of students.
     const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
     const route = isChaos && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
-    const trial = isChaos ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
+    const stairs = route && game.round >= 3 && peers.every(peer=>peer.chaosStairs) ? (stairsRoute ??= findChaosStairs(arena,hit) ?? false) : null;
+    const trial = isChaos ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route), Boolean(stairs)) : null;
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
@@ -377,6 +379,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       chaosRelay: trial?.kind === 'relay' && panels >= 2,
       chaosTrial: trial,
       chaosDelivery: trial?.kind === 'delivery' ? route : null,
+      chaosStairs: trial?.kind==='stairs' ? stairs.gates : null, chaosStairProgress: new Map(),
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
@@ -564,6 +567,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.fallen?.delete(player.id);
       game.witnessed?.delete(player.id);
       game.seekDecoys?.delete(player.id);
+      game.chaosStairProgress?.delete(player.id);
     },
     removed(room, player) {
       const {game} = room;
@@ -580,6 +584,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.witnessed?.delete(player.id);
       game.captures?.delete(player.id);
       game.seekDecoys?.delete(player.id);
+      game.chaosStairProgress?.delete(player.id);
       if (!['loading', 'prep', 'round'].includes(game.phase)) return;
       const opponentsRemain = isChaos
         ? new Set([...game.roster.values()].map(record => record.team)).size === 2
@@ -629,6 +634,13 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (isHunt && game.phase === 'round' && player.id !== game.hunter && elapsed > 0 &&
           Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
         makeNoise(player, pose, time, huntRules.listenRadius);
+      }
+      const team = game.roster.get(player.id)?.team;
+      if (game.chaosStairs && player.chaosStairs && team && game.phase==='round' && time<game.until) {
+        const step = game.chaosStairProgress.get(player.id) ?? 0;
+        const advance = advanceStairCourse(game.chaosStairs,step,pose,floor.point.y);
+        game.chaosStairProgress.set(player.id,advance.step);
+        if (advance.complete) game[team]++;
       }
       carry.follow(room, player, pose, time);
       items.motion(room, player, pose, time);
@@ -730,7 +742,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const panel = message.index;
       if (!atPanel(game, player, panel)) return false;
       if (isChaos) {
-        if (game.chaosDelivery) return false;
+        if (game.chaosDelivery || game.chaosStairs) return false;
         if (game.chaosRelay) {
           if (!game.ready.has(player.id) || school.ownCover(game, player.id) || relayTarget(game, record.team) !== panel) return false;
         } else if (game.panelUntil[panel] > time) return false;
@@ -797,6 +809,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (game.chaosDelivery) {
         extra.chaosDelivery = game.chaosDelivery.panel;
         extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== extra.chaosDelivery);
+      }
+      if (game.chaosStairs) {
+        extra.chaosStairs = game.chaosStairs;
+        extra.chaosStairStep = game.chaosStairProgress.get(self.id) ?? 0;
+        extra.done = game.chaosStairs.map((_,i)=>i).filter(i=>i!==extra.chaosStairStep);
+        extra.panels = game.chaosStairs.length;
       }
       if (canShove(game, self, time)) {
         extra.shoveAvailable = true;
