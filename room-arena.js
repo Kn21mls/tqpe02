@@ -343,6 +343,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
+      huntOpenLids: isHunt ? new Set() : null,
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: isChaos && panels >= 2 && (game.round + 1) % 2 === 0,
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
@@ -452,6 +453,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     return (rushing ? huntRules.rushSpeed : huntRules.hunterSpeed) * 1.15;
   }
 
+  function lidMature(lid, time) {
+    return time - lid.since >= seconds(lid.duration ?? huntRules.lidSeconds) - 150;
+  }
+
   function huntCommand(room, player, message, time) {
     const {game} = room;
     const type = message.type;
@@ -477,8 +482,21 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.heard = {until: time + seconds(huntRules.listenReveal), points: heardStudents(room, player, time)};
       return true;
     }
-    if (isHunter) return false;
+    if (isHunter || !game.ready.has(player.id) || school.ownCover(game, player.id)) return false;
     const panel = message.index;
+    const sharedLids = game.huntOpenLids;
+    if (type === 'lid-ready' || type === 'lid-cancel') {
+      if (!sharedLids || !player.huntLid || player.lid?.index !== panel) return false;
+      if (type === 'lid-cancel') {
+        player.lid = null;
+        return true;
+      }
+      if (game.done.has(panel) || !game.ready.has(player.id) || school.ownCover(game, player.id) ||
+          !atPanel(game, player, panel) || !lidMature(player.lid, time)) return false;
+      sharedLids.add(panel);
+      player.lid = null;
+      return true;
+    }
     if (type === 'lid') {
       if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
       const together = students(game).some(id => {
@@ -493,7 +511,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       return true;
     }
     if (type === 'spark') {
-      if (player.lid?.index !== panel || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
+      if ((!sharedLids?.has(panel) && player.lid?.index !== panel) || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
       player.nextSparkAt = time + 600;
       game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
       makeNoise(player, stations[panel].toArray(), time, huntRules.sparkNoise);
@@ -595,6 +613,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
         makeNoise(player, pose, time, huntRules.listenRadius);
       }
+      if (isHunt && player.lid && !atPanel(game, {pose}, player.lid.index)) player.lid = null;
       carry.follow(room, player, pose, time);
       items.motion(room, player, pose, time);
       return true;
@@ -645,6 +664,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (schoolInteraction !== null) {
         if (schoolInteraction && isHunt && game.phase === 'round') {
           if (message.type === 'cover-enter') {
+            player.lid = null;
             game.witnessed?.delete(player.id);
             if (witnessedEntry(game, room.players.get(game.hunter), player, time)) (game.witnessed ??= new Map()).set(player.id, time);
           } else if (message.type === 'cover-leave') game.witnessed?.delete(player.id);
@@ -683,12 +703,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (!game.chaosRelay) game.panelUntil[panel] = time + 5_000;
         return true;
       }
-      if (game.done.has(panel)) return false;
-      if (player.huntLid) {
+      if (game.done.has(panel) || !game.ready.has(player.id) || school.ownCover(game, player.id)) return false;
+      if (player.huntLid && !game.huntOpenLids?.has(panel)) {
         // Two steps: the lid has to stay open long enough, faster with a second student at the panel.
         if (player.lid?.index !== panel) return false;
-        const duration = player.lid.duration ?? huntRules.lidSeconds;
-        if (time - player.lid.since < seconds(duration) - 150) return false;
+        if (!lidMature(player.lid, time)) return false;
       }
       if (game.huntTaskSet === 1) {
         // A legacy client restored into the same slot cannot waive an active objective.
@@ -696,6 +715,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
             !solvesHuntObjective(huntObjective(game.round, panel), message.switches)) return false;
       } else if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
       game.done.add(panel);
+      game.huntOpenLids?.delete(panel);
       player.lid = null;
       return true;
     },
@@ -785,6 +805,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         } else if (game.caught.has(self.id)) {
           extra.mark = left(self.nextMarkAt);
         } else {
+          if (game.huntOpenLids) extra.openLids = [...game.huntOpenLids];
           if (self.lid && !game.done.has(self.lid.index)) {
             extra.lidHold = {index: self.lid.index, seconds: self.lid.duration ?? huntRules.lidSeconds};
           }
