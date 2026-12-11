@@ -1,4 +1,5 @@
 export const spatialRange = 18;
+export const spatialReference = 1.2;
 const wallCutoff = 780;
 const roomWet = .24;
 const openWet = .08;
@@ -42,7 +43,7 @@ export function connectSpatialVoice(context, tail, bus, reverb, point, blocked, 
   const panner = context.createPanner();
   panner.panningModel = 'equalpower';
   panner.distanceModel = 'linear';
-  panner.refDistance = 1.2;
+  panner.refDistance = spatialReference;
   panner.maxDistance = maxDistance;
   panner.rolloffFactor = 1;
   setPosition(panner, point, context.currentTime);

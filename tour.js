@@ -223,7 +223,9 @@ export function remoteEvent(event, self) {
   if (event.action === 'seek-decoy' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round &&
       Array.isArray(event.position) && event.position.length === 3 && event.position.every(Number.isFinite)) {
     const source = schoolSoundAt(new T.Vector3(...event.position), 13);
-    if (source) playImpact(.85, 0, [105, 1400], source);
+    const bent = Number.isFinite(event.strength);
+    const strength = bent ? T.MathUtils.clamp(event.strength, .125, 1) : 1;
+    if (source) playImpact(.85 * strength, 0, [105, bent ? 1050 : 1400], source);
     return;
   }
   if (event.action === 'seek-inspect' && multiplayer.mode === 'seek' && multiplayer.game?.round === event.round) {
