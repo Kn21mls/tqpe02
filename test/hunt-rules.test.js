@@ -236,3 +236,41 @@ test('Listen gives the Warden the confirmed door location, not the student posit
   assert.deepEqual(owner.snapshot.game.heard, [center]);
   assert.equal(student.snapshot.game.heard, undefined);
 });
+
+test('Hunt grants a private fixed lid assist only from an eligible teammate at the start', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const worker = context.peer(owner.welcome.code, {huntLid: true});
+  const helper = context.peer(owner.welcome.code);
+  context.start([owner, worker, helper]);
+  const room = context.room(owner.welcome.code);
+  const state = room.players.get(helper.welcome.id);
+  assert.ok(state.pose);
+  state.pose = [0, 0, 1.3, 0];
+  worker.send('lid', {index: 0});
+  context.tick(100);
+  assert.deepEqual(worker.snapshot.game.lidHold, {index: 0, seconds: 1});
+  assert.equal(helper.snapshot.game.lidHold, undefined);
+  assert.equal(owner.snapshot.game.lidHold, undefined);
+  // The helper can leave after opening work starts.
+  state.pose = [0, 0, 5.2, 0];
+  context.tick(1000);
+  worker.send('panel', {index: 0});
+  context.tick(250);
+  assert.deepEqual(worker.snapshot.game.done, [0]);
+  assert.equal(worker.snapshot.game.lidHold, undefined);
+
+  const active = room.players.get(worker.welcome.id);
+  active.pose = [0, 0, 5.2, 0];
+  room.game.fallen.set(helper.welcome.id, {feet: state.pose.slice(0, 3)});
+  worker.send('lid', {index: 1});
+  context.tick(100);
+  assert.deepEqual(worker.snapshot.game.lidHold, {index: 1, seconds: 2});
+  context.tick(1000);
+  worker.send('panel', {index: 1});
+  assert.equal(worker.error, 'room-action');
+  context.tick(1000);
+  worker.send('panel', {index: 1});
+  context.tick(50);
+  assert.deepEqual(worker.snapshot.game.done, [0, 1]);
+});
