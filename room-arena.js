@@ -36,7 +36,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   const mimic = isChaos && playtestMimic ? createLobbyMimic({
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
-  const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
+  const items = createRoomItems(hit, school.propMotionClear, school.ownCover, isSeek ? seekCanSeeItem : undefined);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
@@ -158,6 +158,20 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (!viewer.pose || !pose) return false;
     playerPoint(from, viewer, 1.15);
     to.fromArray(pose).y += 1.15;
+    return from.distanceToSquared(to) <= 20 ** 2 && school.visible(game, from, to);
+  }
+
+  function seekCanSeeItem(room, viewer, item) {
+    const {game} = room;
+    if (viewer.id !== game.hunter || !['prep','round'].includes(game.phase)) return true;
+    if (game.phase === 'prep' || !viewer.pose || !Array.isArray(item.p)) return false;
+    if (item.owner && item.owner !== viewer.id) {
+      const actor = room.players.get(item.owner);
+      if (!actor?.socket || game.caught.has(actor.id) || school.ownCover(game, actor.id) ||
+          !seekCanSeePose(game, viewer, actor.id, actor.pose)) return false;
+    }
+    playerPoint(from, viewer, 1.15);
+    to.fromArray(item.p);
     return from.distanceToSquared(to) <= 20 ** 2 && school.visible(game, from, to);
   }
 
@@ -628,6 +642,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
       if (schoolInteraction !== null) {
+        if (schoolInteraction && isSeek && message.type === 'cover-enter') items.release(game, player.id, time, room);
         if (schoolInteraction && isHunt && game.phase === 'round') {
           if (message.type === 'cover-enter') {
             game.witnessed?.delete(player.id);
@@ -714,10 +729,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
-      if (self.grip2) {
-        extra.grip2 = true;
-        if (snapshot.game.items) extra.items = items.withGrips(game, self, players, snapshot.game.items, time);
-      }
+      const visibleItems = isSeek && seeker ? snapshot.game.items?.filter(item => seekCanSeeItem(room, self, item))
+        : snapshot.game.items;
+      if (self.grip2) extra.grip2 = true;
+      if (visibleItems) extra.items = items.withGrips(game, self, players, visibleItems, time);
       const checkpoint = relayTarget(game, record?.team);
       if (checkpoint !== null) {
         // Reuse the disabled-panel view so older clients can still play.
