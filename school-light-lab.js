@@ -27,7 +27,7 @@ const regions = {
 };
 
 const lockerSources = lockerStaticSources.map(position => ({position}));
-const lockerPowers = [3.3,3.4,3.15];
+const lockerPowers = [2.9,3.0,2.75];
 const inLockerCorridor = ({x,y,z}) => {
   const w=(x+z)*Math.SQRT1_2, s=(z-x)*Math.SQRT1_2;
   return w>87.85 && w<99 && y>3.5 && y<6.7 && Math.abs(s+31.75)<1.8;
