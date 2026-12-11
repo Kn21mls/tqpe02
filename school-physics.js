@@ -5,6 +5,7 @@ import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
 import {createWallTennis, tennisContact} from './wall-tennis.js';
+import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -60,7 +61,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -88,6 +89,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let dirty = false;
   const fixtures = [];
   const tennis = activities ? createWallTennis(onTennis) : null;
+  const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
   const schoolStatics = tennis ? new Set() : null;
   let tennisBall;
   const beforeTennis = new Vector3();
@@ -792,10 +794,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function makeItem(id, item, position) {
     const mesh = createItemMesh(id);
     const [x, y, z] = item.size;
-    const shape = id === 'tennis' || id === 'apple' || id === 'paper'
-      ? RAPIER.ColliderDesc.ball(x / 2)
-      : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
-    const prop = addProp(mesh, position, shape, item.mass, item.bounce, id, item);
+    const flips = bottleFlip && id === 'bottle';
+    const shape = flips ? RAPIER.ColliderDesc.cylinder(y / 2, x / 2)
+      : id === 'tennis' || id === 'apple' || id === 'paper'
+        ? RAPIER.ColliderDesc.ball(x / 2)
+        : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2);
+    const prop = addProp(mesh, position, shape, item.mass, flips ? .04 : item.bounce, id, item);
+    if (flips) {
+      // A flat base carries most of the bottle's mass. Damping dissipates the
+      // initial spin without any prescribed orientation or landing snap.
+      prop.collider.setMassProperties(item.mass, {x: 0, y: -.05, z: 0},
+        {x: .00006, y: .000013, z: .00006}, {x: 0, y: 0, z: 0, w: 1});
+      prop.body.recomputeMassPropertiesFromColliders();
+      prop.body.setAngularDamping(9);
+    }
     pocket.push(prop);
     return prop;
   }
@@ -867,7 +879,36 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
   }
 
+  function cancelBottleFlip(prop) {
+    const result = bottleFlip?.cancel(prop);
+    if (result) onBottleFlip?.(result);
+  }
+
+  function stepBottleFlip() {
+    const prop = bottleFlip?.active();
+    if (!prop) return;
+    const v = prop.body.linvel(), a = prop.body.angvel();
+    const speed = Math.hypot(v.x, v.y, v.z), spin = Math.hypot(a.x, a.y, a.z);
+    let supported = false;
+    if (speed <= .11 && spin <= .22 && prop.body.isEnabled()) {
+      const q = prop.body.rotation();
+      const up = Math.abs(bottleUpright(q));
+      const [, height] = prop.item.size;
+      const reach = up * height / 2 + Math.sqrt(Math.max(0, 1 - up ** 2)) * prop.item.size[0] / 2;
+      const contact = world.castRayAndGetNormal(new RAPIER.Ray(prop.body.translation(), down), reach + .012,
+        true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, prop.collider, player);
+      // The low speed, flat surface under the bottle and dwell time jointly
+      // distinguish a landing from a peak, graze, or one-frame bounce.
+      supported = Boolean(contact && contact.timeOfImpact > 0 && Math.abs(contact.normal.y) >= .7);
+    }
+    const result = bottleFlip.update(timestep, {
+      upright: bottleUpright(prop.body.rotation()), supported, speed, spin,
+    });
+    if (result) onBottleFlip?.(result);
+  }
+
   function discard(prop) {
+    cancelBottleFlip(prop);
     if (prop === held) release();
     if (prop === tennisBall) {
       tennisBall = null;
@@ -885,6 +926,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function placeInHand(prop) {
+    cancelBottleFlip(prop);
     held = prop;
     const index = meshes.indexOf(prop.mesh);
     if (index !== -1) meshes.splice(index, 1);
@@ -1182,6 +1224,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         : null;
       return {
         name: held.name, mass: held.mass, heavy: false, charging: chargeAt != null && !toss,
+        bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
       };
     },
@@ -1310,11 +1353,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
             prop.mesh.visible = true;
             prop.launched = true;
+            const flip = bottleFlip && prop.name === 'bottle' ? bottleFlipLaunch(heading, toss.power) : null;
             release();
-            heading.y += prop.name === 'plane' ? .06 : .12;
-            prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
-            if (prop === tennisBall) tennis.launch();
-            if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            if (flip) {
+              prop.body.setLinvel(flip.linear, true);
+              prop.body.setAngvel(flip.angular, true);
+              onBottleFlip?.(bottleFlip.start(prop));
+            } else {
+              heading.y += prop.name === 'plane' ? .06 : .12;
+              prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
+              if (prop === tennisBall) tennis.launch();
+              if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
+            }
             onThrow?.({pan: panFor(prop.body.translation()), speed});
           }
         }
@@ -1360,6 +1410,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
         if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
         world.step();
+        stepBottleFlip();
         if (tennisFlight) {
           const after = tennisBall.body.linvel();
           let impact = null;
