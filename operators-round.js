@@ -143,6 +143,26 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     active.frames.push({at: elapsed, camera, actors});
   };
 
+  function teamResult() {
+    const result = {clips:clips.length, score:0, simulatedViews:0, originalEvents:0,
+      repeatedEvents:0, teamRequesters:0, bestClip:null};
+    const requesters = new Set();
+    let best;
+    for (const clip of clips) {
+      result.score += clip.score;
+      result.simulatedViews += clip.views;
+      for (const event of clip.events) {
+        if (event.original === false) result.repeatedEvents++;
+        else result.originalEvents++;
+      }
+      for (const member of opened.get(clip.id) ?? []) requesters.add(member);
+      if (!best || clip.score > best.score || (clip.score === best.score && clip.views > best.views)) best = clip;
+    }
+    result.teamRequesters = requesters.size;
+    result.bestClip = best?.id ?? null;
+    return result;
+  }
+
   return {
     get phase() { return phase; },
     checkpoint() {
@@ -239,6 +259,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
         clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary, reviewers:opened.get(summary.id)?.size ?? 0})) : [],
         view,
+        ...(phase === 'review' && {result:teamResult()}),
       });
     },
     reviewRequest(id, clipId) {

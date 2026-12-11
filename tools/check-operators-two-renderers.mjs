@@ -104,11 +104,15 @@ try {
   assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
   assert.deepEqual((await op(b)).view,saved);
   if (process.env.NIS_OPERATORS_REMATCH === '1') {
+    for (const page of [a,b]) await page.waitForFunction(() => window.nisSchoolRoom()?.operators?.result?.teamRequesters === 2);
+    assert.deepEqual((await op(a)).result,(await op(b)).result);
+    assert.equal((await op(a)).result.score,expected.score);
     await a.locator('#operators-rematch-button').click();
     for (const page of [a,b]) {
       await page.waitForFunction(() => window.nisSchoolRoom()?.round === 2 && window.nisSchoolRoom()?.operators?.phase === 'filming');
       assert.equal(await page.locator('#operators-clip-1').count(),0);
       assert.equal(await page.locator('#operators-hud output').textContent(),'');
+      assert.equal(await page.locator('#operators-team-result').isHidden(),true);
       assert.equal(await page.evaluate(()=>window.__nisDebug().operatorsPlaybackFrames),0);
     }
     await a.locator('#operators-record-button').click();
@@ -119,6 +123,7 @@ try {
     for (const [i,page] of [a,b].entries()) {
       await page.waitForFunction(() => window.__nisDebug()?.operatorsPlaybackFrames > 0);
       assert.match(await page.locator('#operators-clip-1').textContent(),/#1 · 0 ·/);
+      assert.equal((await op(page)).result.score,0);
       assert.equal(clips[i].at(-1).score,0);
       assert.deepEqual(clips[i].at(-1).events,[]);
     }

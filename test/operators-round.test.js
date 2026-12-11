@@ -173,3 +173,26 @@ test('the same approved event spot cannot inflate originality/views, even after 
   rr.reviewRequest('b',1);
   assert.deepEqual(rr.snapshot('b').clips[0],before,'reconnect/re-request does not add an extra person or views');
 });
+
+test('team result is viewer-independent after review and never exposes requester identities or world poses', () => {
+  const r = createOperatorsRound(['a','b','c'],start,{visible:()=>true});
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  r.signal('door',[0,1.6,-4],start);
+  r.pose('a',camera,start+300);
+  r.tick(start+300);
+  assert.equal(r.snapshot('b').result,undefined,'no running score feed during capture');
+  r.finish(start+610);
+  r.command('a','play',start+700,1);
+  r.reviewRequest('a',1);
+  r.reviewRequest('a',1);
+  r.reviewRequest('b',1);
+  const a = r.snapshot('a'), b = r.snapshot('b');
+  assert.deepEqual(a.result,b.result);
+  assert.deepEqual(a.result,{clips:1,score:4,simulatedViews:a.clips[0].views,originalEvents:1,
+    repeatedEvents:0,teamRequesters:2,bestClip:1});
+  assert.equal(r.snapshot('outsider'),null);
+  assert.ok(!JSON.stringify(a.result).includes('"a"'));
+  assert.ok(!('frames' in a.clips[0]));
+  assert.equal(createOperatorsRound(['a','b','c'],start,{archive:r.checkpoint()}).snapshot('b').result.teamRequesters,2);
+});
