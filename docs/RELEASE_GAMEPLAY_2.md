@@ -2,8 +2,8 @@
 
 **Preview/LAN only. Это кандидат, а не публикация.** The implementation
 allowlist is the exact [#125 tree at `74b924ff8ea2ec66fe2e017c1053d3e8150c0031`](https://github.com/Kn21mls/tqpe02/commit/74b924ff8ea2ec66fe2e017c1053d3e8150c0031).
-A documentation-only RC may add these notes without adding gameplay or changing
-a feature flag. Record and verify its actual final SHA separately; generated site
+A release RC adds these notes and a local QA helper without adding gameplay or
+changing a feature flag. Record and verify its actual final SHA separately; generated site
 builds include their source identity. No merge, deployment, promotion, origin
 change, or production migration is authorized by this document.
 
@@ -87,8 +87,9 @@ unchanged. Never delete or rewrite Durable Object storage as part of rollback.
 
 - **Room storage / Комнаты.** The completed isolated Workerd check was
   `fd955128` → `74b924f` → `fd955128` using one temporary local database and
-  two existing tickets in **classic Chaos**. Roles/score and monotonic tick
-  survived both restarts. It is not evidence about an active public Durable
+  two existing tickets in **classic Chaos**. Tickets, team roles, the active
+  round and monotonic tick survived both restarts. A nonzero score was not
+  exercised. It is not evidence about an active public Durable
   Object, public version, private production data, or restoring an active
   delivery/Grip 2 round under old code.
 - **Device storage / Данные устройства.** A separate in-memory fixture used
@@ -101,6 +102,11 @@ unchanged. Never delete or rewrite Durable Object storage as part of rollback.
   was read or modified. Preview and production origins do not share
   localStorage; this does not promise export/import or server account sync.
   Do not advise clearing browser storage to roll back.
+- **Public account data / Данные аккаунтов.** The public API and portal
+  implementation are unchanged from `fd955128`; no production DB migration
+  or production account inspection was performed. Reproduce the local
+  device fixture using `node tools/check-device-storage-compat.mjs PREVIOUS_CHECKOUT WAVE10_CHECKOUT`
+  with the exact two source pins above and the candidate dependencies installed.
 - **Abort / Стоп.** Stop the rollout if opening, private admission, reconnect,
   roles, score, privacy, map pin, or packed collision unexpectedly regress.
   Code rollback is not a data rollback. If both layers are affected, follow
