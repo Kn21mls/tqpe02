@@ -43,6 +43,7 @@ import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
+import {cameraStagger} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
@@ -1707,13 +1708,11 @@ function renderFrame() {
   }
   const dancer = solo?.dancer;
   if (!dancer) {
-    const wobble = staggerTime > 0 ? Math.sin((1.2 - staggerTime) * 22) * staggerTime * .16 * staggerStrength : 0;
-    const dip = staggerTime > 0 ? staggerTime * .42 * staggerStrength : 0;
-    const visualOffset = flying || reducedMotion.matches ? 0 : monitorView
-      ? monitorView.bob : -dip;
+    const {roll, y: visualOffset} = cameraStagger(staggerTime, staggerStrength,
+      {reducedMotion: reducedMotion.matches, flying, monitorBob: monitorView?.bob});
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
-    camera.rotation.z = wobble;
+    camera.rotation.z = roll;
     if (nameplates && prefs['player-nameplates'] === true && !paused
         && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
         && !monitorView && !ragdollActive()) {
