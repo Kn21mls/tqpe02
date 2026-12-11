@@ -1123,6 +1123,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   return {
+    hasHoop: Boolean(rim),
     refreshGeometryNear(position) {
       const keys = new Set();
       for (const dx of [-1.5, 1.5]) for (const dz of [-1.5, 1.5]) keys.add(cellKey(position.x + dx, position.z + dz));
