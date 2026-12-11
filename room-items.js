@@ -180,11 +180,11 @@ export function createRoomItems(hit, visible, ownCover) {
     // Only one active grip crew per player; movement needs no new WS messages.
   }
 
-  function blocked(room, player, item, time) {
+  function blocked(room, player, item, time, reason = 'blocked') {
     if (item.grips) detachGrip(room, item, player.id, time);
     else settle(item, time);
     report(room, item);
-    reject(room, player, item.id, 'blocked');
+    reject(room, player, item.id, reason);
     return false;
   }
 
@@ -314,8 +314,12 @@ export function createRoomItems(hit, visible, ownCover) {
         const angle = 2*Math.acos(Math.min(1, Math.abs(pose.q.reduce((dot,v,i)=>dot+v*item.q[i],0))));
         if (translation > .15 + 3.5*dt || Math.abs(pose.p[1]-item.p[1]) > .18 || angle > .22+5*dt)
           return blocked(room, player, item, time);
-      }
-      if (!near(player, pose.p, carryReach)) {
+        const grip = item.grips.get(player.id);
+        // A driver that has lost contact must not move the crew's last accepted
+        // pose before the next pruning tick, or discard every reachable helper.
+        if (!grip || !gripReachable(room, pose, player, grip.local) || !near(player, pose.p, carryReach))
+          return blocked(room, player, item, time, 'reach');
+      } else if (!near(player, pose.p, carryReach)) {
         settle(item, time);
         reject(room, player, id, 'reach');
         return false;
