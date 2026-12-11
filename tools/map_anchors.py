@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -126,6 +126,36 @@ def export_review(target):
     target.write_text(json.dumps(review, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def export_seat_anchors(target):
+    """Extract only whitelisted metadata from explicitly tagged seats."""
+    records = {}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    basis = Quaternion((1.0, 0.0, 0.0), -math.pi / 2)
+    for obj in bpy.context.scene.objects:
+        seat_id = obj.get("nis_id")
+        if not isinstance(seat_id, str) or not re.match(r"^seat(?:\.|$)", seat_id, re.I):
+            continue
+        pose = obj.get("nis_pose")
+        if (obj.type != "EMPTY" or not re.fullmatch(r"seat\.[a-z0-9_-]+(?:\.[a-z0-9_-]+)+", seat_id)
+                or seat_id in records or not isinstance(pose, str) or pose not in {"sit-chair", "sit-sofa", "sit-bench"}
+                or (re.match(r"^seat(?:\.|$)", obj.name, re.I) and obj.name != seat_id)):
+            raise ValueError(f"Invalid seat marker {seat_id!r} on {obj.name}: expected unique Empty, matching ID and valid nis_pose")
+        world = obj.evaluated_get(depsgraph).matrix_world
+        # The browser reads local -Z as forward, just as the authored Empty.
+        q = (basis @ world.to_quaternion()).normalized()
+        position = to_gltf(world.translation)
+        rotation = [round(component, 8) for component in (q.x, q.y, q.z, q.w)]
+        records[seat_id] = {"id": seat_id, "pose": pose, "translation": position, "rotation": rotation}
+    if not records:
+        raise ValueError("No explicitly tagged seat Empty markers found")
+    # Only record data needed by the browser contract. No arbitrary Blender custom
+    # properties, collection paths or hidden geometry get copied into the GLB.
+    payload = json.dumps({"schemaVersion": 1, "seats": [records[key] for key in sorted(records)]},
+                         ensure_ascii=False, indent=2, allow_nan=False)
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write(payload + "\n")
+
+
 command, path = sys.argv[sys.argv.index("--") + 1:]
 target = Path(path).resolve()
 if command == "seed":
@@ -134,5 +164,7 @@ elif command == "export":
     export(target)
 elif command == "export-review":
     export_review(target)
+elif command == "export-seat-anchors":
+    export_seat_anchors(target)
 else:
-    raise ValueError("Expected seed, export or export-review")
+    raise ValueError("Expected seed, export, export-review or export-seat-anchors")
