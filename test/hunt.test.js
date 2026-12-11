@@ -112,3 +112,29 @@ test('navigation follows real treads between overlapping floors without linking 
   assert.ok(route.some(node => node.position.y > .5 && node.position.y < 2));
   assert.ok(route.every((node, i) => Math.abs(node.position.y - (route[i - 1] ?? arena.first).position.y) < .57));
 });
+
+test('the Hall Monitor cannot visually spot a quiet student through a close wall', () => {
+  let closed = true;
+  const hit = (from, direction, range) => {
+    const crossing = (.5 - from.x) / direction.x;
+    return closed && crossing > 0 && crossing < range ? {distance: crossing} : null;
+  };
+  const hunterStart = {position: new Vector3(0, 0, 0)};
+  const studentNode = {position: new Vector3(1.2, 0, 0)};
+  const arena = {hunterStart, first: hunterStart,
+    nearestNode: point => point.x > .5 ? studentNode : hunterStart,
+    taskNodes: [hunterStart], route: () => [], clearStep: () => !closed};
+  const statuses = [];
+  const hunt = createHuntSession({scene: new Scene(), arena, hit, headStart: 0,
+    monitor: {root: new Group(), walk() {}, dispose() {}},
+    onStatus: status => statuses.push(status)});
+  const player = new Vector3(1.2, 1.52, 0);
+  const advance = () => { for (let i = 0; i < 14; i++) hunt.update(.0625, .0625, player, 1.52, 0); };
+  advance();
+  assert.ok(statuses.length > 0);
+  assert.equal(statuses.some(status => status.chasing), false, 'being within 1.5m is not visibility through a closed wall');
+  closed = false;
+  advance();
+  assert.equal(statuses.some(status => status.chasing), true, 'the same nearby player can be spotted from the side when unobstructed');
+  hunt.dispose();
+});
