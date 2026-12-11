@@ -1,21 +1,21 @@
 import {Group} from 'three';
 import {createStudentActor} from './student-model.js';
+import {firstPersonBodyRear, maskFirstPersonHead, standingBodyRear} from './first-person-student.js';
 
 // The local player's own body, drawn with the skinned student: legs when looking down, arms
-// beside the view, the same clips other players see. The head is collapsed so the camera, which
-// sits where the head is, never looks out from inside it. It offers the same calls as the older
-// procedural body (player-legs.js), so tour.js can use either.
+// beside the view, the same clips other players see. Only the first-person geometry omits the
+// head and neck; other players still see the full student. Keeps the procedural body's interface.
 export function createStudentBody(gltf) {
   const actor = createStudentActor(gltf, {seed: 0});
   const root = new Group();
-  // The model faces -Z like the camera; a hand's width behind it keeps the chest out of the view.
-  actor.root.position.z = .1;
+  const disposeGeometry = maskFirstPersonHead(actor.root);
+  if (!disposeGeometry) { actor.dispose(); throw new Error('Unrecognized first-person student geometry'); }
+  actor.root.position.z = standingBodyRear;
   root.add(actor.root);
-  actor.root.getObjectByName('head')?.scale.setScalar(.0001);
   let smooth = 0;
   return {
     root,
-    reset() { smooth = 0; actor.stop(); },
+    reset() { smooth = 0; actor.root.position.z = standingBodyRear; actor.stop(); },
     // forward and right are the distance moved this frame in metres; weights come from body-graph.js.
     update(dt, forward, right, running, posture, weights) {
       const raw = Math.hypot(forward, right) / Math.max(dt, .001);
@@ -26,9 +26,12 @@ export function createStudentBody(gltf) {
         carry: weights.carry > .5, reach: weights.reach > .5,
       };
       actor.update(dt, motion);
+      const position = firstPersonBodyRear(weights.crouch);
+      const shifted = position !== actor.root.position.z;
+      actor.root.position.z = position;
       // Only a body that is doing something asks for a new frame; standing still costs nothing.
-      return speed > 0 || Boolean(actor.clip && actor.clip !== 'idle') || motion.crouched || motion.air;
+      return shifted || speed > 0 || Boolean(actor.clip && actor.clip !== 'idle') || motion.crouched || motion.air;
     },
-    dispose() { actor.dispose(); },
+    dispose() { disposeGeometry(); actor.dispose(); },
   };
 }

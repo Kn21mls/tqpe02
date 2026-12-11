@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, posix, relative, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -40,9 +41,22 @@ export function checkFiles(expected, actual) {
   }
 }
 
+function buildIdentity() {
+  try {
+    const git = (...args) => execFileSync('git', args, {cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim();
+    const sha = git('rev-parse', '--verify', 'HEAD');
+    const dirty = Boolean(git('status', '--porcelain', '--untracked-files=normal'));
+    return /^[a-f0-9]{40,64}$/.test(sha) ? {sha, dirty} : null;
+  } catch {
+    // A source tarball is not evidence of a Git revision.
+    return null;
+  }
+}
+
 async function compile() {
   const common = {absWorkingDir: root, bundle: true, format: 'esm', legalComments: 'eof',
-    minify: true, outdir: target, write: false, metafile: true};
+    minify: true, outdir: target, write: false, metafile: true,
+    define: {NIS_BUILD_IDENTITY: JSON.stringify(buildIdentity())}};
   const bundles = await Promise.all([
     build({...common, entryPoints: ['app.js', 'mod.js'], external: ['./room-qr.js'],
       splitting: true, chunkNames: 'chunks/[name]-[hash]'}),

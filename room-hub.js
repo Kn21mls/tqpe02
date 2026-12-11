@@ -89,8 +89,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     const limit = options.capacity === 8 ? Math.min(8, capacity) : capacity;
     const room = {code, mode, rules, capacity: limit, public: options.public === true,
       firstCaughtLeads: options.firstCaughtLeads === true, owner: null, ownerEpoch: 0, tick: 0, players: new Map()};
-    room.broadcast = payload => {
-      for (const {socket} of connected(room)) send(socket, payload);
+    room.broadcast = (payload, accepts) => {
+      for (const player of connected(room)) {
+        if (!accepts || accepts(player)) send(player.socket, payload);
+      }
     };
     room.game = restored?.game ?? rules.create(room);
     if (restored) {

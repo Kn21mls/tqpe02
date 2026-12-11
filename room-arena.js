@@ -98,6 +98,24 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     player.noisePos = position;
   }
 
+  // Keep pose-bearing events and snapshots on the same Seek visibility rule.
+  function seekCanSeePose(game, viewer, subjectId, pose) {
+    if (!isSeek || viewer.id !== game.hunter || viewer.id === subjectId) return true;
+    if (game.phase === 'prep') return false;
+    if (game.phase !== 'round') return true;
+    if (!viewer.pose || !pose) return false;
+    playerPoint(from, viewer, 1.15);
+    to.fromArray(pose).y += 1.15;
+    return from.distanceToSquared(to) <= 20 ** 2 && school.visible(game, from, to);
+  }
+
+  function broadcastBody(room, player, event) {
+    const {game} = room;
+    room.broadcast?.(event, viewer => !isSeek || viewer.id === player.id ||
+      (!game.caught.has(player.id) && !school.ownCover(game, player.id) &&
+        seekCanSeePose(game, viewer, player.id, player.pose)));
+  }
+
   // A fall is short and authority-bound: the room freezes position updates, tells
   // everyone to tumble the model, and accepts a stand-up only in a free capsule
   // near the place the player went down.
@@ -111,7 +129,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     (game.fallen ??= new Map()).set(player.id, fall);
     player.nextFallAt = time + 1500;
     player.poseAt = time;
-    room.broadcast?.({type: 'event', action: 'fall', from: player.id, at: time, feet: fall.feet, yaw: fall.yaw});
+    broadcastBody(room, player, {type: 'event', action: 'fall', from: player.id, at: time, feet: fall.feet, yaw: fall.yaw});
     return true;
   }
 
@@ -134,7 +152,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     player.pose = [x, floor.point.y, z, yaw];
     player.body = 0;
     player.poseAt = time;
-    room.broadcast?.({type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
+    broadcastBody(room, player, {type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
     return true;
   }
 
@@ -311,6 +329,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     },
     removed({game}, player) {
       rps.release(game, player.id);
+      // Expiring a restored ticket can remove a cover holder without a live disconnect.
+      // There is no player at the cover to animate opening it now.
+      school.release(game, player);
       items.release(game, player.id, Number.MAX_SAFE_INTEGER);
       game.fallen?.delete(player.id);
       if (!game.roster.delete(player.id)) return;
@@ -370,6 +391,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       if (message.type === 'rps') return rps.command(room, player, message, time);
       if (message.type === 'fall') return fallDown(room, player, message, time);
       if (message.type === 'stand') return standUp(room, player, message, time);
+      // A fallen player has no movement and has released their held props and
+      // cover. Delay new world actions until a stand is accepted by authority.
+      if (game.fallen?.has(player.id)) return false;
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;
@@ -453,18 +477,12 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const time = snapshot.serverTime;
       const record = game.roster.get(self.id);
       const seeker = isSeek && self.id === game.hunter;
-      const looking = seeker && self.pose && game.phase === 'round';
       const players = snapshot.players.map(peer => {
         const caught = game.caught.has(peer.id);
         const fallen = game.fallen?.get(peer.id);
         let pose = caught || school.ownCover(game, peer.id) ? null
           : fallen ? [...fallen.feet, fallen.yaw] : peer.pose;
-        if (seeker && game.phase === 'prep' && peer.id !== self.id) pose = null;
-        if (looking && pose && peer.id !== self.id) {
-          playerPoint(from, self, 1.15);
-          playerPoint(to, peer, 1.15);
-          if (from.distanceToSquared(to) > 20 ** 2 || !school.visible(game, from, to)) pose = null;
-        }
+        if (pose && !seekCanSeePose(game, self, peer.id, pose)) pose = null;
         const {body, ...player} = peer;
         const flags = fallen && !caught && time < fallen.until + 600 ? poseDown : body;
         return {...player, pose, ...(pose && flags !== undefined ? {body: flags} : {}),

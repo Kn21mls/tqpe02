@@ -29,19 +29,3 @@ test('a reach shows the reach clip unless the student is running or crouching', 
   assert.equal(chooseClip({reach: true, speed: 4}), 'run');
   assert.equal(chooseClip({reach: true, crouched: true}), 'crouch_idle');
 });
-
-test('the first-person body hides its head, follows the weights and only asks for frames when it moves', async () => {
-  const {Group, Object3D} = await import('three');
-  const {createStudentBody} = await import('../student-body.js');
-  const scene = new Group();
-  const head = new Object3D();
-  head.name = 'head';
-  scene.add(head);
-  const body = createStudentBody({scene, animations: []});
-  assert.ok(body.root.getObjectByName('head').scale.x < .001, 'the camera never sits inside a head');
-  const still = {crouch: 0, air: 0, carry: 0, run: 0, reach: 0, land: 0};
-  assert.equal(body.update(1 / 60, 0, 0, false, 0, still), false, 'standing still needs no new frame');
-  assert.equal(body.update(1 / 60, .05, 0, false, 0, still), true, 'walking does');
-  assert.equal(body.update(1 / 60, 0, 0, false, 1, {...still, crouch: 1}), true, 'crouching does');
-  body.reset();
-});

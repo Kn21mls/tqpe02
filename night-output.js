@@ -1,3 +1,4 @@
+import {renderQuality} from './render-quality.js';
 import * as T from 'three';
 
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
@@ -89,7 +90,8 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
   };
 }
 
-export function createNightOutput(renderer) {
+// Optional CPU-side render submission breakdown; does not wait for the GPU.
+export function createNightOutput(renderer, onPassTiming) {
   const size = new T.Vector2();
   const target = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
@@ -143,21 +145,44 @@ export function createNightOutput(renderer) {
   const screen = new T.Scene();
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   const camera = new T.Camera();
+  let direct = false;
   return {
-    configure(quality, effects) {
-      const bloom = effects && quality !== 'low' && target.texture.type === T.HalfFloatType;
+    configure(quality, effects, potatoOutput) {
+      const profile = renderQuality(quality);
+      const nextDirect = profile.direct && potatoOutput !== 'offscreen';
+      const releaseTarget = !direct && nextDirect;
+      direct = nextDirect;
+      const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
       if (bloom !== Boolean(material.defines.SOFT_BLOOM)) {
         material.defines = bloom ? {SOFT_BLOOM: 1} : {};
         material.needsUpdate = true;
       }
-      const samples = quality === 'high' ? Math.min(2, renderer.capabilities.maxSamples) : 0;
-      if (target.samples !== samples) {
+      const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
+      if (releaseTarget || target.samples !== samples) {
         target.samples = samples;
         target.dispose();
       }
-      material.uniforms.effect.value = effects ? 1 : 0;
+      material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
     },
     render(scene, view, exposure = 1) {
+      const started = onPassTiming ? performance.now() : 0;
+      if (direct) {
+        // Draw with the regular AgX and color space, but omit the HDR/VHS pass.
+        renderer.setRenderTarget(null);
+        const previousExposure = renderer.toneMappingExposure;
+        let sceneStarted, sceneFinished;
+        try {
+          renderer.toneMappingExposure = previousExposure * exposure;
+          if (onPassTiming) sceneStarted = performance.now();
+          renderer.render(scene, view);
+          if (onPassTiming) sceneFinished = performance.now();
+        } finally {
+          renderer.toneMappingExposure = previousExposure;
+        }
+        if (onPassTiming) onPassTiming({prepareMs: sceneStarted - started,
+          sceneMs: sceneFinished - sceneStarted, compositeMs: 0});
+        return;
+      }
       renderer.getDrawingBufferSize(size);
       if (size.x !== target.width || size.y !== target.height) {
         target.setSize(size.x, size.y);
@@ -166,9 +191,13 @@ export function createNightOutput(renderer) {
       material.uniforms.tick.value = Math.floor(performance.now() / 110) % 31;
       material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);
+      const sceneStarted = onPassTiming ? performance.now() : 0;
       renderer.render(scene, view);
+      const sceneFinished = onPassTiming ? performance.now() : 0;
       renderer.setRenderTarget(null);
       renderer.render(screen, camera);
+      if (onPassTiming) onPassTiming({prepareMs: sceneStarted - started,
+        sceneMs: sceneFinished - sceneStarted, compositeMs: performance.now() - sceneFinished});
     },
   };
 }
