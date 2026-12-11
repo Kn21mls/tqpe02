@@ -15,14 +15,14 @@ import {createLanRoundProgress} from '../room-round-progress.js';
 import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
 
 const version = 'a'.repeat(64);
-function fixture(enabled, {storage, publicRoom = false, fixedRoomCode, mode='chaos', repair=true} = {}) {
+function fixture(enabled, {storage, publicRoom = false, fixedRoomCode, mode='chaos', repair=true, layout={}} = {}) {
   let clock=2000;
   const nodes=Array.from({length:8}, (_, i) => ({position:new Vector3(0,0,i*1.3)}));
   const arena={nodes, hunterStart:nodes[mode==='hunt' ? 7 : 0], taskNodes:[nodes[1],nodes[2],nodes[3]], contains:()=>true};
   const hit=(point,direction,range)=>direction.y===-1 && point.y>=0 && point.y<=range
     ? {point:new Vector3(point.x,0,point.z)} : null;
   function createAuthority(privateRoomProgressStorage = storage) {
-    const rules=createArenaRoomRules(mode,arena,hit,{}, {playtestRoundProgress:enabled, privateRoomProgressStorage});
+    const rules=createArenaRoomRules(mode,arena,hit,layout, {playtestRoundProgress:enabled, privateRoomProgressStorage});
     return createRoomHub({mapVersion:version,modes:{[mode]:rules},now:()=>clock,fixedRoomCode});
   }
   const hub=createAuthority();
@@ -40,13 +40,13 @@ function fixture(enabled, {storage, publicRoom = false, fixedRoomCode, mode='cha
   }
   const host=peer();
   const guest=peer(host.welcome.code);
-  const final=()=>{clock+=mode==='hunt' ? 181_000 : 61_000;hub.tick();};
+  const final=()=>{clock+=mode==='hunt' ? 181_000 : mode==='seek' ? 91_000 : 61_000;hub.tick();};
   const begin=(round)=>{
     host.send('start');
     host.send('ready',{round});
     guest.send('ready',{round});
     hub.tick();
-    clock+=mode==='hunt' ? 10_250 : 3250;
+    clock+=mode==='hunt' ? 10_250 : mode==='seek' ? 15_250 : 3250;
     hub.tick();
     assert.equal(host.latest.game.phase,'round');
   };
@@ -516,7 +516,7 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
     records:{chaos:{bestRelayClears:2}},
   });
   assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
-  assert.deepEqual(new Set(profileAchievementCatalog.filter(x=>x.status==='test-active').map(x=>x.mode)),new Set(['chaos','hunt']));
+  assert.deepEqual(new Set(profileAchievementCatalog.filter(x=>x.status==='test-active').map(x=>x.mode)),new Set(['chaos','hunt','seek']));
 
   const after=lab.authority(), newHandle=after.issue('test:host');
   assert.equal(after.progress.readTestProfile(originalHandle),undefined);
@@ -819,4 +819,93 @@ test('legacy Hunt repairs and genuine modern Hunt losses do not grant a quota vi
   assert.deepEqual(loss.guest.latest.game.done,[0]);
   assert.equal(loss.guest.latest.game.winner,'monster');
   assert.equal(progress.readTestProfile(lease).xp,0);
+});
+
+const seekCovered = {id:'locker:seek-covered',entry:[0,1.62,1.3],threshold:[0,1.15,1.6]};
+const seekEmpty = {id:'locker:seek-empty',entry:[0,1.62,.7],threshold:[0,1.15,.8]};
+const seekLayout = {covers:[seekCovered,seekEmpty],doors:[]};
+
+test('Seek awards a genuine occupied-cover inspection victory once, keeping account progress private', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const seekerLease=before.issue('test:tracker'), hiderLease=before.issue('test:hider');
+  const {host,guest,hub,begin,advance,createAuthority,peer}=fixture(false,{storage:before.progress,mode:'seek',layout:seekLayout});
+  assert.ok(hub.bindTestProfile(host.socket,seekerLease));
+  assert.ok(hub.bindTestProfile(guest.socket,hiderLease));
+  begin(1);
+  guest.send('cover-enter',{round:1,key:seekCovered.id});
+  advance(100);
+  assert.equal(guest.latest.game.myCover,seekCovered.id);
+  const {code,ticket}=host.welcome, active=hub.checkpoint(code);
+  assert.equal(host.latest.players.find(p=>p.id===guest.welcome.id).pose,null);
+  assert.equal(host.latest.game.busyCovers,undefined);
+  host.send('seek-inspect',{round:1,key:seekCovered.id}); // Wrong facing.
+  advance(900);
+  host.send('pose',{pose:[0,0,0,Math.PI]});
+  host.send('seek-inspect',{round:1,key:seekEmpty.id});
+  assert.equal(host.frames.findLast(f=>f.action==='seek-inspect')?.found,false);
+  host.send('seek-inspect',{round:1,key:seekCovered.id}); // Not yet through cooldown.
+  assert.equal(before.progress.readTestProfile(seekerLease).xp,0);
+  assert.equal(guest.frames.findLast(f=>f.action==='seek-inspect'),undefined);
+  advance(900);
+  host.send('seek-inspect',{round:1,key:seekCovered.id});
+  assert.equal(host.frames.findLast(f=>f.action==='seek-inspect')?.found,true);
+  advance(50);
+  assert.equal(host.latest.game.winner,'monster');
+  assert.equal(host.latest.game.resultReason,'all-caught');
+  assert.equal(guest.latest.players.find(p=>p.id===guest.welcome.id).pose,null);
+  assert.equal(host.latest.game.privateRoomProgress,undefined);
+  assert.equal(guest.latest.game.privateRoomProgress,undefined);
+  const own=before.progress.readTestProfile(seekerLease);
+  assert.equal(own.xp,10);
+  assert.deepEqual(own.stats.seek,{inspectionWins:1,verifiedFindsInWins:1});
+  assert.deepEqual(own.records.seek,{bestFindsInWin:1});
+  assert.deepEqual(own.achievements,['seek-inspection-win']);
+  assert.deepEqual(own.unlockedTitles,['seek-tracker']);
+  assert.deepEqual(own.entitlementIds,['cosmetic.seek-track-pin']);
+  assert.equal(before.progress.readTestProfile(hiderLease).stats.seek,undefined);
+  assert.doesNotMatch(JSON.stringify(lab.read().rooms.get(active.game.privateProgress.incarnation)),new RegExp(guest.welcome.id+'|locker:'));
+
+  const after=lab.authority(), readLease=after.issue('test:tracker'), finalized=hub.checkpoint(code);
+  const restored=createAuthority(after.progress);
+  assert.ok(restored.restore(finalized));
+  const returned=peer(code,ticket,restored);
+  restored.tick();
+  assert.equal(returned.latest.game.winner,'monster');
+  assert.equal(after.progress.readTestProfile(seekerLease),undefined);
+  assert.deepEqual(after.progress.readTestProfile(readLease),own);
+
+  const rewind=createAuthority(after.progress);
+  advance(active.savedAt-finalized.savedAt);
+  assert.ok(rewind.restore(active));
+  const repeated=peer(code,ticket,rewind);
+  peer(code,guest.welcome.ticket,rewind);
+  repeated.send('pose',{pose:[0,0,0,Math.PI]});
+  repeated.send('seek-inspect',{round:1,key:seekCovered.id});
+  rewind.tick();
+  assert.equal(repeated.latest.game.winner,'monster');
+  assert.deepEqual(after.progress.readTestProfile(readLease),own);
+});
+
+test('Seek contact-only, idle and public outcomes earn no account achievement', t => {
+  const lab=testAccountLab(t), {progress,issue}=lab.authority();
+  const lease=issue('test:no-credit');
+  const contact=fixture(false,{storage:progress,mode:'seek'});
+  assert.ok(contact.hub.bindTestProfile(contact.host.socket,lease));
+  contact.begin(1);
+  contact.advance(350);
+  contact.host.send('pose',{pose:[0,0,.4,Math.PI]});
+  contact.advance(50);
+  assert.equal(contact.host.latest.game.winner,'monster'); // Valid catch, but not an inspection.
+  assert.equal(progress.readTestProfile(lease).xp,0);
+
+  const idle=fixture(false,{storage:progress,mode:'seek'});
+  assert.ok(idle.hub.bindTestProfile(idle.host.socket,lease));
+  idle.begin(1);
+  idle.final();
+  assert.equal(idle.host.latest.game.winner,'students');
+  assert.equal(progress.readTestProfile(lease).xp,0);
+
+  const publicRoom=fixture(false,{storage:progress,mode:'seek',publicRoom:true});
+  assert.equal(publicRoom.hub.bindTestProfile(publicRoom.host.socket,lease),false);
+  assert.equal(publicRoom.hub.checkpoint(publicRoom.host.welcome.code).game.privateProgress,undefined);
 });

@@ -8,16 +8,19 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const teams = new Set(['blue', 'red', 'draw']);
 
 export function createPrivateRoomProgress(storage, mode = 'chaos') {
-  const hunt = mode === 'hunt';
+  const hunt = mode === 'hunt', seek = mode === 'seek';
   function result(game) {
     if (!uuid.test(game.privateProgress?.incarnation) || game.phase !== 'final') return null;
     const {winner, resultReason} = game;
     const normalHunt = (winner === 'students' && resultReason === 'quota') ||
       (winner === 'monster' && (resultReason === 'time' || resultReason === 'all-caught')) ||
       (winner === 'abandoned' && (resultReason === 'not-ready' || resultReason === 'not-enough-players'));
-    if (hunt ? !normalHunt : resultReason !== 'time' || !teams.has(winner)) return null;
+    const normalSeek = (winner === 'monster' && resultReason === 'all-caught') ||
+      (winner === 'students' && resultReason === 'time') ||
+      (winner === 'abandoned' && ['not-ready','not-enough-players'].includes(resultReason));
+    if (hunt ? !normalHunt : seek ? !normalSeek : resultReason !== 'time' || !teams.has(winner)) return null;
     return {incarnation: game.privateProgress.incarnation, round: game.round, winner,
-      ...(hunt ? {mode, resultReason} : {})};
+      ...(hunt || seek ? {mode, resultReason} : {})};
   }
 
   return {
@@ -25,7 +28,7 @@ export function createPrivateRoomProgress(storage, mode = 'chaos') {
     beginRoom(room) {
       if (!room.public) return {incarnation: crypto.randomUUID(), evidenceRound: 0, contributors: new Set()};
     },
-    panelAccepted(game, slot) {
+    contributionAccepted(game, slot) {
       const state = game.privateProgress;
       if (!state || game.phase !== 'round' || !game.ready.has(slot) || !game.roster.has(slot)) return;
       if (state.evidenceRound !== game.round) {
@@ -33,6 +36,12 @@ export function createPrivateRoomProgress(storage, mode = 'chaos') {
         state.contributors.clear();
       }
       state.contributors.add(slot);
+      if (seek) {
+        const finds = state.finds ??= {round:game.round,count:0};
+        if (finds.round !== game.round) { finds.round=game.round; finds.count=0; }
+        finds.count++;
+        return;
+      }
       if (hunt) {
         const repairs = state.repairs ??= {round:game.round, bySlot:new Map()};
         if (repairs.round !== game.round) {
@@ -62,6 +71,15 @@ export function createPrivateRoomProgress(storage, mode = 'chaos') {
         for (const slot of state.contributors) {
           const role = game.roster.get(slot);
           if (!game.ready.has(slot) || !role) continue;
+          if (seek) {
+            // No victim, location or cover identifier enters the award.
+            const count = state.finds?.round === game.round ? state.finds.count : 0;
+            if (game.winner === 'monster' && role.role === 'seeker' && game.hunter === slot && count > 0) facts.push({
+              key:[settlement.incarnation,game.round,slot,'seek-inspection-win',version],
+              id:crypto.randomUUID(), won:true, seekFinds:count,
+            });
+            continue;
+          }
           if (hunt) {
             const count = state.repairs?.round === game.round ? state.repairs.bySlot.get(slot) : 0;
             if (game.winner === 'students' && role.role === 'student' && count > 0) facts.push({
@@ -88,8 +106,8 @@ export function createPrivateRoomProgress(storage, mode = 'chaos') {
       }
     },
     view(room, slot) {
-      // Hunt progression is only an own-account test view, never an extra room wire field.
-      if (hunt) return;
+      // Hunt/Seek progression is only an own-account test view, never an extra room wire field.
+      if (hunt || seek) return;
       const outcome = result(room.game);
       if (room.public || !outcome || !room.players.has(slot)) return;
       try {
