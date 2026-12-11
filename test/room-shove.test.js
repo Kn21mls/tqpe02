@@ -20,11 +20,11 @@ function roomHarness(mode) {
   let now = 1000;
   const rooms = createRoomHub({mapVersion: version, modes: {[mode]: createArenaRoomRules(mode, arena, hit, {doors: [door]})},
     now: () => now});
-  function join(code, ticket, supportsShove = true) {
+  function join(code, ticket, supportsShove = true, supportsCarry = true) {
     const frames = [];
     let seq = ticket ? 100 : 0;
     const socket = {readyState: 1, bufferedAmount: 0, send: raw => frames.push(JSON.parse(raw)), close() { this.readyState = 3; }};
-    rooms.receive(socket, {type: 'enter', version, mode, code, ticket, shove: supportsShove, commandAcks: true});
+    rooms.receive(socket, {type: 'enter', version, mode, code, ticket, shove: supportsShove, bodyCarry: supportsCarry, commandAcks: true});
     const welcome = frames.find(frame => frame.type === 'welcome');
     assert.ok(welcome);
     return {
@@ -166,4 +166,97 @@ test('older replacement socket is not frozen by a fall it cannot render', () => 
   assert.deepEqual(self.pose, [.9, 0, -1, 0]);
   assert.equal(downgraded.snapshot.game.myShove, undefined);
   assert.equal(actor.frames.findLast(f => f.action === 'stand').from, target.welcome.id);
+});
+
+function carrySetup(wall = false) {
+  const result = roomHarness('chaos');
+  const {actor: victim, target: foe, ally: carrier, tick, begin} = result;
+  begin();
+  tick(3050); tick(4010);
+  if (wall) {
+    aim(victim, 1.9, 0);
+    aim(foe, 1.2, 0, -Math.PI / 2);
+    aim(carrier, 1.1, -.15);
+  } else {
+    aim(victim, .9, -1);
+    aim(foe, .9, 0);
+    aim(carrier, .9, -.2);
+  }
+  assert.equal(request(foe, victim), true);
+  tick();
+  return {...result, victim, foe, carrier};
+}
+function offer(carrier, victim, tick) {
+  assert.equal(carrier.send('carry', {action:'offer',target:victim.welcome.id}), true);
+  tick();
+  return victim.snapshot.game.carryOffers[0].id;
+}
+const feet = victim => victim.snapshot.game.myShove?.feet;
+
+test('ally carry requires explicit consent, moves real authority poses and allows unilateral drop', () => {
+  for (const cancelBy of ['carrier','victim']) {
+    const {victim, foe, carrier, rooms, tick} = carrySetup();
+    assert.deepEqual(carrier.snapshot.game.carryTargets, [victim.welcome.id]);
+    assert.equal(foe.send('carry', {action:'offer',target:victim.welcome.id}), false, 'opponents cannot offer');
+    const id=offer(carrier,victim,tick);
+    assert.equal(foe.snapshot.game.carryOffers, undefined);
+    assert.equal(carrier.send('carry',{action:'accept',offerId:id}),false,'carrier cannot consent for victim');
+    assert.equal(victim.send('carry',{action:'accept',offerId:id+1}),false,'a stale offer cannot authorize motion');
+    rooms.receive(carrier.socket,{type:'pose',pose:[.9,0,-.35,0]});
+    tick(100);
+    assert.deepEqual(feet(victim),[.9,0,-1], 'an offer cannot move its target');
+    assert.equal(victim.send('carry',{action:'accept',offerId:id}),true);
+    tick(1_300);
+    assert.equal(victim.snapshot.game.carriedBy,carrier.welcome.id);
+    assert.equal(carrier.snapshot.game.carryPartner,victim.welcome.id);
+    assert.equal(victim.send('stand',{pose:[.9,0,-1,0]}),false,'stand is blocked until either participant drops');
+    rooms.receive(carrier.socket,{type:'pose',pose:[.9,0,-.55,0]});
+    tick();
+    const z = feet(victim)[2];
+    assert.ok(z < -1.19 && z > -1.21);
+    const observed = foe.snapshot.players.find(p=>p.id===victim.welcome.id);
+    assert.equal(observed.body,poseDown);
+    assert.deepEqual(observed.pose.slice(0,3),feet(victim));
+    assert.equal(({carrier,victim})[cancelBy].send('carry',{action:'cancel'}),true);
+    tick();
+    assert.equal(victim.snapshot.game.carriedBy,undefined);
+    assert.equal(carrier.snapshot.game.carryPartner,undefined);
+    assert.deepEqual(feet(victim),observed.pose.slice(0,3),'drop keeps last valid anchor');
+    assert.equal(victim.send('stand',{pose:observed.pose}),true);
+  }
+});
+
+test('carry cancels safely at obstructions and on carrier disconnect; declined or expired offers do not move anyone', () => {
+  const wall = carrySetup(true);
+  const id = offer(wall.carrier,wall.victim,wall.tick);
+  assert.equal(wall.victim.send('carry',{action:'accept',offerId:id}),true);
+  wall.tick(150);
+  wall.rooms.receive(wall.carrier.socket,{type:'pose',pose:[1.45,0,-.15,0]});
+  wall.tick();
+  assert.equal(wall.carrier.peer.pose[0],1.45,'the carrier can move when only the carried capsule is blocked');
+  assert.deepEqual(feet(wall.victim),[1.9,0,0]);
+  assert.equal(wall.victim.snapshot.game.carriedBy,undefined);
+
+  const {victim,carrier,join,rooms,tick} = carrySetup();
+  const expired=offer(carrier,victim,tick);
+  tick(5_100);
+  assert.equal(victim.send('carry',{action:'accept',offerId:expired}),false);
+  assert.deepEqual(feet(victim),[.9,0,-1]);
+  const decline=offer(carrier,victim,tick);
+  assert.equal(victim.send('carry',{action:'decline',offerId:decline}),true);
+  assert.equal(victim.send('carry',{action:'accept',offerId:decline}),false);
+  tick(2_100);
+  const approved=offer(carrier,victim,tick);
+  assert.equal(victim.send('carry',{action:'accept',offerId:approved}),true);
+  tick();
+  assert.equal(victim.snapshot.game.carriedBy,carrier.welcome.id);
+  carrier.socket.close();
+  rooms.drop(carrier.socket);
+  tick();
+  assert.equal(victim.snapshot.game.carriedBy,undefined);
+  assert.deepEqual(feet(victim),[.9,0,-1]);
+  const replacement=join(carrier.welcome.code,carrier.welcome.ticket,true,false);
+  tick();
+  assert.equal(replacement.snapshot.game.carryTargets,undefined);
+  assert.equal(replacement.send('carry',{action:'offer',target:victim.welcome.id}),false);
 });
