@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {openMenu} from './menu-helpers.js';
 
 test('two School Chaos clients invite, lock choices and reveal a lobby RPS result', async ({browser}) => {
   const origin = process.env.NIS_TEST_ROOM_ORIGIN;
@@ -20,10 +21,12 @@ test('two School Chaos clients invite, lock choices and reveal a lobby RPS resul
     });
     const lobby = new URL('/#play', origin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
-    await Promise.all([a.locator('#mode-chaos').click(), b.locator('#mode-chaos').click()]);
+    await Promise.all([a, b].map(async page => { await openMenu(page, 'menu-play'); await page.locator('#mode-chaos').click(); }));
+    await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60_000});
     const code = await a.locator('#school-room-code').textContent();
+    await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
     await expect(b.locator('#tour')).toHaveClass(/live-view/, {timeout: 60_000});

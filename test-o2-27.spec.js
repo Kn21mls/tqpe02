@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {WebSocket} from 'ws';
+import {openMenu} from './menu-helpers.js';
 
 test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-out', async ({page}) => {
   const origin = process.env.NIS_TEST_ROOM_ORIGIN;
@@ -9,7 +10,9 @@ test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-
     localStorage.tapeSettings ||= JSON.stringify({quality: 'low', effects: false, 'school-audio': false});
   });
   await page.goto(new URL('/#play', origin).href);
+  await openMenu(page, 'menu-play');
   await page.locator('#mode-chaos').click();
+  await openMenu(page, 'menu-create');
   await page.locator('#create-room').click();
   await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
   const code = await page.locator('#school-room-code').textContent();
