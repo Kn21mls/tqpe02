@@ -8,7 +8,7 @@ import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-ma
 import {createRoom} from './multiplayer.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
-import {gameCopy} from './game-copy.js';
+import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
@@ -445,10 +445,10 @@ function updateLanHud(snapshot, self) {
   }
   const owner = snapshot.owner === self;
   const canRematch = owner && snapshot.players.length >= 2;
-  if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch)) {
+  if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch || game.resultReason !== previousLanHud.resultReason)) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
-    huntHud.showResults({title: copy.lanWinners[game.winner], rows});
+    huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows});
     const again = huntHud.element.querySelector('.hud-results-actions button');
     if (again) {
       again.hidden = !owner;

@@ -14,8 +14,8 @@ const meshes = root => {
   root.traverse(mesh => { if (mesh.isSkinnedMesh) result.push(mesh); });
   return result;
 };
-async function asset() {
-  const url = new URL('../dist/characters/student-v1.glb', import.meta.url);
+async function asset(name = "student-v2.glb") {
+  const url = new URL('../dist/characters/' + name, import.meta.url);
   const bytes = await readFile(url);
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
@@ -70,9 +70,10 @@ test('the local rig stays off the lens while walking, running, lowering, crouchi
       ['idle', 0, weights], ['walk', 2.4, weights], ['run', 4.3, weights],
       ['crouch walk', 1.35, {...weights, crouch: 1}],
       ['jump', 0, {...weights, air: 1}], ['carry', 0, {...weights, carry: 1}],
-      ['reach', 0, {...weights, reach: 1}],
+      ['reach', 0, {...weights, reach: 1}], ['getup', 0, weights],
     ]) {
       body.reset();
+      if (label === 'getup') body.recoverFromFall();
       for (let frame = 0; frame < 72; frame++) {
         const lowering = label === 'crouch walk' ? 1 - Math.exp(-14 * frame / 60) : 0;
         const crouch = label === 'crouch walk' ? {...state, crouch: 1 - Math.exp(-15 * frame / 60)} : state;

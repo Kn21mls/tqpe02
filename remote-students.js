@@ -17,9 +17,11 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   const teams = {blue: new MeshBasicMaterial({color: 0x476db8}), red: new MeshBasicMaterial({color: 0xa24546})};
   const linen = new MeshBasicMaterial({color: 0xdedede});
   const students = new Map();
-  let carrying = new Set();
+  let carrying = new Set(), gripping = new Set();
   const playback = createSnapshotClock();
-  let dancers;
+  let dancers, currentRound;
+  const fallClips = ['fall', 'getup'].every(name =>
+    studentModel?.animations.some(clip => clip.name === name));
   scene.add(shells);
 
   function create({id, role, team}) {
@@ -66,8 +68,18 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
   let hasViewer = false;
   const pose = [0, 0, 0, 0];
   return {
-    sync(peers, self, serverTime, arrival) {
+    sync(peers, self, serverTime, arrival, round) {
       if (serverTime != null && !playback.receive(serverTime, arrival)) return false;
+      if (round != null && round !== currentRound) {
+        if (currentRound != null) {
+          for (const actor of students.values()) {
+            actor.fallUntil = actor.tilt = 0;
+            actor.root.rotation.z = 0;
+            if (actor.model?.clip === 'fall' || actor.model?.clip === 'getup') actor.model.stop();
+          }
+        }
+        currentRound = round;
+      }
       const active = new Set();
       let changed = false;
       hasViewer = false;
@@ -113,12 +125,16 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       const actor = students.get(id);
       if (!actor || actor.monster) return;
       actor.fallUntil = performance.now() + 1200;
+      // Events can arrive together before a slow renderer paints; latch the fall
+      // edge so the accepted stand can still select recovery on the next frame.
+      if (fallClips) actor.model?.update(0, {fallen: true});
     },
     stand(id, pose) {
       const actor = students.get(id);
       if (!actor) return;
       actor.fallUntil = 0;
       if (Array.isArray(pose) && pose.length === 4 && pose.every(Number.isFinite)) {
+        actor.track.rebase(pose, 0);
         actor.root.position.fromArray(pose);
         actor.root.rotation.y = pose[3];
       }
@@ -139,7 +155,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       for (const child of actor.root.children) child.visible = child === actor.dancer.root;
     },
     // Ids of the players the server says are holding a piece.
-    setCarrying(ids) { carrying = ids; },
+    setCarrying(ids, grips = new Set()) { carrying = ids; gripping = grips; },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
       return [...students].map(([id, {root, model, fallUntil}]) => ({id, position: root.position.toArray(), tilt: root.rotation.z, fallUntil, now: performance.now(), falling: (fallUntil ?? 0) > performance.now(), clip: model?.clip}));
@@ -154,10 +170,11 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         target.fromArray(pose);
         const distance = root.position.distanceTo(target);
         const down = (actor.fallUntil ?? 0) > now;
-        const tilt = down && !monster ? Math.PI / 2 : 0;
+        const skeletalFall = fallClips && Boolean(actor.model);
+        const tilt = down && !monster && !skeletalFall ? Math.PI / 2 : 0;
         actor.tilt = (actor.tilt ?? 0) + (tilt - (actor.tilt ?? 0)) * Math.min(1, dt * 12);
         root.rotation.z = actor.tilt;
-        if (down) {
+        if (down && !skeletalFall) {
           // A networked tumble: hold the last accepted feet and lie the model down.
           root.position.copy(target);
           root.rotation.y = pose[3];
@@ -182,8 +199,10 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           actor.model.update(dt, {
             speed: actor.speed < .08 ? 0 : actor.speed,
+            fallen: down,
             crouched: Boolean(body & poseCrouched),
             carry: carrying.has(actor.id),
+            gripping: gripping.has(actor.id),
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
           }, actor.farAnimation ? 1 / 15 : 0);

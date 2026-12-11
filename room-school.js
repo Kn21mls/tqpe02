@@ -13,6 +13,25 @@ function propRadius(id) {
 }
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
+// The inverse swing rotates a stationary centre along a quarter circle in
+// leaf coordinates. The arc intersects a rectangle iff an endpoint is
+// inside or it crosses one of the four edges. No angular sampling gap.
+function touchesSwing(x, z, side, {min, max}) {
+  const inside = (a, b) => a >= min.x && a <= max.x && b >= min.z && b <= max.z;
+  if (inside(x, z) || inside(-side * z, side * x)) return true;
+  const radiusSquared = x * x + z * z;
+  const epsilon = 1e-10 * Math.max(1, radiusSquared);
+  const onArc = (a, b) => x * a + z * b >= -epsilon && side * (x * b - z * a) >= -epsilon;
+  const edge = (fixed, low, high, vertical) => {
+    const remaining = radiusSquared - fixed * fixed;
+    if (remaining < -epsilon) return false;
+    const other = Math.sqrt(Math.max(0, remaining));
+    const crossing = v => v >= low && v <= high && (vertical ? onArc(fixed, v) : onArc(v, fixed));
+    return crossing(other) || crossing(-other);
+  };
+  return edge(min.x, min.z, max.z, true) || edge(max.x, min.z, max.z, true) ||
+    edge(min.z, min.x, max.x, false) || edge(max.z, min.x, max.x, false);
+}
 
 export function createSchoolInteractions(layout, hit) {
   const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold, prop}) => [id, {
@@ -69,15 +88,15 @@ export function createSchoolInteractions(layout, hit) {
 
   // A barricade: a prop standing where the leaf would swing keeps that door shut. Only props at
   // rest or being pushed count; a carried one moves with its player.
-  const inLeaf = new Vector3();
+  const inLeaf = new Vector3(), expandedLeaf = new Box3();
   function propBlocksDoor(game, key, side) {
-    const door = doors.get(key), pose = door?.poses.get(side);
-    if (!pose || !game.items?.size) return false;
+    const door = doors.get(key);
+    if (!door || !game.items?.size) return false;
     for (const item of game.items.values()) {
       if (item.state !== 'idle' && item.state !== 'push') continue;
-      inLeaf.fromArray(item.p).applyMatrix4(pose.inverse);
-      const radius = propRadius(item.id);
-      if (door.box.clone().expandByScalar(radius * .85).containsPoint(inLeaf)) return true;
+      const {x, y, z} = inLeaf.fromArray(item.p).applyMatrix4(door.closed);
+      expandedLeaf.copy(door.box).expandByScalar(propRadius(item.id) * .85);
+      if (y >= expandedLeaf.min.y && y <= expandedLeaf.max.y && touchesSwing(x, z, side, expandedLeaf)) return true;
     }
     return false;
   }
@@ -87,6 +106,15 @@ export function createSchoolInteractions(layout, hit) {
     if (range <= .12) return true;
     sight.divideScalar(range);
     return !blocked(game, from, sight, range - .09) && !blocked(game, to, sight.negate(), range - .09);
+  }
+
+  // Short owner pose increments also need wall checks for furniture. The
+  // player/interaction visibility helper deliberately skips paths <= .12 m.
+  function propMotionClear(game, from, to) {
+    const range = sight.subVectors(to, from).length();
+    if (range <= .003) return true;
+    sight.divideScalar(range);
+    return !blocked(game, from, sight, range - .002) && !blocked(game, to, sight.negate(), range - .002);
   }
 
   function motion(state, id, time) {
@@ -121,6 +149,7 @@ export function createSchoolInteractions(layout, hit) {
     coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
     visible,
+    propMotionClear,
     command(game, player, message, time, allowed) {
       if (!['cover-enter', 'cover-leave', 'door'].includes(message.type)) return null;
       if (!enabled || !player.pose) return false;

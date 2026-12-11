@@ -12,13 +12,14 @@ export const bindable = [
   {id: 'use', code: 'KeyE', ru: 'Действие', en: 'Use'},
   {id: 'items', code: 'KeyQ', ru: 'Предметы', en: 'Items'},
   {id: 'rotate', code: 'KeyR', ru: 'Повернуть предмет', en: 'Turn held piece'},
+  {id: 'shove', code: 'KeyG', ru: 'Толкнуть игрока', en: 'Shove player'},
   {id: 'emote', code: 'KeyB', ru: 'Эмоция', en: 'Emote'},
   {id: 'fly', code: 'KeyF', ru: 'Полёт', en: 'Fly'},
   {id: 'ragdoll', code: 'KeyX', ru: 'Упасть / встать', en: 'Fall over / get up'},
 ];
 
 // The hint text in prompts still says 'E' or 'Q'; these are the actions behind those labels.
-const legacyHints = {E: 'use', Q: 'items', R: 'rotate', B: 'emote', F: 'fly'};
+const legacyHints = {E: 'use', Q: 'items', R: 'rotate', G: 'shove', B: 'emote', F: 'fly'};
 const refused = new Set(['Escape', 'Tab', 'Enter', 'Backspace', 'MetaLeft', 'MetaRight', 'ContextMenu']);
 const defaults = new Map(bindable.map(item => [item.id, item.code]));
 let current = new Map(defaults);
@@ -71,6 +72,13 @@ export function loadBindings(saved) {
       if (taken.has(code)) continue;
       taken.add(code);
       current.set(id, code);
+    }
+    // Older bindings could reuse G before shove became a dedicated action.
+    // Keep that player's choices and choose an unused default for the new action.
+    if (!wanted.has('shove') && taken.has(defaults.get('shove'))) {
+      const used = new Set(current.values());
+      const alternate = [...'HVUJMNKLPOTYI'].map(letter => 'Key' + letter).find(code => !used.has(code));
+      if (alternate) current.set('shove', alternate);
     }
     // Any action still on a default key that a saved choice took must move: fall back to defaults.
     const used = new Map();

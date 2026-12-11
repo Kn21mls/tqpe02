@@ -32,8 +32,9 @@ function safeVelocity(value) {
   return Array.isArray(value) && value.length === 3 && finite(value) ? value.slice() : null;
 }
 
-export function createRoomItems(hit) {
+export function createRoomItems(hit, visible, ownCover) {
   const origin = new Vector3(), heading = new Vector3(), down = new Vector3(0, -1, 0);
+  const sweepFrom = new Vector3(), sweepTo = new Vector3(), sweep = new Vector3();
   const fresh = () => new Map();
   const table = game => game.items ??= fresh();
 
@@ -54,7 +55,52 @@ export function createRoomItems(hit) {
   }
 
   function reject(room, player, id, reason) {
-    notify(room, {action: 'item-reject', from: player.id, id, reason});
+    room.broadcast?.({type: 'event', action: 'item-reject', from: player.id, id, reason},
+      recipient => recipient.id === player.id);
+  }
+
+  function crossesPeer(room, player, item, point) {
+    const [x, y, z] = item.p, dx = point[0] - x, dz = point[2] - z;
+    const lengthSquared = dx * dx + dz * dz;
+    if (lengthSquared <= 1e-8 || !room.players) return false;
+    // Cheap authority check against accepted peer centres, independent of
+    // renderer jitter. This is a minimum keep-out area, not an OBB of the prop.
+    const radius = /^(leather|sofa)/.test(item.id) ? .67 : .55;
+    const limit = radius * radius;
+    for (const peer of room.players.values()) {
+      if (peer.id === player.id || !peer.socket || !peer.pose || ownCover?.(room.game, peer.id) ||
+          room.game.caught?.has(peer.id)) continue;
+      const [px, py, pz] = peer.pose;
+      if (py > Math.max(y, point[1]) + .33 || py + 1.20 < Math.min(y, point[1])) continue;
+      const ox = x - px, oz = z - pz;
+      const dot = ox * dx + oz * dz;
+      const startSquared = ox * ox + oz * oz;
+      if (startSquared < limit && dot >= 0) continue; // allow a clone already touching the prop to escape
+      const t = Math.max(0, Math.min(1, -dot / lengthSquared));
+      if ((ox + t * dx) ** 2 + (oz + t * dz) ** 2 < limit) return true;
+    }
+    return false;
+  }
+
+  function heavyPath(room, player, item, point) {
+    if (item.state !== 'push') return true;
+    if (Math.abs(point[1] - item.p[1]) > .60 || crossesPeer(room, player, item, point)) return false;
+    sweepFrom.fromArray(item.p);
+    sweepTo.fromArray(point);
+    if (sweepFrom.distanceToSquared(sweepTo) <= .003 ** 2) return true;
+    // Owner Rapier has compound shapes. Authority separately sweeps the
+    // accepted centre against static collision and the current door state.
+    if (visible) return visible(room.game, sweepFrom, sweepTo);
+    sweep.subVectors(sweepTo, sweepFrom);
+    const distance = sweep.length();
+    return !hit(sweepFrom, sweep.divideScalar(distance), Math.max(0, distance - .002));
+  }
+
+  function blocked(room, player, item, time) {
+    settle(item, time);
+    notify(room, {action: 'item', id: item.id, owner: null, state: 'idle', p: item.p, q: item.q});
+    reject(room, player, item.id, 'blocked');
+    return false;
   }
 
   function settle(item, time, position = item.p) {
@@ -112,7 +158,9 @@ export function createRoomItems(hit) {
         return false;
       }
       const next = item ?? {id};
-      Object.assign(next, {id, owner: player.id, state: message.heavy ? 'push' : 'held', p: item?.p ?? pose.p, q: item?.q ?? pose.q,
+      const heavy = next.heavy ?? (next.state === 'push' || message.heavy === true);
+      if (next.owner === player.id) return true; // repeated grabs cannot change the active grip
+      Object.assign(next, {id, heavy, owner: player.id, state: heavy ? 'push' : 'held', p: item?.p ?? pose.p, q: item?.q ?? pose.q,
         since: time, stepAt: time});
       items.set(id, next);
       notify(room, {action: 'item', id, owner: player.id, state: next.state, p: next.p, q: next.q});
@@ -128,7 +176,8 @@ export function createRoomItems(hit) {
         reject(room, player, id, 'reach');
         return false;
       }
-      Object.assign(item, {state: message.heavy ? 'push' : 'held', p: pose.p, q: pose.q, since: time});
+      if (!heavyPath(room, player, item, pose.p)) return blocked(room, player, item, time);
+      Object.assign(item, {p: pose.p, q: pose.q, since: time});
       notify(room, {action: 'item', id, owner: player.id, state: item.state, p: pose.p, q: pose.q});
       return true;
     }
@@ -138,6 +187,7 @@ export function createRoomItems(hit) {
         reject(room, player, id, 'reach');
         return false;
       }
+      if (!heavyPath(room, player, item, pose.p)) return blocked(room, player, item, time);
       settle(item, time, pose.p);
       item.q = pose.q;
       notify(room, {action: 'item', id, owner: null, state: 'idle', p: item.p, q: item.q});
@@ -145,7 +195,7 @@ export function createRoomItems(hit) {
     }
     if (action === 'throw') {
       const v = safeVelocity(message.velocity);
-      if (!v || Math.hypot(v[0], v[1], v[2]) > throwSpeed || !near(player, pose.p, throwReach)) {
+      if (item.state === 'push' || !v || Math.hypot(v[0], v[1], v[2]) > throwSpeed || !near(player, pose.p, throwReach)) {
         reject(room, player, id, 'throw');
         return false;
       }
