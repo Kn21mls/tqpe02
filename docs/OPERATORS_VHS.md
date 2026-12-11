@@ -96,3 +96,31 @@ The camera stores at most two visible accepted object poses per sample. An opted
 `node tools/check-operators-furniture.mjs ws://127.0.0.1:4682/api/lan/socket` verifies the known authored sofa over two actual private school sockets. This is not mouse-level/playfeel acceptance, a complete rigid-body collision replay or evidence for furniture types other than this supported initial slice.
 
 Final positive protocol route on the unchanged school: two actual LAN sockets observed the approved sofa from its catalogue home, tracked three grounded driver steps and a bounded yaw change, and agreed on the latest accepted transform. The active grip settled at normal review. A legacy-capability guest could request the same clip without being told it could grip. The sealed clip included distinct position/yaw samples and one accepted 10-point movement event. Exact mouse-level dual-renderer replay remains pending, in particular prepared geometry on a viewer who was never near the source sofa.
+
+### Private local LAN restart checkpoint (Wave 15)
+
+Optional QA host only: set `NIS_PLAYTEST_OPERATORS=1 NIS_PLAYTEST_OPERATORS_FURNITURE=1`
+and `NIS_OPERATORS_LOCAL_CHECKPOINT=/absolute/private-dir/clips.bin`. Use a
+fresh owner-only directory outside the checkout (`mktemp -d` on macOS/Linux).
+The host binds only to `127.0.0.1`. The 0600 file contains private rejoin
+tickets: do not commit, share, or copy it into static assets. Do not open the
+same checkpoint from two hosts at once. Remove it when QA ends. It is not a
+user export, a Worker migration, or long-term storage.
+
+At most two non-lobby private Operators rooms and 2 MiB total; atomically
+replaced at most once per second. A restart loads the same map version within
+existing rejoin grace. Up to two live accepted sofa transforms are saved
+separately from bounded sealed VHS clips; ownership, active grabs/coast and
+unfinished shots do not survive. Restored sofas start idle at their last
+saved grounded pose. The separate replay track is unchanged, and requesting
+a clip neither applies its furniture pose to live authority nor sends footage
+to the other peer. NIS Tube keeps the same aggregate and clip schema: no
+real media, no new public fields, no scores from saves/restores. The file
+format is for the same local build/Node and does not promise recovery after
+a power failure. Shots after the last completed checkpoint can be lost.
+
+Reproducible protocol acceptance on the pinned school, on a free local port:
+`node tools/check-operators-furniture.mjs ws://127.0.0.1:4768/api/lan/socket --restart`.
+It kills the first local process after a verified save, starts a fresh one,
+rejoins the same two tickets, and compares the private clip and accepted live
+pose. It is not a two-browser visual acceptance test.

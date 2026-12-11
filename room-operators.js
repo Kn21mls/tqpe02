@@ -40,15 +40,23 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     ...(school && {acceptPose: school.acceptPose, poseAccepted: school.poseAccepted}),
     checkpointGame(room) {
       const round = rounds.get(room);
-      return round ? {...room.game, operatorsArchive:round.checkpoint()} : room.game;
+      if (!round) return room.game;
+      const game={...room.game,operatorsArchive:round.checkpoint()};
+      if (school?.furniture) {
+        delete game.items;
+        game.operatorsFurniture=school.furniture.checkpoint(room.game);
+      }
+      return game;
     },
     restoreGame(room, at) {
-      const {operatorsArchive, ...game} = room.game;
-      if (game.phase === 'wait') return !operatorsArchive;
+      const {operatorsArchive, operatorsFurniture, ...game} = room.game;
+      if (game.phase === 'wait') return !operatorsArchive && operatorsFurniture === undefined && !game.items;
       if (!operatorsArchive || !Number.isFinite(game.startedAt) || at < operatorsArchive.time ||
           !Number.isSafeInteger(game.round) || !Array.isArray(game.members) ||
           (game.phase === 'final') !== (operatorsArchive.phase === 'review') ||
           !game.members.some(id => room.players.has(id))) return false;
+      if (game.items || (operatorsFurniture !== undefined &&
+          !school?.furniture?.restore(game,operatorsFurniture,at))) return false;
       try { rounds.set(room, make(room, game.members, game.startedAt, operatorsArchive)); }
       catch (error) { if (error instanceof TypeError) return false; throw error; }
       // Serialized clips stay out of recurring snapshots.
