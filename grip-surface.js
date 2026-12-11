@@ -6,7 +6,7 @@ export function createGripSurfaceProbe() {
   const ray = new Raycaster();
   const tangent = new Vector3(), origin = new Vector3(), toward = new Vector3(), face = new Vector3();
   const normalMatrix = new Matrix3(), intersections = [];
-  return function braceContacts(parts, contact, normal, right, accept = null) {
+  return function braceContacts(parts, contact, normal, right, accept = null, normals = null) {
     if (!parts?.length || normal.lengthSq() < .5) return {left: null, right: null};
     tangent.copy(right).addScaledVector(normal, -right.dot(normal));
     if (tangent.lengthSq() < .04) return {left: null, right: null};
@@ -14,7 +14,7 @@ export function createGripSurfaceProbe() {
     toward.copy(normal).negate();
     ray.near = 0;
     ray.far = .245;
-    function onSide(sign) {
+    function onSide(sign, side) {
       for (const cm of [.18, .14, .10]) {
         origin.copy(contact).addScaledVector(tangent, cm * sign).addScaledVector(normal, .12);
         ray.set(origin, toward);
@@ -26,10 +26,11 @@ export function createGripSurfaceProbe() {
         if (!first?.face || Math.abs(first.distance - .12) > .105) continue;
         face.copy(first.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(first.object.matrixWorld));
         if (face.dot(normal) < .55 || (accept && !accept(first.point))) continue;
+        if (normals) normals[side] = face.clone().normalize();
         return first.point;
       }
       return null;
     }
-    return {left: onSide(1), right: onSide(-1)};
+    return {left: onSide(1, 'left'), right: onSide(-1, 'right')};
   };
 }

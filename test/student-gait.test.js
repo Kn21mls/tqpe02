@@ -5,6 +5,8 @@ import {AnimationMixer, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clipRate, studentModelURL} from '../student-model.js';
+import {createStudentBody} from '../student-body.js';
+import {createFootstepClock, pupilStepMarkers} from '../footstep-phase.js';
 
 const count=240;
 const dtRecord=clip=>clip.duration/count;
@@ -91,4 +93,44 @@ test('v2 walking and running playback materially reduce flat-floor planted shoe 
       t.diagnostic(`${name} foot ${side}: ${(before*100).toFixed(2)} -> ${(after*100).toFixed(2)} cm RMS`);
     }
   }
+});
+
+test('local audio edges match the actual v2 sole contacts at walk, run and shared grip-walk rates', async t => {
+  const gltf = await loadPupil();
+  const player = createStudentBody(gltf);
+  try {
+    const dt = 1 / 60;
+    for (const [clip, name, speed, oldStride, gripping] of [
+      ['walk', 'walk', 2.4, .68, false],
+      ['run', 'run', 4.3, .88, false],
+      ['grip_walk', 'walk', .9, .68, true],
+    ]) {
+      const original = gltf.animations.find(animation => animation.name === name);
+      const samples = sampleDeformedSoles(gltf.scene, original);
+      const markers = [0, 1].map(side => stance(samples, side)[0].frame / count);
+      assert.deepEqual(pupilStepMarkers(clip), markers);
+      player.reset();
+      const clock = createFootstepClock();
+      let oldTravel = 0;
+      const actualErrors = [], priorErrors = [];
+      for (let i = 0; i < 1440; i++) {
+        player.update(dt, speed * dt, 0, name === 'run', 0,
+          {crouch: 0, air: 0, carry: Number(gripping), reach: 0}, {gripping});
+        const action = player.footstepAction;
+        const emitted = clock.update(dt, speed * dt, action, oldStride);
+        if (i < 60) continue; // observe steady motion, not the mixer crossfade
+        assert.equal(player.clip, clip);
+        const phase = action.time / original.duration;
+        const error = Math.min(...markers.flatMap(marker => [-1, 0, 1].map(n => Math.abs(phase - marker + n))));
+        if (emitted) actualErrors.push(error);
+        oldTravel += speed * dt;
+        if (oldTravel >= oldStride) { oldTravel -= oldStride; priorErrors.push(error); }
+      }
+      assert.ok(actualErrors.length >= 12, `${clip} must keep making steps`);
+      assert.ok(actualErrors.every(error => error <= dt * clipRate(clip, speed) / original.duration + .001),
+        `${clip}: each event must be within one frame of the measured stance`);
+      assert.ok(rms(actualErrors) < rms(priorErrors) * .15);
+      t.diagnostic(`${clip}: phase RMS ${(rms(priorErrors) * 100).toFixed(1)}% → ${(rms(actualErrors) * 100).toFixed(1)}% of a cycle`);
+    }
+  } finally { player.dispose(); }
 });

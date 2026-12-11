@@ -41,6 +41,7 @@ import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
+import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
 import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
@@ -1075,7 +1076,8 @@ let eye = standingEye;
 const velocity = new T.Vector2();
 const desired = new T.Vector2();
 let recoveryDelay = 0, edgeGrace = 0;
-let jumpBuffer = 0, stamina = 100, exhausted = false, strideDistance = 0;
+let jumpBuffer = 0, stamina = 100, exhausted = false;
+const localFootsteps = createFootstepClock();
 const emoteFocus = new T.Vector3();
 const emoteOffset = new T.Vector3();
 
@@ -1859,7 +1861,8 @@ function spawn(){
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
-  jumpBuffer = strideDistance = 0;
+  jumpBuffer = 0;
+  localFootsteps.reset();
   clearCover();
   staggerTime = 0;
   staggerStrength = 0;
@@ -2761,9 +2764,9 @@ function vertical(dt,sprint){
   else{p.y+=dy;if(airTime>4)spawn();}
 }
 function updateMovement(dt, {forward, strafe}, gripping) {
-  if ($('repair-panel').open) return;
-  if (cover || ragdollActive()) return;
+  if ($('repair-panel').open || cover || ragdollActive()) { localFootsteps.reset(); return; }
   if (staggerTime > 0) {
+    localFootsteps.reset();
     staggerTime = Math.max(0, staggerTime - dt);
     velocity.multiplyScalar(Math.exp(-5 * dt));
     dirty = true;
@@ -2822,16 +2825,6 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   }
   if (!flying) {
     if (monitorView) monitorView.distance = distance;
-    if (grounded && !wasGrounded) {
-      playGroundStep(.95);
-      strideDistance = 0;
-    } else if (grounded && distance > 0) {
-      strideDistance += distance;
-      if (strideDistance >= (monitorView ? .93 : sprint ? .88 : .68)) {
-        playGroundStep(crouched ? .34 : sprint ? .96 : .69);
-        strideDistance -= monitorView ? .93 : sprint ? .88 : .68;
-      }
-    }
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
@@ -2841,7 +2834,15 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     });
     if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights,
       {gripping: Boolean(gripping) || holdingPeer})) dirty = true;
-  }
+    if (!grounded) localFootsteps.reset();
+    else if (!wasGrounded) {
+      localFootsteps.reset();
+      playGroundStep(.95);
+    } else if (localFootsteps.update(dt, distance, monitorView ? null : player.footstepAction,
+      monitorView ? .93 : sprint ? .88 : .68)) {
+      playGroundStep(crouched ? .34 : sprint ? .96 : .69);
+    }
+  } else localFootsteps.reset();
 }
 
 function doorObstructed(hinge) {
@@ -2857,6 +2858,7 @@ function doorObstructed(hinge) {
 }
 
 function playGroundStep(strength) {
+  if (!schoolAudioRunning()) return;
   const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
   const material = floor?.object?.material?.name ?? '';
   const surface = groundStepSurface(material, Boolean(monitorView));
