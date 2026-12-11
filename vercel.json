@@ -22,7 +22,9 @@
       "dot/wave22-*": false,
       "playtest/gameplay-wave-22": false,
       "dot/wave23-*": false,
-      "playtest/gameplay-wave-23": false
+      "playtest/gameplay-wave-23": false,
+      "dot/night-shift-*": false,
+      "playtest/night-shift-2026-12-12": false
     }
   },
   "rewrites": [
