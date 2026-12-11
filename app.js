@@ -216,6 +216,7 @@ async function startRoom(code) {
   function onStatus(status) {
     if (room !== next) return;
     roomStatus = status;
+    if (status === 'room-reconnecting' || status === 'room-disconnected') tour?.releaseFurnitureGrip?.();
     if (status === 'room-connected') {
       location.hash = 'multiplayer';
     } else if (status !== 'room-reconnecting' && status !== 'room-lan-ready') {

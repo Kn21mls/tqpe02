@@ -44,6 +44,7 @@ export function createStudentBody(gltf) {
       // Only a body that is doing something asks for a new frame; standing still costs nothing.
       return shifted || speed > 0 || wasAnimated || actor.needsFrame || motion.crouched || motion.air;
     },
+    setFurnitureGrip(contact, dt) { return actor.setFurnitureGrip(contact, dt); },
     dispose() { disposeGeometry(); actor.dispose(); },
   };
 }

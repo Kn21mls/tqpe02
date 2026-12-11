@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
@@ -8,6 +8,7 @@ import {createWallTennis, tennisContact} from './wall-tennis.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 import {nearestChalkStroke} from './chalk-eraser.js';
+import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal} from './grip-link.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -235,7 +236,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   })();
   const entries = [], byCell = new Map(), collisionOf = new Map(), hiddenInstances = new Map();
   const loaded = new Map(), dirtySources = new Set(), cellGeometry = new Map();
-  const entryFromCollider = new Map();
+  const entryFromCollider = new Map(), floorFriction = new Map();
   const pendingColliders = new Set();
   let streamOrder = [], cellPreparation;
   const refreshCells = new Set();
@@ -306,7 +307,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         } else transform.copy(mesh.matrixWorld);
         if (!bounds.copy(geometry.boundingBox).applyMatrix4(transform).intersectsBox(region)) continue;
         const collider = trianglesInZone(collisionOf.get(mesh) ?? geometry, transform, region);
-        if (collider) statics.push(collider.setFriction(.77));
+        if (collider) statics.push({descriptor: collider.setFriction(.77),
+          friction: furnitureSurfaceFriction(mesh.material?.name ?? '')});
       }
     }
     return {statics, leaves};
@@ -373,8 +375,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       cached = yield* geometryInCell(cellRegion(key));
       if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
     }
-    for (const descriptor of cached.statics) {
+    for (const {descriptor, friction} of cached.statics) {
       const collider = world.createCollider(descriptor);
+      if (friction !== .77) floorFriction.set(collider.handle, friction);
       cell.statics.push(collider);
       schoolStatics?.add(collider.handle);
       yield;
@@ -425,6 +428,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function removeCellGeometry({statics, doors}) {
     for (const collider of statics) {
       schoolStatics?.delete(collider.handle);
+      floorFriction.delete(collider.handle);
       world.removeCollider(collider, false);
     }
     for (const {collider} of doors) world.removeCollider(collider, false);
@@ -597,10 +601,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function aimedAt(distance) {
     const contact = hit(camera.position, camera.getWorldDirection(look), distance);
     const prop = propOf.get(contact?.object);
-    if (prop) return {prop};
+    if (prop) return {prop, point: contact.point, contact};
     const index = contact?.instanceId ?? contact?.face?.a;
     const entry = entryFromSource.get(contact?.object)?.get(index);
-    return entry && !entry.dead && !entry.prop ? {entry} : null;
+    return entry && !entry.dead && !entry.prop ? {entry, point: contact.point, contact} : null;
   }
 
   // Updating the wanted set is cheap. Preparing one cell and a few fixed colliders is a
@@ -756,8 +760,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   // A remote owner follows the server pose. The body becomes kinematic so the local solver
   // never fights the authority; its collisions still push loose furniture out of the way.
-  function followRemote(prop, item) {
-    if (!prop?.body || prop === held || prop === pushing?.prop) return false;
+  function followRemote(prop, item, allowGrip = false) {
+    if (!prop?.body || prop === held || (!allowGrip && prop === pushing?.prop)) return false;
     wake(prop);
     liven(prop);
     prop.remoteOwner = item.owner ?? true;
@@ -771,8 +775,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
-  function placeIdle(prop, item) {
-    if (!prop?.body || prop === held || prop === pushing?.prop) return false;
+  function placeIdle(prop, item, allowGrip = false) {
+    if (!prop?.body || prop === held || (!allowGrip && prop === pushing?.prop)) return false;
     delete prop.remoteOwner;
     wake(prop);
     prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -788,8 +792,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
-  function applyRemote(item) {
+  function applyRemote(item, self) {
     if (!item?.id || !Array.isArray(item.p)) return false;
+    if (self && item.owner === self && item.id !== pushing?.prop.id) return false;
     let prop = propById.get(item.id);
     if (!prop) {
       const entry = entryById.get(item.id);
@@ -800,13 +805,17 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return false;
     }
     remoteStates.delete(item.id);
+    if (prop === pushing?.prop && self) {
+      applyGripSnapshot(pushing, item, self);
+      if (pushing && !pushing.helper) return false;
+    }
     const previous = prop.remotePose;
     if (previous?.state === item.state && previous.owner === item.owner &&
         previous.p.every((value, index) => value === item.p[index]) &&
         previous.q?.every((value, index) => value === item.q?.[index])) return false;
-    if (prop === held || prop === pushing?.prop) return false;
+    if (prop === held || (prop === pushing?.prop && !pushing.helper)) return false;
     prop.remotePose = item;
-    return item.state === 'idle' ? placeIdle(prop, item) : followRemote(prop, item);
+    return item.state === 'idle' ? placeIdle(prop, item, true) : followRemote(prop, item, true);
   }
 
   function resetProps() {
@@ -853,7 +862,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         ...(velocity ? {velocity} : {})});
     }
     held = null;
-    if (pushing?.prop.body) pushing.prop.body.enableCcd(false);
+    // Preserve CCD after release: the piece may still carry horizontal momentum.
     pushing = null;
     chargeAt = null;
     toss = null;
@@ -1034,12 +1043,117 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return clearance;
   }
 
-  function startPush(prop) {
-    const point = prop.body.translation();
+  const contactWorld = new Vector3(), impulsePoint = new Vector3(), contactSpeed = new Vector3();
+  const gripRotation = new Quaternion(), capsuleRotation = new Quaternion(), gripInstance = new Matrix4();
+  const gripOrigin = new Vector3(), gripMotion = new Vector3(), gripNormalMatrix = new Matrix3();
+  const gripCapsule = new RAPIER.Capsule(.37, .25);
+  const isFurnitureCollider = collider => entryFromCollider.has(collider.handle);
+
+  function worldGripPoint(grab = pushing) {
+    const q = grab.prop.body.rotation();
+    return contactWorld.copy(grab.local).applyQuaternion(gripRotation.set(q.x, q.y, q.z, q.w))
+      .add(grab.prop.body.translation());
+  }
+
+  function worldGripContact(item, local) {
+    if (!finiteGripPoint(item?.p) || !Array.isArray(item?.q) || item.q.length !== 4 ||
+        !item.q.every(Number.isFinite) || !finiteGripPoint(local)) return null;
+    return contactWorld.fromArray(local).applyQuaternion(gripRotation.fromArray(item.q)).add(gripMotion.fromArray(item.p)).toArray();
+  }
+
+  const finiteGripPoint = xyz => Array.isArray(xyz) && xyz.length === 3 && xyz.every(Number.isFinite);
+
+  function applyGripSnapshot(grab, item, self) {
+    if (!self || !Array.isArray(item.grips) && item.state === 'push') return;
+    const mine = item.grips?.find(g => g.id === self);
+    if (item.owner === self) {
+      if (mine) grab.helperAck = true;
+      if (grab.helper) {
+        // Transfer the sole simulation from the last verified authority pose.
+        // The helper was a spectator until this transition.
+        placeIdle(grab.prop, item, true);
+        delete grab.prop.remoteOwner;
+        delete grab.prop.remotePose;
+        grab.prop.body.enableCcd(true);
+        grab.link = createGripLink(worldGripPoint(grab));
+        grab.helper = false;
+      }
+      const active = new Set();
+      for (const grip of (item.grips ?? []).slice(0, 3)) {
+        if (grip.id === self || typeof grip.id !== 'string' || !finiteGripPoint(grip.local) ||
+            !Array.isArray(grip.step) || grip.step.length !== 2 || !grip.step.every(Number.isFinite) ||
+            !Number.isFinite(grip.stamp)) continue;
+        active.add(grip.id);
+        let helper = grab.helpers.get(grip.id);
+        if (!helper) {
+          helper = {prop: grab.prop, local: new Vector3().fromArray(grip.local), stamp: null, fresh: false, age: 0};
+          helper.link = createGripLink(worldGripPoint(helper));
+          grab.helpers.set(grip.id, helper);
+        }
+        if (helper.stamp != null && helper.stamp >= grip.stamp) continue;
+        helper.span = helper.stamp == null ? .10 : Math.max(.033, Math.min(.21, (grip.stamp - helper.stamp) / 1000));
+        helper.stamp = grip.stamp;
+        helper.step = grip.step;
+        helper.fresh = true;
+      }
+      for (const id of grab.helpers.keys()) if (!active.has(id)) grab.helpers.delete(id);
+    } else if (mine && item.owner) {
+      // The local helper holds hands only. The owner owns all physical motion.
+      grab.helper = true;
+      grab.helperAck = true;
+      grab.helpers.clear();
+    } else if (grab.helperAck) {
+      // Authority expired/removed this grip. A pending join has no ack yet
+      // and a legacy exclusive server never supplies a grip list.
+      release();
+    }
+  }
+
+  function startPush(prop, point, helper, contact) {
+    if (!(point && Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z))) return false;
     const separation = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
-    pushing = {prop, reach: Math.min(4.2, Math.max(2.9, separation + 1.15))};
-    prop.body.enableCcd(true);
-    prop.body.wakeUp();
+    if (separation > gripReach) return false;
+    const rotation = prop.body.rotation();
+    const local = new Vector3().copy(point).sub(prop.body.translation())
+      .applyQuaternion(gripRotation.set(rotation.x, rotation.y, rotation.z, rotation.w).invert());
+    let normal;
+    if (contact?.face?.normal) {
+      transform.copy(contact.object.matrixWorld);
+      if (contact.instanceId != null && contact.object.isInstancedMesh) {
+        contact.object.getMatrixAt(contact.instanceId, gripInstance);
+        transform.multiply(gripInstance);
+      }
+      normal = contact.face.normal.clone().applyNormalMatrix(gripNormalMatrix.getNormalMatrix(transform))
+        .applyQuaternion(gripRotation);
+    }
+    pushing = {prop, local, normal, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
+      link: createGripLink(point), helper, helpers: new Map(), unsupported: 0, blocked: 0, surface: 'hard', impact: 0};
+    if (!helper) {
+      prop.body.enableCcd(true);
+      prop.body.wakeUp();
+    }
+    return true;
+  }
+
+  function gripContact() {
+    if (!pushing) return null;
+    const {prop, local, link, normal} = pushing;
+    const world = worldGripPoint().toArray();
+    return {id: prop.id, local: local.toArray(), world,
+      normal: normal && gripMotion.copy(normal).applyQuaternion(gripRotation).toArray(),
+      effort: link.effort, stretch: link.stretch};
+  }
+
+  function limitGripTravel(dx, dz, eye) {
+    if (!pushing || !Number.isFinite(eye) || !Number.isFinite(dx) || !Number.isFinite(dz)) return 1;
+    if (Math.hypot(dx, dz) < .00001) return 1;
+    gripOrigin.copy(camera.position).y -= eye * .46;
+    gripMotion.set(dx, 0, dz);
+    // The walking camera is kinematic. Sweep its actual body envelope against
+    // dynamic and parked furniture, while normal locomotion handles the map.
+    const contact = world.castShape(gripOrigin, capsuleRotation, gripMotion, gripCapsule, .005, 1, false,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, player, isFurnitureCollider);
+    return contact ? Math.max(0, Math.min(1, contact.time_of_impact)) : 1;
   }
 
   function supportedHeavy(prop) {
@@ -1056,7 +1170,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           // Geometric contacts are available even when this Rapier build
           // exposes an empty solver-contact list after a substep.
           for (let i = 0; i < manifold.numContacts(); i++) {
-            if (manifold.contactDist(i) <= .012) { supported = true; return; }
+            if (manifold.contactDist(i) <= .012) {
+              supported = true;
+              const friction = floorFriction.get(other.handle) ?? .77;
+              if (pushing.friction !== friction) {
+                // Leave light objects and the existing static floor untouched.
+                // Alter only the bulky prop, so its solved contacts reflect the
+                // authored material while it keeps coasting after release.
+                pushing.friction = friction;
+                const materialFriction = Math.max(.3, Math.min(1.02, .68 + 2 * (friction - .77)));
+                for (const part of prop.colliders) part.setFriction(materialFriction);
+              }
+              pushing.surface = friction > .90 ? 'soft' : friction > .80 ? 'wood' : 'hard';
+              return;
+            }
           }
         });
       });
@@ -1065,30 +1192,69 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return supported;
   }
 
-  function moveHeavyFurniture(intent) {
-    const {prop, reach} = pushing;
-    const point = prop.body.translation();
-    const distance = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
-    if (!intent || distance > reach || Math.abs(point.y - camera.position.y) > 2.5) {
-      release('drop');
+  function prepareHeavyFrame(frame, dt) {
+    if (!frame) { release('drop'); return; }
+    const point = worldGripPoint();
+    const {reach, link} = pushing;
+    if (Math.hypot(point.x - camera.position.x, point.z - camera.position.z) > reach ||
+        Math.abs(point.y - camera.position.y) > 1.85) { release('drop'); return; }
+    const dx = point.x - camera.position.x, dy = point.y - camera.position.y, dz = point.z - camera.position.z;
+    const distance = Math.hypot(dx, dy, dz);
+    const obstruction = distance > .2 && hit(camera.position, gripMotion.set(dx, dy, dz).multiplyScalar(1 / distance), distance - .07);
+    if (obstruction && propOf.get(obstruction.object) !== pushing.prop) pushing.blocked += dt;
+    else pushing.blocked = 0;
+    if (pushing.blocked > .18) { release('drop'); return; }
+    moveGripGoal(link, point, camera.position, frame, dt);
+  }
+
+  function applyGripForce(grab) {
+    const body = grab.prop.body;
+    const point = worldGripPoint(grab);
+    // Same surface X/Z yields real yaw torque at corners. Use the mass-centre
+    // height to avoid tipping or pitching a floor-bound prop with the mouse.
+    impulsePoint.copy(point).y = body.worldCom().y;
+    body.velocityAtPoint(impulsePoint, contactSpeed);
+    gripImpulse(grab.link, point, contactSpeed, timestep, force);
+    if (force.lengthSq() > 1e-8) body.applyImpulseAtPoint(force, impulsePoint, true);
+  }
+
+  function moveHeavyFurniture() {
+    const {prop, link, helper, helpers} = pushing;
+    if (helper) return;
+    if (!supportedHeavy(prop) || Math.abs(prop.body.linvel().y) > .52) {
+      link.effort = 0;
+      // Rapier needs a first fixed step at an authored spawn to discover
+      // geometric foot contacts; brief bumps may also transiently lose them.
+      if ((pushing.unsupported += timestep) > .20) release('drop');
       return;
     }
-    const {forward, strafe, yaw} = intent;
-    if (![forward, strafe, yaw].every(Number.isFinite)) return;
-    const input = Math.min(1, Math.hypot(forward, strafe));
-    if (input < .03 || !supportedHeavy(prop)) return;
+    pushing.unsupported = 0;
+    if (link.active) applyGripForce(pushing);
+    for (const helper of helpers.values()) {
+      const point = worldGripPoint(helper);
+      if (helper.fresh) {
+        const [dx, dz] = helper.step;
+        // Server snapshots carry a bounded actual displacement sample. Consume
+        // each stamp once, never one additional impulse per duplicate packet.
+        moveGripGoal(helper.link, point, point, {dx, dz, active: Math.hypot(dx, dz) > .002}, helper.span);
+        helper.fresh = false;
+        helper.age = 0;
+      } else if ((helper.age += timestep) > .12) {
+        moveGripGoal(helper.link, point, point, {active: false}, timestep);
+      }
+      if (helper.link.active) applyGripForce(helper);
+    }
+  }
 
-    // Same yaw basis as player movement: W forward, S backward, A/D strafe.
-    // Keep the body dynamic; only the horizontal motor applies an impulse.
-    const sin = Math.sin(yaw), cos = Math.cos(yaw);
-    look.set(strafe * cos - forward * sin, 0, -strafe * sin - forward * cos).normalize();
-    const weight = Math.max(1, prop.mass / 24);
-    const speed = 1.32 * input / weight ** .10;
-    const acceleration = 17 / weight ** .30;
-    const current = prop.body.linvel();
-    if (Math.abs(current.y) > .45) return;
-    force.set((look.x * speed - current.x) * 42, 0, (look.z * speed - current.z) * 42);
-    prop.body.applyImpulse(force.clampLength(0, acceleration).multiplyScalar(prop.mass * timestep), true);
+  function gripAudio() {
+    if (!pushing || pushing.helper) return null;
+    const {prop, link, surface} = pushing;
+    const v = prop.body.linvel(), world = prop.body.translation();
+    const impact = pushing.impact;
+    pushing.impact = 0;
+    const speed = Math.hypot(v.x, v.z);
+    return {world: [world.x, world.y, world.z], speed, mass: prop.mass,
+      surface, effort: link.effort, impact, blocked: link.stretch > .55 && speed < .15};
   }
 
   // The door leaf must not sweep through furniture. The weight threshold keeps the ball harmless.
@@ -1340,6 +1506,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return prop ? {name: prop.name, mass: prop.mass, heavy: prop.mass > 20,
         id: prop.id ?? prop.entry?.id ?? null, remote: Boolean(prop.remoteOwner)} : null;
     },
+    gripContact,
+    gripAudio,
+    worldGripContact,
+    limitGripTravel,
     heldInfo() {
       if (!held) return pushing
         ? {name: pushing.prop.name, mass: pushing.prop.mass, heavy: true, charge: 0}
@@ -1379,7 +1549,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     // Network hooks: the owner streams this pose, everybody else applies the authority's copy.
     networkState() {
       const prop = held ?? pushing?.prop;
-      if (!prop?.entry?.id || !prop.body) return null;
+      if (!prop?.entry?.id || !prop.body || pushing?.helper) return null;
       return {id: prop.id, pose: poseOf(prop), heavy: Boolean(pushing)};
     },
     holdsItem(id) { return (held ?? pushing?.prop)?.id === id; },
@@ -1388,20 +1558,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     resetProps,
     rejectItem,
     drop: () => release('drop'),
-    grab(gravity) {
+    grab(gravity, cooperative = false) {
       if (held || pushing) { release('drop'); return true; }
       const aimed = aimedAt(gravity ? 4 : 1.9);
       const entry = aimed?.entry ?? aimed?.prop?.entry;
       const prop = entry ? activate(entry) : aimed?.prop;
       if (!prop?.body) return false;
       // A piece another player owns belongs to them until the authority releases it.
-      if (prop.remoteOwner) return false;
-      delete prop.remotePose;
+      if (prop.remoteOwner && !(cooperative && prop.mass > 20)) return false;
+      if (!prop.remoteOwner) delete prop.remotePose;
       flushSources();
       prop.body.wakeUp();
       if (prop.mass > 20) {
-        startPush(prop);
-        if (prop.entry?.id) networkEvents.push({action: 'grab', id: prop.id, pose: poseOf(prop), heavy: true});
+        if (!startPush(prop, aimed.point, Boolean(prop.remoteOwner), aimed.contact)) return false;
+        if (prop.entry?.id) networkEvents.push({action: 'grab', id: prop.id, pose: poseOf(prop), heavy: true, contact: pushing.local.toArray()});
         return true;
       }
       if (prop.item) {
@@ -1447,7 +1617,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       onThrow?.({pan: panFor(held.body.translation()), speed});
       release('throw', velocity);
     },
-    update(dt, eye, heavyIntent = null) {
+    update(dt, eye, gripFrame = null) {
       accumulator = Math.min(accumulator + dt, .08);
       dirty = false;
       stepRagdoll(dt);
@@ -1506,9 +1676,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (cellPreparation) updateDoors(cellPreparation.cell);
       target.copy(camera.position).y -= eye * .46;
       player.setNextKinematicTranslation(target);
+      if (pushing) prepareHeavyFrame(gripFrame, dt);
       let awakened = 0;
       while (accumulator >= timestep) {
-        if (pushing) moveHeavyFurniture(heavyIntent);
+        if (pushing) moveHeavyFurniture();
         if (held && !held.item) {
           camera.getWorldDirection(look);
           const obstacle = hit(camera.position, look, carryDistance + .14);
@@ -1531,7 +1702,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         for (const prop of props.values()) if (prop.launch && prop.body) glide(prop, timestep);
         const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
         if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
+        const gripVelocity = pushing?.prop.body.linvel();
         world.step();
+        if (gripVelocity && pushing && !pushing.helper) {
+          const v = pushing.prop.body.linvel();
+          const lost = Math.hypot(gripVelocity.x, gripVelocity.z) - Math.hypot(v.x, v.z);
+          if (lost > .22) pushing.impact = Math.max(pushing.impact, Math.min(1, (lost - .15) * .75));
+        }
         stepBottleFlip();
         if (tennisFlight) {
           const after = tennisBall.body.linvel();
