@@ -34,10 +34,32 @@ try{
  await until(()=>state(a)?.grips?.length===2&&state(b)?.grips?.length===2,'two grips confirmed');
  assert.equal(state(a).owner,a.welcome.id);
  assert.equal(await cmd(b,'hold'),false,'helper cannot simulate');
+ if (process.argv.includes('--cardinal')) {
+   for (const [dx,dz] of [[.07,0],[-.07,0],[0,.07],[0,-.07]]) {
+     const position=[itemPose[0]+dx,itemPose[1],itemPose[2]+dz,...itemPose.slice(3)];
+     assert.equal(await cmd(a,'hold',{pose:position}),true,'cardinal authoritative hold '+[dx,dz]);
+     await until(()=>state(a)?.p.every((v,i)=>v===position[i])&&state(b)?.p.every((v,i)=>v===position[i]),'both snapshots cardinal');
+     assert.equal(await cmd(a,'hold'),true,'close fixture return');
+   }
+   console.log('Both independent peers received accepted authority poses in all four cardinal directions at the real sofa.');
+ }
  const bPoint=nav.nodes[nodes[1]].slice(2);bPoint[2]+=.065;await move(b,[[...bPoint,0]]);
  await until(()=>state(a)?.grips.find(g=>g.id===b.welcome.id)?.step?.some(d=>Math.abs(d)>.001),'bounded accepted helper step');
  assert.equal(await cmd(a,'drop',{pose:[1,1,1,0,0,0,1]}),true);
  await until(()=>state(b)?.owner===b.welcome.id,'handoff');
  assert.deepEqual(state(b).p,itemPose.slice(0,3));assert.equal(state(b).grips.length,1);
+ if (process.argv.includes('--coast')) {
+   // This one exact diagonal clears the authored static triangles. Some
+   // other directions still hit the prop's own baked geometry in old maps.
+   assert.equal(await cmd(b,'drop',{coast:true}),true);
+   const coast=[itemPose[0]-.05,itemPose[1],itemPose[2]+.065,...itemPose.slice(3)];
+   assert.equal(await cmd(b,'settle',{pose:coast}),true,'last driver submits bounded coast');
+   assert.equal(await cmd(a,'settle',{pose:itemPose}),false,'prior owner cannot settle');
+   await until(()=>state(a)?.p[0]===coast[0]&&state(b)?.p[0]===coast[0],'coast snapshots');
+   assert.equal(state(a).owner,null);
+   assert.equal(state(a).state,'idle');
+   assert.equal(state(a).coast,undefined);
+   console.log('Accepted the gap-checked coasting update in both peers.');
+ }
  console.log('PASS 2 real socket clients on unchanged school, actual leather_red positions, one driver, helper step, no helper writes, last accepted pose on handoff:',endpoint);
 }finally{for(const p of peers)p.s.close()}

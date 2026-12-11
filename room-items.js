@@ -99,10 +99,11 @@ export function createRoomItems(hit, visible, ownCover) {
     if (sweepFrom.distanceToSquared(sweepTo) <= .003 ** 2) return true;
     // Owner Rapier has compound shapes. Authority separately sweeps the
     // accepted centre against static collision and the current door state.
-    if (visible) return visible(room.game, sweepFrom, sweepTo);
+    const ignorePropId = item.grips || item.coast ? item.id : undefined;
+    if (visible) return visible(room.game, sweepFrom, sweepTo, ignorePropId);
     sweep.subVectors(sweepTo, sweepFrom);
     const distance = sweep.length();
-    return !hit(sweepFrom, sweep.divideScalar(distance), Math.max(0, distance - .002));
+    return !hit(sweepFrom, sweep.divideScalar(distance), Math.max(0, distance - .002), ignorePropId);
   }
 
   function report(room, item) {
