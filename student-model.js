@@ -44,10 +44,13 @@ export function chooseClip({speed = 0, crouched = false, air = false, carry = fa
   return carry ? 'carry' : 'idle';
 }
 
-// Playback speed that keeps the feet from sliding: a walk cycle covers about 1.3 m, a run about 2.6 m.
+// Native clip-space speed of the planted sole on the corrected packed v2.
+// Test the deformation, not just the ankle track: the stance window is a
+// fraction of the clip, and the running clip lasts only ~0.667 s.
+const plantedWalkSpeed = 2.8, plantedRunSpeed = 6.66;
 export function clipRate(clip, speed) {
-  if (clip === 'walk' || clip === 'grip_walk') return MathUtils.clamp(speed / 1.3, .6, 2);
-  if (clip === 'run') return MathUtils.clamp(speed / 2.6, .8, 1.5);
+  if (clip === 'walk' || clip === 'grip_walk') return MathUtils.clamp(speed / plantedWalkSpeed, .04, 2);
+  if (clip === 'run') return MathUtils.clamp(speed / plantedRunSpeed, .32, 1.5);
   if (clip === 'crouch_walk' || clip === 'grip_crouch_walk') return MathUtils.clamp(speed / .9, .6, 1.8);
   return 1;
 }

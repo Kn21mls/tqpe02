@@ -13,7 +13,7 @@ export function createFurnitureAudioCues() {
     update(id, now, sample, emit) {
       if (typeof id !== 'string' || !id || !Number.isFinite(now)) return;
       if (sample == null) { cues.delete(id); return; }
-      const {world, surface, blocked} = sample;
+      const {world, surface} = sample;
       if (!Array.isArray(world) || world.length !== 3 || !world.every(Number.isFinite)) return;
       let cue = cues.get(id);
       if (!cue) {
@@ -25,9 +25,9 @@ export function createFurnitureAudioCues() {
       const speed = clamp(sample.speed, 0, 5), effort = clamp(sample.effort, 0, 1);
       const impact = clamp(sample.impact, 0, 1), mass = Math.sqrt(clamp(sample.mass, 20, 100) / 40);
       const moving = speed >= (cue.moving ? .055 : .085);
-      const source = {point: {x: world[0], y: world[1], z: world[2]}, blocked: blocked === true};
+      const point = {x: world[0], y: world[1], z: world[2]};
       function sound(kind, volume, rate, cutoff) {
-        emit({kind, volume, rate, cutoff, source});
+        emit({kind, volume, rate, cutoff, point});
       }
       if (now >= cue.transientAt) {
         if (impact >= .18) {

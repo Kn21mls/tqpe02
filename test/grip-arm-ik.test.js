@@ -106,3 +106,49 @@ test('measured brace moves the offhand onto the verified surface and keeps its a
       'do not hold the previous measured brace when the new prop edge has none');
   } finally { body.dispose(); }
 });
+
+test('v2 visible offhand eases off a vanishing brace without pulling the lead wrist off contact', async t => {
+  const body = createStudentBody(await loadRig(2));
+  const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
+  const target = {id:'same-piece', world:[.15,1.24,-.14], normal:[0,0,1],
+    brace:{left:null,right:[-.09,1.25,-.18]}};
+  const edge = {...target, brace:{left:null,right:null}};
+  try {
+    let skin;
+    body.root.traverse(mesh => {
+      if (mesh.isSkinnedMesh && mesh.material.name === 'skin') skin = mesh;
+    });
+    const right = skin.skeleton.bones.indexOf(body.root.getObjectByName('handR'));
+    assert.ok(right >= 0);
+    const {skinIndex, skinWeight} = skin.geometry.attributes;
+    const vertexIds = [];
+    for (let i = 0; i < skinIndex.count; i++) {
+      if (skinIndex.getX(i) === right && skinWeight.getX(i) > .999) vertexIds.push(i);
+    }
+    assert.ok(vertexIds.length > 20, 'samples rendered right-hand skin, not only a transform');
+    function sample() {
+      body.root.updateMatrixWorld(true);
+      return vertexIds.map(i => skin.getVertexPosition(i, new Vector3()).applyMatrix4(skin.matrixWorld));
+    }
+    const distance = (a, b) => Math.sqrt(a.reduce((sum, p, i) => sum + p.distanceToSquared(b[i]), 0) / a.length);
+
+    settle(body, update, target);
+    const held = sample();
+    settle(body, update, edge, 1);
+    const first = sample();
+    settle(body, update, edge, 40);
+    const released = sample();
+    const total = distance(held, released), edgeStep = distance(held, first);
+    t.diagnostic(`rendered-hand RMS: edge first frame ${(edgeStep*1000).toFixed(2)} mm, full transition ${(total*1000).toFixed(2)} mm`);
+    assert.ok(total > .04, 'offhand really releases once the measured surface is gone');
+    assert.ok(edgeStep > .001 && edgeStep < total * .55, 'first frame does not snap to the final offhand pose');
+    assert.ok(point(body, 'handL').distanceTo(new Vector3(...target.world)) < .006);
+
+    settle(body, update, target, 1);
+    const regrip = distance(released, sample());
+    t.diagnostic(`rendered-hand RMS on reacquire: ${(regrip*1000).toFixed(2)} mm in first frame`);
+    assert.ok(regrip > .001 && regrip < total * .65, 'regaining a nearby brace also blends in');
+    settle(body, update, target);
+    assert.ok(point(body, 'handR').distanceTo(new Vector3(...target.brace.right)) < .01);
+  } finally { body.dispose(); }
+});

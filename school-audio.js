@@ -95,12 +95,25 @@ export function setSchoolAcoustics(value) {
   reverb?.setEnclosed(value);
 }
 
+export function groundStepSurface(material, monitor = false) {
+  if (monitor) return 'monitor';
+  if (typeof material !== 'string') return 'hard';
+  if (material === 'V15 • спортивное покрытие') return 'sport';
+  if (material === '77 · Антрацитовый ворс' || /carpet|rubber|fabric/i.test(material)) return 'soft';
+  if (material === 'hall_maple' || /wood|oak|parquet/i.test(material)) return 'wood';
+  return 'hard';
+}
+
+const stepProfile = Object.freeze({
+  hard: [.91, 3100, .34], wood: [.91, 1350, .34], soft: [.91, 580, .34],
+  sport: [.87, 1950, .34 * .88], monitor: [.68, 1000, .34],
+});
+
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!enabled || context?.state !== 'running') return;
   const sample = steps[Math.floor(Math.random() * steps.length)];
-  const rate = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
-  const frequency = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
-  playBuffered(sample, strength * 0.34, rate, pan, frequency, 'lowpass', false, worldSource);
+  const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
+  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, frequency, 'lowpass', false, worldSource);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -174,9 +187,18 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
 }
 
 // Sample is an observable body pose/speed with material and optional collision impulse.
-export function playFurnitureMotion(id, now, sample) {
+export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
   if (sample !== null && !schoolAudioRunning()) return;
-  furnitureCues.update(id, now, sample, ({kind, volume, rate, cutoff, source}) => {
+  let source;
+  furnitureCues.update(id, now, sample, ({kind, volume, rate, cutoff, point}) => {
+    // Resistance drives scrape synthesis; only the audible ray determines occlusion.
+    if (source === undefined) {
+      // Probe the near surface, not the centre surrounded by the piece itself.
+      // The audible location still follows the measured body, not player input.
+      const audible = sourceAt ? sourceAt(contact ?? point) : {blocked: false};
+      source = audible ? {point, blocked: audible.blocked} : null;
+    }
+    if (!source) return;
     let buffer = furnitureSamples.get(kind);
     if (!buffer) {
       const seconds = kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;

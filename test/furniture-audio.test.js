@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createFurnitureAudioCues, fillFurnitureSample} from '../furniture-audio.js';
+import {groundStepSurface} from '../school-audio.js';
 
 const sample = {world: [1, 5, 6], speed: 0, effort: 1, mass: 40, surface: 'hard'};
 
@@ -11,7 +12,8 @@ test('stationary effort produces no scrape; real motion cues are bounded and spa
   assert.equal(sounds.length, 0);
   step(1700, {speed: .30, blocked: true});
   assert.deepEqual(sounds.map(cue => cue.kind), ['start', 'scrape']);
-  assert.deepEqual(sounds[1].source, {point: {x: 1, y: 5, z: 6}, blocked: true});
+  assert.deepEqual(sounds[1].point, {x: 1, y: 5, z: 6});
+  assert.equal(sounds[1].source, undefined, 'mechanical resistance is not acoustic geometry');
   for (let i = 1; i <= 10; i++) step(1700 + i * 16, {speed: .30});
   assert.equal(sounds.length, 2);
   step(1970, {});
@@ -46,4 +48,14 @@ test('procedural buffers are quiet at attack, deterministic, and nonzero', () =>
     assert.ok(a.every(value => Number.isFinite(value) && Math.abs(value) < 1));
     assert.deepEqual(a, b);
   }
+});
+
+test('verified map surface names distinguish granite, maple, sports and soft, with fallback', () => {
+  assert.equal(groundStepSurface('granite'),'hard');
+  assert.equal(groundStepSurface('hall_maple'),'wood');
+  assert.equal(groundStepSurface('V15 • спортивное покрытие'),'sport');
+  assert.equal(groundStepSurface('77 · Антрацитовый ворс'),'soft');
+  assert.equal(groundStepSurface('77 · label candidate'),'hard');
+  assert.equal(groundStepSurface(undefined),'hard');
+  assert.equal(groundStepSurface('hall_maple',true),'monitor');
 });
