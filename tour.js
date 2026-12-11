@@ -1031,6 +1031,9 @@ function interactPrompt() {
   if (info) {
     if (info.heavy) return {key: touch ? 'E' : say('ПКМ', 'RMB'), action: say('Отпустить мебель', 'Let go of the furniture')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    if (info.bottleFlip) return {key: primary, action: info.charging
+      ? say('Отпусти, чтобы подбросить бутылку', 'Release to flip the bottle')
+      : say('Подбрось бутылку на треть силы', 'Try a bottle flip at one-third power')};
     return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
   }
   const aimed = sandbox?.aim();
@@ -1622,11 +1625,36 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   spawn();
   const basketScore = $('basket-score');
   let baskets = 0, binShots = 0, binRecord = 0;
+  let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
+  let bottleBest = 0, bottleScore = null;
+  try {
+    const saved = Number(localStorage.getItem('nis-bottle-flip-best'));
+    if (Number.isSafeInteger(saved) && saved > 0) bottleBest = saved;
+  } catch {}
+  try {
+    const saved = Number(localStorage.getItem('nis-wall-tennis-best'));
+    if (Number.isInteger(saved) && saved >= 0 && saved <= 999) tennisBest = saved;
+  } catch {}
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
     const parts = [];
     if (baskets) parts.push((language === 'en' ? 'Baskets: ' : 'Попадания: ') + baskets);
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
+    if (tennisPhase !== 'idle') {
+      const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + tennisBest + ')';
+      const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
+        : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
+        : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
+      parts.push(hint ? score + ' · ' + hint : score);
+    }
+    if (bottleScore) {
+      const score = say('Переворот бутылки', 'Bottle flip') + ': ' + bottleScore.streak +
+        ' (' + say('рекорд', 'best') + ' ' + bottleScore.best + ')';
+      const hint = bottleScore.outcome === 'landed' ? say('Устойчиво приземлилась', 'Landed upright')
+        : bottleScore.outcome === 'missed' ? say('Серия сброшена', 'Streak reset')
+        : say('В полёте', 'In flight');
+      parts.push(score + ' · ' + hint);
+    }
     basketScore.textContent = parts.join(' · ');
   };
   basketScore.hidden = options.mode !== 'solo';
@@ -1636,13 +1664,31 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     sandbox = schoolPhysics.createSchoolPhysics({
-      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo',
+      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
+      bottleBest,
+      onBottleFlip: score => {
+        bottleScore = score;
+        if (score.best > bottleBest) {
+          bottleBest = score.best;
+          try { localStorage.setItem('nis-bottle-flip-best', String(score.best)); } catch {}
+        }
+        showScore();
+      },
       onBasket: score => { baskets = score; showScore(); },
       onBin: score => {
         binShots = score;
         try {
           if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
         } catch {}
+        showScore();
+      },
+      onTennis: ({streak, phase}) => {
+        tennisStreak = streak;
+        tennisPhase = phase;
+        if (streak > tennisBest) {
+          tennisBest = streak;
+          try { localStorage.setItem('nis-wall-tennis-best', String(streak)); } catch {}
+        }
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
@@ -2272,7 +2318,8 @@ function frame(time) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
         $('item-use').hidden = Boolean(cover || !held || held.heavy);
-        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw') : say('Бросок', 'Throw');
+        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw')
+          : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }
     }
     if (itemAction?.kind === 'draw' && !cover && !wheel.open) {

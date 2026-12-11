@@ -1,0 +1,50 @@
+const maxScore = 999;
+const flightLimit = 8;
+
+// Observed solver normals are not necessarily oriented toward the ball. A true
+// reflection reverses the normal component in either orientation; a grazing touch does not.
+export function tennisContact(normal, before, after) {
+  if (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z < .9) return null;
+  if (Math.abs(normal.y) >= .72) return before.y < -.6 && after.y > before.y + .5 ? 'ground' : null;
+  if (Math.abs(normal.y) > .3) return null;
+  const enter = before.x * normal.x + before.y * normal.y + before.z * normal.z;
+  const exit = after.x * normal.x + after.y * normal.y + after.z * normal.z;
+  return Math.abs(enter) > 1 && enter * exit < -.25 ? 'wall' : null;
+}
+
+export function createWallTennis(onStatus) {
+  let phase = 'idle', streak = 0, elapsed = 0, floorBounces = 0;
+  function show() { onStatus?.({streak, phase}); }
+  function reset(nextPhase) {
+    streak = 0;
+    phase = nextPhase;
+    show();
+  }
+  return {
+    select() { reset('ready'); },
+    launch() {
+      phase = 'flight';
+      elapsed = floorBounces = 0;
+      show();
+    },
+    tick(dt) {
+      if (phase !== 'flight' && phase !== 'returned') return false;
+      if ((elapsed += dt) >= flightLimit) { reset('miss'); return false; }
+      return true;
+    },
+    impact(kind) {
+      if (phase !== 'flight' && phase !== 'returned') return;
+      if (kind === 'wall' && phase === 'flight') {
+        phase = 'returned';
+        streak = Math.min(maxScore, streak + 1);
+        show();
+      } else if (kind === 'ground' && (phase === 'flight' || ++floorBounces > 1)) reset('miss');
+    },
+    retrieve() {
+      if (phase === 'flight') reset('ready');
+      else if (phase !== 'ready') { phase = 'ready'; show(); }
+    },
+    drop() { reset('ready'); },
+    discard() { reset('idle'); },
+  };
+}
