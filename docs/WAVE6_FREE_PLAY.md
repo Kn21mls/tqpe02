@@ -1,0 +1,7 @@
+# Wave 6 — Free Play obstacle course
+
+First delivery for O2-07 / O2-38 (issue #49). Preview only: open a build of this branch at `/?obstacle=1#play`, enter Free Play and start at the atrium. Press the displayed action key (default G), or use the in-game button on touch screens. Follow the next illuminated ring. At the amber second ring, jump through it; the first and last rings require standing on the floor. Run the same starting spot and heading again to compare times. Re-entering at the atrium restores the original starting pose.
+
+The course probes the current map collision for floor, body clearance, and headroom. It does not create physical barriers, modify collisions, depend on Blender names, or spawn actors. The probes run only when the player requests a course; the active trial checks at most one gate each frame. If no safe layout fits, it asks the player to find an open space. Experimental scope: solo only; no shared rankings. Physical phone and accessibility acceptance remain separate.
+
+Personal times are local and keyed to the map version and generated route. They never go to a network room. Storage failure does not stop play. Flying, ragdoll, cover, pausing, leaving and expiry cannot submit a record. Current action: input → course controller → score; no changes to Hero, lobby styling or menus. The exported `createObstacleTrial` controller supplies phase, next gate, total, elapsed milliseconds and best milliseconds independent of the presentation.
