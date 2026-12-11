@@ -70,8 +70,9 @@ if (checkpointPath && !authoredFurniture) {
 }
 const editorial = operatorsPreview && process.env.NIS_PLAYTEST_OPERATORS_EDITORIAL === '1';
 const playtestScary = editorial && process.env.NIS_PLAYTEST_OPERATORS_SCARY === '1';
+const sessionHighlights = operatorsPreview && process.env.NIS_PLAYTEST_OPERATORS_HIGHLIGHTS === '1';
 const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial, playtestScary})} : modes,
+  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial, playtestScary, sessionHighlights})} : modes,
   ...(checkpointPath && {now:Date.now})});
 const saveOperators = checkpointPath && await openOperatorsCheckpoint(hub, checkpointPath, resolve(dist,'..'));
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
