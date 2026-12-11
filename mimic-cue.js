@@ -5,12 +5,16 @@ export const mimicDelayMs = 45000;
 export const mimicChance = .12;
 export const mimicHopMs = 680;
 export const mimicHopHeight = .36;
+export const mimicWalkMeters = .42;
+export const mimicActions = Object.freeze(['hop', 'walk', 'crouch', 'turn-left', 'turn-right']);
+// Game camera forward is local -Z. No source path ever appears in this calculation.
+export const mimicWalkOffset = yaw => [-Math.sin(yaw) * mimicWalkMeters, -Math.cos(yaw) * mimicWalkMeters];
 export const mimicEmote = value => emoteIds.includes(value);
 
 // A replay contains only server-authored anchor, appearance and a catalog ID.
 // Strip anything else: names, IDs, chat, raw input, mic, and source poses.
 export function readMimicCue(value, time) {
-  const replay = value?.action === 'hop' && value.emote === undefined ? {action: 'hop'}
+  const replay = mimicActions.includes(value?.action) && value.emote === undefined ? {action: value.action}
     : value?.action === undefined && mimicEmote(value?.emote) ? {emote: value.emote} : null;
   if (!value || typeof value !== 'object' || !Array.isArray(value.pose) || value.pose.length !== 4 ||
       !value.pose.every(v => Number.isFinite(v) && Math.abs(v) <= 1000) ||
