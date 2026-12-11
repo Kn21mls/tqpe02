@@ -1,0 +1,174 @@
+// Map- and renderer-independent VHS round. Callers provide accepted world poses
+// and gameplay signals; this module never reads a screen, microphone or device.
+export const operatorsRules = Object.freeze({
+  version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: 24_000,
+  sampleMs: 125, maxClips: 6, handoffMetres: 2.5, signalRange: 18,
+});
+const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12});
+const round3 = n => Math.round(n * 1000) / 1000;
+const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
+  p.every(n => Number.isFinite(n) && Math.abs(n) <= 1000);
+const validPose = p => validVector(p, [4, 5]);
+const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,32}$/.test(id);
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
+  round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
+
+export function createOperatorsRound(ids, now, {visible = () => false} = {}) {
+  if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
+      !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
+  const team = [...ids];
+  const poses = new Map();
+  const clips = [];
+  const lastSignal = new Map();
+  let holder = ids[0], phase = 'filming', active = null, time = now, view = null;
+  let handoff = null;
+  const deadline = now + operatorsRules.roundMs;
+  const relative = stamp => Math.round(stamp - now);
+  const livePose = id => {
+    const item = poses.get(id);
+    return item && (time - item.at) <= 500 ? item.pose : null;
+  };
+  const stop = stamp => {
+    if (!active) return;
+    const {frames, events} = active;
+    const duration = Math.round(stamp - active.start);
+    if (frames.length >= 2 && duration >= 500) {
+      const score = events.reduce((sum, event) => sum + weights[event.kind], 0);
+      const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
+      clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views});
+    }
+    active = null;
+  };
+  const advance = stamp => {
+    if (!Number.isFinite(stamp) || stamp < time) return false;
+    time = stamp;
+    if (handoff && time > handoff.expires) handoff = null;
+    if (active && time >= Math.min(active.start + operatorsRules.clipMs, deadline)) {
+      stop(Math.min(active.start + operatorsRules.clipMs, deadline));
+    }
+    if (phase === 'filming' && time >= deadline) {
+      phase = 'review';
+      handoff = null;
+      holder = null;
+    }
+    return true;
+  };
+  const inFrame = (camera, position) => {
+    const dist = distance(camera, position);
+    if (dist < .2 || dist > operatorsRules.signalRange) return false;
+    const pitch = camera[4];
+    const dot = (-Math.sin(camera[3]) * Math.cos(pitch) * (position[0] - camera[0]) +
+      Math.sin(pitch) * (position[1] - camera[1]) -
+      Math.cos(camera[3]) * Math.cos(pitch) * (position[2] - camera[2])) / dist;
+    return dot >= Math.cos(Math.PI / 5) && visible(camera, position);
+  };
+  const sample = () => {
+    if (!active) return;
+    const camera = livePose(holder);
+    const elapsed = Math.round(time - active.start);
+    if (!camera || (active.frames.length && elapsed - active.frames.at(-1).at < operatorsRules.sampleMs)) return;
+    const actors = team.filter(id => id !== holder).flatMap(id => {
+      const pose = livePose(id);
+      return pose && inFrame(camera, pose) ? [[id, pose]] : [];
+    });
+    active.frames.push({at: elapsed, camera, actors});
+  };
+
+  return {
+    tick(stamp) { if (advance(stamp)) sample(); },
+    pose(id, pose, stamp) {
+      if (!team.includes(id) || !validPose(pose) || !advance(stamp) || phase !== 'filming') return false;
+      poses.set(id, {pose: copyPose(pose), at: time});
+      return true;
+    },
+    disconnect(id, stamp) {
+      if (!team.includes(id) || !advance(stamp)) return;
+      poses.delete(id);
+      if (handoff && [handoff.from, handoff.to].includes(id)) handoff = null;
+      if (holder === id) {
+        stop(time);
+        holder = team.find(other => other !== id && livePose(other)) ?? null;
+      }
+    },
+    command(id, type, stamp, argument) {
+      if (!team.includes(id) || !advance(stamp)) return false;
+      if (phase === 'review') {
+        if (type === 'play' && clips.some(clip => clip.id === argument)) {
+          view = {clip: argument, at: relative(time), by: id};
+          return true;
+        }
+        return false;
+      }
+      if (type === 'claim' && holder === null && livePose(id)) { holder = id; return true; }
+      if (type === 'accept') {
+        if (handoff?.to !== id || handoff.from !== holder) return false;
+        const from = livePose(holder), to = livePose(id);
+        if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
+        stop(time);
+        holder = id;
+        handoff = null;
+        return true;
+      }
+      if (id !== holder) return false;
+      if (type === 'offer' && argument !== id && team.includes(argument)) {
+        const from = livePose(holder), to = livePose(argument);
+        if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
+        handoff = {from: id, to: argument, expires: time + 3000};
+        return true;
+      }
+      if (type === 'record' && !active && clips.length < operatorsRules.maxClips && livePose(id)) {
+        active = {owner: id, start: time, frames: [], events: []};
+        sample();
+        return true;
+      }
+      if (type === 'stop' && active) { sample(); stop(time); return true; }
+      return false;
+    },
+    // Only the authoritative mode invokes this, never a socket command.
+    signal(kind, position, stamp) {
+      if (!Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
+          active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
+      const camera = livePose(holder);
+      if (!camera || !inFrame(camera, position)) return false;
+      active.events.push({at: Math.round(time - active.start), kind, position: position.map(round3)});
+      lastSignal.set(kind, time);
+      return true;
+    },
+    snapshot(id) {
+      if (!team.includes(id)) return null;
+      return structuredClone({
+        version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline),
+        recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
+        handoff: handoff && [handoff.from, handoff.to].includes(id) ?
+          {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
+        clips: phase === 'review' ? clips.map(({frames, events, ...summary}) => summary) : [],
+        view,
+      });
+    },
+    clip(id, clipId) {
+      if (!team.includes(id) || phase !== 'review') return null;
+      const clip = clips.find(candidate => candidate.id === clipId);
+      return clip ? structuredClone(clip) : null;
+    },
+  };
+}
+
+export function sampleOperatorsClip(clip, position) {
+  if (clip?.version !== operatorsRules.version || !Number.isFinite(position) || !clip.frames?.length) return null;
+  const at = Math.max(0, Math.min(clip.duration, position));
+  const index = clip.frames.findIndex(frame => frame.at > at);
+  const before = index === -1 ? clip.frames.at(-1) : clip.frames[Math.max(0, index - 1)];
+  const after = index === -1 ? before : clip.frames[index];
+  const ratio = before.at === after.at ? 0 : (at - before.at) / (after.at - before.at);
+  function lerp(a, b) {
+    return a.map((n, i) => i === 3 ? angle(0, n + ratio * angle(n, b[i])) : n + ratio * (b[i] - n));
+  }
+  const future = new Map(after.actors);
+  return {
+    at, camera: lerp(before.camera, after.camera),
+    actors: before.actors.map(([id, pose]) => [id, future.has(id) ? lerp(pose, future.get(id)) : [...pose]]),
+    events: clip.events.filter(event => event.at <= at).map(event => ({...event, position: [...event.position]})),
+  };
+}
