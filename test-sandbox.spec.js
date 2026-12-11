@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {openMenu} from './menu-helpers.js';
 
 const entry = new URL('/?debug=1#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080');
 const gameUrl = entry.href;
@@ -18,6 +19,7 @@ test('free play boots the physics sandbox, covers and plane record', async ({pag
   });
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   await page.waitForSelector('#tour.live-view', {timeout: 120000});
   await page.waitForSelector('#viewport canvas', {timeout: 120000});
@@ -77,6 +79,7 @@ test('touch free play uses the item wheel and a single contextual throw button',
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.tap('#start-solo');
   await page.waitForSelector('#tour.live-view', {timeout: 120000});
   await page.waitForFunction(() => window.__nisDebug?.()?.bodies > 0, null, {timeout: 120000});
@@ -104,6 +107,7 @@ test('a chair, sofa and classroom desk keep their components on the school map',
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0, null, {timeout: 120000});
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
@@ -191,7 +195,9 @@ test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page},
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.click('#mode-hunt');
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   await page.waitForFunction(() => window.__nisDebug?.()?.cover > 0, null, {timeout: 120000});
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
@@ -215,6 +221,7 @@ test('walks up onto the school landing and runs back down without jumping', asyn
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false})));
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0);
   await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
@@ -278,7 +285,9 @@ for (const witnessed of [true, false]) {
       JSON.stringify({quality: 'low', effects: false, 'reduced-capture': true})));
     await page.goto(gameUrl);
     await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+    await openMenu(page, 'menu-play');
     await page.click('#mode-hunt');
+    await openMenu(page, 'menu-play');
     await page.click('#start-solo');
     await page.waitForFunction(() => window.__nisDebug?.()?.cells > 0);
     await page.locator('#viewport canvas').click({position: {x: 40, y: 80}});
@@ -318,6 +327,7 @@ test('the Unknown Student appears at the edge of the school view and vanishes un
   });
   await page.goto(gameUrl);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   await page.waitForFunction(() => window.nisObserver?.()?.visible, null, {timeout: 65000});
   const edge = await page.evaluate(() => {
@@ -344,6 +354,7 @@ test('the loading plane runs while the school download is pending', async ({page
     await route.continue();
   });
   await page.goto(gameUrl);
+  await openMenu(page, 'menu-play');
   await page.click('#start-solo');
   const plane = page.locator('#loading-plane');
   try {
