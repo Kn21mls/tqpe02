@@ -196,12 +196,21 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     },
     captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
-    signal(kind, position, stamp) {
+    signal(kind, position, stamp, animation) {
       if (!Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
           active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
+      let recordedAnimation;
+      if (animation != null) {
+        const {id, emote} = animation;
+        const actor = livePose(id);
+        if (kind !== 'comedy' || !team.includes(id) || id === holder || !actor ||
+            !validId(emote) || !camera || !inFrame(camera, actor) || distance(actor, position) > 1.3) return false;
+        recordedAnimation = {id, emote};
+      }
       if (!camera || !inFrame(camera, position)) return false;
-      active.events.push({at: Math.round(time - active.start), kind, position: position.map(round3)});
+      active.events.push({at: Math.round(time - active.start), kind, position: position.map(round3),
+        ...(recordedAnimation && {animation:recordedAnimation})});
       lastSignal.set(kind, time);
       return true;
     },
@@ -260,6 +269,6 @@ export function sampleOperatorsClip(clip, position) {
       const speed = elapsed > 0 && next ? Math.min(7,Math.hypot(next.pose[0]-pose[0],next.pose[2]-pose[2]) / elapsed) : 0;
       return [id, local, {feet:motion[0] + (nextFeet-motion[0])*ratio, flags:motion[1], speed}];
     }),
-    events: clip.events.filter(event => event.at <= at).map(event => ({...event, position: [...event.position]})),
+    events: clip.events.filter(event => event.at <= at).map(event => ({...event, position: [...event.position], ...(event.animation && {animation:{...event.animation}})})),
   };
 }

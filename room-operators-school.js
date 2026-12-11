@@ -2,7 +2,8 @@ import {Vector3} from 'three';
 import {createOperatorsRoomRules} from './room-operators.js';
 import {operatorsRules} from './operators-round.js';
 import {createSchoolInteractions} from './room-school.js';
-import {poseCrouched} from './room-snapshots.js';
+import {poseAirborne, poseCrouched} from './room-snapshots.js';
+import {emoteIds} from './student.js';
 
 const standing = 1.62, crouching = .92;
 
@@ -77,6 +78,17 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
           state.groundedAt = at;
         }
         motion.set(player, state);
+      },
+      emote(room, player, message, at) {
+        if (room.game.phase !== 'filming' || !player.pose || at - player.poseAt > 450 ||
+            player.body & poseAirborne || !emoteIds.includes(message.emote) || (player.nextOperatorsEmote ?? 0) > at) return null;
+        const floor = floorAt(player.pose);
+        if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
+        player.nextOperatorsEmote = at + 4000;
+        return {
+          position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
+          animation:{id:player.id, emote:message.emote},
+        };
       },
       doors: room => school.snapshot(room.game).doorsOpen,
       doorEvent(key) {

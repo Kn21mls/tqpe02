@@ -1,6 +1,7 @@
 import {Group, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry} from 'three';
 import {createStudentActor} from './student-model.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
+import {emoteDuration} from './student.js';
 
 // Clip review reuses the school scene. This isolated layer must not change
 // live player pose, collision, door state, media permissions or map assets.
@@ -54,7 +55,10 @@ export function createOperatorsWorldReplay(scene, studentModel) {
         actor.root.position.set(lens[0], motion.feet, lens[2]);
         actor.root.rotation.y = lens[3];
         actor.root.visible = true;
-        actor.update(dt,{speed:motion.speed,crouched:Boolean(motion.flags & poseCrouched),air:Boolean(motion.flags & poseAirborne)});
+        const captured = frame.events.findLast(event => event.animation?.id === id &&
+          frame.at - event.at < emoteDuration * 1000);
+        if (captured && !(motion.flags & poseAirborne)) actor.emote(captured.animation.emote, (frame.at - captured.at) / 1000);
+        else actor.update(dt,{speed:motion.speed,crouched:Boolean(motion.flags & poseCrouched),air:Boolean(motion.flags & poseAirborne)});
       }
       const latest = frame.events.at(-1);
       event.visible = !!latest && frame.at - latest.at <= 750;

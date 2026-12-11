@@ -61,6 +61,13 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
+      if (school && message.type === 'emote') {
+        const record = school.emote?.(room, player, message, at);
+        if (!record) return false;
+        refresh(room, at)?.signal('comedy', record.position, at, record.animation);
+        room.broadcast({type:'event', action:'emote', from:player.id, emote:record.animation.emote});
+        return true;
+      }
       if (school && message.type === 'door') {
         if (!school.door(room, player, message, at)) return false;
         rounds.get(room)?.captureDoors(at);

@@ -1075,7 +1075,13 @@ function playBotStep(position, chasing = false) {
 }
 
 export function playEmote() {
-  if (!active || !solo || !grounded || paused || cover || ragdollActive()) return;
+  if (!active || !grounded || paused || cover || ragdollActive()) return;
+  if (multiplayer?.mode === 'operators' && multiplayer.game?.operators?.phase === 'filming') {
+    updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command('emote', {emote:$('emote-choice').value, round:multiplayer.game.round});
+    return;
+  }
+  if (!solo) return;
   const feet = emoteFocus.copy(camera.position);
   feet.y -= eye;
   const emote = $('emote-choice').value;
