@@ -12,6 +12,7 @@ const pad = n => String(n).padStart(2, '0');
 const unavailable = new Set(['operators', 'survival', 'escape']);
 
 let stage, language = 'ru', screen = 'title', roomTab = 'create';
+let titleOpener;
 
 const lang = () => document.documentElement.lang === 'en' ? 'en' : 'ru';
 
@@ -125,8 +126,11 @@ function show(next, {push = true, tab} = {}) {
   }
   $('menu').toggleAttribute('inert', next !== 'title' && matchMedia('(max-width: 1000px)').matches);
   if (push && previous !== next) history.pushState({menu: next}, '');
-  if (next === 'title') document.querySelector('.m-item[aria-current], #menu-play')?.focus({preventScroll: true});
-  else {
+  if (next === 'title') {
+    // Resume keyboard navigation from the control that opened the first screen.
+    const focus = titleOpener?.isConnected && !titleOpener.disabled ? titleOpener : $('menu-play');
+    focus?.focus({preventScroll: true});
+  } else {
     const target = document.querySelector(`#screen-${next}`);
     const focus = next === 'room' ? (roomTab === 'join' ? $('room-code') : $('create-room')) : next === 'play' ? document.querySelector('.cam.is-active') : target.querySelector('.back');
     setTimeout(() => (focus && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))?.focus({preventScroll: true}), 60);
@@ -154,7 +158,10 @@ function wireNavigation() {
     const go = event.target.closest('[data-go]');
     if (go) {
       if (go.dataset.go === 'title') back();
-      else show(go.dataset.go, {tab: go.dataset.tab});
+      else {
+        if (screen === 'title' && go.matches('#menu .m-item')) titleOpener = go;
+        show(go.dataset.go, {tab: go.dataset.tab});
+      }
       return;
     }
     const action = event.target.closest('[data-action="settings"]');
