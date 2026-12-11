@@ -699,6 +699,48 @@ test('the room freezes a fallen player and accepts only a clear stand nearby', (
     'chaos still has no movement during preparation');
 });
 
+test('fallen players release props and cannot interact until the authority accepts recovery', () => {
+  for (const mode of ['chaos', 'seek']) {
+    const door = {key: 'hall', center: [.75, 1, 1],
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+      min: [0, 0, -.02], max: [1.5, 2, .02]};
+    const cover = {id: 'locker:test', entry: [0, 1.62, 0], threshold: [0, 1, .7]};
+    const context = arenaContext(mode, {doors: [door], covers: [cover]});
+    const owner = context.peer(undefined, undefined, {commandAcks: true});
+    const guest = context.peer(owner.welcome.code, undefined, {commandAcks: true});
+    context.tick();
+    const room = context.hub.rooms.get(owner.welcome.code);
+    for (const player of room.players.values()) player.pose = [0, 0, 0, 0];
+
+    const id = 'chair_wood#test';
+    const grab = {action: 'grab', id, pose: [0, .4, -1.2, 0, 0, 0, 1]};
+    let seq = 0;
+    function command(peer, type, data) {
+      const request = ++seq;
+      peer.send(type, {...data, round: 0, seq: request});
+      return peer.frames.findLast(frame => frame.type === 'command-ack' && frame.seq === request)?.accepted;
+    }
+
+    assert.equal(command(owner, 'item', grab), true);
+    assert.equal(command(owner, 'fall', {yaw: 0}), true);
+    context.tick();
+    assert.equal(guest.snapshot.game.items[0].owner, null, mode);
+    assert.equal(command(owner, 'stand', {pose: [0, 0, 0, 0]}), false, 'too early');
+    assert.equal(command(owner, 'item', grab), false, 'cannot reacquire a prop while down');
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), false, 'cannot toggle the door while down');
+    assert.equal(command(owner, 'cover-enter', {key: cover.id}), false, 'cannot hide while down');
+    assert.equal(command(guest, 'item', grab), true, 'other players can take the released prop');
+
+    context.tick(3000);
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), false, 'elapsed animation does not authorize new actions');
+    assert.equal(command(owner, 'stand', {pose: [0, 0, 0, 0]}), true);
+    assert.equal(command(owner, 'door', {key: door.key, side: 1}), true, 'accepted recovery restores interactions');
+    context.tick();
+    assert.deepEqual(guest.snapshot.game.doorsOpen, [[door.key, 1]]);
+    assert.equal(guest.snapshot.game.items[0].owner, guest.welcome.id);
+  }
+});
+
 test('an occupied desk cannot be grabbed, and a moved desk cannot be entered', () => {
   const prop = 'wood_desk#test';
   const id = 'under:' + prop;
