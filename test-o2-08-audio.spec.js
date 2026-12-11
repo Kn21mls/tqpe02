@@ -103,3 +103,60 @@ test('the World Hunt spark drives a positioned, occluded WebAudio voice', async 
     panners:[direct, direct], filters:[['lowpass', 22000], ['highpass', 1800], ['highpass', 1800], ['lowpass', 780]],
   });
 });
+
+test('floor timbres differ, and furniture occlusion follows the wall instead of resistance', async ({page}) => {
+  const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+    export * from './school-audio.js';
+    export {worldSoundSource} from './audio-spatial.js';
+    export {Mesh, MeshBasicMaterial, BoxGeometry, Raycaster, Vector3} from 'three';
+  `}, format:'iife',globalName:'nisAudio',bundle:true,write:false});
+  await page.setContent('<button>Enable audio</button>');
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.evaluate(()=>{
+    const filters=[];
+    const original=AudioContext.prototype.createBiquadFilter;
+    AudioContext.prototype.createBiquadFilter=function () {
+      const filter=original.call(this); filters.push(filter); return filter;
+    };
+    document.querySelector('button').onclick=()=>{
+      window.nisAudio.setSchoolAudio(true);
+      window.nisAudio.unlockSchoolAudio();
+    };
+    window.samplePolishAudio=()=>{
+      const a=window.nisAudio, frequency=()=>filters.map(node=>node.frequency.value);
+      const before=filters.length;
+      for(const material of ['granite','hall_maple','V15 • спортивное покрытие','77 · Антрацитовый ворс'])
+        a.playStep(.69,0,a.groundStepSurface(material));
+      const footsteps=frequency().slice(before);
+      const wall=new a.Mesh(new a.BoxGeometry(2,2,.1),new a.MeshBasicMaterial());
+      const furnitureMesh=new a.Mesh(new a.BoxGeometry(2,2,1.6),new a.MeshBasicMaterial());
+      furnitureMesh.position.set(0,1,-4); furnitureMesh.updateMatrixWorld(true);
+      const surface=[0,1,-3.2];
+      const listener=new a.Vector3(0,1,0), ray=new a.Vector3(), cast=new a.Raycaster();
+      let sounds=0;
+      const sourceAt=point=>{
+        sounds++;
+        return a.worldSoundSource(listener,new a.Vector3().fromArray(point),ray,(from,dir,far)=>{
+          cast.set(from,dir); cast.far=far; return cast.intersectObjects([wall,furnitureMesh])[0];
+        });
+      };
+      const furniture={world:[0,1,-4],speed:0,effort:1,mass:40,surface:'hard',impact:.8};
+      const sample=(id,x,blocked)=>{
+        wall.position.set(x,1,-2); wall.updateMatrixWorld(true);
+        const start=filters.length;
+        a.playFurnitureMotion(id,1000,{...furniture,blocked},sourceAt,surface);
+        return frequency().slice(start);
+      };
+      const resistance=sample('resistance',3,true);
+      const wallOnly=sample('wall',0,false);
+      const beforeQuiet=filters.length;
+      a.playFurnitureMotion('quiet',1000,{...furniture,impact:0},sourceAt,surface);
+      return {footsteps,resistance,wallOnly,sounds,quiet:filters.length-beforeQuiet};
+    };
+  });
+  await page.getByRole('button',{name:'Enable audio'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.nisAudio.schoolAudioRunning())).toBe(true);
+  expect(await page.evaluate(()=>window.samplePolishAudio())).toEqual({
+    footsteps:[3100,1350,1950,580],resistance:[1763],wallOnly:[1763,780],sounds:2,quiet:0
+  });
+});

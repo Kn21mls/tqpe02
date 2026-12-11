@@ -31,7 +31,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -1102,6 +1102,10 @@ function updateAudioPose(time) {
 function schoolSoundAt(point, limit) {
   if (!schoolAudioRunning()) return null;
   return worldSoundSource(camera.position, point, audioRay, hit, limit);
+}
+
+function furnitureSoundAt(point) {
+  return schoolSoundAt(Array.isArray(point) ? soundPoint.fromArray(point) : soundPoint.copy(point));
 }
 
 function playPanelSpark(point) {
@@ -2851,7 +2855,7 @@ function doorObstructed(hinge) {
 function playGroundStep(strength) {
   const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
   const material = floor?.object?.material?.name ?? '';
-  const surface = monitorView ? 'monitor' : /carpet|rubber|fabric/i.test(material) ? 'soft' : /wood|oak|parquet/i.test(material) ? 'wood' : 'hard';
+  const surface = groundStepSurface(material, Boolean(monitorView));
   playStep(strength, 0, surface);
 }
 
@@ -2905,9 +2909,10 @@ function frame(time) {
     const physicsStarted = perfDiagnostics && sandbox ? performance.now() : null;
     if (sandbox?.update(dt, eye, gripFurniture() ? gripFrame : null)) dirty = true;
     const furnitureAudio = sandbox?.gripAudio?.();
-    const audioId = furnitureAudio && sandbox?.gripContact?.()?.id;
+    const audibleGrip = furnitureAudio && sandbox?.gripContact?.();
+    const audioId = audibleGrip?.id;
     if (furnitureAudioId && furnitureAudioId !== audioId) playFurnitureMotion(furnitureAudioId, time, null);
-    if (audioId) playFurnitureMotion(audioId, time, furnitureAudio);
+    if (audioId) playFurnitureMotion(audioId, time, furnitureAudio, furnitureSoundAt, audibleGrip.world);
     furnitureAudioId = audioId || null;
     if (physicsStarted !== null) perfDiagnostics.sandbox(performance.now() - physicsStarted);
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
