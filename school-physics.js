@@ -4,6 +4,7 @@ import {computeBoundsTree} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
+import {createWallTennis, tennisContact} from './wall-tennis.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -59,7 +60,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onImpact, onHit, onThrow, onPlane, onTennis}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -86,6 +87,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
+  const tennis = activities ? createWallTennis(onTennis) : null;
+  const schoolStatics = tennis ? new Set() : null;
+  let tennisBall;
+  const beforeTennis = new Vector3();
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
   const chalk = new LineBasicMaterial({color: 0xf1deac});
@@ -298,7 +303,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (cached.statics.length || cached.leaves.length) cellGeometry.set(key, cached);
     }
     for (const descriptor of cached.statics) {
-      cell.statics.push(world.createCollider(descriptor));
+      const collider = world.createCollider(descriptor);
+      cell.statics.push(collider);
+      schoolStatics?.add(collider.handle);
       yield;
     }
     for (const {hinge, descriptor} of cached.leaves) {
@@ -345,7 +352,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function removeCellGeometry({statics, doors}) {
-    for (const collider of statics) world.removeCollider(collider, false);
+    for (const collider of statics) {
+      schoolStatics?.delete(collider.handle);
+      world.removeCollider(collider, false);
+    }
     for (const {collider} of doors) world.removeCollider(collider, false);
   }
 
@@ -759,6 +769,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function release(reason = null, velocity = null) {
     const leaving = held ?? pushing?.prop ?? null;
+    if (reason === 'drop' && leaving && leaving === tennisBall) tennis.drop();
     if (held?.item) {
       held.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       held.collider.setEnabled(true);
@@ -858,6 +869,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function discard(prop) {
     if (prop === held) release();
+    if (prop === tennisBall) {
+      tennisBall = null;
+      tennis.discard();
+    }
     finishPlane(prop);
     props.delete(prop.mesh);
     propOf.delete(prop.mesh);
@@ -1119,11 +1134,16 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     equip(id) {
       const item = schoolItems[id];
       if (!item || toss) return false;
+      if (id === 'tennis' && tennisBall) discard(tennisBall);
       if (held?.item && !held.launched) discard(held);
       else release('drop');
       while (pocket.length >= maxItems) discard(pocket[0]);
       prepareThrowArea();
       const prop = makeItem(id, item, camera.position);
+      if (tennis && id === 'tennis') {
+        tennisBall = prop;
+        tennis.select();
+      }
       placeInHand(prop);
       return true;
     },
@@ -1221,6 +1241,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       if (prop.item) {
         finishPlane(prop);
+        if (prop === tennisBall) tennis.retrieve();
         placeInHand(prop);
       } else {
         carryDistance = prop.mass <= 5 ? 1.15 : 1.48;
@@ -1292,6 +1313,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             release();
             heading.y += prop.name === 'plane' ? .06 : .12;
             prop.body.setLinvel(heading.normalize().multiplyScalar(speed), true);
+            if (prop === tennisBall) tennis.launch();
             if (prop.name !== 'plane') prop.body.setAngvel({x: 4 + speed, y: -3, z: 2}, true);
             onThrow?.({pan: panFor(prop.body.translation()), speed});
           }
@@ -1335,7 +1357,22 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           prop.speed = Math.hypot(v.x, v.y, v.z);
         }
         for (const prop of props.values()) if (prop.launch && prop.body) glide(prop, timestep);
+        const tennisFlight = tennisBall?.body && tennisBall !== held && tennis.tick(timestep);
+        if (tennisFlight) beforeTennis.copy(tennisBall.body.linvel());
         world.step();
+        if (tennisFlight) {
+          const after = tennisBall.body.linvel();
+          let impact = null;
+          world.contactPairsWith(tennisBall.collider, other => {
+            if (!schoolStatics.has(other.handle)) return;
+            world.contactPair(tennisBall.collider, other, manifold => {
+              const contact = tennisContact(manifold.normal(), beforeTennis, after);
+              // A floor contact at the same time as a wall is not a valid return.
+              if (contact === 'ground' || !impact) impact = contact;
+            });
+          });
+          tennis.impact(impact);
+        }
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;
           const v = prop.body.linvel();

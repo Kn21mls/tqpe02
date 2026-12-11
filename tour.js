@@ -1417,11 +1417,23 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   spawn();
   const basketScore = $('basket-score');
   let baskets = 0, binShots = 0, binRecord = 0;
+  let tennisStreak = 0, tennisBest = 0, tennisPhase = 'idle';
+  try {
+    const saved = Number(localStorage.getItem('nis-wall-tennis-best'));
+    if (Number.isInteger(saved) && saved >= 0 && saved <= 999) tennisBest = saved;
+  } catch {}
   try { binRecord = Number(localStorage.getItem('nis-bin-record')) || 0; } catch {}
   const showScore = () => {
     const parts = [];
     if (baskets) parts.push((language === 'en' ? 'Baskets: ' : 'Попадания: ') + baskets);
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
+    if (tennisPhase !== 'idle') {
+      const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + tennisBest + ')';
+      const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
+        : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
+        : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
+      parts.push(hint ? score + ' · ' + hint : score);
+    }
     basketScore.textContent = parts.join(' · ');
   };
   basketScore.hidden = options.mode !== 'solo';
@@ -1438,6 +1450,15 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         try {
           if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
         } catch {}
+        showScore();
+      },
+      onTennis: ({streak, phase}) => {
+        tennisStreak = streak;
+        tennisPhase = phase;
+        if (streak > tennisBest) {
+          tennisBest = streak;
+          try { localStorage.setItem('nis-wall-tennis-best', String(streak)); } catch {}
+        }
         showScore();
       },
       onImpact: (strength, pan, profile, point) => {
