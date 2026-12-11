@@ -22,3 +22,11 @@ The test database writes a detached snapshot, flushes a file and atomically rena
 - Cosmetic/emote integration can consume future, server-verified entitlement IDs as a separate primitive list. A presentation preference (selected cosmetics or emote) must be rechecked against that list by the authority; do not infer ownership from a title or allow any asset upload, artwork or live selection in this slice.
 
 Verification: normal command stream through the arena hub and compact peer snapshots; first-lobby binding, fake/foreign session/ticket payloads, revocation, idle round, two independent room incarnations, restart from a real hub checkpoint, stale-round replay, title/record computation and atomic failure before publication. No browser or visual acceptance is claimed.
+
+## Wave 15: test leases and fail-closed access
+
+The injected verifier now returns `{id, subject, expiresAt}` rather than a bare subject. The verifier (not a client) issues and owns the opaque lease ID and expiry. The store retains the specific lease on a room binding so the same policy survives process restart. At the expiry instant the lease is inactive. `revokeTestSession(handle)` records a durable self-revocation marker for that lease. Revocation is only confirmed on a committed write; never report success for an unavailable store.
+
+Profile reads check the verified fresh lease and revocation state; unknown, expired, revoked, unavailable or malformed data returns no view. A legitimate, newly issued lease for the same subject can view previously earned progress; revoking a lease does not wipe that account. An active room bound to an expired or revoked lease can still settle its independent temporary slot receipt, but cannot credit the account. There is no retroactive grant. Same-subject renewal is permitted only before the first round, with the existing out-of-band lobby hook. Old stored bare-subject bindings cannot credit profiles without that fresh authorized binding.
+
+This fixture assumes a single trusted writer, stable absolute time and unique lease IDs. Durable revocation markers are not a production retention design. No real authentication, token route, room packet or public authority integration was added.
