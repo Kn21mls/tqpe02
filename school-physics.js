@@ -4,6 +4,7 @@ import {computeBoundsTree} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {createItemMesh, schoolItems} from './school-items.js';
+import {nearestChalkStroke} from './chalk-eraser.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -90,6 +91,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const strokes = [];
   const chalk = new LineBasicMaterial({color: 0xf1deac});
   let stroke;
+  let lastEraseAt = -Infinity;
 
   function panFor(point) {
     camera.updateMatrixWorld();
@@ -99,10 +101,41 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return Math.max(-1, Math.min(1, (x * right.x + z * right.z) / distance));
   }
 
+  function boardContact() {
+    const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
+    return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '') ? contact : null;
+  }
+
+  function boardAction() {
+    if (held?.name === 'chalk' && boardContact()) return 'draw';
+    if (activities && held?.name === 'eraser' && boardContact()) return 'erase';
+    return null;
+  }
+
+  function removeStroke(index) {
+    const [removed] = strokes.splice(index, 1);
+    if (stroke === removed) stroke = null;
+    scene.remove(removed.line);
+    removed.line.geometry.dispose();
+  }
+
+  function erase() {
+    if (!activities || held?.name !== 'eraser') return false;
+    const contact = boardContact();
+    if (!contact) return false;
+    const time = clock();
+    if (time - lastEraseAt < 80) return false;
+    lastEraseAt = time;
+    const index = nearestChalkStroke(strokes, contact.object, contact.point);
+    if (index < 0) return false;
+    removeStroke(index);
+    return true;
+  }
+
   function draw() {
-    camera.getWorldDirection(look);
-    const contact = hit(camera.position, look, 1.9);
-    if (!contact || !/chalkboard|whiteboard/.test(contact.object.material?.name)) {
+    if (held?.name !== 'chalk') return false;
+    const contact = boardContact();
+    if (!contact) {
       stroke = null;
       return false;
     }
@@ -112,13 +145,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         stroke.points.at(-1).distanceToSquared(point) > .09) {
       const line = new Line(new BufferGeometry(), chalk);
       stroke = {board: contact.object, line, points: []};
-      strokes.push(line);
+      strokes.push(stroke);
       scene.add(line);
-      if (strokes.length > 256) {
-        const old = strokes.shift();
-        scene.remove(old);
-        old.geometry.dispose();
-      }
+      if (strokes.length > 256) removeStroke(0);
     }
     stroke.points.push(point);
     stroke.line.geometry.dispose();
@@ -1114,6 +1143,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     ragdollReady: () => Boolean(ragdoll?.ready),
     cancelCharge() { chargeAt = null; toss = null; },
     stopDrawing() { stroke = null; },
+    boardAction, erase,
     draw,
     doorBlocked,
     equip(id) {
@@ -1144,11 +1174,6 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       const prop = entry?.prop;
       return Boolean(entry && (!prop || (!prop.remoteOwner && prop !== held && prop !== pushing?.prop &&
         prop.mesh.position.distanceToSquared(entry.home) < .05 ** 2 && Math.abs(prop.mesh.quaternion.w) > .998)));
-    },
-    canDraw() {
-      if (held?.name !== 'chalk') return false;
-      const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
-      return /chalkboard|whiteboard/.test(contact?.object.material?.name ?? '');
     },
     aim() {
       const aimed = aimedAt(1.9);
@@ -1461,7 +1486,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         mesh.geometry = original;
       }
       for (const geometry of collisionOf.values()) geometry.dispose();
-      for (const line of strokes) { scene.remove(line); line.geometry.dispose(); }
+      while (strokes.length) removeStroke(strokes.length - 1);
       for (const material of new Set(fixtures.map(fixture => fixture.material))) material.dispose();
       for (const fixture of fixtures) {
         scene.remove(fixture);
