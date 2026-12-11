@@ -92,7 +92,10 @@ export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
-  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round)) dirty = true;
+  // Wave 5 authorities advertise persistent fallen snapshots through myFall,
+  // even when null. Older room services still use their event/timeout fallback.
+  const authoritativeFall = Boolean(snapshot?.game && Object.hasOwn(snapshot.game, 'myFall'));
+  if (multiplayer.students.sync(snapshot?.players ?? [], self, serverTime, now, snapshot?.game?.round, authoritativeFall)) dirty = true;
   if (multiplayer.mode === 'chaos') {
     const replay = snapshot?.game?.phase === 'wait' ? snapshot.game.mimic : null;
     if (replay && studentModel) multiplayer.mimic ??= createMimicActor(scene, studentModel);
@@ -219,7 +222,8 @@ export function remoteEvent(event, self) {
     return;
   }
   if (event.action === 'fall') {
-    multiplayer.students.fall?.(event.from);
+    const pose = Array.isArray(event.feet) && event.feet.length === 3 ? [...event.feet, event.yaw] : null;
+    multiplayer.students.fall?.(event.from, pose);
     dirty = true;
     return;
   }

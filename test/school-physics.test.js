@@ -462,7 +462,12 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
   }
 });
 
-test('a ragdoll falls as one jointed body, the camera follows the head, and the player stands up on the floor', async () => {
+// These four initial spins all reproduced drift beyond 1.5 m on main.
+for (const seed of [null, 67, 85, 131, 219]) test('a jointed ragdoll falls, follows the head and recovers near the drop: ' + (seed ?? 'random'), async (t) => {
+  if (seed) {
+    let value = Math.imul(seed, 25795667) >>> 0;
+    t.mock.method(Math, 'random', () => (value = (Math.imul(1664525, value) + 1013904223) >>> 0) / 2 ** 32);
+  }
   await preparePhysics();
   const scene = new Scene();
   const material = new MeshBasicMaterial();
@@ -510,7 +515,7 @@ test('a ragdoll falls as one jointed body, the camera follows the head, and the 
     assert.equal(sandbox.moveRagdollAnchor([3, 0, 2], false), true);
     for (let i = 0; i < 120; i++) sandbox.update(1 / 60, 1.62);
     const spot = sandbox.endRagdoll();
-    assert.ok(Math.hypot(spot.x - 3, spot.z - 2) < 1.5, 'recovery remains near the accepted drop anchor');
+    assert.ok(Math.hypot(spot.x - 3, spot.z - 2) < (seed ? 1.21 : 1.5), 'recovery remains near the accepted drop anchor');
     assert.ok(Math.abs(spot.y) < .05, 'stands on the floor: ' + spot.y);
     assert.ok(Number.isFinite(spot.yaw));
     assert.equal(sandbox.stats().ragdoll, false);
