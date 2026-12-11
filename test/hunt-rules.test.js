@@ -274,3 +274,30 @@ test('Hunt grants a private fixed lid assist only from an eligible teammate at t
   context.tick(50);
   assert.deepEqual(worker.snapshot.game.done, [0, 1]);
 });
+
+test('Listen reports a verified thrown-prop landing, not thrower location or a flying object', () => {
+  const context = huntRoom();
+  const owner = context.peer();
+  const student = context.peer(owner.welcome.code);
+  context.start([owner, student]);
+  const id = 'tennis-test';
+  const pose = [0, 1.25, 1.9, 0, 0, 0, 1];
+  student.send('item', {index: 0, id, pose, action: 'grab'});
+  student.send('item', {index: 0, id, pose, action: 'throw', velocity: [2.6, 1, 0]});
+  const {game} = context.room(owner.welcome.code);
+  assert.equal(game.items.get(id).state, 'flying');
+  assert.equal(game.impacts.length, 0);
+  for (let i = 0; i < 20 && game.items.get(id).state === 'flying'; i++) context.tick(50);
+  const item = game.items.get(id);
+  assert.equal(item.state, 'idle');
+  assert.equal(game.impacts.length, 1);
+  assert.notDeepEqual(item.p, [0, 0, 1.3]);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, [item.p]);
+  assert.equal(student.snapshot.game.heard, undefined);
+  context.tick(huntRules.listenCooldown * 1000 + 50);
+  owner.send('listen');
+  context.tick();
+  assert.deepEqual(owner.snapshot.game.heard, []);
+});
