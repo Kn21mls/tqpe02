@@ -74,3 +74,20 @@ serialized row tests the existing storage contract; it is not a production
 schema. Production authorization, provider failures, network filesystems,
 retention and pruning remain unverified. Use Node 22.13 or newer for the
 built-in SQLite test.
+
+## Wave 20: versioned owner view and rollback
+
+Catalogue 2 keeps owner view version 1 and every XP threshold. Additive
+levelProgress gives the current floor, next threshold (null at cap) and
+remaining XP. Night School Veteran requires a Chaos win, Hunt repair-quota
+win, Seek inspection win, and personally recorded qualifying Operators
+footage. It never gives XP and never counts local Free Play activity. Legacy
+verified mode aggregates count without rewriting data or replaying receipts.
+A missing historical breakdown is not reconstructed from wins.
+
+Synthetic rollout: run mixed-mode/owner/reopen tests; consumers accept both
+catalogues and may ignore unknown IDs or absent levelProgress. Roll back
+only the view code with the same store, never old evidence/high-watermarks
+(the latter risks duplicate awards). Real accounts require a separately
+approved identity binding, per-subject read access, transaction store,
+retention and rollback. No production route or migration is introduced.

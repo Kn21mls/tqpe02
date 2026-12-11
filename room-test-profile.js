@@ -1,30 +1,7 @@
 import {applyPrivateRoomSettlement} from './room-private-progress.js';
 
-// Test-only server capability; do not bind to any HTTP/WS route or live service.
-export const profileCatalogVersion = 1;
-export const profileAchievementCatalog = Object.freeze(
-  [
-    {id:'free-first-activity', mode:'free', status:'pending-authority'},
-    {id:'free-bottle-streak', mode:'free', status:'pending-authority'},
-    {id:'free-wall-tennis-streak', mode:'free', status:'pending-authority'},
-    {id:'hunt-team-repair', mode:'hunt', status:'test-active'},
-    {id:'chaos-panelist', mode:'chaos', status:'test-active'},
-    {id:'chaos-round-winner', mode:'chaos', status:'test-active'},
-    {id:'chaos-relay-anchor', mode:'chaos', status:'test-active'},
-    {id:'seek-inspection-win', mode:'seek', status:'test-active'},
-    {id:'seek-hider-escape', mode:'seek', status:'pending-authority'},
-    {id:'operators-accepted-clip', mode:'operators', status:'test-active'},
-    {id:'operators-team-screening', mode:'operators', status:'pending-authority'},
-  ].map(Object.freeze),
-);
-
-export const profileEntitlementCatalog = Object.freeze([
-  Object.freeze({id:'cosmetic.operators-tape-seal', kind:'cosmetic', achievement:'operators-accepted-clip'}),
-  Object.freeze({id:'cosmetic.seek-track-pin', kind:'cosmetic', achievement:'seek-inspection-win'}),
-  Object.freeze({id:'cosmetic.hunt-technician', kind:'cosmetic', achievement:'hunt-team-repair'}),
-  Object.freeze({id:'emote.chaos-signal', kind:'emote', achievement:'chaos-round-winner'}),
-  Object.freeze({id:'cosmetic.chaos-relay-mark', kind:'cosmetic', achievement:'chaos-relay-anchor'}),
-]);
+import {deriveTestProfileRewards,profileCatalogVersion,profileLevelProgress} from './profile-view-catalog.js';
+export {profileAchievementCatalog,profileCatalogVersion,profileEntitlementCatalog,profileTitleCatalog} from './profile-view-catalog.js';
 
 const maxQualifiedClips = 6; // Bounds match the sealed Operators v1 clip budget.
 const maxCounter = 1_000_000;
@@ -38,31 +15,9 @@ const isSlot = value => typeof value === 'string' && /^[0-9a-f]{10}$/.test(value
 const validWins = new Set(['blue','red','draw']);
 const cap = n => Math.min(maxCounter,n);
 const initialAccount = () => ({xp:0, eligibleRounds:0, wins:0, relayRounds:0, relayClears:0, bestRelayClears:0});
-const title = score => score.relayRounds >= 2 && score.relayClears >= 3;
-
 function readView(score) {
-  const achievements = [
-    ...(score.eligibleRounds ? ['chaos-panelist'] : []),
-    ...(score.wins ? ['chaos-round-winner'] : []),
-    ...(title(score) ? ['chaos-relay-anchor'] : []),
-    ...(score.hunt?.wins ? ['hunt-team-repair'] : []),
-    ...(score.seek?.wins ? ['seek-inspection-win'] : []),
-    ...(score.operators?.rounds ? ['operators-accepted-clip'] : []),
-  ];
-  const unlockedTitles = [
-    ...(score.eligibleRounds ? ['chaos-panelist'] : []),
-    ...(score.wins ? ['chaos-winner'] : []),
-    ...(score.wins >= 3 ? ['chaos-veteran'] : []),
-    ...(title(score) ? ['chaos-relay-anchor'] : []),
-    ...(score.hunt?.wins ? ['hunt-technician'] : []),
-    ...(score.seek?.wins ? ['seek-tracker'] : []),
-    ...(score.operators?.rounds ? ['operators-field-recorder'] : []),
-  ];
-  return {
-    version:1, catalogVersion:profileCatalogVersion, scope:'test-account',
-    xp:score.xp, level:Math.min(10,1+Math.floor(score.xp/30)),
-    achievements, unlockedTitles,
-    entitlementIds:profileEntitlementCatalog.filter(item => achievements.includes(item.achievement)).map(item => item.id),
+  return {version:1,catalogVersion:profileCatalogVersion,scope:'test-account',
+    xp:score.xp,...profileLevelProgress(score.xp),...deriveTestProfileRewards(score),
     stats:{chaos:{
       eligibleRounds:score.eligibleRounds, wins:score.wins,
       relayRounds:score.relayRounds, relayClears:score.relayClears,
@@ -83,6 +38,7 @@ function readView(score) {
 // db.read() supplies a private snapshot; transaction(updater) publishes a
 // detached draft atomically only on return. A real adapter would require CAS
 // across writers. verifySession is an out-of-band dev identity authority.
+// Test-only server capability; never bind to live HTTP/WS.
 export function createTestAccountProgress({db, verifySession, now = Date.now}) {
   function validLease(lease,time) {
     return lease && isRoom(lease.id) && typeof lease.subject === 'string' &&
