@@ -115,13 +115,18 @@ export function createRoomItems(hit, visible, ownCover) {
     return Array.isArray(v) && v.length === 3 && finite(v) &&
       Math.hypot(...v) <= locationBound && Math.abs(v[1]) <= 1.35 ? v.slice() : null;
   }
-  function gripReachable(room, item, player, local, reach = gripKeepReach) {
+  function gripReachable(room, item, player, local, reach = gripKeepReach, pose = item) {
     if (!player.grip2 || !player.pose || ownCover?.(room.game, player.id) ||
         room.game.caught?.has(player.id) || room.game.fallen?.has(player.id)) return false;
-    anchor.fromArray(local).applyQuaternion(rotation.fromArray(item.q)).add(sweepFrom.fromArray(item.p));
+    anchor.fromArray(local).applyQuaternion(rotation.fromArray(pose.q)).add(sweepFrom.fromArray(pose.p));
     eye.fromArray(player.pose).y += 1.18;
     if (Math.abs(eye.y - anchor.y) > 1.55 || eye.distanceToSquared(anchor) > reach ** 2) return false;
-    return !visible || visible(room.game, eye, anchor);
+    // The ray terminates on the held prop itself. The old map baked its
+    // original faces into room geometry: a back ray from an exact mesh hit
+    // can hit that same surface at distance zero, or the old copy can cover
+    // a moved contact. Ignore only exact triangles owned by this prop, not
+    // whole meshes/materials, other furniture, walls or live doors.
+    return !visible || visible(room.game, eye, anchor, item.id);
   }
   function findGrip(game, id) {
     for (const item of game.items?.values() ?? []) if (item.grips?.has(id)) return item;
@@ -287,7 +292,7 @@ export function createRoomItems(hit, visible, ownCover) {
       const next = item ?? {id};
       const heavy = next.heavy ?? (next.state === 'push' || message.heavy === true);
       if (next.owner === player.id) return true; // repeated grabs cannot change the active grip
-      if (local && (!heavy || !gripReachable(room, {p:item?.p ?? pose.p,q:item?.q ?? pose.q}, player, local, 1.95))) {
+      if (local && (!heavy || !gripReachable(room, next, player, local, 1.95, item ?? pose))) {
         reject(room, player, id, 'reach');
         return false;
       }
@@ -317,7 +322,7 @@ export function createRoomItems(hit, visible, ownCover) {
         const grip = item.grips.get(player.id);
         // A driver that has lost contact must not move the crew's last accepted
         // pose before the next pruning tick, or discard every reachable helper.
-        if (!grip || !gripReachable(room, pose, player, grip.local) || !near(player, pose.p, carryReach))
+        if (!grip || !gripReachable(room, item, player, grip.local, gripKeepReach, pose) || !near(player, pose.p, carryReach))
           return blocked(room, player, item, time, 'reach');
       } else if (!near(player, pose.p, carryReach)) {
         settle(item, time);
