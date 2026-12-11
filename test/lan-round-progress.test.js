@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {deserialize, serialize} from 'node:v8';
+import {applyPrivateRoomSettlement} from '../room-private-progress.js';
 import {Vector3} from 'three';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub} from '../room-hub.js';
@@ -7,15 +12,15 @@ import {createLanRoundProgress} from '../room-round-progress.js';
 import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
 
 const version = 'a'.repeat(64);
-function fixture(enabled) {
+function fixture(enabled, {storage, publicRoom = false, fixedRoomCode} = {}) {
   let clock=2000;
   const nodes=Array.from({length:8}, (_, i) => ({position:new Vector3(0,0,i*1.3)}));
   const arena={nodes, hunterStart:nodes[0], taskNodes:[nodes[1],nodes[2],nodes[3]], contains:()=>true};
   const hit=(point,direction,range)=>direction.y===-1 && point.y>=0 && point.y<=range
     ? {point:new Vector3(point.x,0,point.z)} : null;
-  function createAuthority() {
-    const rules=createArenaRoomRules('chaos',arena,hit,{}, {playtestRoundProgress:enabled});
-    return createRoomHub({mapVersion:version,modes:{chaos:rules},now:()=>clock});
+  function createAuthority(privateRoomProgressStorage = storage) {
+    const rules=createArenaRoomRules('chaos',arena,hit,{}, {playtestRoundProgress:enabled, privateRoomProgressStorage});
+    return createRoomHub({mapVersion:version,modes:{chaos:rules},now:()=>clock,fixedRoomCode});
   }
   const hub=createAuthority();
   function peer(code, ticket, authority = hub) {
@@ -26,7 +31,7 @@ function fixture(enabled) {
       frames.push(msg.type==='snapshot' ? reader(msg) : msg);
     },close(){this.readyState=3;}};
     const send=(type,value={})=>authority.receive(socket,{type,...value});
-    send('enter',{code,ticket,mode:'chaos',version,format:compactSnapshots,name:'Preview Player'});
+    send('enter',{code,ticket,mode:'chaos',version,format:compactSnapshots,public:publicRoom,name:'Preview Player'});
     return {socket,send,frames,welcome:frames[0],get latest(){return frames.findLast(frame=>frame?.type==='snapshot');}};
   }
   const host=peer();
@@ -151,4 +156,167 @@ test('preview XP is excluded from authority checkpoints and never regenerated on
   assert.equal(resumed.latest.game.winner,'blue');
   assert.equal(resumed.latest.game.roundReceipt,undefined);
   assert.equal(other.latest.game.roundReceipt,undefined);
+});
+
+// File-backed fixture intentionally has one authority writer, not a multi-process
+// lock or deployable adapter. New instances share no memory.
+function fixtureStorage(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'nis-private-progress-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  return () => {
+    const filename = key => join(dir, `${key}.bin`);
+    const read = key => {
+      try { return deserialize(readFileSync(filename(key))); }
+      catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      }
+    };
+    return {read, sealRound(next) {
+      const previous = read(next.incarnation);
+      const sealed = applyPrivateRoomSettlement(previous, next);
+      if (previous === sealed) return;
+      const target = filename(next.incarnation);
+      writeFileSync(`${target}.tmp`,serialize(sealed),{mode:0o600,flush:true});
+      renameSync(`${target}.tmp`,target);
+    }};
+  };
+}
+const settlePanel = (host, round = 1) => {
+  host.send('pose',{pose:[0,0,1.3,0]});
+  host.send('panel',{round,index:0});
+};
+
+test('private slot progress commits one server-approved fact and survives fresh authority and private storage instances', t => {
+  const newStorage = fixtureStorage(t), storage = newStorage();
+  const {host,guest,begin,final,hub,createAuthority,peer}=fixture(false,{storage});
+  const {code,ticket} = host.welcome;
+  begin(1);
+  settlePanel(host);
+  const active=hub.checkpoint(code);
+  assert.ok(active.game.privateProgress.contributors.has(host.welcome.id));
+  assert.equal(storage.read(active.game.privateProgress.incarnation),undefined);
+  final();
+  const {privateRoomProgress: profile} = host.latest.game;
+  assert.deepEqual({...profile,receipt:{...profile.receipt,id:'verified-separately'}},{
+    version:1,scope:'private-room-slot',xp:10,level:1,title:'chaos-winner',
+    achievements:['chaos-panelist','chaos-round-winner'],
+    receipt:{id:'verified-separately',round:1,kind:'chaos-panel-finish'},
+  });
+  const {incarnation} = active.game.privateProgress;
+  const sealed=storage.read(incarnation);
+  assert.deepEqual(sealed.final.facts,[{
+    key:[incarnation,1,host.welcome.id,'chaos-panel-finish',1],id:profile.receipt.id,won:true,
+  }]);
+  assert.equal(guest.latest.game.privateRoomProgress,undefined);
+  for (const view of [host.latest,guest.latest])
+    assert.doesNotMatch(JSON.stringify(view),new RegExp(incarnation));
+  const restarted=createAuthority(newStorage());
+  assert.equal(restarted.restore(hub.checkpoint(code)),true);
+  const resumed=peer(code,ticket,restarted);
+  const other=peer(code,guest.welcome.ticket,restarted);
+  other.send('roundReceipt',{round:1,roundReceipt:{...profile.receipt,previewXp:999}});
+  restarted.tick();
+  assert.deepEqual(resumed.latest.game.privateRoomProgress,profile);
+  assert.equal(other.latest.game.privateRoomProgress,undefined);
+  assert.deepEqual(storage.read(incarnation),sealed);
+});
+
+test('replaying a pre-result checkpoint cannot change a sealed receipt, even with altered valid participation', t => {
+  const newStorage=fixtureStorage(t);
+  const {host,guest,begin,final,hub,advance,createAuthority,peer}=fixture(false,{storage:newStorage()});
+  begin(1);
+  const {code,ticket}=host.welcome;
+  const before=hub.checkpoint(code);
+  settlePanel(host);
+  final();
+  const first=host.latest.game.privateRoomProgress;
+  assert.equal(first.xp,10);
+  const replay=createAuthority(newStorage());
+  // Rewind the fixture's trusted clock to restore a real active check-point.
+  advance(-61_000);
+  assert.equal(replay.restore(before),true);
+  const resumed=peer(code,ticket,replay);
+  const other=peer(code,guest.welcome.ticket,replay);
+  settlePanel(other);
+  advance(5200);
+  settlePanel(resumed);
+  advance(5200);
+  settlePanel(resumed);
+  advance(61_000);
+  replay.tick();
+  assert.equal(resumed.latest.game.winner,'blue');
+  assert.deepEqual(resumed.latest.game.privateRoomProgress,first);
+  assert.equal(other.latest.game.privateRoomProgress,undefined);
+});
+
+test('legacy checkpoints, public rooms and failed private writes do not earn durable profile data', t => {
+  const newStorage=fixtureStorage(t);
+  const legacy=fixture(false);
+  legacy.begin(1);
+  settlePanel(legacy.host);
+  legacy.final();
+  const old=legacy.hub.checkpoint(legacy.host.welcome.code);
+  assert.equal(old.game.privateProgress,undefined);
+  const reader=legacy.createAuthority(newStorage());
+  assert.ok(reader.restore(old));
+  const player=legacy.peer(old.code,legacy.host.welcome.ticket,reader);
+  reader.tick();
+  assert.equal(player.latest.game.privateRoomProgress,undefined);
+  let writes=0;
+  const failing={read:()=>undefined,sealRound(){writes++; throw new Error('drive unavailable');}};
+  const publicRoom=fixture(false,{storage:failing,publicRoom:true});
+  publicRoom.begin(1);
+  settlePanel(publicRoom.host);
+  publicRoom.final();
+  assert.equal(writes,0);
+  assert.equal(publicRoom.host.latest.game.privateRoomProgress,undefined);
+  const broken=fixture(false,{storage:failing});
+  broken.begin(1);
+  settlePanel(broken.host);
+  broken.final();
+  assert.equal(writes,1);
+  assert.equal(broken.host.latest.game.winner,'blue');
+  assert.equal(broken.host.latest.game.privateRoomProgress,undefined);
+});
+
+test('reused invite code is a different incarnation; old ticket and echoed reward cannot be used there', t => {
+  const newStorage=fixtureStorage(t), fixedRoomCode='ABCDEF0001';
+  const old=fixture(false,{storage:newStorage(),fixedRoomCode});
+  old.begin(1);
+  settlePanel(old.host);
+  old.final();
+  const saved=old.hub.checkpoint(fixedRoomCode);
+  const prior=old.host.latest.game.privateRoomProgress;
+  assert.equal(prior.xp,10);
+  const current=fixture(false,{storage:newStorage(),fixedRoomCode});
+  const stranger=current.peer(fixedRoomCode,old.host.welcome.ticket);
+  assert.equal(stranger.welcome.error,'room-unavailable');
+  assert.notEqual(current.hub.checkpoint(fixedRoomCode).game.privateProgress.incarnation,saved.game.privateProgress.incarnation);
+  current.begin(1);
+  current.host.send('roundReceipt',{round:1,roundReceipt:prior.receipt,claimedXp:prior.xp,incarnation:saved.game.privateProgress.incarnation});
+  current.final();
+  assert.equal(current.host.latest.game.privateRoomProgress,undefined);
+  assert.equal(current.guest.latest.game.privateRoomProgress,undefined);
+});
+
+test('private catalogue derives level and titles from three actual timed team wins, not echoed levels', t => {
+  const newStorage=fixtureStorage(t), storage=newStorage();
+  const {host,begin,final,hub}=fixture(false,{storage});
+  const receipts=new Set();
+  for (let round=1;round<=3;round++) {
+    begin(round);
+    host.send('roundReceipt',{round,profile:{xp:999,level:10,title:'fake'}});
+    settlePanel(host,round);
+    final();
+    const profile=host.latest.game.privateRoomProgress;
+    assert.equal(profile.xp,round*10);
+    assert.equal(profile.level,round===3 ? 2 : 1);
+    assert.equal(profile.title,round===3 ? 'chaos-veteran' : 'chaos-winner');
+    assert.equal(profile.receipt.round,round);
+    receipts.add(profile.receipt.id);
+  }
+  assert.equal(receipts.size,3);
+  const {incarnation}=hub.checkpoint(host.welcome.code).game.privateProgress;
+  assert.deepEqual(storage.read(incarnation).profiles,[{slot:host.welcome.id,xp:30,panels:3,wins:3}]);
 });
