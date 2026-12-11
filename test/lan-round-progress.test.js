@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {deserialize, serialize} from 'node:v8';
 import {applyPrivateRoomSettlement} from '../room-private-progress.js';
 import {createTestAccountProgress, profileAchievementCatalog} from '../room-test-profile.js';
+import {repairSequence} from '../panel-repair.js';
 import {gameModes} from '../game-modes.js';
 import {Vector3} from 'three';
 import {createArenaRoomRules} from '../room-arena.js';
@@ -14,15 +15,15 @@ import {createLanRoundProgress} from '../room-round-progress.js';
 import {compactSnapshots, createSnapshotReader} from '../room-snapshots.js';
 
 const version = 'a'.repeat(64);
-function fixture(enabled, {storage, publicRoom = false, fixedRoomCode} = {}) {
+function fixture(enabled, {storage, publicRoom = false, fixedRoomCode, mode='chaos', repair=true} = {}) {
   let clock=2000;
   const nodes=Array.from({length:8}, (_, i) => ({position:new Vector3(0,0,i*1.3)}));
-  const arena={nodes, hunterStart:nodes[0], taskNodes:[nodes[1],nodes[2],nodes[3]], contains:()=>true};
+  const arena={nodes, hunterStart:nodes[mode==='hunt' ? 7 : 0], taskNodes:[nodes[1],nodes[2],nodes[3]], contains:()=>true};
   const hit=(point,direction,range)=>direction.y===-1 && point.y>=0 && point.y<=range
     ? {point:new Vector3(point.x,0,point.z)} : null;
   function createAuthority(privateRoomProgressStorage = storage) {
-    const rules=createArenaRoomRules('chaos',arena,hit,{}, {playtestRoundProgress:enabled, privateRoomProgressStorage});
-    return createRoomHub({mapVersion:version,modes:{chaos:rules},now:()=>clock,fixedRoomCode});
+    const rules=createArenaRoomRules(mode,arena,hit,{}, {playtestRoundProgress:enabled, privateRoomProgressStorage});
+    return createRoomHub({mapVersion:version,modes:{[mode]:rules},now:()=>clock,fixedRoomCode});
   }
   const hub=createAuthority();
   function peer(code, ticket, authority = hub) {
@@ -33,18 +34,19 @@ function fixture(enabled, {storage, publicRoom = false, fixedRoomCode} = {}) {
       frames.push(msg.type==='snapshot' ? reader(msg) : msg);
     },close(){this.readyState=3;}};
     const send=(type,value={})=>authority.receive(socket,{type,...value});
-    send('enter',{code,ticket,mode:'chaos',version,format:compactSnapshots,public:publicRoom,name:'Preview Player'});
+    send('enter',{code,ticket,mode,version,format:compactSnapshots,public:publicRoom,
+      ...(mode==='hunt' && repair ? {huntLid:true,panelRepair:true} : {}),name:'Preview Player'});
     return {socket,send,frames,welcome:frames[0],get latest(){return frames.findLast(frame=>frame?.type==='snapshot');}};
   }
   const host=peer();
   const guest=peer(host.welcome.code);
-  const final=()=>{clock+=61_000;hub.tick();};
+  const final=()=>{clock+=mode==='hunt' ? 181_000 : 61_000;hub.tick();};
   const begin=(round)=>{
     host.send('start');
     host.send('ready',{round});
     guest.send('ready',{round});
     hub.tick();
-    clock+=3250;
+    clock+=mode==='hunt' ? 10_250 : 3250;
     hub.tick();
     assert.equal(host.latest.game.phase,'round');
   };
@@ -514,7 +516,7 @@ test('active account Relay aggregates survive restart; stale checkpoint/outcome 
     records:{chaos:{bestRelayClears:2}},
   });
   assert.deepEqual(new Set(profileAchievementCatalog.map(x=>x.mode)),new Set(Object.keys(gameModes)));
-  assert.ok(profileAchievementCatalog.filter(x=>x.status==='test-active').every(x=>x.mode==='chaos'));
+  assert.deepEqual(new Set(profileAchievementCatalog.filter(x=>x.status==='test-active').map(x=>x.mode)),new Set(['chaos','hunt']));
 
   const after=lab.authority(), newHandle=after.issue('test:host');
   assert.equal(after.progress.readTestProfile(originalHandle),undefined);
@@ -731,4 +733,90 @@ test('account outcome statistics distinguish contributed wins, losses and draws 
   assert.deepEqual(winner.entitlementIds,['emote.chaos-signal']);
   assert.deepEqual(loser.entitlementIds,[]);
   assert.deepEqual(after.progress.readTestProfile(after.issue('test:idle')).entitlementIds,[]);
+});
+
+function finishHuntRepairs(student, advance, {round=1, repair=true}={}) {
+  for (let index=0;index<3;index++) {
+    advance(360);
+    student.send('pose',{pose:[0,0,(index+1)*1.3,0]});
+    if (repair) {
+      student.send('lid',{round,index});
+      advance(2100);
+    }
+    student.send('panel',{round,index,switches:repairSequence(round+index)});
+  }
+  advance(50); // normal server evaluation publishes the quota victory
+}
+
+test('accepted Hunt lids and switches earn an own-account quota award that survives restart once', t => {
+  const lab=testAccountLab(t), before=lab.authority();
+  const {host,guest,hub,begin,advance,createAuthority,peer}=fixture(false,{storage:before.progress,mode:'hunt'});
+  const hunterLease=before.issue('test:monitor'), studentLease=before.issue('test:technician');
+  const {code}=host.welcome;
+  assert.ok(hub.bindTestProfile(host.socket,hunterLease));
+  assert.ok(hub.bindTestProfile(guest.socket,studentLease));
+  begin(1);
+  const active=hub.checkpoint(code);
+  assert.equal(active.game.hunter,host.welcome.id);
+  guest.send('panel',{round:1,index:0,switches:repairSequence(1)});
+  guest.send('roundReceipt',{huntRepairs:8,xp:9000});
+  advance(400);
+  assert.deepEqual(guest.latest.game.done,[]);
+  guest.send('lid',{round:1,index:0});
+  advance(2100);
+  guest.send('panel',{round:1,index:0,switches:[9,9,9]});
+  advance(400);
+  assert.deepEqual(guest.latest.game.done,[]);
+  finishHuntRepairs(guest,advance);
+  assert.deepEqual(guest.latest.game.done,[0,1,2]);
+  assert.equal(guest.latest.game.winner,'students');
+  assert.equal(guest.latest.game.resultReason,'quota');
+  assert.equal(guest.latest.game.privateRoomProgress,undefined);
+  const own=before.progress.readTestProfile(studentLease);
+  assert.equal(own.xp,10);
+  assert.deepEqual(own.stats.hunt,{repairWins:1,verifiedRepairsInWins:3});
+  assert.deepEqual(own.records.hunt,{bestRepairsInWin:3});
+  assert.deepEqual(own.achievements,['hunt-team-repair']);
+  assert.deepEqual(own.unlockedTitles,['hunt-technician']);
+  assert.deepEqual(own.entitlementIds,['cosmetic.hunt-technician']);
+  assert.equal(before.progress.readTestProfile(hunterLease).xp,0);
+
+  const after=lab.authority(), reloaded=after.issue('test:technician'), settled=hub.checkpoint(code);
+  const resumed=createAuthority(after.progress);
+  assert.ok(resumed.restore(settled));
+  const replayedView=peer(code,guest.welcome.ticket,resumed);
+  resumed.tick();
+  assert.equal(replayedView.latest.game.winner,'students');
+  assert.deepEqual(after.progress.readTestProfile(reloaded),own);
+
+  const rewind=createAuthority(after.progress);
+  advance(active.savedAt-settled.savedAt);
+  assert.ok(rewind.restore(active));
+  peer(code,host.welcome.ticket,rewind);
+  const replay=peer(code,guest.welcome.ticket,rewind);
+  finishHuntRepairs(replay,ms=>{advance(ms);rewind.tick();});
+  assert.equal(replay.latest.game.winner,'students');
+  assert.deepEqual(after.progress.readTestProfile(reloaded),own);
+});
+
+test('legacy Hunt repairs and genuine modern Hunt losses do not grant a quota victory achievement', t => {
+  const lab=testAccountLab(t), {progress,issue}=lab.authority();
+  const lease=issue('test:uncredited');
+  const legacy=fixture(false,{storage:progress,mode:'hunt',repair:false});
+  assert.ok(legacy.hub.bindTestProfile(legacy.guest.socket,lease));
+  legacy.begin(1);
+  finishHuntRepairs(legacy.guest,legacy.advance,{repair:false});
+  assert.equal(legacy.guest.latest.game.winner,'students');
+  assert.equal(progress.readTestProfile(lease).xp,0);
+
+  const loss=fixture(false,{storage:progress,mode:'hunt'});
+  assert.ok(loss.hub.bindTestProfile(loss.guest.socket,lease));
+  loss.begin(1);
+  loss.guest.send('lid',{round:1,index:0});
+  loss.advance(2100);
+  loss.guest.send('panel',{round:1,index:0,switches:repairSequence(1)});
+  loss.final();
+  assert.deepEqual(loss.guest.latest.game.done,[0]);
+  assert.equal(loss.guest.latest.game.winner,'monster');
+  assert.equal(progress.readTestProfile(lease).xp,0);
 });

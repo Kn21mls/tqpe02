@@ -7,11 +7,17 @@ const awardKind = 'chaos-panel-finish';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const teams = new Set(['blue', 'red', 'draw']);
 
-export function createPrivateRoomProgress(storage) {
+export function createPrivateRoomProgress(storage, mode = 'chaos') {
+  const hunt = mode === 'hunt';
   function result(game) {
-    if (!uuid.test(game.privateProgress?.incarnation) || game.phase !== 'final' ||
-        game.resultReason !== 'time' || !teams.has(game.winner)) return null;
-    return {incarnation: game.privateProgress.incarnation, round: game.round, winner: game.winner};
+    if (!uuid.test(game.privateProgress?.incarnation) || game.phase !== 'final') return null;
+    const {winner, resultReason} = game;
+    const normalHunt = (winner === 'students' && resultReason === 'quota') ||
+      (winner === 'monster' && (resultReason === 'time' || resultReason === 'all-caught')) ||
+      (winner === 'abandoned' && (resultReason === 'not-ready' || resultReason === 'not-enough-players'));
+    if (hunt ? !normalHunt : resultReason !== 'time' || !teams.has(winner)) return null;
+    return {incarnation: game.privateProgress.incarnation, round: game.round, winner,
+      ...(hunt ? {mode, resultReason} : {})};
   }
 
   return {
@@ -27,6 +33,15 @@ export function createPrivateRoomProgress(storage) {
         state.contributors.clear();
       }
       state.contributors.add(slot);
+      if (hunt) {
+        const repairs = state.repairs ??= {round:game.round, bySlot:new Map()};
+        if (repairs.round !== game.round) {
+          repairs.round = game.round;
+          repairs.bySlot.clear();
+        }
+        repairs.bySlot.set(slot,(repairs.bySlot.get(slot) ?? 0) + 1);
+        return;
+      }
       if (!game.chaosRelay) return;
       // Legacy active checkpoints contain only contributor identities. The first
       // newly accepted relay panel starts the real count; never estimate old ones.
@@ -45,8 +60,18 @@ export function createPrivateRoomProgress(storage) {
       // An empty authoritative final must also seal its round against a later replay.
       if (state.evidenceRound === game.round) {
         for (const slot of state.contributors) {
-          const team = game.roster.get(slot)?.team;
-          if (!game.ready.has(slot) || (team !== 'blue' && team !== 'red')) continue;
+          const role = game.roster.get(slot);
+          if (!game.ready.has(slot) || !role) continue;
+          if (hunt) {
+            const count = state.repairs?.round === game.round ? state.repairs.bySlot.get(slot) : 0;
+            if (game.winner === 'students' && role.role === 'student' && count > 0) facts.push({
+              key:[settlement.incarnation,game.round,slot,'hunt-repair-quota',version],
+              id:crypto.randomUUID(), won:true, huntRepairs:count,
+            });
+            continue;
+          }
+          const {team} = role;
+          if (team !== 'blue' && team !== 'red') continue;
           const won = team === game.winner;
           facts.push({
             key: [settlement.incarnation, game.round, slot, awardKind, version],
@@ -63,6 +88,8 @@ export function createPrivateRoomProgress(storage) {
       }
     },
     view(room, slot) {
+      // Hunt progression is only an own-account test view, never an extra room wire field.
+      if (hunt) return;
       const outcome = result(room.game);
       if (room.public || !outcome || !room.players.has(slot)) return;
       try {
