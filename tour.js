@@ -1923,6 +1923,9 @@ const hoopChallengeMenus = [$('game-actions'), document.querySelector('.pause-me
   };
   return {action, cancel};
 });
+function syncHoopClock() {
+  if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
+}
 function showHoopChallenge() {
   const status = hoopChallenge?.state();
   const running = status?.phase === 'running';
@@ -1950,6 +1953,7 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
+  if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
   hoopChallenge = null;
   showHoopChallenge();
   captureView = null;
@@ -2149,6 +2153,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
     hoopChallenge = createHoopChallenge();
+    document.addEventListener('visibilitychange', syncHoopClock);
     showHoopChallenge();
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
@@ -2205,6 +2210,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   dirty = false;
   active = true;
   paused = false;
+  syncHoopClock();
   $('pad').hidden = !touch;
   $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
   $('hunt-use').hidden = true;
@@ -2249,6 +2255,7 @@ export function pause() {
   if (!active || hunt?.finished) return;
   stopPerfRoute('interrupted');
   paused = true;
+  syncHoopClock();
   solo?.resetCorridor();
   solo?.noteActivity();
   dirty = true;
@@ -2269,6 +2276,7 @@ export function pause() {
 export function resume(capture = true) {
   if (hunt?.finished) return;
   paused = false;
+  syncHoopClock();
   dirty = true;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
@@ -2795,7 +2803,7 @@ function frame(time) {
       if (document.pointerLockElement) document.exitPointerLock();
     }
   } else if (!paused && !hunt?.finished && !networkStopped()) {
-    if (!document.hidden && hoopChallenge?.tick(clockDelta)) showHoopChallenge();
+    if (hoopChallenge?.tick()) showHoopChallenge();
 
     streamCovers(time);
     advanceRemoteCovers(time);
