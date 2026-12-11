@@ -16,7 +16,7 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
@@ -27,6 +27,25 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors} = 
   let handoff = null;
   const deadline = now + operatorsRules.roundMs;
   const relative = stamp => Math.round(stamp - now);
+  if (archive) {
+    if (archive.version !== operatorsRules.version || !['filming','review'].includes(archive.phase) ||
+        !Number.isFinite(archive.time) || archive.time < now || !Array.isArray(archive.clips) ||
+        archive.clips.length > operatorsRules.maxClips ||
+        archive.clips.some((clip,index) => clip?.id !== index + 1 || clip.version !== operatorsRules.version ||
+          !team.includes(clip.owner) || !Number.isFinite(clip.duration) || clip.duration < 500 || clip.duration > operatorsRules.clipMs ||
+          !Array.isArray(clip.frames) || clip.frames.length < 2 || clip.frames.length > operatorsRules.clipMs / operatorsRules.sampleMs + 1 ||
+          !Array.isArray(clip.events) || clip.events.length > 16 || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1) ||
+        (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
+          !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
+          !team.includes(archive.view.by)))) throw new TypeError('Invalid Operators archive');
+    time = archive.time;
+    phase = archive.phase;
+    clips.push(...structuredClone(archive.clips));
+    view = archive.view ? {...archive.view} : null;
+    // No archived peer had a live socket. Resume filming with explicit
+    // fresh claim; a pending transfer and unfinished take are not restored.
+    holder = null;
+  }
   const livePose = id => {
     const item = poses.get(id);
     return item && (time - item.at) <= 500 ? item.pose : null;
@@ -108,6 +127,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors} = 
 
   return {
     get phase() { return phase; },
+    checkpoint() {
+      return structuredClone({version:operatorsRules.version, phase, time, clips, view});
+    },
     finish(stamp) {
       if (!advance(stamp) || phase !== 'filming') return false;
       stop(time);

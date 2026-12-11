@@ -9,6 +9,9 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
 
   const rounds = new WeakMap();
   const pullAfter = new WeakMap();
+  const make = (room, team, at, archive) => createOperatorsRound(team, at, {
+    visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
+  });
   const refresh = (room, at) => {
     const round = rounds.get(room);
     if (!round) return null;
@@ -26,13 +29,35 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     capacity: operatorsRules.maxPlayers, cameraPitch: !!school, privateOnly: true,
     create: () => ({phase: 'wait', round: 0, members: []}),
     ...(school && {acceptPose: school.acceptPose, poseAccepted: school.poseAccepted}),
+    checkpointGame(room) {
+      const round = rounds.get(room);
+      return round ? {...room.game, operatorsArchive:round.checkpoint()} : room.game;
+    },
+    restoreGame(room, at) {
+      const {operatorsArchive, ...game} = room.game;
+      if (game.phase === 'wait') return !operatorsArchive;
+      if (!operatorsArchive || !Number.isFinite(game.startedAt) || at < operatorsArchive.time ||
+          !Number.isSafeInteger(game.round) || !Array.isArray(game.members) ||
+          (game.phase === 'final') !== (operatorsArchive.phase === 'review') ||
+          !game.members.some(id => room.players.has(id))) return false;
+      try { rounds.set(room, make(room, game.members, game.startedAt, operatorsArchive)); }
+      catch (error) { if (error instanceof TypeError) return false; throw error; }
+      // Serialized clips stay out of recurring snapshots.
+      room.game = game;
+      // A stored accepted pose must not be fresh when a disconnected player
+      // returns before delivering a new sample.
+      for (const player of room.players.values()) player.poseAt = -Infinity;
+      rounds.get(room).tick(at);
+      room.game.phase = rounds.get(room).phase === 'review' ? 'final' : 'filming';
+      return true;
+    },
     joinAllowed: ({game, players}) => game.phase === 'wait' && players.size < operatorsRules.maxPlayers,
     command(room, player, message, at) {
       if (message.type === 'start') {
         if (room.game.phase !== 'wait' || room.owner !== player.id) return false;
         const members = [...room.players.values()].filter(record => record.socket).map(record => record.id);
         if (members.length < operatorsRules.minPlayers || members.length > operatorsRules.maxPlayers) return false;
-        rounds.set(room, createOperatorsRound([player.id, ...members.filter(id => id !== player.id)], at, {visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room))}));
+        rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at));
         room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
