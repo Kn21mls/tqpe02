@@ -1,0 +1,24 @@
+# Gameplay Wave 14: isolated test-account profile
+
+This draft depends on PR #118 private room and Relay progression. It does not integrate with Reports accounts, portal storage, LAN CLI, production Vercel or the public Worker. There is no HTTP route, WebSocket command, client token handler, real identity or data migration. Test profile access is available only in the in-process fixture when it injects an identity verifier and store.
+
+## Account and settlement boundary
+
+The Reports portal looks up a bearer against the stored token hash and exposes the account's own submissions and approved report points via `GET /api/me`; the room hub treats its own reconnect ticket as evidence of one temporary seat. Neither the ticket nor a name constitutes account authorization. Reports token values must not be handed to room code; Reports points and game XP remain distinct. Review was limited to source code; no credential or live account data was used.
+
+A trusted test verifier resolves an opaque live test session to a synthetic `test:` subject. The in-process adapter binds that subject to the currently connected room slot only while a private room is in its first lobby. One subject per slot and one slot per subject per incarnation; the binding cannot be overwritten or retroactively made after a sealed round. Bindings live in the isolated account store, not gameplay checkpoints or snapshots. Reconnecting into the same seat does not accept an identity from a packet; reading a test profile still requires a separately active verified test session.
+
+A canonical, timed School Chaos result and its validated contribution facts pass through one atomic store transaction with derived account increments. The exact room-incarnation/round/slot/kind/catalog-version source key is unchanged. The room's monotone highest sealed round blocks expired/replayed phases, including empty finals; a different room has a different incarnation. A write that fails before commit leaves both profile and sealed result unchanged. An interrupted normal round may be played/replayed from a trusted checkpoint and committed exactly once. Duplicate assistance, invalid outcomes and idle players do not grant anything.
+
+The test database writes a detached snapshot, flushes a file and atomically renames it with a single writer. Restart, replay and failure before replace are covered; power loss, competing processes and production infrastructure are explicitly not certified. A deployment would need transactional concurrency, room-retirement/receipt retention, revocation and consent, abuse limits, and a separately reviewed mode-scoped handshake on the account side. The new adapter makes no public claims.
+
+## Read contract for design (not wired to UI)
+
+`readTestProfile(verifiedSession)` returns either no value (not authorized) or a plain read-only data view, `{version:1, catalogVersion:1, scope:'test-account', xp, level, achievements, unlockedTitles, stats, records}`. No account ID, room code, seat ID, binding, tickets or evidence is in the view. Use stable IDs in translation tables; unearned or unsupported modes should not display fake record values.
+
+- `stats.chaos`: verified eligible normal rounds, wins, eligible Relay rounds and verified personal Relay clears. `records.chaos.bestRelayClears` is the highest verified personal clear count in one Relay round; no activity means zero and no earned title.
+- A validated timed Chaos finish gives 5 XP, 10 if the contributor's team won. Levels start at 1 and rise each 30 XP (cap 10). Titles and achievements use the Wave 13 IDs, with no XP added for title unlocks.
+- `profileAchievementCatalog` covers present registry modes with explicit status. Chaos entries can actually unlock in the fixture. Free Play, Hunt, Seek and Operators entries are reserved/`pending-authority`; nothing awards for those modes until mode-specific trusted, non-idle evidence is implemented. These placeholders are not a real progression feature for those modes; Survival and Escape are untouched.
+- Cosmetic/emote integration can consume future, server-verified entitlement IDs as a separate primitive list. A presentation preference (selected cosmetics or emote) must be rechecked against that list by the authority; do not infer ownership from a title or allow any asset upload, artwork or live selection in this slice.
+
+Verification: normal command stream through the arena hub and compact peer snapshots; first-lobby binding, fake/foreign session/ticket payloads, revocation, idle round, two independent room incarnations, restart from a real hub checkpoint, stale-round replay, title/record computation and atomic failure before publication. No browser or visual acceptance is claimed.

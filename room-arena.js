@@ -515,6 +515,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     },
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
+    bindTestProfile(room, player, session) {
+      const {game} = room;
+      if (room.public || !privateProgress || !game.privateProgress || game.phase !== 'wait' || game.round !== 0) return false;
+      return privateRoomProgressStorage.bindTestSlot?.(game.privateProgress.incarnation, player.id, session) === true;
+    },
     attached(room, player, time) {
       if (room.game.items && [...room.game.items.values()].some(item =>
         item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
