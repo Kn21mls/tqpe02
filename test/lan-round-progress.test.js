@@ -200,7 +200,8 @@ test('private slot progress commits one server-approved fact and survives fresh 
   const {privateRoomProgress: profile} = host.latest.game;
   assert.deepEqual({...profile,receipt:{...profile.receipt,id:'verified-separately'}},{
     version:1,scope:'private-room-slot',xp:10,level:1,title:'chaos-winner',
-    achievements:['chaos-panelist','chaos-round-winner'],
+    achievements:['chaos-panelist','chaos-round-winner'],unlockedTitles:['chaos-panelist','chaos-winner'],
+    stats:{eligibleRounds:1,wins:1,relayRounds:0,relayClears:0},
     receipt:{id:'verified-separately',round:1,kind:'chaos-panel-finish'},
   });
   const {incarnation} = active.game.privateProgress;
@@ -318,5 +319,90 @@ test('private catalogue derives level and titles from three actual timed team wi
   }
   assert.equal(receipts.size,3);
   const {incarnation}=hub.checkpoint(host.welcome.code).game.privateProgress;
-  assert.deepEqual(storage.read(incarnation).profiles,[{slot:host.welcome.id,xp:30,panels:3,wins:3}]);
+  assert.deepEqual(storage.read(incarnation).profiles,[{slot:host.welcome.id,xp:30,panels:3,wins:3,relayRounds:1,relayClears:1}]);
+});
+
+test('only actual Relay panels unlock the slot title; forged and repeated commands do not count across restart', t => {
+  const newStorage=fixtureStorage(t), storage=newStorage();
+  const {host,guest,begin,final,advance,hub,createAuthority,peer}=fixture(false,{storage});
+  const {code,ticket}=host.welcome;
+
+  function clear(round,index) {
+    // Each move stays within the authority's distance/ground envelope.
+    for (let next=1;next<=index+1;next++) {
+      advance(350);
+      host.send('pose',{pose:[0,0,1.3*next,0]});
+    }
+    host.send('panel',{round,index});
+  }
+  begin(1);
+  settlePanel(host);
+  final();
+  begin(2);
+  host.send('panel',{round:2,index:1,relayClears:999}); // wrong target, too far
+  advance(350);
+  clear(2,0);
+  advance(350);
+  host.send('panel',{round:2,index:0,relayClears:999}); // already advanced to panel 1
+  advance(350);
+  clear(2,1);
+  final();
+  assert.equal(host.latest.game.blue,2);
+  assert.deepEqual(host.latest.game.privateRoomProgress.stats,{eligibleRounds:2,wins:2,relayRounds:1,relayClears:2});
+  assert.ok(!host.latest.game.privateRoomProgress.unlockedTitles.includes('chaos-relay-anchor'));
+
+  begin(3);
+  final(); // idle rematch does not grant XP, contribution or title
+  begin(4);
+  host.send('roundReceipt',{round:4,profile:{stats:{relayRounds:99,relayClears:99}}});
+  clear(4,1);
+  final();
+  const profile=host.latest.game.privateRoomProgress;
+  assert.equal(host.latest.game.blue,1);
+  assert.equal(profile.xp,30);
+  assert.deepEqual(profile.stats,{eligibleRounds:3,wins:3,relayRounds:2,relayClears:3});
+  assert.ok(profile.unlockedTitles.includes('chaos-relay-anchor'));
+  assert.ok(profile.achievements.includes('chaos-relay-anchor'));
+  assert.equal(profile.title,'chaos-veteran'); // no disruption of the legacy primary title
+  assert.equal(guest.latest.game.privateRoomProgress,undefined);
+
+  const checkpoint=hub.checkpoint(code), restarted=createAuthority(newStorage());
+  assert.ok(restarted.restore(checkpoint));
+  const original=peer(code,ticket,restarted);
+  const other=peer(code,guest.welcome.ticket,restarted);
+  other.send('roundReceipt',{round:4,receipt:profile.receipt});
+  restarted.tick();
+  assert.deepEqual(original.latest.game.privateRoomProgress,profile);
+  assert.equal(other.latest.game.privateRoomProgress,undefined);
+  advance(510);
+  restarted.tick();
+  assert.deepEqual(original.latest.game.privateRoomProgress,profile);
+});
+
+test('old sealed profiles keep XP and titles without backfilling unaudited historic Relay stats', t => {
+  const newStorage=fixtureStorage(t), actual=newStorage();
+  const legacy={
+    read:actual.read,
+    sealRound(next) {
+      // Shape emitted by the original trusted writer, not a player-supplied document.
+      actual.sealRound({...next,facts:next.facts.map(({relayClears,...fact})=>fact)});
+    },
+  };
+  const {host,begin,final,hub,createAuthority,peer}=fixture(false,{storage:legacy});
+  begin(1);
+  settlePanel(host);
+  final();
+  begin(2);
+  settlePanel(host,2);
+  final();
+  const {code,ticket}=host.welcome, saved=hub.checkpoint(code);
+  delete saved.game.privateProgress.relay;
+  const restored=createAuthority(newStorage());
+  assert.ok(restored.restore(saved));
+  const resumed=peer(code,ticket,restored);
+  restored.tick();
+  const {xp,stats,receipt}=resumed.latest.game.privateRoomProgress;
+  assert.equal(xp,20);
+  assert.deepEqual(stats,{eligibleRounds:2,wins:2,relayRounds:0,relayClears:0});
+  assert.equal(receipt.id,host.latest.game.privateRoomProgress.receipt.id);
 });

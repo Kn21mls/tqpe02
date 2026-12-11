@@ -1,6 +1,8 @@
 // Experimental private authority only. There is no client command, account,
 // live LAN/Worker binding, or browser storage in this contract.
 const version = 1;
+const maxCounter = 1_000_000;
+const maxRelayClearsPerRound = 256;
 const awardKind = 'chaos-panel-finish';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const teams = new Set(['blue', 'red', 'draw']);
@@ -25,6 +27,15 @@ export function createPrivateRoomProgress(storage) {
         state.contributors.clear();
       }
       state.contributors.add(slot);
+      if (!game.chaosRelay) return;
+      // Legacy active checkpoints contain only contributor identities. The first
+      // newly accepted relay panel starts the real count; never estimate old ones.
+      const relay = state.relay ??= {round:game.round, bySlot:new Map()};
+      if (relay.round !== game.round) {
+        relay.round = game.round;
+        relay.bySlot.clear();
+      }
+      relay.bySlot.set(slot, Math.min(maxRelayClearsPerRound, (relay.bySlot.get(slot) ?? 0) + 1));
     },
     settle(game) {
       const settlement = result(game);
@@ -40,6 +51,8 @@ export function createPrivateRoomProgress(storage) {
           facts.push({
             key: [settlement.incarnation, game.round, slot, awardKind, version],
             id: crypto.randomUUID(), won,
+            ...(game.chaosRelay && state.relay?.round === game.round && state.relay.bySlot.has(slot)
+              ? {relayClears:state.relay.bySlot.get(slot)} : {}),
           });
         }
       }
@@ -59,12 +72,22 @@ export function createPrivateRoomProgress(storage) {
         const profile = sealed.profiles.find(entry => entry.slot === slot);
         if (!profile) return;
         const fact = final.facts.find(entry => entry.key[2] === slot);
-        const {xp, panels, wins} = profile;
-        const achievements = [...(panels ? ['chaos-panelist'] : []), ...(wins ? ['chaos-round-winner'] : [])];
+        const {xp, panels, wins, relayRounds = 0, relayClears = 0} = profile;
+        const relayAnchor = relayRounds >= 2 && relayClears >= 3;
+        const achievements = [
+          'chaos-panelist', ...(wins ? ['chaos-round-winner'] : []),
+          ...(relayAnchor ? ['chaos-relay-anchor'] : []),
+        ];
+        const unlockedTitles = [
+          'chaos-panelist', ...(wins ? ['chaos-winner'] : []),
+          ...(wins >= 3 ? ['chaos-veteran'] : []), ...(relayAnchor ? ['chaos-relay-anchor'] : []),
+        ];
         return {
           version, scope: 'private-room-slot', xp, level: Math.min(10, 1 + Math.floor(xp / 30)),
           title: wins >= 3 ? 'chaos-veteran' : wins ? 'chaos-winner' : 'chaos-panelist',
-          achievements, receipt: fact ? {id: fact.id, round: final.round, kind: awardKind} : null,
+          achievements, unlockedTitles,
+          stats:{eligibleRounds:panels, wins, relayRounds, relayClears},
+          receipt: fact ? {id: fact.id, round: final.round, kind: awardKind} : null,
         };
       } catch {
         return undefined;
@@ -79,7 +102,7 @@ export function createPrivateRoomProgress(storage) {
 export function applyPrivateRoomSettlement(prior, next) {
   if (prior && next.round <= prior.final.round) return prior;
   const profiles = new Map((prior?.profiles ?? []).map(profile => [profile.slot, {...profile}]));
-  for (const {key, won} of next.facts) {
+  for (const {key, won, relayClears} of next.facts) {
     const slot = key[2];
     if (!profiles.has(slot)) {
       // Do not grow without bound or evict a profile and later double-count it.
@@ -87,9 +110,13 @@ export function applyPrivateRoomSettlement(prior, next) {
       profiles.set(slot, {slot, xp:0, panels:0, wins:0});
     }
     const profile = profiles.get(slot);
-    profile.xp = Math.min(1_000_000, profile.xp + (won ? 10 : 5));
-    profile.panels = Math.min(1_000_000, profile.panels + 1);
-    if (won) profile.wins = Math.min(1_000_000, profile.wins + 1);
+    profile.xp = Math.min(maxCounter, profile.xp + (won ? 10 : 5));
+    profile.panels = Math.min(maxCounter, profile.panels + 1);
+    if (won) profile.wins = Math.min(maxCounter, profile.wins + 1);
+    if (Number.isSafeInteger(relayClears) && relayClears > 0 && relayClears <= maxRelayClearsPerRound) {
+      profile.relayRounds = Math.min(maxCounter, (profile.relayRounds ?? 0) + 1);
+      profile.relayClears = Math.min(maxCounter, (profile.relayClears ?? 0) + relayClears);
+    }
   }
   return {final: {round:next.round, winner:next.winner, facts:next.facts}, profiles:[...profiles.values()]};
 }
