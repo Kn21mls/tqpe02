@@ -9,3 +9,5 @@ Presentation contract: the gameplay's read-only `nis:localProgress` event emits 
 ## Earned titles
 
 The presentation event includes `titles` and `featuredTitle` under the same device-only scope. Paper pilot, Route runner, Trick shot and All-rounder unlock from distinct sets of activity receipts. The more selective tier wins the in-game preview label automatically; nothing exposes it as an online identity and no title or XP total is persisted independently. An older presentation can safely ignore these additive fields.
+
+A slow renderer no longer ends an active plane purely at the 6.5-second wall deadline before the solver has advanced at least 1.25 seconds. The existing real loss-of-speed, simulated lifetime and stop rules still short-circuit the flight. An absolute 20-second safety cap and interrupted events still clean up but cannot grant an achievement. The one-metre threshold and gameplay scoring source do not change.

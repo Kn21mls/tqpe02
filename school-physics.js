@@ -1,3 +1,4 @@
+import {planeFlightEnd} from './paper-plane-flight.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
@@ -971,10 +972,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     prop.body.setAngvel({x: 0, y: 0, z: 0}, true);
   }
 
-  function finishPlane(prop) {
+  function finishPlane(prop, reason = 'interrupted') {
     if (!prop.launch) return;
     const point = prop.body.translation();
-    onPlane?.(Math.hypot(point.x - prop.launch.x, point.z - prop.launch.z));
+    onPlane?.(Math.hypot(point.x - prop.launch.x, point.z - prop.launch.z),
+      reason !== 'watchdog' && reason !== 'interrupted');
     prop.launch = null;
     prop.body.setGravityScale(1, true);
     prop.body.setLinearDamping(prop.item?.drag ?? .18);
@@ -1718,7 +1720,6 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
               prop.launch = prop.mesh.position.clone();
               prop.body.setGravityScale(1, true);
               prop.body.setLinearDamping(.02);
-              prop.lifetime = 7;
               prop.flight = 0;
               prop.launchedAt = now;
               onPlane?.();
@@ -1826,7 +1827,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
               awakened++;
             }
           }
-          if (prop.launch && (lost > .65 || (prop.lifetime -= timestep) <= 0 || now - prop.launchedAt > 6500 || ((prop.flight += timestep) > .6 && speed < .9))) finishPlane(prop);
+          if (prop.launch) {
+            const reason = planeFlightEnd(prop.flight += timestep, now - prop.launchedAt, lost, speed);
+            if (reason) finishPlane(prop, reason);
+          }
           if (prop.speed > (prop.item ? 1.6 : 3) && lost > (prop.item ? .75 : 2.4) && now - impactAt > 90) {
             impactAt = now;
             const point = prop.body.translation();

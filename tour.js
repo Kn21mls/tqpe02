@@ -2169,9 +2169,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
       onHit: strength => stagger(strength),
-      onPlane: distance => {
+      onPlane: (distance, completed) => {
         solo?.recordPhysicalPlane(distance);
-        if (noteLocalAchievement('plane', distance)) showScore();
+        if (completed && noteLocalAchievement('plane', distance)) showScore();
       },
     });
   }
