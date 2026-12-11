@@ -1,0 +1,104 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createOperatorsRound, operatorsRules, sampleOperatorsClip} from '../operators-round.js';
+
+const camera = [0, 1.6, 0, 0, 0];
+const friend = [0, 1.6, -2, 0, 0];
+const start = 10_000;
+
+test('requires 2–4 distinct members and an explicit visibility authority', () => {
+  for (const ids of [['a'], ['a', 'a'], ['a', 'b', 'c', 'd', 'e']]) {
+    assert.throws(() => createOperatorsRound(ids, start), TypeError);
+  }
+  const round = createOperatorsRound(['a', 'b', 'c', 'd'], start);
+  assert.equal(round.snapshot('x'), null);
+  assert.equal(round.pose('a', camera, start), true);
+  assert.equal(round.pose('b', friend, start), true);
+  assert.equal(round.command('a', 'offer', start, 'b'), false);
+});
+
+test('handoff requires fresh nearby visible poses, recipient acceptance and expires', () => {
+  let clear = true;
+  const round = createOperatorsRound(['a', 'b', 'c'], start, {visible: () => clear});
+  const poseAt = at => {
+    round.pose('a', camera, start + at);
+    round.pose('b', friend, start + at);
+    return start + at;
+  };
+  assert.equal(round.command('b', 'record', poseAt(0)), false);
+  assert.equal(round.command('a', 'offer', start, 'b'), true);
+  assert.deepEqual(round.snapshot('b').handoff, {from: 'a', to: 'b', expires: 3000});
+  assert.equal(round.snapshot('c').handoff, null);
+  assert.equal(round.command('c', 'accept', start), false);
+  clear = false;
+  assert.equal(round.command('b', 'accept', poseAt(400)), false);
+  clear = true;
+  assert.equal(round.command('b', 'accept', poseAt(3001)), false);
+  assert.equal(round.command('a', 'offer', poseAt(3002), 'b'), true);
+  assert.equal(round.command('b', 'accept', poseAt(3500)), true);
+  assert.equal(round.snapshot('a').holder, 'b');
+  round.disconnect('b', start + 3500);
+  assert.equal(round.snapshot('c').holder, 'a');
+});
+
+test('VHS records moving viewpoint, only visible actors and authoritative in-frame events', () => {
+  const round = createOperatorsRound(['a', 'b', 'c'], start, {visible: (_, to) => to[0] < 4});
+  round.pose('a', camera, start);
+  round.pose('b', friend, start);
+  round.pose('c', [0, 0, 4, 0], start);
+  assert.ok(round.command('a', 'record', start));
+  assert.equal(round.command('a', 'signal', start, 'anomaly'), false);
+  assert.ok(round.signal('anomaly', [0, 1.7, -4], start));
+  assert.equal(round.signal('anomaly', [0, 1.7, -4], start + 5), false);
+  assert.equal(round.signal('creature', [4, 1.7, -8], start + 6), false);
+  assert.equal(round.signal('creature', [0, 0, 8], start + 7), false);
+  assert.equal(round.signal('stunt', [0, 0, -42], start + 8), false);
+  const next = [1.5, 1.7, 0, .12, .1];
+  round.pose('a', next, start + 250);
+  round.pose('b', friend, start + 250);
+  round.tick(start + 250);
+  assert.ok(round.signal('stunt', [0, 1.7, -4], start + 280));
+  round.tick(start + 460);
+  assert.ok(round.command('a', 'stop', start + 625));
+  assert.equal(round.clip('a', 1), null);
+  round.tick(start + operatorsRules.roundMs);
+  const score = round.snapshot('b').clips[0];
+  assert.equal(score.score, 70);
+  assert.ok(score.views > 70 * 12);
+  assert.ok(round.command('b', 'play', start + operatorsRules.roundMs + 100, 1));
+  assert.deepEqual(round.snapshot('a').view, round.snapshot('c').view);
+  const clip = round.clip('b', 1);
+  const frame = sampleOperatorsClip(clip, 125);
+  assert.deepEqual(frame.camera.slice(0, 3).map(n => Math.round(n * 100)), [75, 165, 0]);
+  assert.deepEqual(frame.actors.map(([actor]) => actor), ['b']);
+  assert.deepEqual(frame.events.map(e => e.kind), ['anomaly']);
+  assert.deepEqual(sampleOperatorsClip(clip, 999999).events.map(e => e.kind), ['anomaly', 'stunt']);
+  assert.equal(round.clip('x', 1), null);
+  clip.frames[0].camera[0] = 999;
+  assert.equal(round.clip('a', 1).frames[0].camera[0], 0, 'do not mutate stored clips');
+});
+
+test('sampling is bounded and the round closes on the authoritative deadline', () => {
+  const r = createOperatorsRound(['a', 'b'], start);
+  for (let attempt = 0; attempt < operatorsRules.maxClips; attempt++) {
+    const at = start + attempt * (operatorsRules.clipMs + 100);
+    r.pose('a', camera, at);
+    assert.ok(r.command('a', 'record', at));
+    for (let delta = 1; delta <= operatorsRules.clipMs + 1; delta += 15) {
+      const stamp = at + delta;
+      r.pose('a', camera, stamp);
+      r.tick(stamp);
+    }
+  }
+  r.pose('a', camera, start + 160000);
+  assert.equal(r.command('a', 'record', start + 160000), false);
+  assert.equal(r.command('a', 'record', start), false);
+  r.tick(start + operatorsRules.roundMs + 500);
+  const snap = r.snapshot('a');
+  assert.equal(snap.phase, 'review');
+  assert.equal(snap.clips.length, operatorsRules.maxClips);
+  for (const {id, duration} of snap.clips) {
+    assert.equal(duration, operatorsRules.clipMs);
+    assert.ok(r.clip('a', id).frames.length <= (operatorsRules.clipMs / operatorsRules.sampleMs + 1));
+  }
+});

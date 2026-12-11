@@ -6,6 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createLobbyMimic} from '../room-mimic.js';
 import {createMimicActor} from '../mimic-actor.js';
+import {poseAirborne} from '../room-snapshots.js';
 import {createSchoolInteractions} from '../room-school.js';
 import {loadMapCollision} from '../tools/check_map_geometry.js';
 import {readSchoolInteractions, schoolInteractionsURL} from '../tools/school-map-cache.js';
@@ -50,5 +51,29 @@ test('a real school node hosts a visual-only replay on the bundled student rig',
   for(let n=1;n<=16;n++)replay.update(n*25,.025);
   assert.notDeepEqual(readJoints(),initial,'Real emote animation must change a rig bone');
   assert.equal(replay.update(2440,.025),true);
+  assert.equal(scene.children.length,0);
+  const [x, y, z, yaw] = chosen.source;
+  const hopPlayer={id:'ad',socket:{}};
+  const hopWitness={id:'06',socket:{},pose:chosen.from.slice()};
+  const hopRoom={game:{phase:'wait',caught:new Set()},players:new Map([[hopWitness.id,hopWitness],[hopPlayer.id,hopPlayer]])};
+  mimic.tick(hopRoom, 1000);
+  for (const [at, height, body] of [[50000,0,0],[50120,.24,poseAirborne],[50240,.40,poseAirborne],[50360,0,0]]) {
+    hopPlayer.pose = [x,y+height,z,yaw];
+    hopPlayer.poseAt = at;
+    hopPlayer.body = body;
+    mimic.tick(hopRoom, at);
+  }
+  const hop = mimic.view(hopRoom, hopWitness, 50360);
+  assert.equal(hop?.action, 'hop', 'school collision accepted a witnessed hop');
+  assert.ok(arena.contains(hop.pose[0], hop.pose[2], hop.pose[1]));
+  assert.equal(replay.sync(hop,50360,3000),true);
+  const hopper=scene.children[0], hopJoints=[];
+  hopper.traverse(o=>{ if(o.isBone)hopJoints.push(o); });
+  const rotations=()=>hopJoints.map(o=>o.quaternion.toArray());
+  const before=rotations();
+  for(let n=1;n<=20;n++)replay.update(3000+n*26,.026);
+  assert.ok(hopper.position.y > hop.pose[1]+.35);
+  assert.notDeepEqual(rotations(),before,'jump clip must pose the bundled student skeleton');
+  replay.update(5450,.026);
   assert.equal(scene.children.length,0);
 });

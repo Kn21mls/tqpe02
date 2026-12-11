@@ -1416,6 +1416,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function moveRagdollAnchor(feet, carrying) {
     if (!ragdoll) return false;
     const entering = carrying && !ragdoll.carrying;
+    if (!carrying && ragdoll.carrying) ragdoll.afterCarry = true;
     const dx = feet[0] - ragdoll.feet.x, dy = feet[1] - ragdoll.feet.y, dz = feet[2] - ragdoll.feet.z;
     const pelvis = ragdoll.segments.get('pelvis').body.translation();
     const offsetX = entering ? ragdoll.feet.x - pelvis.x : 0;
@@ -1466,17 +1467,28 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   // Where to stand: under the pelvis if there is room, otherwise the nearest clear spot.
   function standingSpot() {
     const pelvis = ragdoll.segments.get('pelvis').body.translation();
+    const drop = ragdoll.afterCarry ? ragdoll.feet : null;
+    // Joint contact impulses can shift the client-only puppet after release.
+    // Use its settled pose nearby, but do not let it choose a different floor
+    // or a recovery point far from the last accepted carry anchor.
+    const radiusSq = 1.2 ** 2;
+    const slipped = drop && ((pelvis.x - drop.x) ** 2 + (pelvis.z - drop.z) ** 2 > radiusSq ||
+      Math.abs(pelvis.y - drop.y) > 1.2);
+    const centers = slipped ? [drop] : drop ? [pelvis, drop] : [pelvis];
     rig.forward.set(0, 0, -1).applyQuaternion(ragdoll.segments.get('torso').mesh.quaternion);
     const yaw = Math.atan2(-rig.forward.x, -rig.forward.z);
-    for (const radius of [0, .4, .8, 1.2]) {
-      for (let i = 0; i < (radius ? 8 : 1); i++) {
-        const angle = i * Math.PI / 4;
-        const x = pelvis.x + Math.cos(angle) * radius, z = pelvis.z + Math.sin(angle) * radius;
-        const ground = hit(target.set(x, pelvis.y + .5, z), down, 3);
-        if (!ground || ground.point.y > pelvis.y + .4) continue;
-        const ceiling = hit(target.set(x, ground.point.y + .05, z), up, 1.8);
-        if (ceiling) continue;
-        return {x, y: ground.point.y, z, yaw};
+    for (const center of centers) {
+      for (const radius of [0, .4, .8, 1.2]) {
+        for (let i = 0; i < (radius ? 8 : 1); i++) {
+          const angle = i * Math.PI / 4;
+          const x = center.x + Math.cos(angle) * radius, z = center.z + Math.sin(angle) * radius;
+          if (drop && (x - drop.x) ** 2 + (z - drop.z) ** 2 > radiusSq) continue;
+          const ground = hit(target.set(x, center.y + .5, z), down, 3);
+          if (!ground || ground.point.y > center.y + .4 || (drop && Math.abs(ground.point.y - drop.y) > .4)) continue;
+          const ceiling = hit(target.set(x, ground.point.y + .05, z), up, 1.8);
+          if (ceiling) continue;
+          return {x, y: ground.point.y, z, yaw};
+        }
       }
     }
     return {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw};

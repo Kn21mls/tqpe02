@@ -383,3 +383,29 @@ test('2.0 coast cannot cross wall or survive blocked sweep, disconnect, fall or 
   send(back,'settle',.02); c.tick();
   assert.equal(observer.snapshot.game.items[0].p[0],0,'fall revokes lease');
 });
+
+test('a 2.0 driver losing contact cannot move or drop its remaining crew before tick', () => {
+  const c = setup(), a = c.peer(null, null, true), b = c.peer(a.welcome.code, null, true);
+  const driver = stand(c, a, [0, 0, 0, 0]);
+  stand(c, b, [0, 0, 1.7, 0]);
+  const id = 'desk_laminate#reach-handoff';
+  const send = (p, action, fields = {}) => p.send('item',
+    {id, action, round: 0, pose: prop(), heavy: true, ...fields});
+  send(a, 'grab', {contact: [0, 0, -.32]});
+  send(b, 'grab', {contact: [0, 0, .40]});
+  c.advance(100);
+  // The current accepted avatar position is less than 5 m from the desk,
+  // but can no longer physically reach its own grasp point.
+  driver.pose = [0, 0, -2.1, 0];
+  send(a, 'hold', {pose: [.16, 1, .8, 0, 0, 0, 1]});
+  assert.equal(a.event.reason, 'reach');
+  assert.equal(b.event.owner, b.welcome.id, 'handoff is announced at once');
+  c.tick();
+  const item = b.snapshot.game.items[0];
+  assert.deepEqual(item.p, prop().slice(0, 3), 'do not commit the rejected pose');
+  assert.equal(item.owner, b.welcome.id);
+  assert.deepEqual(item.grips.map(({id}) => id), [b.welcome.id]);
+  send(b, 'hold', {pose: [.16, 1, .8, 0, 0, 0, 1]});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].p[0], .16);
+});

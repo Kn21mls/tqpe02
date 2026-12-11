@@ -7,6 +7,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {chooseClip, createStudentActor, studentModelURL} from '../student-model.js';
 import {createStudentBody} from '../student-body.js';
 import {createRemoteStudents} from '../remote-students.js';
+import {poseDown} from '../room-snapshots.js';
 
 const asset = async () => {
   const bytes = await readFile(new URL('../dist/' + studentModelURL, import.meta.url));
@@ -136,11 +137,13 @@ test('accepted remote events lower and raise the packed rig without rotating its
   try {
     students.sync([host, guest], guest.id, t0, t0, 1);
     const standingHead = joint(scene, 'head').y;
-    students.fall(host.id);
+    const fallPose = [2.25, 0, 2.7, .45];
+    students.fall(host.id, fallPose);
     play(1, 62);
     assert.equal(students.review()[0].clip, 'fall');
     assert.equal(students.review()[0].tilt, 0);
-    assert.deepEqual(students.review()[0].position, host.pose.slice(0, 3));
+    assert.deepEqual(students.review()[0].position, fallPose.slice(0, 3),
+      'the server fall anchor supersedes motion buffered before the impact');
     assert.ok(joint(scene, 'head').y < standingHead - .75, 'actual rendered bone lowers');
     students.stand(host.id, host.pose);
     play(63, 63);
@@ -191,5 +194,31 @@ test('only the server-owned heavy grip adds the arm pose to moving remote studen
     students.setCarrying(new Set([peer.id]));
     students.update(.05, t0 + 35 * 50);
     assert.equal(students.review()[0].clip, 'walk', 'a light hand-held item keeps its former locomotion');
+  } finally { students.dispose(); }
+});
+
+test('authoritative pose snapshots recover a remote rig without the one-shot stand event', async () => {
+  const scene = new Group();
+  const students = createRemoteStudents(scene, null, await asset());
+  const observer = {id: 'a1', pose: [2, 0, 3, 0]};
+  const down = {id: 'b2', pose: [3.19, 0, 2.7, .25], body: poseDown};
+  const up = {...down, pose: [3.30, 0, 2.8, .40], body: 0};
+  const t0 = performance.now();
+  const snapshot = (peer, ms) => students.sync([observer, peer], observer.id, 1000 + ms, t0 + ms, 1, true);
+  try {
+    snapshot({...down, body: 0}, 0);
+    snapshot(down, 100);
+    students.update(.016, t0 + 110);
+    assert.equal(students.review()[0].clip, 'fall');
+    for (let i = 1; i <= 120; i++) students.update(.016, t0 + 110 + i * 16);
+    assert.equal(students.review()[0].clip, 'fall', 'render-time fallback does not stand an authoritative body early');
+    assert.equal(students.review()[0].falling, true);
+    snapshot(up, 2050);
+    students.update(.016, t0 + 2066);
+    assert.equal(students.review()[0].falling, false, 'the new snapshot supersedes the legacy event latch');
+    assert.equal(students.review()[0].clip, 'getup');
+    assert.deepEqual(students.review()[0].position, up.pose.slice(0, 3), 'get up at accepted feet, not old interpolation');
+    snapshot(down, 2000);
+    assert.equal(students.review()[0].falling, false, 'do not replay an older falling snapshot');
   } finally { students.dispose(); }
 });

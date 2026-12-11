@@ -872,3 +872,120 @@ test('a barricade of furniture keeps a door shut on the side it would swing into
   game.items.clear();
   assert.equal(room.command(game, player, {type: 'door', key: door.key, side: 1}, 1000, true), true);
 });
+
+test('Chaos rematch runs separate team checkpoints in order through physical panel reach', () => {
+  const ctx = arenaContext('chaos');
+  const [host, guest] = begin(ctx);
+  ctx.tick(3010);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, undefined);
+  guest.send('panel', {round: 1, index: 0});
+  ctx.tick(50);
+  assert.equal(guest.snapshot.game.red, 1);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 1});
+  for (const peer of [host, guest]) peer.send('ready', {round: 2});
+  ctx.tick(50);
+  ctx.tick(3010);
+  const press = (peer, index) => {
+    ctx.advance(250);
+    peer.send('panel', {round: 2, index});
+    ctx.tick(50);
+  };
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(guest.snapshot.game.done, [1, 2]);
+  press(guest, 0);
+  press(guest, 0);
+  press(guest, 1); // correct sequence, but still too far away
+  assert.equal(guest.snapshot.game.red, 1);
+  assert.equal(guest.snapshot.game.chaosCheckpoint, 1);
+  assert.equal(host.snapshot.game.chaosCheckpoint, 0);
+  assert.deepEqual(host.snapshot.game.done, [1, 2]);
+  press(host, 0);
+  assert.equal(host.snapshot.game.blue, 1); // no shared recharge lock
+  for (const z of [2.1, 2.9, 3.7, 4.5, 5.2]) {
+    ctx.advance(130);
+    guest.send('pose', {pose: [0, 0, z, 0]});
+  }
+  press(guest, 1);
+  assert.equal(host.snapshot.game.red, 2);
+  assert.deepEqual(guest.snapshot.game.done, [0, 1]);
+  ctx.tick(60_000);
+  assert.equal(host.snapshot.game.winner, 'red');
+  host.send('start', {round: 2});
+  ctx.tick();
+  assert.equal(host.snapshot.game.chaosCheckpoint, undefined);
+  assert.equal(host.snapshot.game.red, 0);
+});
+
+test('Seek hider can arm one delayed anonymous knock at a nearby map node', () => {
+  const ctx = arenaContext('seek', undefined, false);
+  const [seeker, hider] = begin(ctx);
+  const events = peer => peer.frames.filter(frame => frame.type === 'event' && frame.action === 'seek-decoy');
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action'); // prep
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(peer => peer.id === hider.welcome.id).pose;
+  assert.equal(hider.snapshot.game.seekDecoy, true);
+  assert.equal(seeker.snapshot.game.seekDecoy, undefined);
+  seeker.send('seek-decoy', {round: 1});
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  hider.send('pose', {pose: [...pose.slice(0, 3), Math.PI]}); // aim along +Z
+  hider.send('seek-decoy', {round: 1, position: [99, 99, 99]});
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  ctx.tick(2990);
+  assert.equal(events(seeker).length, 0);
+  assert.equal(hider.snapshot.game.seekDecoy, false);
+  assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  ctx.tick(20);
+  assert.equal(events(seeker).length, 1);
+  assert.equal(events(hider).length, 0);
+  const [{position, ...event}] = events(seeker);
+  assert.deepEqual(event, {type: 'event', action: 'seek-decoy', round: 1});
+  assert.ok(position[2] > pose[2] + 2.5 && position[2] < pose[2] + 5.5);
+  ctx.tick(500);
+  assert.equal(events(seeker).length, 1);
+});
+
+test('Seek checks authored cover only after a reachable, aimed inspection by the seeker', () => {
+  const occupied = {id: 'locker:private', entry: [0,1.62,1.3], threshold: [0,1.15,1.6]};
+  const empty = {id: 'locker:empty', entry: [0,1.62,2.1], threshold: [0,1.15,2.4]};
+  const ctx = arenaContext('seek', {covers: [occupied, empty], doors: []}, false);
+  const [seeker, hider] = begin(ctx);
+  const inspect = (player, key) => player.send('seek-inspect', {round: 1, key});
+  const result = peer => peer.frames.findLast(frame => frame.type === 'event' && frame.action === 'seek-inspect');
+  hider.send('cover-enter', {round: 1, key: occupied.id});
+  ctx.tick(15_050);
+  inspect(seeker, occupied.id);
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+  inspect(hider, empty.id);
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  for (const x of [3,2,1,0]) {
+    ctx.advance(210);
+    seeker.send('pose', {pose: [x,0,.5,Math.PI]});
+  }
+  ctx.advance(900);
+  inspect(seeker, empty.id); // still too far
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,0]});
+  ctx.advance(900);
+  inspect(seeker, occupied.id); // facing away
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,Math.PI]});
+  ctx.advance(900);
+  inspect(seeker, empty.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: false});
+  assert.equal(result(hider), undefined);
+  inspect(seeker, occupied.id); // cooldown
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  ctx.advance(900);
+  inspect(seeker, occupied.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: true});
+  ctx.tick();
+  assert.equal(seeker.snapshot.game.winner, 'monster');
+  assert.equal(hider.snapshot.game.myCover, null);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+});
