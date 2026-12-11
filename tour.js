@@ -831,8 +831,12 @@ function startLid(task, round = null) {
 function updateHuntActions(dt) {
   if (lid) {
     const near = lid.round === null ? hunt?.taskAt(camera.position) ?? -1 : networkPanel();
-    if (!useHeld || near !== lid.task) lid = null;
-    else {
+    if (!useHeld || near !== lid.task) {
+      if (lid.round !== null && Array.isArray(multiplayer?.game?.openLids)) {
+        multiplayer.command('lid-cancel', {index: lid.task, round: lid.round});
+      }
+      lid = null;
+    } else {
       const agreed = lid.round === null ? null : multiplayer.game.lidHold;
       if (agreed?.index === lid.task && [huntRules.lidSeconds, huntRules.lidTogetherSeconds].includes(agreed.seconds)) {
         lid.needed = agreed.seconds;
@@ -846,6 +850,9 @@ function updateHuntActions(dt) {
       if (lid.elapsed >= lid.needed) {
         const {task, round} = lid;
         lid = null;
+        if (round !== null && Array.isArray(multiplayer?.game?.openLids)) {
+          multiplayer.command('lid-ready', {index: task, round});
+        }
         startRepair(task, round);
       }
     }
@@ -986,8 +993,10 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     }
     const index = networkPanel();
     if (index !== -1) {
-      if (multiplayer.mode === 'hunt') startLid(index, multiplayer.game.round);
-      else multiplayer.command('panel', {index, round: multiplayer.game.round});
+      if (multiplayer.mode === 'hunt') {
+        if (multiplayer.game.openLids?.includes(index)) startRepair(index, multiplayer.game.round);
+        else startLid(index, multiplayer.game.round);
+      } else multiplayer.command('panel', {index, round: multiplayer.game.round});
     }
     if (index !== -1 || !networkSchool()) return;
   }
