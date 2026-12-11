@@ -144,8 +144,8 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
         // Hidden-frame races cannot spend opportunities or count as quiet,
         // even when the browser delivers a frame before pausing.
         director?.noteActivity();
-        lights?.reset();
-        return Boolean(changed);
+        const lightingChanged = lights?.reset();
+        return Boolean(changed || lightingChanged);
       }
       const lightingChanged = lights?.update(observationDelta, camera, walking, corridorBlocked);
       const observerChanged = presence?.update(observationDelta, camera, eye);

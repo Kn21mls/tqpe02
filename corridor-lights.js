@@ -21,12 +21,14 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
   }
   let clock = 0, poll = 0, hasLast = false, event = null, started = 0, checkObstructionAt = 0;
   function reset() {
+    const changed = Boolean(event);
     event = null;
     audible.length = 0;
     soundLoss(0);
     hasLast = false;
     trail.length = 0;
     for (const slot of output.value) slot.set(0, 0, 0, 0);
+    return changed;
   }
   return {
     update(dt, camera, walking, blocked) {
