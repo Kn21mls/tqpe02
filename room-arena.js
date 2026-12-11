@@ -544,6 +544,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     create: () => ({phase: 'wait', round: 0, hunter: null, roster: new Map(), ready: new Set(), caught: new Set(), fallen: new Map()}),
     realtimeLobby: isChaos || isSeek,
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
+    rejoinAllowed: ({game}, options) => !game.chaosStairs || options.chaosStairs === true ||
+      game.phase === 'wait' || game.phase === 'final',
     attached(room, player, time) {
       if (room.game.items && [...room.game.items.values()].some(item =>
         item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))

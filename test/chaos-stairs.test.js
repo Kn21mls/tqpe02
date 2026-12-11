@@ -52,10 +52,10 @@ test('the real school stairway routes around its railing and only ordered, suppo
   assert.deepEqual(advanceStairCourse(grand.gates,step,grand.gates.at(-1),grand.gates.at(-1)[1]),{step:0,complete:false});
   let clock=1000;
   const hub=createRoomHub({mapVersion:map.version,now:()=>clock,modes:{chaos:createArenaRoomRules('chaos',arena,hit)}});
-  function join(code){
+  function join(code, ticket, stairSupport = true){
     const frames=[], socket={readyState:1,bufferedAmount:0,send:m=>frames.push(JSON.parse(m)),close(){}};
     const send=(type,fields={})=>hub.receive(socket,{type,...fields});
-    send('enter',{mode:'chaos',version:map.version,code,chaosDelivery:true,chaosStairs:true});
+    send('enter',{mode:'chaos',version:map.version,code,ticket,chaosDelivery:true,...(stairSupport ? {chaosStairs:true} : {})});
     const welcome=frames[0];
     return {send,welcome,get snap(){return frames.findLast(f=>f.type==='snapshot');}};
   }
@@ -69,6 +69,8 @@ test('the real school stairway routes around its railing and only ordered, suppo
     if(round<4){assert.equal(a.snap.game.chaosStairs,undefined);tick(60_000);}
   }
   assert.deepEqual(a.snap.game.chaosStairs,grand.gates);
+  const legacy = join(a.welcome.code, a.welcome.ticket, false);
+  assert.equal(legacy.welcome.error, 'room-in-progress', 'a stale cached client must not take the active stair slot');
   const expectedStart=arena.nearestNode(new Vector3(...grand.nodes[0]));
   const path=[...arena.route(arena.first,expectedStart).map(node=>node.position.toArray()), ...grand.nodes];
   for (const position of path) {
@@ -84,5 +86,7 @@ test('the real school stairway routes around its railing and only ordered, suppo
   assert.equal(a.snap.game.chaosStairStep,0);
   tick(60_000);
   assert.equal(a.snap.game.winner,'blue');
+  assert.equal(join(a.welcome.code, a.welcome.ticket, false).welcome.id, a.welcome.id,
+    'the same cached client may return after the stair trial ends');
 
 });

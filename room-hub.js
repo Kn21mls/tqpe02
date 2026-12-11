@@ -165,6 +165,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       if (hasCode && message.ticket) {
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);
         if (!player) return fail(socket, 'room-unavailable');
+        if (room.rules.rejoinAllowed?.(room, message, player) === false) return fail(socket, 'room-in-progress');
         if (!room.owner) setOwner(room, player.id);
         attach(socket, room, player, message);
         return;
