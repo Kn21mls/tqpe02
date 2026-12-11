@@ -5,6 +5,7 @@ import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottle
 import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
+import {createSurfaceFinishLab, surfaceFinishAllowed, surfaceFinishRequested} from './surface-finish.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
@@ -594,6 +595,14 @@ const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(loca
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
+const surfaceFinishOptIn = surfaceFinishRequested(location);
+let surfaceFinishLab, surfaceFinishShotCamera;
+const finishViews = Object.freeze({
+  corridor: [[71.35,5.19,30.45],[70.6,4.75,40.6]],
+  classroom: [[82,5.18,33],[81.05,4.8,26]],
+  atrium: [[72.868,5.3,38.568],[66.0,4.0,43.6]],
+  desk: [[28,1.62,35.75],[26.25,.76,34.35]],
+});
 const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
@@ -784,6 +793,7 @@ async function load(){
     } catch {}
   }
   finishSurfaces(g.scene, renderer, bake);
+  if (surfaceFinishOptIn && map.geometry.sha256 === profiledMapGeometry) surfaceFinishLab = createSurfaceFinishLab(g.scene);
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
@@ -1659,7 +1669,8 @@ function showCapture(monitor, shot) {
 }
 
 let mapRenderRanges;
-function renderSchoolView(view, exposure = 1) {
+function renderSchoolView(view, exposure = 1, finish = 1) {
+  if (surfaceFinishLab) surfaceFinishLab.amount.value = surfaceFinishAllowed(prefs?.quality, potatoGlassSoloFree, multiplayer) ? finish : 0;
   const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
@@ -1671,6 +1682,40 @@ function renderSchoolView(view, exposure = 1) {
     ranges?.end();
   }
 }
+
+if (surfaceFinishOptIn) window.nisSurfaceFinishShot = (viewName, enabled) => {
+  if (!surfaceFinishLab || !active || !Object.hasOwn(finishViews, viewName) ||
+      !surfaceFinishAllowed(prefs?.quality, potatoGlassSoloFree, multiplayer)) return null;
+  const [position,target] = finishViews[viewName];
+  surfaceFinishShotCamera ??= new T.PerspectiveCamera();
+  surfaceFinishShotCamera.copy(camera, false);
+  surfaceFinishShotCamera.position.fromArray(position);
+  surfaceFinishShotCamera.lookAt(...target);
+  const wasVisible = player.root.visible, autoReset = renderer.info.autoReset;
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  player.root.visible = false;
+  try {
+    const started = performance.now();
+    renderSchoolView(surfaceFinishShotCamera, 1, enabled === true ? 1 : 0);
+    const cpuSubmitMs = performance.now() - started;
+    const rasterStart = performance.now();
+    const url = renderer.domElement.toDataURL('image/png');
+    return {url, viewName, enabled, cpuSubmitMs, rasterExportMs:performance.now()-rasterStart,
+      calls:renderer.info.render.calls, triangles:renderer.info.render.triangles,
+      width:renderer.domElement.width, height:renderer.domElement.height,
+      programs:renderer.info.programs.length, textures:renderer.info.memory.textures,
+      tileBytes:surfaceFinishLab.bytes, materials:surfaceFinishLab.counts,
+      fov:surfaceFinishShotCamera.fov, position, target,
+      quality:prefs.quality, effects:prefs.effects, map:map.geometry.sha256};
+  } finally {
+    surfaceFinishLab.amount.value = 1;
+    player.root.visible = wasVisible;
+    renderer.info.reset();
+    renderer.info.autoReset = autoReset;
+    dirty = true;
+  }
+};
 
 export function setOperatorsReplayFrame(frame) {
   if (multiplayer?.mode !== 'operators' || multiplayer.game?.phase !== 'final') return;

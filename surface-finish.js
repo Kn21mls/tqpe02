@@ -1,0 +1,161 @@
+// Local comparison only. Four tileable height/finish fields share one linear RGBA8 texture.
+// Hook into the stock PBR materials after their authored color and school lighting hooks.
+import * as T from 'three';
+
+export const surfaceFinishSize = 128;
+const glaze = {channel:'g', repeat:[2.6, 2.6], contrast:.28, roughness:.18, relief:.00020};
+const lime = {channel:'r', repeat:[1.4, 1.4], contrast:.11, roughness:.12, relief:.00014};
+const fiber = {channel:'r', repeat:[3.8, 3.8], contrast:.16, roughness:.09, relief:.00023};
+const oak = {channel:'b', repeat:[2.45, .52], contrast:.55, roughness:.20, relief:.00016};
+const maple = {channel:'b', repeat:[2.45, .52], contrast:.17, roughness:.20, relief:.00016};
+const brushed = {channel:'a', repeat:[.82, 33], contrast:.23, roughness:.24, relief:.00008};
+const finishes = Object.freeze({glaze, lime, fiber, oak, maple, brushed});
+
+export function surfaceFinishProfile(name) {
+  if (/^(floor_f[12]|granite(?:_tile_dark)?|85 · Серый гранит • полировка)$/.test(name)) return 'glaze';
+  if (/^(wall_int|wall_class|wall_stair|wall_hall_greyblue|77 · Серая штукатурка)$/.test(name)) return 'lime';
+  if (/^(ceiling(?:_diag)?|78 · Минеральные плиты)$/.test(name)) return 'fiber';
+  if (/^(door_oak|cabinet_oak|wood_desk|desk_laminate(?:\.\d{3})?|chair_beech(?:\.\d{3})?|kz_plywood_birch)$/.test(name)) return 'oak';
+  if (/^hall_maple$/.test(name)) return 'maple';
+  if (/^(steel_legs|stainless|aluminium(?:\.\d{3})?|77 · Стальная фурнитура|V54 • Нержавейка поручней|V77 · Полированная сталь перил)$/.test(name)) return 'brushed';
+  return null;
+}
+
+export function surfaceFinishRequested({hostname,search}) {
+  return ['127.0.0.1','localhost','[::1]'].includes(hostname) &&
+    new URLSearchParams(search).get('finishLab') === '1';
+}
+
+export function surfaceFinishAllowed(quality, soloFree, multiplayer) {
+  return quality !== 'potato' && Boolean(soloFree) && !multiplayer;
+}
+
+function lattice(x, y, seed) {
+  let h = Math.imul(x ^ seed, 0x1f123bb5) ^ Math.imul(y ^ (seed >>> 12), 0x05491333);
+  h = Math.imul(h ^ (h >>> 15), 0x045d9f3b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const mix = (a,b,t) => a + (b-a)*t;
+const wrap = (i,n) => ((i % n) + n) % n;
+const smooth = n => n*n*(3-2*n);
+function field(u,v, nx,ny, seed) {
+  const ox = u*nx, oy = v*ny, x = Math.floor(ox), y = Math.floor(oy);
+  const at = (a,b) => lattice(wrap(a,nx),wrap(b,ny),seed);
+  const a = mix(at(x,y), at(x+1,y), smooth(ox-x));
+  const b = mix(at(x,y+1), at(x+1,y+1), smooth(ox-x));
+  return mix(a,b,smooth(oy-y));
+}
+const byte = n => Math.round(255*Math.max(0, Math.min(1,n)));
+
+export function makeSurfaceFinishTile() {
+  const n = surfaceFinishSize, data = new Uint8Array(n*n*4);
+  for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
+    const u=(x+.5)/n, v=(y+.5)/n, grain = lattice(x,y,4139)-.5;
+    const chip = field(u,v,47,39,8159);
+    const roller = field(u,v,5,4,18031)-.5;
+    const pores = field(u,v,24,24,5393)-.5;
+    const drift = .035 * (field(u,v,4,3,4411)-.5) + .014 * (field(u,v,7,7,2337)-.5);
+    const oakU = u + drift;
+    // Long interleaved ribbons plus fine pores, not repeating straight stripes.
+    const wood = .54 * (field(oakU,v,19,3,9679)-.5) +
+      .36 * (field(oakU,v,54,6,5949)-.5) + .16 * Math.sin(2*Math.PI*12*oakU);
+    const lines = field(u,v,7,49,1949)-.5;
+    const i = 4*(x+n*y);
+    data[i]   = byte(.5 + .54*roller + .40*pores + .13*grain - .13*Math.max(0,chip-.73));
+    data[i+1] = byte(.5 + .39*(field(u,v,12,17,1471)-.5) + .64*(chip-.5) + .17*grain);
+    data[i+2] = byte(.5 + wood + .09*grain);
+    data[i+3] = byte(.5 + .61*lines + .17*grain);
+  }
+  // Preserve the original material palette at distance: the last mip is
+  // neutral rather than a material-wide brightness or roughness retune.
+  for (let channel=0; channel<4; channel++) {
+    let sum=0;
+    for (let i=channel; i<data.length; i+=4) sum+=data[i];
+    const shift=Math.round(127.5-sum/(n*n));
+    for (let i=channel; i<data.length; i+=4) data[i]=Math.max(0,Math.min(255,data[i]+shift));
+  }
+  return data;
+}
+
+export function createSurfaceFinishLab(model) {
+  const data = makeSurfaceFinishTile();
+  const texture = new T.DataTexture(data,surfaceFinishSize,surfaceFinishSize,T.RGBAFormat);
+  texture.name = 'nis-surface-finish';
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.magFilter = T.LinearFilter;
+  texture.minFilter = T.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  const amount = {value:0}, seen = new Set(), counts = {};
+  model.traverse(mesh => {
+    if (!mesh.isMesh || mesh.isSkinnedMesh) return;
+    for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
+      const type = surfaceFinishProfile(m?.name);
+      if (!type || seen.has(m) || !m.isMeshStandardMaterial || m.transparent ||
+          m.transmission > 0 || m.normalMap || m.bumpMap || m.flatShading) continue;
+      seen.add(m);
+      counts[type] = (counts[type] || 0) + 1;
+      hookFinish(m, finishes[type], type, texture, amount);
+    }
+  });
+  return {amount, counts, bytes:data.byteLength};
+}
+
+function hookFinish(material, profile, type, texture, amount) {
+  const compile = material.onBeforeCompile, cache = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => cache.call(material) + '-finish-v1-' + type;
+  material.onBeforeCompile = function(shader, renderer) {
+    compile.call(this, shader, renderer);
+    shader.uniforms.nisFinishTile = {value:texture};
+    shader.uniforms.nisFinishAmount = amount;
+    // Local position keeps finish fixed to the furniture as it translates/rotates.
+    // Merged static meshes in the packed map already have metre-scale geometry.
+    shader.vertexShader = 'varying vec3 nisFinishP; varying vec3 nisFinishN;\n' + shader.vertexShader
+      .replace('#include <project_vertex>', `
+        nisFinishP = transformed;
+        nisFinishN = objectNormal;
+        #include <project_vertex>
+      `);
+    const [rx,ry] = profile.repeat.map(n=>n.toFixed(4));
+    shader.fragmentShader = `
+      varying vec3 nisFinishP;
+      varying vec3 nisFinishN;
+      uniform sampler2D nisFinishTile;
+      uniform float nisFinishAmount;
+    ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      vec2 nisFinishUv;
+      vec3 nisFinishAxis = abs(nisFinishN);
+      if (nisFinishAxis.y >= max(nisFinishAxis.x, nisFinishAxis.z)) {
+        nisFinishUv = nisFinishP.xz;
+      } else if (nisFinishAxis.x > nisFinishAxis.z) {
+        nisFinishUv = nisFinishP.zy;
+      } else {
+        nisFinishUv = nisFinishP.xy;
+      }
+      nisFinishUv *= vec2(${rx},${ry});
+      // textureGrad gives stable mip choice even at a face transition.
+      vec2 nisDx = dFdx(nisFinishUv), nisDy = dFdy(nisFinishUv);
+      float nisFinishHeight = 0.;
+      if (nisFinishAmount > 0.) {
+        nisFinishHeight = textureGrad(nisFinishTile, nisFinishUv, nisDx, nisDy).${profile.channel} - .5;
+        diffuseColor.rgb *= 1. + nisFinishHeight * ${profile.contrast.toFixed(4)} * nisFinishAmount;
+        roughnessFactor = clamp(roughnessFactor + nisFinishHeight * ${profile.roughness.toFixed(4)} * nisFinishAmount, .08, 1.);
+      }
+    `).replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      // Surface-gradient height perturbation, so no second normal texture/tangent buffer.
+      // Limit both range and slope: it is finish, not changed geometry.
+      float nisHeight = nisFinishHeight * ${profile.relief.toFixed(6)} * nisFinishAmount;
+      float nisHeightDx = dFdx(nisHeight), nisHeightDy = dFdy(nisHeight);
+      vec3 nisPosDx = dFdx(-vViewPosition), nisPosDy = dFdy(-vViewPosition);
+      vec3 nisR1 = cross(nisPosDy, normal), nisR2 = cross(normal, nisPosDx);
+      float nisDet = dot(nisPosDx, nisR1);
+      if (abs(nisDet) > .00000001 && nisFinishAmount > 0.) {
+        vec3 nisSlope = sign(nisDet) * (nisHeightDx * nisR1 + nisHeightDy * nisR2) / abs(nisDet);
+        normal = normalize(normal - nisSlope * min(1., .09 / max(length(nisSlope), .0001)));
+      }
+    `);
+  };
+  material.needsUpdate = true;
+}
