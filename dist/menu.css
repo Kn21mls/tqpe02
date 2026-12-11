@@ -277,3 +277,12 @@ html[data-v=b] #tour:not(.live-view) .tape-preview img{opacity:.86;filter:bright
 html[data-v=b] #tour:not(.live-view) .tape-preview::before{
   background:repeating-linear-gradient(0deg,rgba(0,0,0,.13) 0 1px,transparent 1px 4px),radial-gradient(ellipse,rgba(12,11,9,.35) 22%,rgba(12,11,9,.09) 62%,rgba(12,11,9,.43) 100%);
 }
+
+/* Keep the full ten-character code clear of the translated copy action on phones. */
+@media (max-width:640px){
+  #room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr)}
+  #room-invite-code{font-size:clamp(19px,7.5vw,30px);letter-spacing:.2em}
+  #copy-room{justify-self:start;max-width:100%;white-space:normal}
+  #screen-room .tabs{gap:12px}
+  #screen-room .tab{flex:1 1 0;min-width:0;margin-right:0;padding-inline:0;font-size:15px;letter-spacing:.08em;overflow-wrap:anywhere}
+}
