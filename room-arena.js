@@ -310,6 +310,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     },
     removed({game}, player) {
       rps.release(game, player.id);
+      // Expiring a restored ticket can remove a cover holder without a live disconnect.
+      // There is no player at the cover to animate opening it now.
+      school.release(game, player);
       items.release(game, player.id, Number.MAX_SAFE_INTEGER);
       game.fallen?.delete(player.id);
       if (!game.roster.delete(player.id)) return;
@@ -368,6 +371,9 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       if (message.type === 'rps') return rps.command(room, player, message, time);
       if (message.type === 'fall') return fallDown(room, player, message, time);
       if (message.type === 'stand') return standUp(room, player, message, time);
+      // A fallen player has no movement and has released their held props and
+      // cover. Delay new world actions until a stand is accepted by authority.
+      if (game.fallen?.has(player.id)) return false;
       if (game.phase === 'wait' && (isChaos || isSeek) && message.type === 'emote') {
         if (!player.pose || school.ownCover(game, player.id) || !emoteIds.includes(message.emote) || (player.nextEmoteAt ?? 0) > time) return false;
         player.nextEmoteAt = time + 450;
