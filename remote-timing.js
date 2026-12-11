@@ -56,6 +56,13 @@ export function createPoseTrack() {
       if (frames.length > historyLimit) frames.shift();
       return jump;
     },
+    rebase(pose, body) {
+      // An accepted discontinuity supersedes buffered poses, without inventing
+      // a server timestamp or moving the common snapshot playback clock.
+      const time = frames.at(-1)?.time;
+      frames.length = 0;
+      frames.push({time, pose: pose.slice(), body});
+    },
     sample(time, out) {
       while (frames.length > 2 && frames[1].time <= time) frames.shift();
       const [first, next] = frames;

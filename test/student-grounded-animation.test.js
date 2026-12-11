@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {Vector3} from 'three';
+import {Group, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {chooseClip, createStudentActor, studentModelURL} from '../student-model.js';
 import {createStudentBody} from '../student-body.js';
+import {createRemoteStudents} from '../remote-students.js';
 
 const asset = async () => {
   const bytes = await readFile(new URL('../dist/' + studentModelURL, import.meta.url));
@@ -117,4 +118,32 @@ test('the local rig can recover after a physical fall without ticking while hidd
     assert.equal(body.update(1 / 60, 0, 0, false, 0, weights), false);
     assert.equal(body.clip, 'idle', 'reset does not replay recovery');
   } finally { body.dispose(); }
+});
+
+test('accepted remote events lower and raise the packed rig without rotating its root', async () => {
+  const scene = new Group();
+  const students = createRemoteStudents(scene, null, await asset());
+  const host = {id: 'a1', pose: [2, 0, 3, 0]};
+  const guest = {id: 'b2', pose: [3, 0, 3, 0]};
+  const t0 = performance.now();
+  const frame = 1 / 60;
+  const play = (from, to) => {
+    for (let i = from; i <= to; i++) students.update(frame, t0 + i * 1000 * frame);
+  };
+  try {
+    students.sync([host, guest], guest.id, t0, t0, 1);
+    const standingHead = joint(scene, 'head').y;
+    students.fall(host.id);
+    play(1, 62);
+    assert.equal(students.review()[0].clip, 'fall');
+    assert.equal(students.review()[0].tilt, 0);
+    assert.deepEqual(students.review()[0].position, host.pose.slice(0, 3));
+    assert.ok(joint(scene, 'head').y < standingHead - .75, 'actual rendered bone lowers');
+    students.stand(host.id, host.pose);
+    play(63, 63);
+    assert.equal(students.review()[0].clip, 'getup');
+    play(64, 160);
+    assert.equal(students.review()[0].clip, 'idle');
+    assert.ok(joint(scene, 'head').y > standingHead - .15, 'actual bone returns to standing height');
+  } finally { students.dispose(); }
 });

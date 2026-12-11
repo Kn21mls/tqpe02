@@ -134,6 +134,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       if (!actor) return;
       actor.fallUntil = 0;
       if (Array.isArray(pose) && pose.length === 4 && pose.every(Number.isFinite)) {
+        actor.track.rebase(pose, 0);
         actor.root.position.fromArray(pose);
         actor.root.rotation.y = pose[3];
       }
