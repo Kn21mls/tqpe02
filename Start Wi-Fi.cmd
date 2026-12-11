@@ -7,6 +7,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if not exist node_modules\esbuild\package.json goto setup
 if not exist node_modules\ws\package.json goto setup
 if not exist node_modules\qrcode\package.json goto setup
 if not exist node_modules\three\package.json goto setup
