@@ -87,7 +87,12 @@ test('filter authored panel materials and only modify assigned light contributio
   assert.doesNotMatch(fixture.fragmentShader, /indirectDiffuse/);
   const floor = shader();
   corridorShade(floor, 'surfaceWorld');
-  assert.match(floor.fragmentShader, /indirectDiffuse \*= 1\. - \.72 \* corridorDim\(surfaceWorld\)/);
+  const idleGuard = /if \(corridorFade\[0\]\.w \+ corridorFade\[1\]\.w \+ corridorFade\[2\]\.w > 0\.\)/;
+  assert.match(fixture.fragmentShader, idleGuard);
+  assert.match(floor.fragmentShader, idleGuard);
+  assert.equal((floor.fragmentShader.match(/corridorDim\(surfaceWorld\)/g) ?? []).length, 1);
+  assert.match(floor.fragmentShader, /indirectDiffuse \*= 1\. - \.72 \* corridorDarkening/);
+  assert.match(floor.fragmentShader, /indirectSpecular \*= 1\. - \.65 \* corridorDarkening/);
 });
 
 test('corridor cues never tick in multiplayer, lobby, Hunt or walkthrough modes', () => {

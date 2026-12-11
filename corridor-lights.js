@@ -103,7 +103,6 @@ export function corridorShade(shader, position, fixture = false) {
   shader.uniforms.corridorFade = corridorFade;
   shader.fragmentShader = `uniform vec4 corridorFade[3];
     float corridorDim(vec3 p) {
-      if (corridorFade[0].w + corridorFade[1].w + corridorFade[2].w <= 0.) return 0.;
       float result = 0.;
       for (int i = 0; i < 3; i++) {
         vec3 offset = p - corridorFade[i].xyz;
@@ -115,11 +114,12 @@ export function corridorShade(shader, position, fixture = false) {
       return result;
     }
     ` + shader.fragmentShader;
+  const hasFade = 'corridorFade[0].w + corridorFade[1].w + corridorFade[2].w > 0.';
   if (fixture) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1. - corridorDim(${position});`);
+      `#include <emissivemap_fragment>\n if (${hasFade}) totalEmissiveRadiance *= 1. - corridorDim(${position});`);
   } else {
     shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>',
-      `#include <aomap_fragment>\n reflectedLight.indirectDiffuse *= 1. - .72 * corridorDim(${position});\n reflectedLight.indirectSpecular *= 1. - .65 * corridorDim(${position});`);
+      `#include <aomap_fragment>\n if (${hasFade}) {\n float corridorDarkening = corridorDim(${position});\n reflectedLight.indirectDiffuse *= 1. - .72 * corridorDarkening;\n reflectedLight.indirectSpecular *= 1. - .65 * corridorDarkening;\n }`);
   }
 }
