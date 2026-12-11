@@ -5,7 +5,7 @@ export const corridorFade = {value: Array.from({length: 3}, () => new Vector4(0,
 const floorGap = .45, ageLimit = 16, spacing = 1.8, segmentLimit = 9;
 const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;
 
-export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true) {
+export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true) {
   const trail = [];
   const gaze = new Vector3(), probe = new Vector3(), origin = new Vector3(), last = new Vector3();
   const midpoint = new Vector3();
@@ -73,10 +73,11 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
       // Start just after the player, then move back along the travelled row.
       // Refuse stale backtracking points or gaps (e.g. separate rooms).
       const forward = at => (p.x - at.x) * gaze.x + (p.z - at.z) * gaze.z;
+      if (!segmentClear(p, chain[0].at)) return false;
       const events = [chain[0].at];
       for (const {at} of chain.slice(1)) {
         const gap = forward(at) - forward(events.at(-1));
-        if (gap < 1.4 || gap > 4.8) break;
+        if (gap < 1.4 || gap > 4.8 || !segmentClear(p, at)) break;
         events.push(at);
         if (events.length === output.value.length) break;
       }

@@ -4,6 +4,7 @@ import {Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Ra
 import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 import {createItemMesh, schoolItems} from '../school-items.js';
 import {wheelSelection} from '../item-wheel.js';
+import {createRoomItems} from '../room-items.js';
 
 test('inventory covers eight directions and all eight items have physical models', () => {
   assert.equal(wheelSelection(4, 4), -1);
@@ -168,6 +169,49 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
     sandbox.dispose();
   }
   assert.deepEqual(scene.children, [floor, desk]);
+});
+
+test('walking away from a heavy piece releases its room ownership for the next player', async () => {
+  await preparePhysics();
+  const scene = new Scene(), camera = new PerspectiveCamera(), ray = new Raycaster();
+  const floor = new Mesh(new BoxGeometry(20, .2, 20), new MeshBasicMaterial());
+  floor.position.y = -.1;
+  const material = new MeshBasicMaterial();
+  material.name = 'desk_laminate';
+  const desk = new Mesh(new BoxGeometry(1.4, .75, .7), material);
+  desk.position.set(0, .375, -1.3);
+  const meshes = [floor, desk];
+  scene.add(...meshes);
+  scene.updateMatrixWorld(true);
+  camera.position.set(0, 1.62, 0);
+  camera.lookAt(desk.position);
+  camera.updateMatrixWorld(true);
+  const hit = (point, direction, distance) => {
+    ray.set(point, direction);
+    ray.far = distance;
+    return ray.intersectObjects(meshes, false)[0];
+  };
+  const sandbox = createSchoolPhysics({scene, camera, meshes, doors: new Map(), hit});
+  const items = createRoomItems(hit), room = {game: {}};
+  const host = {id: 'A', pose: [0, 0, 0, 0]}, guest = {id: 'B', pose: [0, 0, 0, 0]};
+  const submit = (player, packet, time) => items.command(room, player, {type: 'item', ...packet}, time, true);
+  try {
+    assert.equal(sandbox.grab(false), true);
+    const [grab] = sandbox.drainNetworkEvents();
+    assert.equal(grab.action, 'grab');
+    assert.equal(submit(host, grab, 0), true);
+    assert.equal(submit(guest, grab, 100), false, 'cannot take a prop while A owns it');
+    for (let i = 1; i <= 60; i++) {
+      host.pose[2] = camera.position.z = i * .033;
+      sandbox.update(1 / 60, 1.62, false);
+    }
+    assert.equal(sandbox.heldInfo(), null, 'A moved beyond local push distance without pressing Drop');
+    const release = sandbox.drainNetworkEvents();
+    assert.deepEqual(release.map(({action, id}) => [action, id]), [['drop', grab.id]]);
+    assert.equal(submit(host, release[0], 1000), true);
+    assert.equal(items.snapshot(room.game).items[0].owner, null);
+    assert.equal(submit(guest, grab, 1020), true, 'B can take the released prop');
+  } finally { sandbox.dispose(); }
 });
 
 test('furniture streams in fixed, stays untouched on arrival, and keeps its moved pose across cell unloads', async () => {

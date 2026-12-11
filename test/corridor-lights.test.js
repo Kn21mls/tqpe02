@@ -4,7 +4,7 @@ import {PerspectiveCamera, Scene, Vector3, Vector4} from 'three';
 import {createSoloSession, directorMode} from '../solo.js';
 import {corridorFixtureMaterial, corridorShade, createCorridorLightCue} from '../corridor-lights.js';
 
-function setup() {
+function setup(segmentClear) {
   const out = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
   const camera = new PerspectiveCamera();
   function move(x, y = 1.6, z = 0, dir = 1) {
@@ -13,7 +13,7 @@ function setup() {
     camera.updateMatrixWorld(true);
   }
   move(0);
-  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out);
+  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out, undefined, segmentClear);
   function walk(y, z = 0) {
     for (const x of [0, 2.3, 4.6, 6.9]) {
       move(x, y, z);
@@ -57,6 +57,22 @@ test('refuse other side, level, turned route, busy cancellation and unlit path',
   assert.equal(cue.tryCue(camera), false);
   cue.update(100, camera, false, false);
   assert.equal(cue.tryCue(camera), false);
+});
+
+test('a door closed after walking stops the cue at the first obstructed fixture', () => {
+  let door = null;
+  const {cue, camera, out, move, walk} = setup((point, fixture) =>
+    door == null || !(fixture.x < door && door < point.x));
+  walk();
+  move(7);
+  door = 3.5; // Only one of the previously passed lamps is reachable now.
+  assert.equal(cue.tryCue(camera), false);
+  assert.ok(out.value.every(p => p.w === 0));
+  door = 1; // Two lamps are reachable. The third must not be cued.
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(2, camera, false, false);
+  assert.deepEqual(out.value.map(p => p.x), [4.6, 2.3, 0]);
+  assert.deepEqual(out.value.map(p => p.w), [1, 1, 0]);
 });
 
 test('filter authored panel materials and only modify assigned light contributions', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
+import {BoxGeometry, Frustum, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3} from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {DoorSwings, installDoors} from '../doors.js';
 
@@ -64,4 +64,36 @@ test('a swing away from the player stops at an obstruction and reverses without 
   assert.ok(hinge.rotation.y > angle && hinge.rotation.y - angle < .01);
   doors.update(.55, false);
   assert.equal(Math.abs(hinge.rotation.y), 0);
+});
+
+test('a packed door culling bound uses exactly indexed vertices and follows the open hinge', () => {
+  const scene = new Group();
+  const wood = new MeshBasicMaterial({name: 'door_oak'});
+  const door = x => new BoxGeometry(1, 2.05, .06).translate(x, 1.025, 0);
+  const original = new Mesh(mergeGeometries([door(0), door(30)]), wood);
+  scene.add(original);
+  const parts = [...installDoors(scene)];
+  assert.equal(parts.length, 2);
+  const camera = new PerspectiveCamera(60, 1, .05, 80);
+  camera.position.set(0, 1, 4);
+  camera.lookAt(0, 1, 0);
+  camera.updateMatrixWorld(true);
+  const frustum = new Frustum().setFromProjectionMatrix(
+    new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const near = parts.find(([part]) => frustum.intersectsObject(part));
+  assert.equal(parts.filter(([part]) => frustum.intersectsObject(part)).length, 1);
+  assert.ok(near);
+  for (const angle of [0, .4, .9, Math.PI / 2]) {
+    for (const [part, hinge] of parts) {
+      hinge.rotation.y = angle;
+      hinge.updateMatrixWorld(true);
+      const sphere = part.geometry.boundingSphere.clone().applyMatrix4(part.matrixWorld);
+      const {index, attributes} = part.geometry;
+      for (let i = 0; i < index.count; i++) {
+        const vertex = new Vector3().fromBufferAttribute(attributes.position, index.getX(i)).applyMatrix4(part.matrixWorld);
+        assert.ok(vertex.distanceTo(sphere.center) <= sphere.radius + 1e-8);
+      }
+    }
+    assert.ok(frustum.intersectsObject(near[0]));
+  }
 });
