@@ -5,6 +5,7 @@ import {Vector3, Raycaster, Group} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createStudentBody} from '../student-body.js';
+import {withFirstPersonRecoveryAnchor} from '../first-person-student.js';
 import {createStudentActor} from '../student-model.js';
 
 const weights = {crouch: 0, air: 0, carry: 0, reach: 0};
@@ -93,5 +94,42 @@ test('the local rig stays off the lens while walking, running, lowering, crouchi
     ray.set(eye, point.sub(eye).normalize());
     ray.far = 2;
     assert.ok(ray.intersectObject(shoe).length, 'a downward ray can still see the actual shoe geometry');
+  } finally { body.dispose(); }
+});
+
+test('rasterizing a recovery keeps the eye clear without moving the authoritative floor anchor', async () => {
+  const body = createStudentBody(await asset());
+  const rendered = meshes(body.root).filter(mesh => mesh.visible);
+  const footAnchor = new Vector3(4, 0, 9);
+  body.root.position.copy(footAnchor);
+  body.update(1 / 60, 0, 0, false, 0, weights);
+  const ray = new Raycaster();
+  ray.near = .045;
+  ray.far = .16;
+  const dir = new Vector3();
+  const offset = new Vector3();
+  try {
+    for (const [x, z] of [[.48, .52], [-.66, .42], [0, -.69], [0, 0]]) {
+      for (const residual of [1, .75, .5, .25, 0]) {
+        offset.set(x, -1.39, z).multiplyScalar(residual);
+        const eye = footAnchor.clone().add(offset).add(new Vector3(0, 1.62, 0));
+        withFirstPersonRecoveryAnchor(body.root, offset, () => {
+          assert.equal(body.root.position.x, eye.x);
+          assert.equal(body.root.position.z, eye.z);
+          assert.equal(body.root.position.y, footAnchor.y, 'feet must not sink during camera easing');
+          body.root.updateMatrixWorld(true);
+          for (const mesh of rendered) mesh.computeBoundingSphere();
+          for (const pitch of [0, -.24, -.78]) {
+            for (const x of [-.10, 0, .10]) {
+              ray.set(eye, dir.set(x, Math.sin(pitch), -Math.cos(pitch)).normalize());
+              assert.equal(ray.intersectObjects(rendered).length, 0, 'visible clothing must not cut the view during rise');
+            }
+          }
+        });
+        assert.deepEqual(body.root.position.toArray(), footAnchor.toArray());
+      }
+    }
+    assert.throws(() => withFirstPersonRecoveryAnchor(body.root, new Vector3(1, -2, 1), () => { throw new Error('renderer'); }), /renderer/);
+    assert.deepEqual(body.root.position.toArray(), footAnchor.toArray());
   } finally { body.dispose(); }
 });

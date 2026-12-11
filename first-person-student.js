@@ -64,3 +64,19 @@ export function firstPersonBodyRear(crouchWeight, recovering = false) {
   // faster than the crouching articulation. Shoes remain below the viewpoint.
   return standingBodyRear + .18 * crouchWeight + (recovering ? .12 : 0);
 }
+
+// The get-up camera glides from the fallen head to the standing position.
+// Its horizontal offset is visual, not a movement of the collision capsule.
+export function withFirstPersonRecoveryAnchor(root, offset, render) {
+  if (!root.visible || (offset.x === 0 && offset.z === 0)) return render();
+  const {x, z} = root.position;
+  root.position.x += offset.x;
+  root.position.z += offset.z;
+  try {
+    return render();
+  } finally {
+    root.position.x = x;
+    root.position.z = z;
+    root.updateMatrixWorld(true);
+  }
+}

@@ -29,6 +29,7 @@ import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createStudentBody} from './student-body.js';
+import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {prepareStudentModel} from './student-model.js';
@@ -1399,10 +1400,16 @@ function renderFrame() {
         && !monitorView && !ragdollActive()) {
       nameplates.render(camera, id => multiplayer.students.positionOf(id));
     } else nameplates?.hide();
-    renderSchoolView(camera, camera.near < .05 ? .77 : 1);
-    camera.rotation.z = 0;
-    camera.position.sub(riseOffset);
-    camera.position.y -= visualOffset;
+    try {
+      if (riseOffset.x !== 0 || riseOffset.z !== 0) {
+        withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
+          renderSchoolView(camera, camera.near < .05 ? .77 : 1));
+      } else renderSchoolView(camera, camera.near < .05 ? .77 : 1);
+    } finally {
+      camera.rotation.z = 0;
+      camera.position.sub(riseOffset);
+      camera.position.y -= visualOffset;
+    }
     return;
   }
   nameplates?.hide();
