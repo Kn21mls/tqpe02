@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {corridorStaticGLSL, fetchCorridorDepth} from './corridor-static-probe.js';
 import {corridorFade, corridorFixtureMaterial} from './corridor-lights.js';
 
 // Spatial fixtures surveyed on the existing packed school, not edits to the map.
@@ -36,6 +37,7 @@ export const lightLabViews = {
 const linear = (ambient, powers, beam, aim, colors) => ({ambient, powers, beam, aim, colors});
 const presets = {
   baseline: null,
+  baked: linear(.86, [4.2, 3.6], [0,0], [[0,0],[0,0]], [0xffffff,0xffffff]),
   // Both fluorescent sources contribute, broad penumbra and moderate existing bounce.
   fluorescent: linear(.53, [42, 38], [.79, .78], [[.35, .10], [-.32, -.30]], [0xf4f7ff, 0xf1f5ff]),
   // A single live strip and much less indirect fill. Keep unlit zones legible.
@@ -71,7 +73,9 @@ function regionAt(p) {
     p.x < max[0] && p.y < max[1] && p.z < max[2])?.[0];
 }
 
-export function createSchoolLightLab(model, renderer, scene) {
+export function createSchoolLightLab(model, renderer, scene, {baked = false, loadDepth = fetchCorridorDepth} = {}) {
+  const corridorDepth = {value:null}, corridorPower = {value:new T.Vector2()};
+  if (baked) loadDepth().then(texture => { corridorDepth.value = texture; }, () => {});
   const minimum = {value:new T.Vector3()}, maximum = {value:new T.Vector3()};
   const ambient = {value:1}, lamp = {value:[new T.Vector4(),new T.Vector4()]};
   const shadowState = [];
@@ -83,10 +87,11 @@ export function createSchoolLightLab(model, renderer, scene) {
     tuned.add(material);
     const isFixture = corridorFixtureMaterial(material.name) || /Тёплая нить|Стекло подвесок/.test(material.name);
     const previous = material.onBeforeCompile, key = material.customProgramCacheKey;
-    material.customProgramCacheKey = () => key.call(material) + '|school-light-lab-v1';
+    material.customProgramCacheKey = () => key.call(material) + (baked ? '|school-light-lab-depth1' : '|school-light-lab-v1');
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
       Object.assign(shader.uniforms, {llMin:minimum,llMax:maximum,llAmbient:ambient,llLamp:lamp});
+      if (baked) Object.assign(shader.uniforms, {llCorridorDepth:corridorDepth, llCorridorPower:corridorPower});
       shader.vertexShader = 'varying vec3 lightLabPosition;\n' + shader.vertexShader.replace('#include <project_vertex>', `
         vec4 llPosition = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
@@ -99,6 +104,7 @@ export function createSchoolLightLab(model, renderer, scene) {
         uniform vec3 llMin, llMax;
         uniform float llAmbient;
         uniform vec4 llLamp[2];
+        ${baked ? corridorStaticGLSL : ''}
         float llRegion(vec3 p) {
           vec3 enter = smoothstep(llMin - vec3(.25,.2,.25),llMin + vec3(.7,.2,.7),p);
           vec3 exit = 1. - smoothstep(llMax - vec3(.7,.2,.7),llMax + vec3(.35,.35,.35),p);
@@ -110,6 +116,11 @@ export function createSchoolLightLab(model, renderer, scene) {
             float llMask = llRegion(lightLabPosition);
             reflectedLight.indirectDiffuse *= mix(1., llAmbient, llMask);
             reflectedLight.indirectSpecular *= mix(1., clamp(llAmbient + .15,0.,1.), llMask);
+            ${baked ? `if (llMask > .001 && max(llCorridorPower.x,llCorridorPower.y) > 0.) {
+              vec3 llWorldN = inverseTransformDirection(normal, viewMatrix);
+              reflectedLight.indirectDiffuse += material.diffuseColor * llMask *
+                llCorridorIrradiance(lightLabPosition,llWorldN);
+            }` : ''}
             ${isFixture ? `float llAlive = 0.;
               for (int k=0; k<2; ++k) {
                 vec3 off = lightLabPosition - llLamp[k].xyz;
@@ -159,19 +170,22 @@ export function createSchoolLightLab(model, renderer, scene) {
     configure(view, mode, {zone, off} = {}) {
       const state = presets[mode];
       const name = state && (zone ?? regionAt(view.position));
-      const region = name && regions[name];
+      const staticMode = mode === 'baked';
+      const region = name && (!staticMode || (name === 'corridor' && corridorDepth.value)) && regions[name];
+      corridorPower.value.set(0,0);
       ambient.value = region ? state.ambient : 1;
-      enableShadows(Boolean(region));
+      enableShadows(Boolean(region && !staticMode));
       if (bounce) bounce.intensity = region ? baseHemisphere * (.57 + state.ambient * .43) : baseHemisphere;
       if (region) {
         minimum.value.fromArray(region.min);
         maximum.value.fromArray(region.max);
       }
       for (let i=0; i<lights.length; i++) {
-        const light = lights[i], source = region?.sources[i];
+        const light = lights[i], source = region?.sources?.[i];
         const strength = source && i !== off ? powerUnderCue(source,state.powers[i]) : 0;
-        light.visible = strength > .001;
+        light.visible = !staticMode && strength > .001;
         if (!source) continue;
+        if (staticMode) corridorPower.value.setComponent(i,strength);
         const [x,y,z] = source.position;
         light.position.set(x,y,z);
         light.target.position.set(x + state.aim[i][0],Math.max(region.min[1],y - 3.2),z + state.aim[i][1]);
@@ -182,7 +196,7 @@ export function createSchoolLightLab(model, renderer, scene) {
         light.shadow.camera.far = source.reach;
         lamp.value[i].set(x,y+.055,z,Math.min(1,strength/(state.powers[i] || 1)));
       }
-      return {region:name || null, spots:lights.filter(light=>light.visible).length, shadowResolution:shadowing ? 512 : 0};
+      return {region:region ? name : null, spots:lights.filter(light=>light.visible).length, shadowResolution:shadowing ? 512 : 0, ...(staticMode ? {bakedActive:Boolean(region)} : {})};
     },
   };
 }
