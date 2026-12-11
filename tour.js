@@ -1,3 +1,4 @@
+import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
@@ -2115,6 +2116,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   localProgress = localProgressPreview && options.mode === 'solo' ? createLocalAchievements() : null;
   newestLocalAward = null;
   if (localProgress || hadLocalProgress) publishLocalProgress();
+  const binPrecision = options.mode === 'solo' && binPrecisionEnabled(location.search)
+    ? createBinPrecisionRecord(map.version) : null;
   const basketRecord = options.mode === 'solo' ? createBasketRecord() : null;
   let baskets = 0, binShots = 0, binRecord = 0;
   const ballRecords = options.mode === 'solo' ? createBallActivityRecords() : null;
@@ -2126,6 +2129,12 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (basketRecord?.best) parts.push(say('Баскетбол: ', 'Basketball: ') + baskets +
       ' (' + say('рекорд', 'best') + ' ' + basketRecord.best + ')');
     if (binShots) parts.push((language === 'en' ? 'Bin: ' : 'Корзина: ') + binShots + (binRecord > binShots ? (language === 'en' ? ' (best ' : ' (рекорд ') + binRecord + ')' : ''));
+    if (binPrecision && sandbox?.hasBin) {
+      const {last, best} = binPrecision.state();
+      const format = cm => (cm / 100).toLocaleString(language === 'en' ? 'en' : 'ru', {maximumFractionDigits:2}) + say(' м', ' m');
+      parts.push(say('Точный бросок: бумага в корзину', 'Precision toss: paper into the bin') +
+        (last ? ' · ' + format(last) : '') + (best ? say(' · рекорд ', ' · best ') + format(best) : ''));
+    }
     if (tennisPhase !== 'idle') {
       const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.tennis.best ?? 0) + ')';
       const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
@@ -2185,6 +2194,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         } catch {}
         showScore();
       },
+      onBinPrecision: binPrecision ? meters => {
+        if (active && !paused && !document.hidden && !perfRouteRun && binPrecision.note(meters)) showScore();
+      } : undefined,
       onTennisVolley: tennisVolley ? event => { if (tennisVolley?.observe(event)) showTennisVolley(); } : undefined,
       onTennis: ({streak, phase}) => {
         tennisStreak = streak;
@@ -2206,6 +2218,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       },
     });
   }
+  if (binPrecision && sandbox?.hasBin) showScore();
   if (options.mode === 'solo' && sandbox && bottlePracticeEnabled(location.search)) {
     bottleChallenge = createBottleChallenge();
     showBottleChallenge();
