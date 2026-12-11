@@ -2250,6 +2250,7 @@ export function pause() {
   stopPerfRoute('interrupted');
   paused = true;
   solo?.resetCorridor();
+  solo?.noteActivity();
   dirty = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
