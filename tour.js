@@ -5,6 +5,7 @@ import {createRemoteStudents} from './remote-students.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createSoloSession} from './solo.js';
+import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairSequence as panelSequence} from './panel-repair.js';
@@ -1354,6 +1355,7 @@ function spawn(){
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
+  solo?.resetCorridor();
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
@@ -1434,6 +1436,14 @@ function stopLocalMode(keepPhysics = false) {
   doorSwings.moving = savedDoors.swings;
   savedDoors = null;
 }
+const corridorSide = new T.Vector3();
+function walledCorridor(point, forward) {
+  corridorSide.set(-forward.z, 0, forward.x);
+  const left = hit(point, corridorSide, 3.3);
+  const right = hit(point, corridorSide.negate(), 3.3);
+  if (!left || !right || left.distance < .27 || right.distance < .27 || left.distance + right.distance < 1.5) return false;
+  return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
+}
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   stopLocalMode();
   stopMultiplayer();
@@ -1446,8 +1456,13 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (!options.schoolLobby) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
+    const directed = options.mode === 'solo' && !options.lan && !options.networkMode && !options.schoolLobby;
+    const corridorCue = directed ? createCorridorLightCue(position => {
+      const ceiling = hit(position, up, 2.1);
+      if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
+    }, corridorFade, walledCorridor) : null;
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby, directed: options.mode === 'solo' && !options.lan && !options.networkMode,
+      scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
@@ -1580,6 +1595,8 @@ export function leave() {
 export function pause() {
   if (!active || hunt?.finished) return;
   paused = true;
+  solo?.resetCorridor();
+  dirty = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
   keys.clear();
@@ -2110,9 +2127,10 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      const observerEligible = !cover && !coverMotion && !flying && !ragdollActive() &&
-        !itemAction && !wheel.open && velocity.lengthSq() < .12;
-      if (solo.update(dt, camera, eye, clockDelta, observerEligible)) dirty = true;
+      const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView);
+      const walking = grounded && velocity.lengthSq() >= .12;
+      const observerEligible = !corridorBlocked && !itemAction && !wheel.open && velocity.lengthSq() < .12;
+      if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;

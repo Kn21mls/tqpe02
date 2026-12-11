@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {PerspectiveCamera, Vector3, Vector4} from 'three';
+import {corridorFixtureMaterial, corridorShade, createCorridorLightCue} from '../corridor-lights.js';
+
+function setup() {
+  const out = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
+  const camera = new PerspectiveCamera();
+  function move(x, y = 1.6, z = 0, dir = 1) {
+    camera.position.set(x, y, z);
+    camera.lookAt(x + dir, y, z);
+    camera.updateMatrixWorld(true);
+  }
+  move(0);
+  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out);
+  function walk(y, z = 0) {
+    for (const x of [0, 2.3, 4.6, 6.9]) {
+      move(x, y, z);
+      cue.update(.5, camera, true, false);
+    }
+  }
+  return {cue, camera, out, move, walk};
+}
+
+test('only passed fixtures can fade in nearest-to-farthest order, then restore', () => {
+  const {cue, camera, out, move, walk} = setup();
+  walk();
+  move(7);
+  assert.equal(cue.tryCue(camera), true);
+  assert.deepEqual(out.value.map(p => p.x), [4.6, 2.3, 0]);
+  cue.update(.50, camera, false, false);
+  assert.ok(out.value[0].w > 0);
+  assert.equal(out.value[1].w, 0);
+  cue.update(.65, camera, false, false);
+  assert.ok(out.value[1].w > out.value[2].w);
+  assert.equal(cue.tryCue(camera), false);
+  cue.update(9, camera, false, false);
+  assert.ok(out.value.every(p => p.w === 0));
+  assert.equal(cue.tryCue(camera), false);
+});
+
+test('refuse other side, level, turned route, busy cancellation and unlit path', () => {
+  const {cue, camera, out, move, walk} = setup();
+  walk();
+  move(7, 1.6, 0, -1);
+  assert.equal(cue.tryCue(camera), false);
+  move(7, 4.6);
+  assert.equal(cue.tryCue(camera), false);
+  move(7, 1.6, 1.4);
+  assert.equal(cue.tryCue(camera), false);
+  move(7);
+  assert.equal(cue.tryCue(camera), true);
+  cue.update(1, camera, false, false);
+  assert.equal(cue.update(.1, camera, false, true), true);
+  assert.ok(out.value.every(p => p.w === 0));
+  assert.equal(cue.tryCue(camera), false);
+  cue.update(100, camera, false, false);
+  assert.equal(cue.tryCue(camera), false);
+});
+
+test('filter authored panel materials and only modify assigned light contributions', () => {
+  assert.ok(corridorFixtureMaterial('kz_led_panel_600_off'));
+  assert.ok(corridorFixtureMaterial('Panel diffuser'));
+  assert.equal(corridorFixtureMaterial('led_rim'), false);
+  assert.equal(corridorFixtureMaterial('drop_light'), false);
+  const shader = () => ({uniforms: {}, fragmentShader: '#include <emissivemap_fragment>\n#include <aomap_fragment>'});
+  const fixture = shader();
+  corridorShade(fixture, 'fixtureWorld', true);
+  assert.match(fixture.fragmentShader, /totalEmissiveRadiance \*= 1\. - corridorDim\(fixtureWorld\)/);
+  assert.doesNotMatch(fixture.fragmentShader, /indirectDiffuse/);
+  const floor = shader();
+  corridorShade(floor, 'surfaceWorld');
+  assert.match(floor.fragmentShader, /indirectDiffuse \*= 1\. - \.72 \* corridorDim\(surfaceWorld\)/);
+});
