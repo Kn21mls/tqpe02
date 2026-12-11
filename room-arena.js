@@ -39,7 +39,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
   const roundProgress = isChaos && playtestRoundProgress ? createLanRoundProgress() : null;
-  const privateProgress = privateRoomProgressStorage && (isChaos || (isHunt && privateRoomProgressStorage.huntAwards === true))
+  const privateProgress = privateRoomProgressStorage && (isChaos ||
+    (isHunt && privateRoomProgressStorage.huntAwards === true) || (isSeek && privateRoomProgressStorage.seekAwards === true))
     ? createPrivateRoomProgress(privateRoomProgressStorage, mode) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
   const proximity = isSeek ? createSeekProximity() : null;
@@ -638,6 +639,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (found) {
           game.caught.add(target.id);
           game.firstCaught ??= target.id;
+          if (!room.public) privateProgress?.contributionAccepted(game, player.id);
           school.release(game, target, time);
         }
         room.broadcast({type: 'event', action: 'seek-inspect', round: game.round, found}, viewer => viewer.id === player.id);
@@ -696,7 +698,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         } else if (game.panelUntil[panel] > time) return false;
         game[record.team]++;
         roundProgress?.panelAccepted(game, player.id);
-        if (!room.public) privateProgress?.panelAccepted(game, player.id);
+        if (!room.public) privateProgress?.contributionAccepted(game, player.id);
         if (!game.chaosRelay) game.panelUntil[panel] = time + 5_000;
         return true;
       }
@@ -711,7 +713,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       game.done.add(panel);
       // Legacy accepts a simple panel action for gameplay compatibility, but
       // only the full validated lid/switch path proves account-worthy work.
-      if (!room.public && player.huntLid && player.panelRepair) privateProgress?.panelAccepted(game, player.id);
+      if (!room.public && player.huntLid && player.panelRepair) privateProgress?.contributionAccepted(game, player.id);
       player.lid = null;
       return true;
     },
