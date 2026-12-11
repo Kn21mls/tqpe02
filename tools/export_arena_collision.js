@@ -8,7 +8,8 @@ import {MeshBVH} from 'three-mesh-bvh';
 import {findCoverSpots} from '../cover.js';
 import {roomDoorKeys} from '../doors.js';
 import {arenaMagic} from '../arena-collision.js';
-import {arenaTile, buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
+import {serializeArenaNavigation} from '../arena-navigation.js';
+import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {validateSchoolMap} from '../school-map.js';
 import {loadMapCollision} from './check_map_geometry.js';
 
@@ -93,12 +94,7 @@ export function encodeArenaCollision({map, arena, origin, meshes, interactions})
   geometry.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
   const tree = MeshBVH.serialize(new MeshBVH(geometry), {cloneBuffers: false});
   if (tree.roots.length !== 1) throw new Error('Unexpected multi-root collision tree');
-  const nodeIndices = new Map(arena.nodes.map((node, index) => [node, index]));
-  const json = Buffer.from(JSON.stringify({
-    version: map.version, interactions, tile: arenaTile, origin: origin.toArray(), nodes: arena.nodes.map(node => [node.x, node.z, ...node.position]),
-    links: arena.nodes.map(node => node.links.map(link => nodeIndices.get(link))),
-    hunter: nodeIndices.get(arena.hunterStart), tasks: arena.taskNodes.map(node => nodeIndices.get(node)),
-  }));
+  const json = Buffer.from(JSON.stringify({version: map.version, interactions, ...serializeArenaNavigation(arena, origin)}));
   const metadata = Buffer.alloc(Math.ceil(json.length / 4) * 4, 0x20);
   json.copy(metadata);
   const header = new Uint32Array([arenaMagic, 1, metadata.length, vertices.length, tree.index.length, tree.roots[0].byteLength]);
