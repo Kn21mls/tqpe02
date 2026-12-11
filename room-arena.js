@@ -39,7 +39,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
   const roundProgress = isChaos && playtestRoundProgress ? createLanRoundProgress() : null;
-  const privateProgress = isChaos && privateRoomProgressStorage ? createPrivateRoomProgress(privateRoomProgressStorage) : null;
+  const privateProgress = privateRoomProgressStorage && (isChaos || (isHunt && privateRoomProgressStorage.huntAwards === true))
+    ? createPrivateRoomProgress(privateRoomProgressStorage, mode) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
@@ -708,6 +709,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
       if (player.panelRepair && !isRepairComplete(game.round + panel, message.switches)) return false;
       game.done.add(panel);
+      // Legacy accepts a simple panel action for gameplay compatibility, but
+      // only the full validated lid/switch path proves account-worthy work.
+      if (!room.public && player.huntLid && player.panelRepair) privateProgress?.panelAccepted(game, player.id);
       player.lid = null;
       return true;
     },

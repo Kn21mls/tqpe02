@@ -5,7 +5,7 @@ export const profileCatalogVersion = 1;
 export const profileAchievementCatalog = Object.freeze(
   [
     {id:'free-first-activity', mode:'free', status:'pending-authority'},
-    {id:'hunt-team-repair', mode:'hunt', status:'pending-authority'},
+    {id:'hunt-team-repair', mode:'hunt', status:'test-active'},
     {id:'chaos-panelist', mode:'chaos', status:'test-active'},
     {id:'chaos-round-winner', mode:'chaos', status:'test-active'},
     {id:'chaos-relay-anchor', mode:'chaos', status:'test-active'},
@@ -15,6 +15,7 @@ export const profileAchievementCatalog = Object.freeze(
 );
 
 export const profileEntitlementCatalog = Object.freeze([
+  Object.freeze({id:'cosmetic.hunt-technician', kind:'cosmetic', achievement:'hunt-team-repair'}),
   Object.freeze({id:'emote.chaos-signal', kind:'emote', achievement:'chaos-round-winner'}),
   Object.freeze({id:'cosmetic.chaos-relay-mark', kind:'cosmetic', achievement:'chaos-relay-anchor'}),
 ]);
@@ -37,12 +38,14 @@ function readView(score) {
     ...(score.eligibleRounds ? ['chaos-panelist'] : []),
     ...(score.wins ? ['chaos-round-winner'] : []),
     ...(title(score) ? ['chaos-relay-anchor'] : []),
+    ...(score.hunt?.wins ? ['hunt-team-repair'] : []),
   ];
   const unlockedTitles = [
     ...(score.eligibleRounds ? ['chaos-panelist'] : []),
     ...(score.wins ? ['chaos-winner'] : []),
     ...(score.wins >= 3 ? ['chaos-veteran'] : []),
     ...(title(score) ? ['chaos-relay-anchor'] : []),
+    ...(score.hunt?.wins ? ['hunt-technician'] : []),
   ];
   return {
     version:1, catalogVersion:profileCatalogVersion, scope:'test-account',
@@ -56,7 +59,9 @@ function readView(score) {
       recordedOutcomes:{
         wins:score.outcomes?.wins ?? 0, losses:score.outcomes?.losses ?? 0, draws:score.outcomes?.draws ?? 0,
       },
-    }}, records:{chaos:{bestRelayClears:score.bestRelayClears}},
+    }, ...(score.hunt ? {hunt:{repairWins:score.hunt.wins,verifiedRepairsInWins:score.hunt.repairs}} : {})},
+    records:{chaos:{bestRelayClears:score.bestRelayClears},
+      ...(score.hunt ? {hunt:{bestRepairsInWin:score.hunt.best}} : {})},
   };
 }
 
@@ -83,6 +88,7 @@ export function createTestAccountProgress({db, verifySession, now = Date.now}) {
   }
 
   return {
+    huntAwards:true,
     bindTestSlot(incarnation, slot, session) {
       if (!isRoom(incarnation) || !isSlot(slot)) return false;
       try {
@@ -127,7 +133,8 @@ export function createTestAccountProgress({db, verifySession, now = Date.now}) {
         const score = data.accounts.get(lease.subject);
         if (score === undefined) return readView(initialAccount());
         if (!score || !Object.keys(initialAccount()).every(key => counter(score[key])) ||
-            (score.outcomes !== undefined && (!score.outcomes || !outcomeKeys.every(key => counter(score.outcomes[key]))))) return;
+            (score.outcomes !== undefined && (!score.outcomes || !outcomeKeys.every(key => counter(score.outcomes[key])))) ||
+            (score.hunt !== undefined && (!score.hunt || !['wins','repairs','best'].every(key => counter(score.hunt[key]))))) return;
         return readView(score);
       } catch {
         // Missing verifier/store, stale or malformed session and corrupt
@@ -144,30 +151,49 @@ export function createTestAccountProgress({db, verifySession, now = Date.now}) {
     // Whole sealed result, facts and profile increments are one write.
     sealRound(next) {
       if (!isRoom(next?.incarnation) || !Number.isSafeInteger(next.round) || next.round < 1 ||
-          !validWins.has(next.winner) || !Array.isArray(next.facts) || next.facts.length > 12) return false;
+          !Array.isArray(next.facts) || next.facts.length > 12) return false;
+      const mode = next.mode ?? 'chaos';
+      const huntWon = next.winner === 'students' && next.resultReason === 'quota';
+      const huntNoAward = next.facts.length === 0 &&
+        ((next.winner === 'monster' && ['time','all-caught'].includes(next.resultReason)) ||
+        (next.winner === 'abandoned' && ['not-ready','not-enough-players'].includes(next.resultReason)));
+      if (mode === 'hunt' ? !huntWon && !huntNoAward : mode !== 'chaos' || !validWins.has(next.winner)) return false;
       const slots = new Set();
       for (const fact of next.facts) {
         if (!Array.isArray(fact?.key) || fact.key.length !== 5 || fact.key[0] !== next.incarnation ||
             fact.key[1] !== next.round || !isSlot(fact.key[2]) || slots.has(fact.key[2]) ||
-            fact.key[3] !== 'chaos-panel-finish' || fact.key[4] !== 1 || !isRoom(fact.id) ||
+            fact.key[3] !== (mode === 'hunt' ? 'hunt-repair-quota' : 'chaos-panel-finish') ||
+            fact.key[4] !== 1 || !isRoom(fact.id) ||
             typeof fact.won !== 'boolean' || (fact.won && next.winner === 'draw') ||
             (fact.relayClears !== undefined && (!Number.isSafeInteger(fact.relayClears) ||
               fact.relayClears < 1 || fact.relayClears > 256))) return false;
+        if (mode === 'hunt' ? !fact.won || fact.relayClears !== undefined || !Number.isSafeInteger(fact.huntRepairs) ||
+            fact.huntRepairs < 1 || fact.huntRepairs > 8 : fact.huntRepairs !== undefined) return false;
         slots.add(fact.key[2]);
       }
       return db.transaction(data => {
         const prior = data.rooms.get(next.incarnation);
-        const sealed = applyPrivateRoomSettlement(prior,next);
-        if (prior === sealed) return false;
+        if (prior && ((prior.mode ?? 'chaos') !== mode || next.round <= prior.final.round)) return false;
+        const sealed = mode === 'hunt'
+          ? {mode, final:{round:next.round, winner:next.winner, reason:next.resultReason, facts:next.facts}}
+          : applyPrivateRoomSettlement(prior,next);
         data.rooms.set(next.incarnation,sealed);
         const binding = data.bindings.get(next.incarnation);
         const settledAt = now();
-        for (const {key,won,relayClears} of next.facts) {
+        for (const {key,won,relayClears,huntRepairs} of next.facts) {
           const lease = binding?.get(key[2]);
           if (!activeLease(lease,data,settledAt)) continue;
           const {subject} = lease;
           const score = data.accounts.get(subject) ?? initialAccount();
           score.xp = cap(score.xp + (won ? 10 : 5));
+          if (mode === 'hunt') {
+            const hunt = score.hunt ??= {wins:0,repairs:0,best:0};
+            hunt.wins = cap(hunt.wins + 1);
+            hunt.repairs = cap(hunt.repairs + huntRepairs);
+            hunt.best = Math.max(hunt.best,huntRepairs);
+            data.accounts.set(subject,score);
+            continue;
+          }
           score.eligibleRounds = cap(score.eligibleRounds + 1);
           if (won) score.wins = cap(score.wins + 1);
           const outcome = won ? 'wins' : next.winner === 'draw' ? 'draws' : 'losses';
