@@ -19,6 +19,9 @@ import {createArenaRoomRules} from '../room-arena.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {validateSchoolMap} from '../school-map.js';
+import {buildSite} from './build-site.mjs';
+
+await buildSite();
 
 // Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');
