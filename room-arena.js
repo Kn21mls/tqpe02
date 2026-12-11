@@ -2,6 +2,7 @@ import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomRps} from './room-rps.js';
+import {createSeekProximity} from './seek-proximity.js';
 import {poseDown} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
@@ -9,7 +10,6 @@ import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt
 
 export const panelHeight = .92;
 export const panelReach = huntRules.reach;
-export const seekerRange = 7;
 const loadingTime = 90_000;
 const seconds = value => value * 1000;
 
@@ -29,6 +29,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
   const school = createSchoolInteractions(layout, hit);
   const items = createRoomItems(hit);
+  const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
       && !room.game.fallen?.has(player.id));
@@ -326,6 +327,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     tick(room, time) {
       items.tick(room, time);
       evaluate(room, time);
+      proximity?.tick(room, time, school.coverEntry);
       rps.tick(room, time);
     },
     acceptPose(room, player, pose, time) {
@@ -452,7 +454,6 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const record = game.roster.get(self.id);
       const seeker = isSeek && self.id === game.hunter;
       const looking = seeker && self.pose && game.phase === 'round';
-      let nearby = 0;
       const players = snapshot.players.map(peer => {
         const caught = game.caught.has(peer.id);
         const fallen = game.fallen?.get(peer.id);
@@ -462,7 +463,6 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         if (looking && pose && peer.id !== self.id) {
           playerPoint(from, self, 1.15);
           playerPoint(to, peer, 1.15);
-          if (from.distanceToSquared(to) <= seekerRange ** 2 && Math.abs(from.y - to.y) < 1.8) nearby++;
           if (from.distanceToSquared(to) > 20 ** 2 || !school.visible(game, from, to)) pose = null;
         }
         const {body, ...player} = peer;
@@ -476,7 +476,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         const duel = rps.view(room, self, time);
         if (duel) extra.rps = duel;
       }
-      if (isHunt && self.id === game.hunter && extra.busyCovers) delete extra.busyCovers;
+      if ((seeker || (isHunt && self.id === game.hunter)) && extra.busyCovers) delete extra.busyCovers;
       if (self.id === game.hunter && game.lastAttackAt != null && time <= game.lastAttackAt + 1000) {
         extra.attackAt = game.lastAttackAt;
       }
@@ -495,7 +495,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
           extra.marked = school.ownCover(game, game.hunter) ? null : room.players.get(game.hunter)?.pose ?? null;
         }
       }
-      return {...snapshot, players, game: {...snapshot.game, ...record, nearby: looking ? nearby : null, ...extra}};
+      return {...snapshot, players, game: {...snapshot.game, ...record, nearby: proximity?.forPlayer(room, self.id) ?? null, ...extra}};
     }
   };
 }

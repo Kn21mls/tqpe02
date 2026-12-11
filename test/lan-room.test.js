@@ -35,7 +35,7 @@ function setup(mode, rules) {
   };
 }
 
-function arenaContext(mode, layout) {
+function arenaContext(mode, layout, divider = true) {
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(0, 0, i * 1.3)}));
   const arena = {
     nodes, hunterStart: {position: new Vector3(4, 0, 0)},
@@ -45,7 +45,7 @@ function arenaContext(mode, layout) {
   function hit(point, direction, range) {
     if (direction.y === -1 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
     const wall = (2 - point.x) / direction.x;
-    return wall > 0 && wall < range ? {distance: wall} : null;
+    return divider && wall > 0 && wall < range ? {distance: wall} : null;
   }
   return setup(mode, createArenaRoomRules(mode, arena, hit, layout));
 }
@@ -353,6 +353,28 @@ test('Hide and Seek keeps hiders behind the wall private and only reports their 
   context.tick(90_010);
   assert.equal(guest.snapshot.game.phase, 'final');
   assert.equal(guest.snapshot.game.winner, 'students');
+});
+
+test('a locker contributes to the seeker count without exposing its permanent occupancy', () => {
+  const locker = {id: 'locker:private', entry: [0, 1.62, 1.3], threshold: [0, 1.15, 1.6]};
+  const context = arenaContext('seek', {covers: [locker], doors: []}, false);
+  const [seeker, hider] = begin(context);
+  hider.send('cover-enter', {round: 1, key: locker.id});
+  context.tick();
+  assert.equal(hider.snapshot.game.myCover, locker.id);
+  assert.equal(seeker.snapshot.game.nearby, null);
+  context.tick(15_020);
+  assert.equal(seeker.snapshot.game.nearby, 1);
+  const hidden = seeker.snapshot.players.find(peer => peer.id === hider.welcome.id);
+  assert.equal(hidden.pose, null);
+  assert.equal(hidden.body, undefined);
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+  assert.equal(seeker.snapshot.game.coverMotions, undefined);
+  assert.equal(JSON.stringify(seeker.snapshot).includes(locker.id), false);
+  assert.equal(hider.snapshot.game.nearby, null);
+  hider.lose();
+  context.tick(1_000);
+  assert.equal(seeker.snapshot.game.nearby, 0);
 });
 
 test('waiting in school keeps gameplay idle and reserves each locker for one player', () => {
