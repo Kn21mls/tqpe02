@@ -3,8 +3,9 @@ export const hoopChallengeSeconds = 60;
 const key = 'nis-hoop-challenge-best-ms';
 const limitMs = hoopChallengeSeconds * 1000;
 
-export function createHoopChallenge(storage = () => globalThis.localStorage) {
+export function createHoopChallenge(storage = () => globalThis.localStorage, now = () => performance.now()) {
   let phase = 'idle', hits = 0, elapsed = 0, best = readBest();
+  let active = false, sampledAt = null;
 
   function readBest() {
     try {
@@ -19,24 +20,40 @@ export function createHoopChallenge(storage = () => globalThis.localStorage) {
     if (finish >= previous) return;
     try { storage()?.setItem(key, String(finish)); } catch {}
   }
-  const remaining = () => Math.ceil(Math.max(0, hoopChallengeSeconds - elapsed));
+  const remaining = () => Math.ceil(Math.max(0, limitMs - elapsed) / 1000);
   const state = () => ({phase, hits, remainingSeconds: remaining(),
-    elapsedMs: Math.max(1, Math.round(elapsed * 1000)), bestMs: best});
+    elapsedMs: Math.max(1, Math.round(elapsed)), bestMs: best});
+
+  function tick() {
+    if (!active || phase !== 'running') return false;
+    const stamp = now();
+    if (!Number.isFinite(stamp)) return false;
+    if (sampledAt === null) { sampledAt = stamp; return false; }
+    if (stamp <= sampledAt) return false;
+    const before = remaining();
+    elapsed = Math.min(limitMs, elapsed + stamp - sampledAt);
+    sampledAt = stamp;
+    if (elapsed >= limitMs) phase = 'expired';
+    return remaining() !== before || phase === 'expired';
+  }
 
   return {
     state,
-    start() { phase = 'running'; hits = 0; elapsed = 0; },
-    cancel() { phase = 'idle'; hits = 0; elapsed = 0; },
-    // The tour calls this with its active game clock, never during pause.
-    tick(seconds) {
-      if (phase !== 'running' || !Number.isFinite(seconds) || seconds <= 0) return false;
-      const before = remaining();
-      elapsed = Math.min(hoopChallengeSeconds, elapsed + seconds);
-      if (elapsed >= hoopChallengeSeconds) phase = 'expired';
-      return remaining() !== before || phase === 'expired';
+    start() { phase = 'running'; hits = 0; elapsed = 0; sampledAt = null; tick(); },
+    cancel() { phase = 'idle'; hits = 0; elapsed = 0; sampledAt = null; },
+    // Flush the currently active interval before pause/hide; a return starts
+    // a new interval rather than charging any hidden or paused wall time.
+    setActive(playing) {
+      if (active === playing) return false;
+      const changed = tick();
+      active = playing;
+      sampledAt = null;
+      return tick() || changed;
     },
+    tick,
     score() {
-      if (phase !== 'running') return false;
+      if (!active || phase !== 'running') return false;
+      if (tick() && phase === 'expired') return true; // refresh the expired HUD, not a point.
       if (++hits >= hoopChallengeTarget) {
         phase = 'completed';
         saveBest(Math.min(limitMs - 1, state().elapsedMs));

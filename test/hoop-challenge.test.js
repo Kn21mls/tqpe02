@@ -9,37 +9,44 @@ function localStore(values = []) {
   return {getItem: key => state.get(key), setItem: (key, value) => state.set(key, value)};
 }
 
+function timed(storage) {
+  let now = 0;
+  const run = createHoopChallenge(storage, () => now);
+  run.setActive(true);
+  return Object.assign(run, {elapse(ms) { now += ms; return run.tick(); }, skip(ms) { now += ms; }});
+}
+
 test('only an explicitly started three-hoop attempt records a new best', () => {
   const storage = localStore();
-  const run = createHoopChallenge(() => storage);
+  const run = timed(() => storage);
   assert.equal(run.score(), false);
-  assert.equal(run.tick(100), false);
+  assert.equal(run.elapse(100000), false);
   run.start();
   assert.equal(run.score(), true);
-  assert.equal(run.tick(.2), false);
-  assert.equal(run.tick(.8), true);
+  assert.equal(run.elapse(200), false);
+  assert.equal(run.elapse(800), true);
   assert.equal(run.score(), true);
-  run.tick(8);
+  run.elapse(8000);
   assert.equal(run.score(), true);
   assert.deepEqual(run.state(), {phase:'completed', hits:3, remainingSeconds:51, elapsedMs:9000, bestMs:9000});
   assert.equal(run.score(), false);
-  const second = createHoopChallenge(() => storage);
+  const second = timed(() => storage);
   second.start();
-  second.tick(14);
+  second.elapse(14000);
   for (let i = 0; i < 3; i++) second.score();
   assert.equal(second.state().bestMs, 9000);
 });
 
 test('restart and cancel reset only the attempt; expiry can never award a record', () => {
   const storage = localStore([['nis-hoop-challenge-best-ms', '11000']]);
-  const run = createHoopChallenge(() => storage);
+  const run = timed(() => storage);
   run.start();
-  run.tick(35);
+  run.elapse(35000);
   run.score();
   run.start();
   assert.deepEqual(run.state(), {phase:'running', hits:0, remainingSeconds:60, elapsedMs:1, bestMs:11000});
   run.score(); run.score();
-  run.tick(60);
+  run.elapse(60000);
   assert.equal(run.score(), false);
   assert.equal(run.state().phase, 'expired');
   assert.equal(run.state().bestMs, 11000);
@@ -50,18 +57,46 @@ test('restart and cancel reset only the attempt; expiry can never award a record
 
 test('invalid record, storage errors, and stale records from another tab are harmless', () => {
   const storage = localStore([['nis-hoop-challenge-best-ms', '60000']]);
-  const run = createHoopChallenge(() => storage);
+  const run = timed(() => storage);
   assert.equal(run.state().bestMs, null);
   storage.setItem('nis-hoop-challenge-best-ms','5200');
   run.start();
-  run.tick(9);
+  run.elapse(9000);
   for (let i = 0; i < 3; i++) run.score();
   assert.equal(run.state().bestMs, 5200);
   assert.equal(storage.getItem('nis-hoop-challenge-best-ms'), '5200');
-  const denied = createHoopChallenge(() => { throw Error('disabled storage'); });
-  denied.start(); denied.tick(8);
+  const denied = timed(() => { throw Error('disabled storage'); });
+  denied.start(); denied.elapse(8000);
   for (let i = 0; i < 3; i++) denied.score();
   assert.equal(denied.state().bestMs, 8000);
+});
+
+test('late frames count visible active time, never paused or hidden intervals', () => {
+  const run = timed(localStore);
+  run.start();
+  assert.equal(run.elapse(2400), true);
+  assert.equal(run.state().elapsedMs, 2400);
+  run.skip(600);
+  run.setActive(false);
+  assert.equal(run.state().elapsedMs, 3000);
+  run.skip(120000);
+  assert.equal(run.tick(), false);
+  assert.equal(run.score(), false);
+  run.setActive(true);
+  assert.equal(run.state().remainingSeconds, 57, 'resume does not add time');
+  run.elapse(1000);
+  assert.equal(run.state().elapsedMs, 4000);
+});
+
+test('a basket received after the deadline expires the challenge even before the next tick', () => {
+  const run = timed(localStore);
+  run.start();
+  run.score(); run.score();
+  run.skip(60000);
+  assert.equal(run.score(), true, 'HUD refreshes');
+  assert.equal(run.state().phase, 'expired');
+  assert.equal(run.state().hits, 2);
+  assert.equal(run.state().bestMs, null);
 });
 
 test('ordinary sandbox hoop points enter a challenge, and modes without a hoop cannot offer it', async () => {
@@ -71,7 +106,7 @@ test('ordinary sandbox hoop points enter a challenge, and modes without a hoop c
   floor.position.y = -.1;
   scene.add(floor);
   scene.updateMatrixWorld(true);
-  const run = createHoopChallenge(localStore);
+  const run = timed(localStore);
   const meshes = [floor];
   const setup = activities => {
     camera.position.set(0,1.62,0); camera.lookAt(0,.12,-1); camera.updateMatrixWorld(true);
