@@ -50,9 +50,9 @@ function arenaContext(mode, layout, divider = true) {
   return setup(mode, createArenaRoomRules(mode, arena, hit, layout));
 }
 
-function begin(context) {
-  const owner = context.peer();
-  const guest = context.peer(owner.welcome.code);
+function begin(context, ownerOptions, guestOptions = ownerOptions) {
+  const owner = context.peer(undefined, undefined, ownerOptions);
+  const guest = context.peer(owner.welcome.code, undefined, guestOptions);
   guest.send('start');
   context.tick();
   assert.equal(owner.snapshot.game.phase, 'wait');
@@ -1111,4 +1111,133 @@ test('Seek conceals hider entry and exit animations from the seeker', () => {
   assert.equal(hider.snapshot.game.myCover,null);
   assert.equal(hider.snapshot.game.coverMotions?.[0]?.[0],locker.id);
   assert.equal(seeker.snapshot.game.coverMotions,undefined);
+});
+
+test('Seek hider can arm one delayed anonymous knock at a nearby map node', () => {
+  const ctx = arenaContext('seek', undefined, false);
+  const [seeker, hider] = begin(ctx,{seekTools:true});
+  const events = peer => peer.frames.filter(frame => frame.type === 'event' && frame.action === 'seek-decoy');
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action'); // prep
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(peer => peer.id === hider.welcome.id).pose;
+  assert.equal(hider.snapshot.game.seekDecoy, true);
+  assert.equal(seeker.snapshot.game.seekDecoy, undefined);
+  seeker.send('seek-decoy', {round: 1});
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  hider.send('pose', {pose: [...pose.slice(0, 3), Math.PI]}); // aim along +Z
+  hider.send('seek-decoy', {round: 1, position: [99, 99, 99]});
+  hider.send('seek-decoy', {round: 1});
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  ctx.tick(2990);
+  assert.equal(events(seeker).length, 0);
+  assert.equal(hider.snapshot.game.seekDecoy, false);
+  assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  ctx.tick(20);
+  assert.equal(events(seeker).length, 1);
+  assert.equal(events(hider).length, 0);
+  const [{position, ...event}] = events(seeker);
+  assert.deepEqual(event, {type: 'event', action: 'seek-decoy', round: 1});
+  assert.ok(position[2] > pose[2] + 2.5 && position[2] < pose[2] + 5.5);
+  ctx.tick(500);
+  assert.equal(events(seeker).length, 1);
+});
+
+test('Seek checks authored cover only after a reachable, aimed inspection by the seeker', () => {
+  const occupied = {id: 'locker:private', entry: [0,1.62,1.3], threshold: [0,1.15,1.6]};
+  const empty = {id: 'locker:empty', entry: [0,1.62,2.1], threshold: [0,1.15,2.4]};
+  const ctx = arenaContext('seek', {covers: [occupied, empty], doors: []}, false);
+  const [seeker, hider] = begin(ctx,{seekTools:true});
+  const inspect = (player, key) => player.send('seek-inspect', {round: 1, key});
+  const result = peer => peer.frames.findLast(frame => frame.type === 'event' && frame.action === 'seek-inspect');
+  hider.send('cover-enter', {round: 1, key: occupied.id});
+  ctx.tick(15_050);
+  inspect(seeker, occupied.id);
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  assert.equal(seeker.snapshot.game.busyCovers, undefined);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+  inspect(hider, empty.id);
+  assert.equal(hider.frames.at(-1).error, 'room-action');
+  for (const x of [3,2,1,0]) {
+    ctx.advance(210);
+    seeker.send('pose', {pose: [x,0,.5,Math.PI]});
+  }
+  ctx.advance(900);
+  inspect(seeker, empty.id); // still too far
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,0]});
+  ctx.advance(900);
+  inspect(seeker, occupied.id); // facing away
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  seeker.send('pose', {pose: [0,0,1,Math.PI]});
+  ctx.advance(900);
+  inspect(seeker, empty.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: false});
+  assert.equal(result(hider), undefined);
+  inspect(seeker, occupied.id); // cooldown
+  assert.equal(seeker.frames.at(-1).error, 'room-action');
+  ctx.advance(900);
+  inspect(seeker, occupied.id);
+  assert.deepEqual(result(seeker), {type: 'event', action: 'seek-inspect', round: 1, found: true});
+  ctx.tick();
+  assert.equal(seeker.snapshot.game.winner, 'monster');
+  assert.equal(seeker.snapshot.game.coverMotions[0][0], occupied.id, 'explicit inspection still animates on a winning search');
+  assert.equal(hider.snapshot.game.myCover, null);
+  assert.equal(seeker.snapshot.players.find(p => p.id === hider.welcome.id).pose, null);
+});
+
+test('Seek never exposes an unsearched locker animation to the seeker, even from clear line of sight', () => {
+  const locker = {id:'locker:private', entry:[0,1.62,1.3], threshold:[0,1.15,1.6]};
+  for (const phase of ['prep','round']) {
+    const ctx = arenaContext('seek',{covers:[locker],doors:[]},false);
+    const [seeker,hider] = begin(ctx);
+    if (phase==='round') ctx.tick(15_050);
+    hider.send('cover-enter',{key:locker.id,round:1});
+    ctx.tick();
+    assert.equal(seeker.snapshot.game.phase,phase);
+    assert.equal(hider.snapshot.game.myCover,locker.id);
+    assert.equal(hider.snapshot.game.coverMotions[0][0],locker.id);
+    assert.equal(seeker.snapshot.game.busyCovers,undefined);
+    assert.equal(seeker.snapshot.game.coverMotions,undefined);
+    assert.equal(seeker.snapshot.players.find(p=>p.id===hider.welcome.id).pose,null);
+  }
+});
+
+test('Seek decoy does not send a spatial cue to a seeker on another floor', () => {
+  const ctx = arenaContext('seek',undefined,false);
+  const [seeker,hider] = begin(ctx,{seekTools:true});
+  ctx.tick(15_050);
+  const pose = hider.snapshot.players.find(p=>p.id===hider.welcome.id).pose;
+  hider.send('pose',{pose:[...pose.slice(0,3),Math.PI]});
+  hider.send('seek-decoy',{round:1});
+  ctx.tick();
+  assert.equal(hider.snapshot.game.seekDecoy,false);
+  const room = ctx.hub.rooms.get(seeker.welcome.code);
+  room.players.get(seeker.welcome.id).pose = [4,3.6,0,0];
+  ctx.tick(3000);
+  assert.equal(seeker.frames.some(frame=>frame.action==='seek-decoy'),false);
+  // Suppressed playback is consumed, not replayed after returning downstairs.
+  room.players.get(seeker.welcome.id).pose = [4,0,0,0];
+  ctx.tick(100);
+  assert.equal(seeker.frames.some(frame=>frame.action==='seek-decoy'),false);
+});
+
+test('Seek tools require matching clients; a legacy reconnect cannot displace an active modern player', () => {
+  for (const modernGuest of [false,true]) {
+    const ctx = arenaContext('seek',undefined,false);
+    const [seeker,hider] = begin(ctx,{seekTools:true},modernGuest ? {seekTools:true} : {});
+    ctx.tick(15_050);
+    assert.equal(seeker.snapshot.game.seekInspect,modernGuest ? true : undefined);
+    assert.equal(hider.snapshot.game.seekDecoy,modernGuest ? true : undefined);
+    const legacy = ctx.peer(seeker.welcome.code,hider.welcome.ticket);
+    if (modernGuest) {
+      assert.equal(legacy.frames[0].error,'room-in-progress');
+      assert.equal(hider.socket.readyState,1);
+      assert.equal(ctx.peer(seeker.welcome.code,hider.welcome.ticket,{seekTools:true}).welcome.id,hider.welcome.id);
+    } else {
+      assert.equal(legacy.welcome.id,hider.welcome.id);
+      legacy.send('seek-decoy',{round:1});
+      assert.equal(legacy.frames.at(-1).error,'room-action');
+    }
+  }
 });

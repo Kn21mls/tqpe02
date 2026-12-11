@@ -10,7 +10,7 @@ import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
-import {loadBindings} from './key-bindings.js';
+import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
 
@@ -476,6 +476,7 @@ function lidPrompt(copy) {
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
 function lanPrompt(snapshot, game, role, copy) {
+  if (snapshot.mode === 'seek') return game.seekDecoy ? {key: keyHint('V', gameLanguage), action: copy.seekDecoy} : null;
   if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: 'E', action: copy.chaosUse} : null;
   if (game.phase !== 'round') return null;
   const wait = seconds => seconds ? ' ' + seconds + ' ' + copy.huntSeconds : '';

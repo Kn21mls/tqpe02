@@ -75,6 +75,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.bodyShove = options.shove === true;
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
+    player.seekTools = options.seekTools === true;
     player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
