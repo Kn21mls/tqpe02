@@ -20,9 +20,11 @@ blender -b models/SchoolWalk.blend --python-exit-code 2 -P tools/map_anchors.py 
 mkdir -p build
 blender -b SchoolAnchored.blend --python-exit-code 2 -P tools/map_anchors.py -- export build/spawns.json
 blender -b SchoolAnchored.blend --python-exit-code 2 -P tools/export_scene.py -- build/school-raw.glb
-npx gltfpack -i build/school-raw.glb -o build/school.glb -km -vp 16 -cc -mi
+npx --no-install gltfpack -i build/school-raw.glb -o build/school.glb -km -vpf -cc -mi
 node tools/school_map.js check build/school.glb build/spawns.json
 ```
+
+Параметр `-vpf` сохраняет точность вершин: 16-битное квантование на масштабе кампуса заметно смещало тонкие детали. Для кандидата с кабинетом 305 и авторскими интерактивами см. [чек-лист экспорта](BLENDER_EXPORT_HANDOFF.md).
 
 После подготовки модели и сопутствующих файлов запекания запусти `node tools/school_map.js publish build/school.glb build/spawns.json`. Команда пишет GLB по адресу с хешем и обновляет манифест. Закоммить манифест и соответствующие файлы карты. `npm run check:map` проверяет опубликованную пару, включая хеш и свободное место в точке входа. Команды check и publish сравнивают ID кандидата с текущим манифестом и отклоняют удаление. Связность маршрутов между этажами требует отдельной проверки.
 
