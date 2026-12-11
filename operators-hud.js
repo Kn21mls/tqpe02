@@ -107,6 +107,7 @@ export function createOperatorsHud(parent, command, onFrame) {
             stats.originalEvents + say(' новых событий · ', ' original events · ') +
             stats.simulatedViews + say(' условных просм. · ', ' simulated views · ') +
             stats.teamRequesters + say(' игроков открыли клипы', ' team members opened clips') + ' · ' +
+            (stats.editing?.bonus ? say('монтаж +','editing +') + stats.editing.bonus + say(' очк. · ',' pt · ') : '') +
             (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed'));
         }
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {

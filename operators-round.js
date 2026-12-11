@@ -7,7 +7,26 @@ export const operatorsRules = Object.freeze({
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
 const maxDoors = 96, maxDoorChanges = 32;
-const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4, 'prop-motion':10});
+const weights = Object.freeze({anomaly: 50, creature: 35, stunt: 20, comedy: 12, door: 4, 'prop-motion':10, 'camera-handoff':6});
+const categories=Object.freeze({comedy:'funny',anomaly:'scary',creature:'scary',door:'unusual',
+  stunt:'spectacle','prop-motion':'spectacle','camera-handoff':'team'});
+const combos=Object.freeze([
+  ['stunt-reaction','stunt','comedy',8],
+  ['crew-beat','comedy','camera-handoff',6],
+  ['door-reaction','door','comedy',5],
+]);
+function editingSummary(events,previous) {
+  const counts={};
+  for (const event of events) if (event.original && Object.hasOwn(categories,event.kind)) {
+    const category=categories[event.kind];
+    counts[category]=(counts[category] ?? 0)+1;
+  }
+  // Only one bonus per take, and each combo only once per round.
+  const combo=combos.find(([id,first,second])=>!previous.some(clip=>clip.edit?.combo===id) &&
+    events.some(a=>a.original && a.kind===first && events.some(b=>b.original && b.kind===second &&
+      Math.abs(a.at-b.at)<=3000)));
+  return {counts,bonus:combo?.[3] ?? 0,...(combo && {combo:combo[0]})};
+}
 const round3 = n => Math.round(n * 1000) / 1000;
 const validVector = (p, lengths) => Array.isArray(p) && lengths.includes(p.length) &&
   p.every(n => Number.isFinite(n) && Math.abs(n) <= 1000);
@@ -29,10 +48,13 @@ function validRecordedObjects(clip) {
       Math.abs(Math.hypot(...record[2])-1) <= .01)));
 }
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, props, propVisible, editorial = false} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
+  // Old archives keep their original rule set even if the host now opts in.
+  if (archive?.editorial === true && !editorial) throw new TypeError('Operators editorial opt-in is required for this archive');
+  editorial = archive ? archive.editorial === true : editorial;
   const target = {kind:'simulatedViews', amount:viewTargets[team.length]};
   const poses = new Map();
   const clips = [];
@@ -49,10 +71,11 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     if (archive.version !== operatorsRules.version || !['filming','review'].includes(archive.phase) ||
         !Number.isFinite(archive.time) || archive.time < now || !Array.isArray(archive.clips) ||
         archive.clips.length > operatorsRules.maxClips ||
-        archive.clips.some((clip,index) => clip?.id !== index + 1 || clip.version !== operatorsRules.version ||
+        archive.clips.some((clip,index,all) => clip?.id !== index + 1 || clip.version !== operatorsRules.version ||
           !team.includes(clip.owner) || !Number.isFinite(clip.duration) || clip.duration < 500 || clip.duration > operatorsRules.clipMs ||
           !Array.isArray(clip.frames) || clip.frames.length < 2 || clip.frames.length > operatorsRules.clipMs / operatorsRules.sampleMs + 1 ||
-          !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedObjects(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1) ||
+          !Array.isArray(clip.events) || clip.events.length > 16 || !validRecordedObjects(clip) || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1 ||
+          (editorial ? JSON.stringify(clip.edit) !== JSON.stringify(editingSummary(clip.events,all.slice(0,index))) : clip.edit !== undefined)) ||
         (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
           !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
           !team.includes(archive.view.by)))) throw new TypeError('Invalid Operators archive');
@@ -85,10 +108,12 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         event.original = !covered.has(key);
         if (event.original) { covered.add(key); score += weights[event.kind]; }
       }
+      const edit=editorial ? editingSummary(events,clips) : undefined;
+      score+=edit?.bonus ?? 0;
       const objectIds = [...new Set(frames.flatMap(frame=>(frame.objects ?? []).map(([id])=>id)))];
       const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
       clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
-        ...(doorTrack.length && {doorTrack}), ...(objectIds.length && {objectIds})});
+        ...(doorTrack.length && {doorTrack}), ...(objectIds.length && {objectIds}), ...(edit && {edit})});
     }
     active = null;
   };
@@ -184,9 +209,17 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     const result = {clips:clips.length, score:0, simulatedViews:0, originalEvents:0,
       repeatedEvents:0, teamRequesters:0, bestClip:null};
     const requesters = new Set();
+    const editing={counts:{},bonus:0};
     let best;
     for (const clip of clips) {
       result.score += clip.score;
+      if (editorial && clip.edit) {
+        editing.bonus += clip.edit.bonus;
+        for (const key of new Set(Object.values(categories))) {
+          const count=clip.edit.counts[key];
+          if (count) editing.counts[key]=(editing.counts[key] ?? 0)+count;
+        }
+      }
       result.simulatedViews += clip.views;
       for (const event of clip.events) {
         if (event.original === false) result.repeatedEvents++;
@@ -198,13 +231,13 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     result.teamRequesters = requesters.size;
     result.bestClip = best?.id ?? null;
     result.targetReached = result.simulatedViews >= target.amount;
-    return result;
+    return editorial ? {...result,editing} : result;
   }
 
   return {
     get phase() { return phase; },
     checkpoint() {
-      return structuredClone({version:operatorsRules.version, phase, time, clips, view,
+      return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(editorial && {editorial:true}),
         opened:[...opened].map(([id,members])=>[id,[...members]])});
     },
     finish(stamp) {
@@ -247,6 +280,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         if (handoff?.to !== id || handoff.from !== holder) return false;
         const from = livePose(holder), to = livePose(id);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
+        if (editorial && active && active.events.length<16 && inFrame(from,to)) {
+          active.events.push({at:relative(time)-relative(active.start),kind:'camera-handoff',position:to.slice(0,3)});
+        }
         stop(time);
         holder = id;
         handoff = null;
@@ -272,7 +308,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
     signal(kind, position, stamp, animation) {
-      if (kind === 'prop-motion' || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
+      if (kind === 'prop-motion' || kind === 'camera-handoff' || !Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
           active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
       let recordedAnimation;

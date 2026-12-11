@@ -68,8 +68,9 @@ const checkpointPath = process.env.NIS_OPERATORS_LOCAL_CHECKPOINT;
 if (checkpointPath && !authoredFurniture) {
   throw new Error('Local checkpointing requires both private Operators and furniture preview flags');
 }
+const editorial = operatorsPreview && process.env.NIS_PLAYTEST_OPERATORS_EDITORIAL === '1';
 const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture})} : modes,
+  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, authoredFurniture, editorial})} : modes,
   ...(checkpointPath && {now:Date.now})});
 const saveOperators = checkpointPath && await openOperatorsCheckpoint(hub, checkpointPath, resolve(dist,'..'));
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);

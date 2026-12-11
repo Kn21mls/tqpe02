@@ -2,14 +2,14 @@ import {createOperatorsRound, operatorsRules} from './operators-round.js';
 
 // An opt-in mode adapter for createRoomHub. No production room registration.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
-export function createOperatorsRoomRules({visible, cameraPose, school}) {
+export function createOperatorsRoomRules({visible, cameraPose, school, editorial}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {
     throw new TypeError('Operators requires explicit visibility and lens rules');
   }
 
   const rounds = new WeakMap();
   const pullAfter = new WeakMap();
-  const make = (room, team, at, archive) => createOperatorsRound(team, at, {
+  const make = (room, team, at, archive) => createOperatorsRound(team, at, {editorial,
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
     props:school?.furniture && (() => school.furniture.props(room)),
     propVisible:school?.furniture && ((camera,item) => school.furniture.visible(room,camera,item)),
