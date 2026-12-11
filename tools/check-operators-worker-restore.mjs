@@ -9,6 +9,8 @@ assert.ok(['seed','resume'].includes(stage) && stateFile && /^\d{4,5}$/.test(por
 const origin='http://127.0.0.1:'+port;
 const {version}=JSON.parse(await readFile(new URL('../internet/assets/pin.json',import.meta.url)));
 const peers=[];
+const emote = process.env.NIS_OPERATORS_EVENT === 'emote';
+const expectedScore = emote ? 12 : 20;
 async function until(fn, label) {
   for(let i=0;i<200;i++){const value=fn();if(value)return value;await wait(25);}
   throw Error(label+': '+JSON.stringify(peers.map(p=>({error:p.error,phase:p.game?.phase}))));
@@ -50,23 +52,29 @@ try {
     pose(a,ap,-.3);pose(b,bp);
     assert.ok(await command(a,'operators-record'));
     await wait(160);
-    pose(b,[bp[0],bp[1]+.31,bp[2],bp[3]]);
-    pose(a,ap,-.3);
-    await wait(215);
-    pose(b,bp);
-    await wait(250);
+    if (emote) {
+      pose(a,ap,-.3);
+      pose(b,bp);
+      assert.ok(await command(b,'emote',{emote:'clap'}));
+    } else {
+      pose(b,[bp[0],bp[1]+.31,bp[2],bp[3]]);
+      pose(a,ap,-.3);
+      await wait(215);
+      pose(b,bp);
+    }
+    await wait(emote ? 475 : 250);
     pose(a,ap,-.3);
     assert.ok(await command(a,'operators-stop'));
     assert.ok(await command(a,'operators-review'));
     await until(()=>a.game?.operators?.phase==='review','review');
-    assert.equal(a.game.operators.clips[0]?.score,20);
+    assert.equal(a.game.operators.clips[0]?.score,expectedScore);
     assert.ok(await command(a,'operators-play',{clip:1}));
     await until(()=>a.game?.operators?.view?.clip===1 && b.game?.operators?.view?.clip===1,'shared review');
     // Wait for the explicit local checkpoint interval before stopping Workerd.
     await wait(1600);
     await writeFile(stateFile,JSON.stringify({code:a.welcome.code,players:[a,b].map(p=>[p.welcome.id,p.welcome.ticket,p.seq]),
       view:a.game.operators.view, now:a.game.operators.now, epoch:a.epoch}),{mode:0o600,flag:'wx'});
-    console.log('Seeded actual school stunt and shared playback; local checkpoint persisted.');
+    console.log('Seeded actual school '+(emote ? 'emote' : 'stunt')+' and shared playback; local checkpoint persisted.');
   } else {
     const s=JSON.parse(await readFile(stateFile,'utf8'));
     const stranger=await connect(s.code);
@@ -80,12 +88,13 @@ try {
       assert.ok(p.epoch>s.epoch);
       assert.ok(p.game.operators.now>s.now);
       assert.deepEqual(p.game.operators.view,s.view);
-      assert.equal(p.game.operators.clips[0].score,20);
+      assert.equal(p.game.operators.clips[0].score,expectedScore);
       assert.equal(p.game.operators.clips[0].frames,undefined);
       assert.ok(await command(p,'operators-clip',{clip:1}));
       const event=await until(()=>p.events.find(e=>e.action==='operators-clip'),'requester clip');
       assert.equal(event.clip.frames[0].camera[4],-.3);
-      assert.deepEqual(event.clip.events.map(e=>e.kind),['stunt']);
+      assert.deepEqual(event.clip.events.map(e=>e.kind),[emote ? 'comedy' : 'stunt']);
+      if (emote) assert.equal(event.clip.events[0].animation?.emote,'clap');
     }
     console.log('PASS fresh Workerd process restored two ticketed players, sealed scored clip and identical advancing-clock anchor; stranger blocked.');
   }

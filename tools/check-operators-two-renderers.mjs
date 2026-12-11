@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {setTimeout as wait} from 'node:timers/promises';
 import {chromium} from '@playwright/test';
 
 const url = new URL(process.argv[2] ?? 'http://127.0.0.1:4699');
@@ -11,10 +12,12 @@ const browser = await chromium.launch({
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
 });
 const errors = [];
-const debug = [[],[]];
+const debug = [[],[]], welcomes = [[],[]], clips = [[],[]];
+const emoteRun = process.env.NIS_OPERATORS_EVENT === 'emote';
+const expected = emoteRun ? {score:12,kind:'comedy'} : {score:20,kind:'stunt'};
 try {
   const [a,b] = await Promise.all([0,1].map(async index => {
-    const page = await browser.newPage({viewport:{width:520,height:380}});
+    const page = await browser.newPage({viewport:{width:480,height:340},deviceScaleFactor:1});
     page.on('pageerror', error => errors.push(error.message));
     page.on('websocket', socket => {
       socket.on('framesent', ({payload}) => {
@@ -23,10 +26,20 @@ try {
       });
       socket.on('framereceived', ({payload}) => {
         const message = JSON.parse(payload);
-        if (message.action === 'operators-clip') debug[index].push(message.clip);
+        if (message.type === 'welcome') welcomes[index].push(message.id);
+        if (message.action === 'operators-clip') clips[index].push(message.clip);
       });
     });
-    await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato', effects:false})));
+    await page.addInitScript(() => {
+      localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato', effects:false}));
+      const BrowserSocket = globalThis.WebSocket;
+      globalThis.WebSocket = class extends BrowserSocket {
+        constructor(url, protocols) {
+          super(url, protocols);
+          if (new URL(url).pathname === '/api/lan/socket') globalThis.__operatorsQASocket = this;
+        }
+      };
+    });
     return page;
   }));
   const entry = url.origin+'/?operators=1&debug=1#play';
@@ -47,25 +60,32 @@ try {
   await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisNetworkPose(),null,{timeout:30000})));
   await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisSchoolRoom()?.operators?.phase === 'filming')));
   const bp = await pose(b);
-  await a.evaluate(other => {
+  const aim = () => a.evaluate(({other,height}) => {
     const {camera} = window.nisScene();
     const lens = camera.position.toArray();
-    window.nisFurnitureAim(lens, [other[0], other[1]+.78, other[2]]);
-  }, bp);
+    window.nisFurnitureAim(lens, [other[0], other[1]+height, other[2]]);
+  }, {other:bp,height:emoteRun ? 1.20 : .78});
+  await aim();
   await a.locator('#operators-record-button').click();
   await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording);
-  await b.locator('#viewport canvas').click({position:{x:40,y:240}});
+  await b.locator('#viewport canvas').click({position:{x:32,y:245}});
   await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
-  await b.keyboard.press('Space');
-  await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
-  await b.waitForFunction(y => Math.abs(window.nisNetworkPose()?.[1]-y) < .08, bp[1],{timeout:12000});
+  await aim();
+  if (emoteRun) {
+    await b.evaluate(() => { document.getElementById('emote-choice').value = 'clap'; });
+    await b.keyboard.press('KeyB');
+  } else {
+    await b.keyboard.press('Space');
+    await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
+    await b.waitForFunction(y => Math.abs(window.nisNetworkPose()?.[1]-y) < .08, bp[1],{timeout:12000});
+  }
   await b.evaluate(() => document.exitPointerLock());
   await a.waitForTimeout(850);
-  await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
   const firstHolder = (await op(a)).holder;
-  await b.bringToFront();
-  await b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null, {timeout:12000});
-  await b.keyboard.press('KeyJ');
+  const consent = b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null,
+    {timeout:18000,polling:50}).then(()=>b.keyboard.press('KeyJ'));
+  await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
+  await consent;
   await a.waitForFunction(holder => window.nisSchoolRoom()?.operators?.holder !== holder, firstHolder);
   await a.locator('#operators-review-button').click();
   await a.locator('#operators-clip-1').click();
@@ -74,12 +94,20 @@ try {
     assert.match(await page.locator('#operators-hud output').textContent(), /^VHS 1/);
   }
   assert.deepEqual((await op(a)).view,(await op(b)).view);
-  for (const page of [a,b]) assert.match(await page.locator('#operators-clip-1').textContent(), /#1 · 20 ·/);
+  for (const page of [a,b]) assert.match(await page.locator('#operators-clip-1').textContent(), new RegExp('#1 · ' + expected.score + ' ·'));
+  for (const [index,list] of clips.entries()) assert.ok(list[0]?.events.some(event => event.kind === expected.kind &&
+    (!emoteRun || event.animation?.id === welcomes[1][0])), 'matching reported event on peer ' + index);
+  const saved = (await op(a)).view;
+  await b.evaluate(() => globalThis.__operatorsQASocket.close(4000,'qa network interruption'));
+  await b.waitForFunction(() => globalThis.__operatorsQASocket?.readyState === 1);
+  for (let retry=0; welcomes[1].length < 2 && retry<100; retry++) await wait(50);
+  assert.deepEqual(welcomes[1], [welcomes[1][0],welcomes[1][0]], 'normal reconnect keeps the same room participant');
+  assert.deepEqual((await op(b)).view,saved);
   assert.deepEqual(errors,[]);
-  console.log('PASS: two rendered browser clients, ordinary lobby, real jump/stunt capture, consent handoff, shared result and matched playback anchor; snapshot score 20 both.');
+  console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
 } catch(error) {
   console.error('Browser page errors:', errors);
-  console.error('Pose and clip diagnostics:', JSON.stringify(debug.map(log => log.slice(-30))));
+  console.error('Pose and clip diagnostics:', JSON.stringify({poses:debug.map(log=>log.slice(-15)),events:clips.map(list=>list.map(clip=>clip.events))}));
   throw error;
 } finally {
   await browser.close();
