@@ -52,9 +52,10 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     return player.lobbySpawn;
   }
 
-  function finish(game, winner) {
+  function finish(game, winner, resultReason) {
     game.phase = 'final';
     game.winner = winner;
+    game.resultReason = resultReason;
   }
 
   function playerPoint(target, player, height) {
@@ -168,7 +169,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
-      winner: null, ready: new Set(), caught: new Set(), done: new Set(),
+      winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null,
@@ -202,7 +203,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       for (const id of [...game.roster.keys()]) {
         if (!game.ready.has(id)) game.roster.delete(id);
       }
-      if (game.roster.size < 2 || (game.hunter && !game.roster.has(game.hunter))) return finish(game, 'abandoned');
+      if (game.roster.size < 2 || (game.hunter && !game.roster.has(game.hunter))) return finish(game, 'abandoned', 'not-ready');
       game.phase = 'prep';
       game.until = time + prepTime;
     }
@@ -213,19 +214,19 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
     }
     if (game.phase !== 'round') return;
     const hunter = room.players.get(game.hunter);
-    if (game.hunter && !game.roster.has(game.hunter)) return finish(game, 'abandoned');
+    if (game.hunter && !game.roster.has(game.hunter)) return finish(game, 'abandoned', 'not-enough-players');
     if (isChaos) {
       const teams = new Set([...game.roster.values()].map(record => record.team));
-      if (teams.size < 2) return finish(game, 'abandoned');
-      if (time >= game.until) finish(game, game.blue === game.red ? 'draw' : game.blue > game.red ? 'blue' : 'red');
+      if (teams.size < 2) return finish(game, 'abandoned', 'not-enough-players');
+      if (time >= game.until) finish(game, game.blue === game.red ? 'draw' : game.blue > game.red ? 'blue' : 'red', 'time');
       return;
     }
     if (isHunt) {
       game.sparks = (game.sparks ?? []).filter(spark => spark.until > time);
       // «Свет включён»: the quota wins at once, the clock only decides an unfinished round.
-      if (game.done.size >= currentQuota(game)) return finish(game, 'students');
-      if (time >= game.until) return finish(game, 'monster');
-    } else if (time >= game.until) return finish(game, 'students');
+      if (game.done.size >= currentQuota(game)) return finish(game, 'students', 'quota');
+      if (time >= game.until) return finish(game, 'monster', 'time');
+    } else if (time >= game.until) return finish(game, 'students', 'time');
 
     const targets = students(game).filter(id => !game.caught.has(id));
     if (hunter?.socket && hunter.pose) {
@@ -250,7 +251,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         }
       }
     }
-    if (targets.every(id => game.caught.has(id))) finish(game, 'monster');
+    if (targets.every(id => game.caught.has(id))) finish(game, 'monster', 'all-caught');
   }
 
   function witnessedEntry(game, hunter, student, time) {
@@ -342,7 +343,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
       const opponentsRemain = isChaos
         ? new Set([...game.roster.values()].map(record => record.team)).size === 2
         : game.roster.has(game.hunter) && [...game.roster.keys()].some(id => id !== game.hunter && !game.caught.has(id));
-      if (!opponentsRemain) finish(game, 'abandoned');
+      if (!opponentsRemain) finish(game, 'abandoned', 'not-enough-players');
     },
     tick(room, time) {
       items.tick(room, time);
@@ -460,6 +461,7 @@ export function createArenaRoomRules(mode, arena, hit, layout) {
         ...school.snapshot(game),
         ...items.snapshot(game),
         round: game.round, phase: game.phase, winner: game.winner, hunter: game.hunter,
+        ...(game.phase === 'final' && game.resultReason ? {resultReason: game.resultReason} : {}),
         seconds: game.until && ['loading', 'prep', 'round'].includes(game.phase) ? Math.max(0, Math.ceil((game.until - time) / 1000)) : 0,
         done: isChaos ? game.panelUntil?.flatMap((until, index) => until > time ? [index] : []) ?? [] : [...(game.done ?? [])],
         blue: game.blue ?? 0, red: game.red ?? 0, caught: [...game.caught],

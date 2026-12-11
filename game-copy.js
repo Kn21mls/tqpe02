@@ -16,6 +16,13 @@ export const gameCopy = {
     seekIntro: 'У прячущихся 15 секунд форы. Ищущий играет в теле Дежурного и видит число людей в пределах 7 м. Чтобы поймать игрока, подойди вплотную.',
     chaosIntro: 'Две команды активируют щитки. После нажатия щиток перезаряжается 5 секунд. За минуту набери больше очков.',
     chaosTeams: {blue: 'Синие', red: 'Красные'},
+    lanResultReasons: {
+      'not-ready': 'Раунд не начался: не все успели загрузить школу',
+      'not-enough-players': 'Раунд прерван: осталось слишком мало игроков',
+      hunt: {'all-caught': 'Дежурный поймал всех учеников', time: 'Время вышло — щитки не успели починить', quota: 'Все нужные щитки починены — свет включён'},
+      seek: {'all-caught': 'Ищущий нашёл всех', time: 'Время вышло — прячущиеся победили'},
+    },
+    seekWinners: {monster: 'Ищущий победил', students: 'Прячущиеся победили'},
     lanWinners: {monster: 'Дежурный победил', students: 'Свет включён — ученики победили', blue: 'Синие победили', red: 'Красные победили', draw: 'Ничья', abandoned: 'Раунд прерван'},
     roomPublic: 'Показывать комнату в списке', roomSeats: 'Мест',
     roomShow: 'Найти комнаты', roomQuick: 'Быстрый вход', roomListLoading: 'Ищу открытые комнаты…',
@@ -108,6 +115,13 @@ export const gameCopy = {
     seekIntro: 'Hiders get a 15-second head start. The seeker plays as the Hall Monitor and sees how many people are within 7 m. Get close to catch a hider.',
     chaosIntro: 'Two teams activate panels. Each panel takes 5 seconds to recharge. Score as many points as you can in one minute.',
     chaosTeams: {blue: 'Blue', red: 'Red'},
+    lanResultReasons: {
+      'not-ready': 'Round cancelled: not enough players loaded the school',
+      'not-enough-players': 'Round interrupted: too few players remain',
+      hunt: {'all-caught': 'The Hall Monitor caught everyone', time: 'Time ran out before the panels were repaired', quota: 'The required panels are repaired — the lights are on'},
+      seek: {'all-caught': 'The seeker found everyone', time: 'Time ran out — the hiders win'},
+    },
+    seekWinners: {monster: 'The seeker wins', students: 'The hiders win'},
     lanWinners: {monster: 'The Hall Monitor wins', students: 'Lights on — the students win', blue: 'Blue wins', red: 'Red wins', draw: 'Draw', abandoned: 'Round interrupted'},
     roomPublic: 'List this room publicly', roomSeats: 'Slots',
     roomShow: 'Find rooms', roomQuick: 'Quick join', roomListLoading: 'Looking for open rooms…',
@@ -184,3 +198,16 @@ export const gameCopy = {
     ],
   }
 };
+
+
+// New authority snapshots include a reason; old rooms and restored older
+// results still render with the mode's own winner label.
+export function lanResultTitle(copy, mode, {winner, resultReason} = {}) {
+  const modeReasons = mode === 'hunt' || mode === 'seek' ? copy.lanResultReasons[mode] : {};
+  if (winner === 'abandoned' && (resultReason === 'not-ready' || resultReason === 'not-enough-players')) {
+    return copy.lanResultReasons[resultReason];
+  }
+  if (Object.hasOwn(modeReasons, resultReason)) return modeReasons[resultReason];
+  if (mode === 'seek' && Object.hasOwn(copy.seekWinners, winner)) return copy.seekWinners[winner];
+  return Object.hasOwn(copy.lanWinners, winner) ? copy.lanWinners[winner] : copy.lanWinners.abandoned;
+}
