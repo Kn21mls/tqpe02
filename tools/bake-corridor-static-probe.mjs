@@ -3,7 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {Box3, DoubleSide, Raycaster, Sphere, Vector3} from 'three';
 import {loadMapCollision} from './check_map_geometry.js';
 import {lightLabMap} from '../school-light-lab.js';
-import {corridorStaticSize as n, corridorStaticRange as range, corridorStaticSources as sources, corridorStaticSlope as slope} from '../corridor-static-probe-params.js';
+import {corridorStaticSize as n, corridorStaticRange as range, corridorStaticSources as sources, corridorStaticSlope as slope, lockerStaticSources} from '../corridor-static-probe-params.js';
 
 const map = await readFile(new URL('../dist/maps/school-d61c2ff1fe8ce791.glb', import.meta.url));
 if (createHash('sha256').update(map).digest('hex') !== lightLabMap) throw new Error('Unexpected GLB hash');
@@ -16,8 +16,10 @@ ray.firstHitOnly = true;
 ray.near = .08;
 ray.far = range;
 const trace = new Vector3(), start = new Vector3(), box = new Box3();
-const bytes = Buffer.alloc(n*n*2);
-for (const [c, location] of sources.entries()) {
+const locker = process.argv.includes("--locker");
+const channels = locker ? 4 : 2;
+const bytes = Buffer.alloc(n*n*channels,255);
+for (const [c, location] of (locker ? lockerStaticSources : sources).entries()) {
   start.fromArray(location);
   const sphere = new Sphere(start, range);
   const nearby = meshes.filter(mesh => {
@@ -33,12 +35,12 @@ for (const [c, location] of sources.entries()) {
     ray.set(start, trace);
     const hit = ray.intersectObjects(nearby,false)[0];
     if (hit) hits++;
-    bytes[2*(y*n+x)+c] = Math.min(255,Math.round(255*(hit?.distance ?? range)/range));
+    bytes[channels*(y*n+x)+c] = Math.min(255,Math.round(255*(hit?.distance ?? range)/range));
   }
   console.info('Fixture', c, nearby.length, 'static meshes,', hits, 'of', n*n, 'rays hit');
   if (hits < n*n*.15) throw new Error('Insufficient static coverage');
 }
-const output = new URL('../dist/corridor-static-depth-v1.bin',import.meta.url);
+const output = new URL(locker ? '../dist/locker-static-depth-v1.bin' : '../dist/corridor-static-depth-v1.bin',import.meta.url);
 if (process.argv.includes('--check')) {
   if (!bytes.equals(await readFile(output))) throw new Error('Baked depth is stale');
 } else await writeFile(output,bytes);

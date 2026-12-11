@@ -4,7 +4,7 @@ import {BoxGeometry, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCam
 import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabViews,powerUnderCue,requestedLightLab} from '../school-light-lab.js';
 
 test('lighting lab needs explicit owner loopback, pinned geometry, Solo Free Play and non-Potato', () => {
-  assert.deepEqual(lightLabModes, ['baseline','baked','fluorescent','liminal','analog']);
+  assert.deepEqual(lightLabModes, ['baseline','locker-baked','baked','fluorescent','liminal','analog']);
   for (const name of lightLabModes) {
     const query = '?schoolLightLab=' + name;
     for (const host of ['localhost','127.0.0.1','[::1]']) assert.equal(requestedLightLab(host,query),name);
@@ -75,4 +75,18 @@ test('static depth leaves shadow flags untouched and never bleeds outside the co
   assert.equal(renderer.shadowMap.enabled,false);
   assert.equal(lab.configure(camera,'baked',{zone:'atrium'}).bakedActive,false);
   assert.equal(lab.configure(camera,'baseline').region,null);
+});
+
+test('locker result is opt-in, bounded, and has no dynamic shadow pass', async () => {
+  const scene=new Scene(), renderer={shadowMap:{enabled:false}};
+  const camera=new PerspectiveCamera();
+  camera.position.fromArray(lightLabViews.locker.position);
+  const lab=createSchoolLightLab(scene,renderer,scene,{locker:true,loadLocker:async()=>({})});
+  assert.equal(lab.configure(camera,'locker-baked').bakedActive,false);
+  await Promise.resolve();
+  assert.deepEqual(lab.configure(camera,'locker-baked'),{region:'locker',spots:0,shadowResolution:0,bakedActive:true});
+  assert.equal(lab.configure(camera,'locker-baked',{zone:'classroom'}).bakedActive,false);
+  camera.position.fromArray(lightLabViews.corridor.position);
+  assert.equal(lab.configure(camera,'locker-baked').bakedActive,false);
+  assert.equal(renderer.shadowMap.enabled,false);
 });
