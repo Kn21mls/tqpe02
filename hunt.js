@@ -2,6 +2,7 @@ import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
 import {huntRules, panelCount} from './hunt-rules.js';
+import {canHearHuntNoise} from './hunt-perception.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
 // patrol → check a noise → chase → search the last known spot → patrol, plus a retreat
@@ -16,8 +17,8 @@ const up = new Vector3(0, 1, 0);
 const sightCone = Math.cos(50 * Math.PI / 180);   // 100° cone
 const senseRange = 1.5;                           // ignores the view cone, not solid occluders
 const reaction = .5;
-const loseAfter = 2;
-const searchTime = 6;
+const loseAfter = 3;
+const searchTime = 5;
 const pressureRange = 12;
 const pressureWindow = 40;
 const pressureLimit = 25;
@@ -38,6 +39,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   const origin = new Vector3(), target = new Vector3(), ray = new Vector3(), playerFeet = new Vector3();
   const facingVector = new Vector3();
+  const soundFrom = new Vector3(), soundTo = new Vector3();
+  const acousticTarget = new Vector3();
+  let heard = null, nextRunNoise = 0, searchVisited = new Set(), routeCooldown = 0;
   const patrol = [...tasks.map(task => arena.nearestNode(task.position)), arena.first, arena.hunterStart];
   let current = arena.hunterStart, destination = null, patrolIndex = 0, steps = 0;
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
@@ -66,6 +70,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       mode = next;
       modeTime = 0;
       destination = null;
+      routeCooldown = 0;
+      if (next === 'chase') unseen = 0;
+      if (next === 'search') searchVisited = new Set([node ?? current]);
     }
     goal = node;
   }
@@ -91,11 +98,20 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     });
   }
 
-  // Sound the player made: the monitor walks over to check unless it is busy chasing or retreating.
-  function noise(position, radius) {
-    if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat') return false;
-    if (monitor.root.position.distanceTo(position) > radius) return false;
-    setMode('check', arena.nearestNode(position));
+  function noise(position, radius, floorRelative = true) {
+    if (round.state.phase !== 'round' || mode === 'retreat' || capture) return false;
+    const listener = monitor.root.position;
+    // Graph points are at floor level; lift the ray to acoustic height while
+    // preserving the actual event elevation for a mounted panel or impact.
+    const source = floorRelative ? position : acousticTarget.copy(position).addScaledVector(up, -1.05);
+    if (!canHearHuntNoise({arena, listener, source, radius, clearSegment(from, to) {
+      soundFrom.copy(from).y += 1.05;
+      soundTo.copy(to).y += 1.05;
+      return clearRay(soundFrom, soundTo);
+    }})) return false;
+    // Copy a fixed clue; it does not follow the source and never overrides a visible target.
+    heard = {node: arena.nearestNode(source), ttl: 5};
+    if (mode !== 'chase' && (mode !== 'check' || goal !== heard.node)) setMode('check', heard.node);
     return true;
   }
 
@@ -162,15 +178,29 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function moveHunter(dt) {
+    const position = monitor.root.position;
+    routeCooldown -= dt;
     if (!destination) {
+      if (routeCooldown > 0) return;
       const aim = nextGoal();
       destination = arena.route(current, aim)[0] ?? null;
+      // The static plan is cheap and remains the normal path. Only a live
+      // obstruction at the first edge warrants probing a bounded local detour.
+      if (destination && !arena.clearStep(position, destination.position)) {
+        const blocked = destination;
+        let probes = 96;
+        const around = arena.route(current, aim, (from, to) => {
+          if (from !== current) return true;
+          return to !== blocked && probes-- > 0 && arena.clearStep(position, to.position);
+        });
+        destination = around[0] ?? null;
+      }
+      if (!destination && aim !== current) routeCooldown = .25;
       if (!destination) {
-        if (goal && current === goal) goal = null;
+        if (goal && current === goal && mode !== 'search' && mode !== 'check') goal = null;
         return;
       }
     }
-    const position = monitor.root.position;
     const distance = position.distanceTo(destination.position);
     const angle = Math.atan2(position.x - destination.position.x, position.z - destination.position.z);
     const running = mode === 'chase';
@@ -179,8 +209,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       // Routes were built with doors closed. Recheck a live segment before following it.
       origin.copy(position).y += .82;
       target.copy(destination.position).y += .82;
-      if (!clearRay(origin, target)) {
+      if (!clearRay(origin, target) || !arena.clearStep(position, destination.position)) {
         destination = null;
+        routeCooldown = .25;
         return;
       }
       position.lerp(destination.position, step / distance);
@@ -226,41 +257,66 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function think(dt, player, distance, speed, hidden) {
+    if (heard && (heard.ttl -= dt) <= 0) heard = null;
+    nextRunNoise -= dt;
     awareness -= dt;
     if (awareness <= 0) {
       awareness = 1 / 8;
       visiblePlayer = !hidden && sees(player, distance);
+      if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
       if (mode !== 'retreat' && mode !== 'chase') {
         if (visiblePlayer) {
           spotted += 1 / 8;
           if (spotted >= reaction) {
-            setMode('chase');
+            setMode('chase', lastSeen);
             spotted = 0;
           }
-        } else {
-          spotted = 0;
-          if (speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise);
-        }
+        } else spotted = 0;
       }
-      if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
+      if (!visiblePlayer && !hidden && speed >= 3.6 && nextRunNoise <= 0
+          && distance <= huntRules.runNoise) {
+        nextRunNoise = .32;
+        noise(playerFeet, huntRules.runNoise);
+      }
     }
     if (mode === 'chase') {
       unseen = visiblePlayer ? 0 : unseen + dt;
       goal = lastSeen;
-      if (unseen >= loseAfter) setMode('search', lastSeen);
-    } else if (mode === 'check' && goal && current === goal && !destination) {
-      setMode('search', goal);
+      if (unseen >= loseAfter) {
+        if (heard && heard.node !== lastSeen) setMode('check', heard.node);
+        else setMode('search', lastSeen);
+      }
+    } else if (mode === 'check') {
+      if (!heard) setMode('patrol');
+      else if (goal && current === goal && !destination) {
+        heard = null;
+        setMode('search', goal);
+      }
     } else if (mode === 'search') {
-      // Look around the last known spot: step to a random neighbour now and then.
-      if (!destination && current.links?.length && random() < dt * 1.5) goal = current.links[Math.floor(random() * current.links.length)];
+      // Visit distinct local exits after reaching the clue; never use the concealed player position.
+      if (!destination && (!goal || current === goal)) {
+        const options = (current.links ?? []).filter(node => !searchVisited.has(node)
+          && arena.clearStep(current.position, node.position));
+        if (options.length && searchVisited.size < 4) {
+          goal = options[Math.min(options.length - 1, Math.floor(random() * options.length))];
+          searchVisited.add(goal);
+        } else {
+          // On a dead end look around in place instead of heading to a patrol node immediately.
+          goal = current;
+          heading += dt * 1.1;
+          monitor.walk(dt, 0, heading, false);
+        }
+      }
       if (modeTime >= searchTime) setMode('patrol');
     } else if (mode === 'retreat' && (retreatLeft -= dt) <= 0) {
       pressure.length = 0;
       setMode('patrol');
     }
-    if (mode !== 'retreat' && trackPressure(dt, distance) > pressureLimit) {
+    // A concealed player cannot affect pressure or the retreat route.
+    const observedDistance = visiblePlayer ? distance : Infinity;
+    if (mode !== 'retreat' && trackPressure(dt, observedDistance) > pressureLimit) {
       retreatLeft = retreatTime[0] + random() * (retreatTime[1] - retreatTime[0]);
-      setMode('retreat', farthestTask(playerFeet));
+      setMode('retreat', farthestTask(lastSeen?.position ?? monitor.root.position));
     }
   }
 
@@ -286,7 +342,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       if (!station || round.state.phase !== 'round') return false;
       sparkTask = task;
       sparkUntil = huntRules.sparkMark;
-      noise(station.box.position, huntRules.sparkNoise);
+      noise(station.box.position, huntRules.sparkNoise, false);
       return true;
     },
     repair(position, task) {
@@ -332,7 +388,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         think(clockDelta, player, distance, speed, hidden || entering);
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
-        if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
+        if (mode === 'chase' && distance < 3.4 && visiblePlayer && sees(player, distance) && arena.clearStep(monitor.root.position, playerFeet)) {
           destination = null;
           const step = Math.min(Math.max(0, distance - .55), dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);

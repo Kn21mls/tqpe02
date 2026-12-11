@@ -82,10 +82,13 @@ for (const [axis, forward, strafe] of directions) {
     assert.ok(aimed.centre.distanceTo(centre) < .01);
     assert.equal(game.grab(false), true);
     assert.equal(game.heldInfo()?.mass, 40);
+    const initialContact = game.gripContact();
+    assert.equal(initialContact.id, fixtureId);
+    assert.ok(initialContact.normal && Math.abs(Math.hypot(...initialContact.normal) - 1) < .001);
     const step = 1 / 60;
     const body = game.reviewFurniture().entries[aimed.id].visual;
     const initial = body.position.clone();
-    for (let n = 0; n < 35; n++) game.update(step, 1.62, {forward: 0, strafe: 0, yaw});
+    for (let n = 0; n < 35; n++) game.update(step, 1.62, {dx: 0, dz: 0, active: false});
     const before = body.position.clone();
     assert.ok(Math.hypot(before.x - initial.x, before.z - initial.z) < .015, 'idle grip does not propel this sofa');
     const worldAxis = new Vector3(-Math.sin(yaw) * forward + Math.cos(yaw) * strafe, 0,
@@ -93,16 +96,27 @@ for (const [axis, forward, strafe] of directions) {
     for (let n = 0; n < 35; n++) {
       camera.position.addScaledVector(worldAxis, .62 * step);
       camera.updateMatrixWorld(true);
-      game.update(step, 1.62, {forward, strafe, yaw});
+      game.update(step, 1.62, {dx: worldAxis.x * .62 * step, dz: worldAxis.z * .62 * step, active: true});
     }
     const delta = body.position.clone().sub(before);
     const along = delta.dot(worldAxis);
     assert.ok(along > .14, axis + ' moves on the requested axis');
     assert.ok(Math.abs(delta.y) < .09, axis + ' stays on the floor');
     assert.equal(game.heldInfo()?.mass, 40);
+    assert.deepEqual(game.gripContact().local, initialContact.local, 'anchor stays fixed in prop local coordinates');
+    const q0 = body.quaternion.clone(), qIdentity = q0.clone().identity();
+    const twist = q0.angleTo(qIdentity);
+    if (axis === 'A' || axis === 'D') assert.ok(twist > .04, 'off-centre planar drive produces corner torque');
+    const beforeRelease = body.position.clone();
     game.update(step, 1.62, null);
     assert.equal(game.heldInfo(), null, axis + ' release detaches');
-    console.log(`${axis}: ${along.toFixed(3)} m, height drift ${(delta.y * 1000).toFixed(3)} mm, release OK`);
+    for (let n = 0; n < 8; n++) game.update(step, 1.62, null);
+    const coast = body.position.clone().sub(beforeRelease).dot(worldAxis);
+    assert.ok(coast > .005, 'furniture coasts forward after grip release: ' + coast);
+    const afterCoast = body.position.clone();
+    for (let n = 0; n < 23; n++) game.update(step, 1.62, null);
+    assert.ok(body.position.distanceTo(afterCoast) < .03, 'floor friction settles released furniture');
+    console.log(`${axis}: ${along.toFixed(3)} m, height drift ${(delta.y * 1000).toFixed(3)} mm, rotation ${(twist * 180 / Math.PI).toFixed(1)}°, released coast ${(coast * 100).toFixed(1)} cm`);
   } finally { game.dispose(); }
 }
 console.log(`PASS: actual GLB and Rapier, ${fixtureId}, all four directions. Not browser/player acceptance.`);

@@ -1,0 +1,31 @@
+# O2-17 / O2-43: Operators VHS contract, v1
+
+Tracks [#29](https://github.com/Kn21mls/tqpe02/issues/29) and [#54](https://github.com/Kn21mls/tqpe02/issues/54). O2-18 and room 305 are separate; this implementation has no hardcoded map coordinates.
+
+- Authority owns `createOperatorsRound(teamIds, monotonicNow, {visible})`; use the room's **accepted camera poses** only. The pose includes world-space lens XYZ, Three.js yaw and pitch in radians. Visibility must include walls/doors; default is deny. Remote actor XYZ is also supplied at lens/eye level. Recording is game-state only.
+- Member actions: `record`, `stop`, `offer(targetId)`, `accept`, `claim`, `play(clipId)`. Camera handoff is consensual, range-limited, and rechecks visibility at acceptance. Dropping the holder safely stops their clip, preserving it if long enough.
+- Only trusted gameplay systems call `signal(kind, [x,y,z], time)`. Supported signals: anomaly, creature, stunt, comedy. Visibility, distance, viewing direction, and a cooldown decide whether a signal scores. No socket event may invoke `signal` directly.
+- Per-member `snapshot(id)` is a UI-agnostic state contract. Review summaries expose score and simulated views. A shared playback anchor `view.at` uses the same relative clock as `now`; renderers sample `sampleOperatorsClip(clip, roomNow - view.at)`. Clip data is only for round members in review; no early clip/actor dump. Future transport should fetch individually and avoid placing frames in recurring snapshots.
+- Budgets: 2–4 players, 3 minutes per round, 6 clips, 24 seconds per clip, up to 8 samples/sec, 16 noteworthy events per clip. No free-form event payloads, raw media, or persistent storage. NIS Tube can use the summary/clip API without running scoring in the UI.
+
+The engine and automated simulation tests are implemented. Operators is **not advertised in the lobby** at this milestone: LAN/Worker glue, trustworthy live lens poses and signals, playback renderer, and NIS Tube markup remain to be integrated. No camera/screen/microphone permission is used. Design, live menu and map assets are unchanged.
+
+Tests: `node --test test/operators-round.test.js`.
+
+## Opt-in room transport
+`createOperatorsRoomRules({visible, cameraPose})` in `room-operators.js` plugs into `createRoomHub`. It does not register the mode by itself. The authoritative camera adapter receives accepted body pose, body flags and member ID, and must return the lens pose (or null). The current generic four-value pose does not carry camera pitch; the test adapter uses a level lens, not a production pitch solution.
+
+- Commands: `operators-record`, `operators-stop`, `operators-offer` (`target`), `operators-accept`, `operators-claim`, `operators-play` (`clip`), `operators-clip` (`clip`). Start is owner-only with 2–4 already-connected players. No late guest joins while filming/reviewing.
+- Per-member room snapshots mount state at `game.operators`. Playback uses a team-clock anchor updated in the final snapshots; final snapshots omit live poses. Pull an individual clip via `operators-clip`; the response is a requester-only `event`, rate-limited to one a second. Other players do not receive clip payloads. Do not subscribe every peer to clip data every tick.
+- Current round storage is in-memory. Durable/Worker restore is not implemented, so do not register this experimental adapter on the public Worker. Map-aware collision and full camera pose ingestion are still needed for the real school.
+
+`node --test test/operators-room.test.js` uses two independent local WebSocket clients plus a denied late join. It checks team membership, camera transfer, shared review anchor, and requester-only clip fetch using the real room protocol; it is not a school-rendering or browser test.
+
+## Browser playtest (loopback only)
+1. From the repo root, run `node tools/operators-lab.mjs`, then open http://127.0.0.1:4689 in two independent tabs. The lab is not served by Vercel/the normal school lobby.
+2. Create/join with the displayed room code. Start as host. Move with arrow keys or the buttons; the amber laboratory marker is an authoritative in-frame anomaly.
+3. Record for a second, offer the camera to the other player, and accept on that player's tab. Record a second clip and stop it.
+4. Choose Review as room host then choose a scored NIS Tube clip. Both tabs display the same clip and world-event timeline, replayed from the recorded pose data.
+5. Automated version: `node tools/check-operators-lab.mjs` (Playwright Chromium must be installed; `CHROMIUM_EXECUTABLE_PATH` may point to an available compatible browser).
+
+This validates the live browser room and replay loop with two isolated Chromium contexts (one with mobile viewport and touch emulation). The lab uses neutral top-down geometry, not a new design for the game. It does not demonstrate the real school in first person, a physical mobile, Worker durability, or the cabinet 305 finale.

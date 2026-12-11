@@ -215,12 +215,12 @@ export function createNavigationArena(start, nodes, first, hunterStart, taskNode
     return nearest;
   }
 
-  function route(from, to) {
+  function route(from, to, allowsEdge = null) {
     if (from === to) return [];
     const queue = [from], parent = new Map([[from, null]]);
     for (const current of queue) {
       for (const next of current.links) {
-        if (!parent.has(next)) {
+        if (!parent.has(next) && (!allowsEdge || allowsEdge(current, next))) {
           queue.push(next);
           parent.set(next, current);
         }
