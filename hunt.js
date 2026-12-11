@@ -19,6 +19,7 @@ const reaction = .5;
 const loseAfter = 2;
 const searchTime = 6;
 const blockedCheckTime = 2;
+const blockedPatrolTime = 2;
 const searchRadius = 2.4;
 const pressureRange = 12;
 const pressureWindow = 40;
@@ -192,7 +193,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       position.lerp(destination.position, step / distance);
       // Real movement keeps a long investigation alive; a blocked or empty
       // route eventually returns to patrol instead of retrying forever.
-      if (mode === 'check' && step > 0) modeTime = 0;
+      if ((mode === 'check' || mode === 'patrol') && step > 0) modeTime = 0;
       heading = angle;
       monitor.walk(dt, step, angle, running);
       steps += step;
@@ -252,6 +253,12 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
       }
       if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
+    }
+    if (mode === 'patrol' && modeTime >= blockedPatrolTime) {
+      // Closed doors can strand one cached leg; check another existing node.
+      patrolIndex = (patrolIndex + 1) % patrol.length;
+      modeTime = 0;
+      destination = null;
     }
     if (mode === 'chase') {
       unseen = visiblePlayer ? 0 : unseen + dt;

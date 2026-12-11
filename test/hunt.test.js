@@ -277,3 +277,22 @@ test('solo Warden abandons a stuck sound check but accepts a real panel clue and
   assert.deepEqual(source, [length, .92, 0], 'accepted clue stays at the box, not the student');
   hunt.dispose();
 });
+
+test('the solo Warden leaves a blocked patrol leg for a different reachable checkpoint', () => {
+  const start = {position: new Vector3()};
+  const east = {position: new Vector3(4, 0, 0)};
+  const west = {position: new Vector3(-4, 0, 0)};
+  const wanted = [];
+  const arena = {first: start, hunterStart: start, taskNodes: [east, west],
+    nearestNode: p => p.x > .5 ? east : p.x < -.5 ? west : start,
+    route: (from, to) => { if (from === to) return []; wanted.push(to); return [to]; }};
+  const hunt = createHuntSession({scene: new Scene(), arena, headStart: 0,
+    hit: (p, dir) => p.y < 1 && p.x >= 0 && dir.x > .99 ? {distance:.1} : null,
+    monitor: {root:new Group(), walk(){}, dispose(){}}});
+  for (let i = 0; i < 75; i++) hunt.update(.05, .05, new Vector3(8, 1.62, 0), 1.62, 0, 0, true);
+  assert.equal(wanted[0], east, 'the first leg was attempted');
+  assert.ok(wanted.includes(west), 'another authored checkpoint is tried after stalling');
+  assert.ok(hunt.monitor.position.x < -.5, 'the alternate leg is traversed');
+  assert.equal(hunt.mode, 'patrol');
+  hunt.dispose();
+});
