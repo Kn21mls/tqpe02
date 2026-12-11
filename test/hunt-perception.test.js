@@ -59,3 +59,28 @@ test('a cue starts an investigation, but concealed motion never starts or update
   assert.notEqual(hunt.mode, 'chase');
   hunt.dispose();
 });
+
+test('new sight supersedes older sounds, but a sound after losing sight remains a clue', () => {
+  function loss(newSound) {
+    const {arena, hit, b, d, open} = room();
+    open();
+    const hunt = createHuntSession({scene: new Scene(), arena, hit, headStart: 0,
+      monitor: {root: new Group(), walk() {}, dispose() {}}, random: () => 0});
+    const student = b.position.clone().setY(1.62);
+    const step = (count, hidden) => {
+      for (let n = 0; n < count; n++) hunt.update(0, .125, student, 1.62, 0, 0, hidden);
+    };
+    assert.equal(hunt.noise(d.position, 12), true);
+    step(6, false);
+    assert.equal(hunt.mode, 'chase');
+    student.set(30, 1.62, 30);
+    step(2, true);
+    if (newSound) assert.equal(hunt.noise(d.position, 12), true);
+    step(22, true);
+    const mode = hunt.mode;
+    hunt.dispose();
+    return mode;
+  }
+  assert.equal(loss(false), 'search', 'a stale cue should not distract the Warden from a later sighting');
+  assert.equal(loss(true), 'check', 'a confirmed sound after losing sight remains a usable clue');
+});

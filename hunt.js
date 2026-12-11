@@ -137,6 +137,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     if (distance > .25 && facingVector.dot(ray) < sightCone) return false;
     if (!clearRay(origin, spot.entry)) return false;
     watchedCover = spot;
+    heard = null;
     lastSeen = arena.nearestNode(spot.entry.clone().addScaledVector(up, -1.62));
     setMode('chase', lastSeen);
     return true;
@@ -263,7 +264,12 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     if (awareness <= 0) {
       awareness = 1 / 8;
       visiblePlayer = !hidden && sees(player, distance);
-      if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
+      if (visiblePlayer) {
+        // A direct sighting supersedes any earlier anonymous sound. A cue
+        // heard after this sample can still explain a new investigation.
+        heard = null;
+        lastSeen = arena.nearestNode(playerFeet);
+      }
       if (mode !== 'retreat' && mode !== 'chase') {
         if (visiblePlayer) {
           spotted += 1 / 8;
