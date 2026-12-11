@@ -601,8 +601,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true))),
     attached(room, player, time) {
+      // A fresh socket has none of the previous page's local grip inputs
+      // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
-        item.coast?.owner === player.id || (!player.grip2 && item.grips?.has(player.id))))
+        item.coast?.owner === player.id || item.grips?.has(player.id)))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
