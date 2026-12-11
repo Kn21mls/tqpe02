@@ -152,3 +152,70 @@ test('the replay reader and rendering lifecycle discard excess data, stale frame
   assert.equal(scene.children.length, 0);
   assert.equal(calls.at(-1), 'disposed');
 });
+
+function hopSample(f, y, air, ms=120) {
+  f.tick(ms);
+  f.source.send('pose', {pose: [0, y, 3, 0], body: air ? poseAirborne : 0});
+  f.tick(0);
+}
+
+test('a delayed witnessed physical hop receives a fictional replay without a new room roll', () => {
+  const f = fixture();
+  f.tick(mimicDelayMs);
+  hopSample(f, 0, false);
+  hopSample(f, .23, true);
+  hopSample(f, .38, true);
+  assert.equal(f.draws, 0, 'not before landing');
+  hopSample(f, 0, false);
+  assert.equal(f.draws, 1);
+  const {mimic} = f.witness.snapshot.game;
+  assert.ok(mimic);
+  assert.deepEqual(Object.keys(mimic).sort(), ['action', 'appearance', 'pose', 'until']);
+  assert.deepEqual(mimic.pose, [4, 0, 4, 0]);
+  assert.equal(mimic.action, 'hop');
+  assert.equal(f.source.snapshot.game.mimic, undefined);
+  assert.equal(f.other.snapshot.game.mimic, undefined);
+  f.tick(mimicDurationMs);
+  f.emote();
+  assert.equal(f.draws, 1, 'one shared roll for emotes and hops');
+});
+
+test('airborne bits alone, stale samples, hidden hops and unflagged modes cannot trigger a replay', () => {
+  for (const [options, invalid] of [[{}, 'no-rise'], [{}, 'stale'], [{}, 'unseen'],
+      [{enabled:false}, 'disabled'], [{mode:'seek'}, 'wrong-mode']]) {
+    const f = fixture(options);
+    f.tick(mimicDelayMs);
+    hopSample(f, 0, false);
+    hopSample(f, invalid === 'no-rise' ? 0 : .23, true);
+    if (invalid === 'unseen') {
+      f.witness.send('pose', {pose: [0, 0, 0, 0]});
+    }
+    hopSample(f, invalid === 'no-rise' ? 0 : .38, true, invalid === 'stale' ? 450 : 120);
+    if (invalid === 'unseen') {
+      f.witness.send('pose', {pose: [0, 0, 0, Math.PI]});
+    }
+    hopSample(f, 0, false);
+    assert.equal(f.draws, 0, invalid);
+  }
+});
+
+test('hop replay is a canned vertical motion and never consumes source path or audio', () => {
+  const scene = new Scene(), motions = [];
+  const replay = createMimicActor(scene, {}, () => ({
+    root: new Group(), update(_dt, motion) { motions.push(motion); }, dispose() {},
+  }));
+  const cue = {action: 'hop', pose: [4, 0, 4, 0], appearance: 5, until: 3400, audio: 'ignored', sourcePath: [1, 4, 5]};
+  assert.deepEqual(readMimicCue(cue, 1000), {action:'hop', pose: cue.pose, appearance: 5, until: 3400});
+  assert.equal(readMimicCue({...cue, action:'forged'}, 1000), null);
+  assert.equal(readMimicCue({...cue, emote:'wave'}, 1000), null);
+  assert.equal(replay.sync(cue, 1000, 20), true);
+  assert.deepEqual(scene.children[0].position.toArray(), [4,0,4]);
+  replay.update(540, .04);
+  assert.deepEqual(scene.children[0].position.toArray(), [4,.36,4]);
+  assert.deepEqual(motions.at(-1), {air:true});
+  replay.update(910, .04);
+  assert.deepEqual(scene.children[0].position.toArray(), [4,0,4]);
+  assert.deepEqual(motions.at(-1), {air:false});
+  assert.equal(replay.update(2420, .04), true);
+  assert.equal(scene.children.length, 0);
+});
