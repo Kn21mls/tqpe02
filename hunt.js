@@ -1,6 +1,7 @@
 import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
+import {huntObjective, solvesHuntObjective} from './hunt-objectives.js';
 import {huntRules, panelCount} from './hunt-rules.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
@@ -24,9 +25,11 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random, objectiveSeed = Math.floor(Math.random() * 0x100000000)}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
+  // Assign each station once so leaving a panel never rolls an easier puzzle.
+  const objectives = tasks.map((_, index) => huntObjective(objectiveSeed, index));
   const round = createHuntRound({taskCount: tasks.length, headStart});
   const actors = new Group();
   monitor.root.position.copy(arena.hunterStart.position);
@@ -289,8 +292,19 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       noise(station.box.position, huntRules.sparkNoise);
       return true;
     },
-    repair(position, task) {
-      if (round.state.phase !== 'round' || task !== nearbyStation(position, round.state)) return false;
+    objectiveAt(position, task) {
+      const state = round.state;
+      const objective = objectives[task];
+      if (!objective || state.phase !== 'round' || task !== nearbyStation(position, state)) return null;
+      // Keep the station's validation data independent of UI state.
+      return objective.kind === 'sequence' ? {...objective, sequence: [...objective.sequence]}
+        : objective.kind === 'diagnose' ? {...objective, readings: [...objective.readings]} : {...objective};
+    },
+    repair(position, task, inputs) {
+      const state = round.state;
+      const objective = objectives[task];
+      if (!objective || state.phase !== 'round' || task !== nearbyStation(position, state) ||
+          !solvesHuntObjective(objective, inputs)) return false;
       if (!round.complete(task)) return false;
       panels.update(round.state.done);
       report(position);
