@@ -35,6 +35,7 @@ export function createPerfDiagnostics() {
   }
   document.addEventListener('visibilitychange', clearIntervals);
   reset.onclick = resetFrames;
+  let adaptiveGpu = false;
   const snapshot = () => {
     const measurements = Object.fromEntries(Object.entries(metrics).map(([name, window]) => [name, window.summary()]));
     const rate = metric => metric?.mean > 0 ? 1000 / metric.mean : null;
@@ -81,6 +82,12 @@ export function createPerfDiagnostics() {
     ].join('\n');
   }
   return {
+    useAdaptiveTimer(enabled) {
+      if (adaptiveGpu === enabled) return;
+      gpu?.clear();
+      adaptiveGpu = enabled;
+    },
+    adaptiveGpuSample(ms) { if (adaptiveGpu && !glLost) metrics.gpuRenderMs.push(ms); },
     setDetails(fn, label) { details = fn; qualityLabel = label; },
     attach(renderer) {
       const canvas = renderer.domElement;
@@ -134,8 +141,10 @@ export function createPerfDiagnostics() {
       if (previousRender !== undefined) metrics.renderIntervalMs.push(time - previousRender);
       previousRender = time;
       renderedFrames++;
-      gpu?.poll();
-      if (renderedFrames % 12 === 1) gpu?.begin();
+      if (!adaptiveGpu) {
+        gpu?.poll();
+        if (renderedFrames % 12 === 1) gpu?.begin();
+      }
       renderer.info.autoReset = false;
       renderer.info.reset();
       renderStart = performance.now();
@@ -144,7 +153,7 @@ export function createPerfDiagnostics() {
     afterRender(renderer) {
       const info = renderer.info;
       info.autoReset = true;
-      gpu?.end();
+      if (!adaptiveGpu) gpu?.end();
       metrics.cpuRenderSubmitMs.push(performance.now() - renderStart);
       metrics.drawCalls.push(info.render.calls);
       metrics.triangles.push(info.render.triangles);

@@ -1,5 +1,6 @@
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {scanSchoolProps} from './school-props.js';
+import {loadArenaNavigation} from './arena-navigation.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
@@ -29,10 +30,14 @@ import {prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
+import {renderQuality} from './render-quality.js';
+import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {keyHint, resolve as boundKey} from './key-bindings.js';
+import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
@@ -386,6 +391,7 @@ const doorDirection=new T.Vector3();
 let yaw=0,pitch=0,prev=0,frames=0,last=0;
 const keys=new Set(),meshes=[],ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3(),down=new T.Vector3(0,-1,0);
 ray.firstHitOnly=true;
+const nearestMeshHit = createNearestHit(ray, meshes);
 const touch=matchMedia('(pointer:coarse)').matches;
 const stick = new T.Vector2();
 const joystick = $('joystick');
@@ -423,7 +429,9 @@ $('touch-crouch').onclick = () => {
   touchCrouch = !touchCrouch;
   $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
 };
-let prefs;
+let prefs, adaptiveResolution;
+const qualityPosition = new T.Vector3();
+let qualityYaw, qualityPitch, qualityLastRender, qualitySampling = false;
 function resize(){ dirty=true;
   const v=$('viewport');if(!renderer||!v.clientWidth)return;
   renderer.setSize(v.clientWidth,v.clientHeight,false);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();
@@ -433,7 +441,19 @@ export function configure(settings){
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   nightOutput?.configure(prefs.quality, prefs.effects);
   updateAudio();
-  if(renderer){renderer.setPixelRatio(({low:.65,medium:1,high:1.5})[prefs.quality]||1);camera.fov=Number(prefs.fov);resize();}
+  if(renderer){
+    const profile = renderQuality(prefs.quality);
+    if (profile.adaptive) {
+      adaptiveResolution ??= createAdaptiveResolution(renderer.getContext(), ms => perfDiagnostics?.adaptiveGpuSample(ms));
+    } else if (adaptiveResolution) {
+      adaptiveResolution.clear();
+      adaptiveResolution = null;
+      qualitySampling = false;
+    }
+    perfDiagnostics?.useAdaptiveTimer(Boolean(adaptiveResolution));
+    renderer.setPixelRatio(adaptiveResolution?.scale ?? profile.scale);
+    camera.fov=Number(prefs.fov);resize();
+  }
 }
 window.addEventListener('resize',resize);
 
@@ -454,10 +474,11 @@ const perfDiagnostics = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   && new URLSearchParams(location.search).get('perf') === '1' ? createPerfDiagnostics() : null;
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects,
+  adaptiveResolution: adaptiveResolution ? {available: adaptiveResolution.available, scale: adaptiveResolution.scale} : null,
   buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
   webglObjects: renderer ? {...renderer.info.memory, programs: renderer.info.programs?.length ?? null} : null,
   physics: sandbox?.stats() ?? null,
-}), () => prefs?.quality ?? '');
+}), () => renderer ? `${prefs?.quality ?? ''} ${renderer.domElement.width}×${renderer.domElement.height}` : prefs?.quality ?? '');
 let loadingObserver;
 function loading(stage, fraction) {
   perfDiagnostics?.stage(stage);
@@ -488,8 +509,16 @@ export async function prepare(options = {}) {
   if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
     assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   }
+  const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
+  const navigation = !huntArena && (options.mode === 'hunt' || arenaMode)
+    ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast)).catch(() => null)
+    : null;
   await Promise.all(assets);
-  if (options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free') {
+  if (navigation) {
+    const hydrated = await navigation;
+    huntArena ??= hydrated;
+  }
+  if (arenaMode) {
     loading('arena');
     if (!huntArena || !schoolCovers) {
       await afterPaint();
@@ -499,7 +528,7 @@ export async function prepare(options = {}) {
   }
 }
 
-function prepareArena() {
+function withClosedArenaDoors(build) {
   const hinges = [...new Set(doors.values())].map(hinge => [hinge, hinge.rotation.y]);
   for (const [hinge] of hinges) {
     hinge.rotation.y = 0;
@@ -507,7 +536,7 @@ function prepareArena() {
     hinge.updateMatrixWorld(true);
   }
   try {
-    return buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+    return build();
   } finally {
     for (const [hinge, angle] of hinges) {
       hinge.rotation.y = angle;
@@ -517,10 +546,27 @@ function prepareArena() {
   }
 }
 
+function prepareArena() {
+  return withClosedArenaDoors(() => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena);
+}
+
+let cachedArenaHit;
+function cachedArenaRaycast(...args) {
+  cachedArenaHit ??= withClosedArenaDoors(() => createArenaRaycast(meshes));
+  return cachedArenaHit(...args);
+}
+
 async function load(){
   if(!renderer){
-    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
+    // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
+    renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
     perfDiagnostics?.attach(renderer);
+    renderer.domElement.addEventListener('webglcontextlost', () => {
+      adaptiveResolution?.clear();
+      adaptiveResolution = null;
+      qualitySampling = false;
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
     scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
@@ -571,14 +617,7 @@ async function load(){
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
-  let frameEnd = performance.now() + 8;
-  for (const mesh of collisionMeshes) {
-    if (!mesh.geometry.boundsTree) computeBoundsTree.call(mesh.geometry);
-    if (performance.now() >= frameEnd) {
-      await afterPaint();
-      frameEnd = performance.now() + 8;
-    }
-  }
+  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
 }
@@ -799,7 +838,7 @@ export function useDoor(touchInteraction = false) {
     hunt?.noise(feet(), huntRules.doorNoise);
   }
 }
-function hit(p,d,far){ray.set(p,d);ray.far=far;return ray.intersectObjects(meshes,false)[0];}
+function hit(p,d,far){return nearestMeshHit(p,d,far);}
 const standingEye = 1.62;
 const crouchingEye = 0.92;
 let eye = standingEye;
@@ -2229,9 +2268,30 @@ function frame(time) {
   }
   if (captureView?.network) advanceNetworkCapture(time);
   if (dirty) {
+    const adaptive = adaptiveResolution;
+    if (adaptive) {
+      const play = active && !paused && !document.hidden && !captureView && !hunt?.capturing
+        && !hunt?.finished && !networkStopped() && !coverMotion && !ragdollActive() && !solo?.dancer;
+      const moved = qualitySampling && time - qualityLastRender < 200 && (qualityPosition.distanceToSquared(camera.position) > .002 ** 2
+        || Math.abs(yaw - qualityYaw) > .002 || Math.abs(pitch - qualityPitch) > .002);
+      if (play && moved) {
+        adaptive.begin(clockDelta * 1000, time);
+        if (renderer.getPixelRatio() !== adaptive.scale) renderer.setPixelRatio(adaptive.scale);
+      } else if (qualitySampling) {
+        adaptive.clear();
+      }
+      qualitySampling = play;
+      qualityLastRender = time;
+      qualityPosition.copy(camera.position);
+      qualityYaw = yaw;
+      qualityPitch = pitch;
+    }
     const measured = perfDiagnostics?.beforeRender(renderer, time);
     try { renderFrame(); }
-    finally { if (measured) perfDiagnostics.afterRender(renderer); }
+    finally {
+      adaptive?.end();
+      if (measured) perfDiagnostics.afterRender(renderer);
+    }
     dirty = false;
   }
   perfDiagnostics?.endFrame();

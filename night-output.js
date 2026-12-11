@@ -1,3 +1,4 @@
+import {renderQuality} from './render-quality.js';
 import * as T from 'three';
 
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
@@ -143,21 +144,37 @@ export function createNightOutput(renderer) {
   const screen = new T.Scene();
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   const camera = new T.Camera();
+  let direct = false;
   return {
     configure(quality, effects) {
-      const bloom = effects && quality !== 'low' && target.texture.type === T.HalfFloatType;
+      const profile = renderQuality(quality);
+      const releaseTarget = !direct && profile.direct;
+      direct = profile.direct;
+      const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
       if (bloom !== Boolean(material.defines.SOFT_BLOOM)) {
         material.defines = bloom ? {SOFT_BLOOM: 1} : {};
         material.needsUpdate = true;
       }
-      const samples = quality === 'high' ? Math.min(2, renderer.capabilities.maxSamples) : 0;
-      if (target.samples !== samples) {
+      const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
+      if (releaseTarget || target.samples !== samples) {
         target.samples = samples;
         target.dispose();
       }
       material.uniforms.effect.value = effects ? 1 : 0;
     },
     render(scene, view, exposure = 1) {
+      if (direct) {
+        // Draw with the regular AgX and color space, but omit the HDR/VHS pass.
+        renderer.setRenderTarget(null);
+        const previousExposure = renderer.toneMappingExposure;
+        try {
+          renderer.toneMappingExposure = previousExposure * exposure;
+          renderer.render(scene, view);
+        } finally {
+          renderer.toneMappingExposure = previousExposure;
+        }
+        return;
+      }
       renderer.getDrawingBufferSize(size);
       if (size.x !== target.width || size.y !== target.height) {
         target.setSize(size.x, size.y);

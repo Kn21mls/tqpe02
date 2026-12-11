@@ -1,3 +1,4 @@
+import {renderQuality} from './render-quality.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {unlockSchoolAudio} from './school-audio.js';
@@ -570,7 +571,7 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
 }
 
 function applySettings() {
-  document.documentElement.classList.toggle('effects-off', !prefs.effects);
+  document.documentElement.classList.toggle('effects-off', !prefs.effects || renderQuality(prefs.quality).direct);
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
   $('touch-sensitivity-value').value = prefs.touchSensitivity + '%';

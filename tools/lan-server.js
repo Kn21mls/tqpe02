@@ -17,6 +17,8 @@ import {readRoomService} from '../room-service.js';
 import {describeSchool} from './export_arena_collision.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
+import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
+import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {validateSchoolMap} from '../school-map.js';
 import {buildSite} from './build-site.mjs';
@@ -36,8 +38,14 @@ async function prepareMap() {
   }
   return {...await loadMapCollision(bytes, {extended: true}), compressedMap: gzipSync(bytes, {level: 2})};
 }
-const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
-const interactions = describeSchool({meshes, doors, hit, sourceMeshes});
+let indexedHit;
+const navigationHit = (...ray) => (indexedHit ??= createArenaRaycast(meshes))(...ray);
+const [cachedArena, cachedInteractions] = await Promise.all([
+  readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
+  readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
+]);
+const arena = cachedArena ?? buildSchoolHuntArena(map, navigationHit).arena;
+const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions),
