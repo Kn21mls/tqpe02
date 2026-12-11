@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Group, Matrix4, Vector3 } from 'three';
+import { Box3, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
@@ -146,6 +146,10 @@ export function installDoors(model, {extended = false} = {}) {
       mesh.geometry.setAttribute(name, attribute);
     }
     mesh.geometry.setIndex(part.triangles);
+    // Attributes are shared with the packed whole-school material. Three's
+    // default sphere scans every position, including all other doors; cull this
+    // part with the bounds of the vertices it actually indexes.
+    mesh.geometry.boundingSphere = part.bounds.getBoundingSphere(new Sphere());
     leaf.hinge.add(mesh);
     if (part === leaf.part) {
       mesh.updateMatrix();

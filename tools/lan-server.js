@@ -17,9 +17,12 @@ import {readRoomService} from '../room-service.js';
 import {describeSchool} from './export_arena_collision.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
+import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
+import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {validateSchoolMap} from '../school-map.js';
 import {buildSite} from './build-site.mjs';
+import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 await buildSite();
 
@@ -36,8 +39,14 @@ async function prepareMap() {
   }
   return {...await loadMapCollision(bytes, {extended: true}), compressedMap: gzipSync(bytes, {level: 2})};
 }
-const {arena} = buildSchoolHuntArena(map, createArenaRaycast(meshes));
-const interactions = describeSchool({meshes, doors, hit, sourceMeshes});
+let indexedHit;
+const navigationHit = (...ray) => (indexedHit ??= createArenaRaycast(meshes))(...ray);
+const [cachedArena, cachedInteractions] = await Promise.all([
+  readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
+  readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
+]);
+const arena = cachedArena ?? buildSchoolHuntArena(map, navigationHit).arena;
+const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions),
@@ -51,6 +60,7 @@ if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
 }
 const devRoomSocket = process.env.NIS_DEV_ROOM_SOCKET_URL;
+const sharePerf = !devRoomSocket && process.argv.includes('--perf-lan');
 if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
@@ -125,6 +135,18 @@ const server = createServer(async (req, res) => {
       return res.writeHead(500).end();
     }
   }
+  if (sharePerf && (url.pathname === '/' || url.pathname === '/index.html')
+      && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
+    // Serve the opt-in page uncached and only on this already host-validated origin.
+    // Other routes, the room protocol and the public static build remain unchanged.
+    try {
+      const index = await readFile(resolve(dist, 'index.html'), 'utf8');
+      const html = index.replace('<head>', '<head>\n' + lanPerfMeta);
+      res.writeHead(200, {'Content-Type': types['.html'], 'Cache-Control': 'no-store',
+        'Content-Length': Buffer.byteLength(html)});
+      return res.end(req.method === 'HEAD' ? undefined : html);
+    } catch { return res.writeHead(500).end(); }
+  }
   try {
     const file = resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
     if (!file.startsWith(dist + sep)) { res.writeHead(404).end(); return; }
@@ -194,6 +216,9 @@ server.listen(httpPort, devRoomSocket ? '127.0.0.1' : '0.0.0.0', () => {
   const link = 'http://' + hostname + ':' + port + '/';
   console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
   if (!devRoomSocket) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  if (sharePerf) for (const {address} of interfaces) {
+    if (isPrivateIPv4(address)) console.log('  Профиль на доверенном Wi-Fi: http://' + address + ':' + port + '/?perf=1');
+  }
   if (process.argv.includes('--open')) {
     const command = process.platform === 'darwin' ? ['open', link] : process.platform === 'win32'
       ? ['cmd.exe', '/d', '/c', 'start', '', link] : ['xdg-open', link];
