@@ -13,13 +13,20 @@ const permutations = [
   ['delivery','classic','relay'], ['delivery','relay','classic'],
 ];
 
-export function chaosBag(code, round, previous, deliveriesReady) {
+const stairOrders = permutations.flatMap(order=>Array.from({length:4},(_,i)=>[
+  ...order.slice(0,i),'stairs',...order.slice(i),
+]));
+
+export function chaosBag(code, round, previous, deliveriesReady, stairsReady = false) {
   if (!deliveriesReady) return {kind: round % 2 ? 'classic' : 'relay'};
   if (round <= 3) return {kind: ['classic', 'relay', 'delivery'][round - 1]};
-  const index = (round - 4) % 3;
-  if (index && previous?.bag) return {kind: previous.bag[index], bag: previous.bag};
+  if (round === 4 && stairsReady) return {kind:'stairs'};
+  const start = stairsReady ? 5 : 4;
+  const size = stairsReady ? 4 : 3;
+  const index = (round - start) % size;
+  if (index && previous?.bag?.length===size) return {kind: previous.bag[index], bag: previous.bag};
   const seed = [...code].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 16777619), 2166136261);
-  const orders = permutations.filter(order => order[index] !== previous?.kind);
-  const bag = orders[mix(seed ^ Math.floor((round - 4) / 3)) % orders.length];
+  const orders = (stairsReady ? stairOrders : permutations).filter(order => order[index] !== previous?.kind);
+  const bag = orders[mix(seed ^ Math.floor((round - start) / size)) % orders.length];
   return {kind: bag[index], bag};
 }

@@ -158,7 +158,14 @@ export function remoteSnapshot(snapshot, self) {
   if (game.schoolRevision !== undefined) {
     syncSchoolInteractions(game, serverTime, now, ownPose);
   }
-  if (multiplayer.panels && game.panels !== old?.panels) {
+  const stairRouteChanged = multiplayer.mode==='chaos' && game.round!==old?.round &&
+    (game.chaosStairs || old?.chaosStairs);
+  if (stairRouteChanged) {
+    multiplayer.panels?.dispose();
+    const gates=game.chaosStairs?.map(position=>({position:new T.Vector3(...position)}));
+    multiplayer.panels=createHuntPanels(scene,gates??multiplayer.arena.taskNodes);
+  }
+  if (multiplayer.panels && (stairRouteChanged || game.panels !== old?.panels)) {
     multiplayer.panels.setCount(game.panels ?? 3);
     dirty = true;
   }
@@ -800,7 +807,7 @@ export function networkPanel() {
   const game = multiplayer?.game;
   if (!multiplayer?.panels || networkStopped() || game.phase !== 'round' || game.role === 'monitor') return -1;
   return multiplayer.panels.stations.findIndex(({box}, index) => {
-    if (Number.isInteger(game.chaosDelivery) || game.done.includes(index) || index >= (game.panels ?? 3)) return false;
+    if (game.chaosStairs || Number.isInteger(game.chaosDelivery) || game.done.includes(index) || index >= (game.panels ?? 3)) return false;
     doorDirection.subVectors(box.position, camera.position);
     const range = doorDirection.length();
     return range > 0 && range < huntRules.reach - .1 && !hit(camera.position, doorDirection.divideScalar(range), range - .09);

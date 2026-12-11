@@ -75,6 +75,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.bodyShove = options.shove === true;
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
+    player.chaosStairs = options.chaosStairs === true;
     player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
@@ -164,6 +165,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       if (hasCode && message.ticket) {
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);
         if (!player) return fail(socket, 'room-unavailable');
+        if (room.rules.rejoinAllowed?.(room, message, player) === false) return fail(socket, 'room-in-progress');
         if (!room.owner) setOwner(room, player.id);
         attach(socket, room, player, message);
         return;

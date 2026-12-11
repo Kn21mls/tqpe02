@@ -431,8 +431,9 @@ function updateLanHud(snapshot, self) {
     $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
-  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
-    const label = Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
+  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red || game.chaosStairStep !== previousLanHud.chaosStairStep)) {
+    const label = Number.isInteger(game.chaosStairStep) ? copy.chaosStairsTarget.replace('{n}', game.chaosStairStep + 1)
+      : Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
       : Number.isInteger(game.chaosCheckpoint) ? copy.chaosRelayTarget.replace('{n}', game.chaosCheckpoint + 1)
         : game.round;
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.phase === 'final' ? game.round : label});
