@@ -98,6 +98,11 @@ try {
   assert.equal(b.events.some(e=>e.action==='operators-clip'),false);
   assert.ok(a.poses.every(player => player.pose === null));
   if (process.env.NIS_OPERATORS_REMATCH === '1') {
+    assert.equal(await command(b,'operators-clip',{clip:1}),true);
+    await until(()=>op(a)?.result?.teamRequesters===2 && op(b)?.result?.teamRequesters===2,'shared team result exactly two requesters');
+    assert.deepEqual(op(a).result,op(b).result);
+    assert.equal(op(a).result.score,20);
+    assert.equal(op(a).result.originalEvents,1);
     assert.equal(await command(b,'operators-rematch'),false);
     assert.equal(await command(a,'operators-rematch'),true);
     await until(()=>a.game?.round===2 && b.game?.round===2,'rematch epoch shared');
@@ -105,6 +110,7 @@ try {
       assert.equal(op(operator).phase,'filming');
       assert.equal(op(operator).view,null);
       assert.deepEqual(op(operator).clips,[]);
+      assert.equal(op(operator).result,undefined);
     }
     assert.equal(await command(a,'operators-clip',{round:1,clip:1}),false);
     await adopt(a,aPose,-.3);
@@ -118,6 +124,7 @@ try {
     assert.equal(await command(a,'operators-review'),true);
     await until(()=>op(a)?.clips?.length,'fresh clip sealed');
     assert.equal(op(a).clips[0].score,0);
+    assert.equal(op(a).result.score,0);
     assert.equal(await command(a,'operators-play',{clip:1}),true);
     await until(()=>op(a).view && op(b).view,'new clip shared');
     assert.equal(await command(a,'operators-clip',{clip:1}),true);
