@@ -7,12 +7,19 @@ import {installDoors} from '../doors.js';
 
 // Parse the same packed geometry as the game. Materials keep their names for
 // door detection, while texture decoding is unnecessary for a raycast.
-function withoutTextures(bytes) {
-  if (bytes.toString('ascii', 0, 4) !== 'glTF' || bytes.readUInt32LE(16) !== 0x4e4f534a) {
+export function readPackedMapJSON(bytes) {
+  if (bytes.length < 20 || bytes.toString('ascii', 0, 4) !== 'glTF'
+    || bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(16) !== 0x4e4f534a) {
     throw new Error('Expected a binary glTF map');
   }
   const oldLength = bytes.readUInt32LE(12);
-  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + oldLength));
+  if (oldLength > bytes.length - 20) throw new Error('Truncated binary glTF metadata');
+  return JSON.parse(bytes.toString('utf8', 20, 20 + oldLength));
+}
+
+function withoutTextures(bytes) {
+  const gltf = readPackedMapJSON(bytes);
+  const oldLength = bytes.readUInt32LE(12);
   delete gltf.images;
   delete gltf.textures;
   delete gltf.samplers;
@@ -28,11 +35,16 @@ function withoutTextures(bytes) {
   return Buffer.concat([header, json, bytes.subarray(20 + oldLength)]);
 }
 
-export async function loadMapCollision(bytes, doorOptions) {
+export async function loadMapScene(bytes) {
   const packed = withoutTextures(bytes);
   const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(
     packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength), ''
   );
+  return scene;
+}
+
+export async function loadMapCollision(bytes, doorOptions) {
+  const scene = await loadMapScene(bytes);
   const doors = installDoors(scene, doorOptions);
   scene.updateMatrixWorld(true);
   const meshes = [], sourceMeshes = [];
