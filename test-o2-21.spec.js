@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {Box3, Matrix4, Vector3} from 'three';
 import {prepareSourceArena} from './tools/export_arena_collision.js';
+import {createSchoolInteractions} from './room-school.js';
 
 function routesFrom(arena, spawn) {
   const point = new Vector3().fromArray(spawn);
@@ -20,6 +21,8 @@ function routesFrom(arena, spawn) {
 
 function scenario({arena, hit, interactions}, spawns) {
   const routes = spawns.map(spawn => routesFrom(arena, spawn));
+  const school = createSchoolInteractions(interactions, hit);
+  const down = new Vector3(0,-1,0), up = new Vector3(0,1,0);
   let best;
   // Derive the reachable door and routes from the current map, not exported object names.
   for (const door of interactions.doors) {
@@ -33,21 +36,50 @@ function scenario({arena, hit, interactions}, spawns) {
       const steps = routes.reduce((total, paths) => total + paths.get(node).steps, 0);
       if (best && steps >= best.steps) continue;
       const bounds = new Box3(new Vector3().fromArray(door.min), new Vector3().fromArray(door.max));
-      const matrix = new Matrix4().fromArray(door.matrix).multiply(new Matrix4().makeRotationY(Math.PI / 2));
-      const blocked = bounds.getCenter(new Vector3()).applyMatrix4(matrix);
-      if (blocked.distanceToSquared(chest) > 3.3 ** 2) continue;
-      const clear = node.position.clone().add(new Vector3(0, .45, 0));
-      if (blocked.distanceToSquared(clear) < 1.3 ** 2) continue;
-      best = {node, key: door.key, steps, blocked: blocked.toArray(), clear: clear.toArray()};
+      const local = bounds.getCenter(new Vector3());
+      const closed = new Matrix4().fromArray(door.matrix);
+      const clear = node.position.clone().addScaledVector(up, .45);
+      for (const angle of [Math.PI / 2, Math.PI * 5 / 12, Math.PI / 3, Math.PI / 4]) {
+        const matrix = closed.clone().multiply(new Matrix4().makeRotationY(angle));
+        const blocked = local.clone().applyMatrix4(matrix);
+        blocked.y = clear.y;
+        // Same support height and an unobstructed centre line with the real
+        // closed-door geometry. The legacy fixture could teleport through walls.
+        const ground = hit(blocked, down, .55);
+        if (!ground || Math.abs(ground.point.y - node.position.y) > .10 ||
+            blocked.distanceToSquared(chest) > 3.3 ** 2 ||
+            blocked.distanceToSquared(clear) < 1.3 ** 2 ||
+            !school.propMotionClear({}, clear, blocked)) continue;
+        // Let the guest stand behind rather than in the centreline of the
+        // desk. The actor owns the desk, the other client is a real obstacle.
+        const escape = blocked.clone().sub(clear).setY(0).normalize();
+        const guest = node.position.clone().addScaledVector(escape, -.32);
+        const guestChest = guest.clone().addScaledVector(up, 1);
+        const guestDoor = center.clone().sub(guestChest);
+        const reach = guestDoor.length();
+        const guestGround = hit(guestChest, down, 1.18);
+        if (!guestGround || Math.abs(guestGround.point.y - guest.y) > .1 ||
+            reach > 2.75 || blocked.distanceToSquared(guestChest) > 3.35 ** 2 ||
+            hit(guestChest, guestDoor.normalize(), reach - .27) ||
+            !school.visible({}, chest, guestChest)) continue;
+        const candidate = {id: itemId, state:'idle', p: clear.toArray()};
+        const game = {items: new Map([[itemId, candidate]])};
+        const peer = {id:'fixture-guest', pose:[...guest.toArray(), 0]};
+        if (!school.command(game, peer, {type:'door', key:door.key, side:1}, 200, true)) continue;
+        best = {node, guest, key: door.key, steps, blocked: blocked.toArray(), clear: clear.toArray()};
+        break;
+      }
     }
   }
   if (!best) throw new Error('No shared reachable door with room for a test barricade');
-  return {...best, paths: routes.map(paths => {
+  return {...best, paths: routes.map((paths, index) => {
     const steps = [];
     for (let node = best.node; node; node = paths.get(node).previous) {
       steps.push([...node.position.toArray(), 0]);
     }
-    return steps.reverse();
+    steps.reverse();
+    if (index === 1) steps.push([...best.guest.toArray(), 0]);
+    return steps;
   })};
 }
 
@@ -156,6 +188,7 @@ test('two LAN browser clients share a furniture barricade, shove and ownership r
     expect(await command(guest, furniture('hold', clear))).toBe(true);
     await itemState([guest], clear, b.id, 'push');
     expect(await command(guest, furniture('drop', clear))).toBe(true);
+    await guest.waitForTimeout(150); // A denied door attempt also starts the 120ms interaction cooldown.
     expect(await command(guest, door)).toBe(true);
     await guest.waitForFunction(key => window.physicsProbe.snapshot.game.doorsOpen.some(([id]) => id === key), key);
   } finally {

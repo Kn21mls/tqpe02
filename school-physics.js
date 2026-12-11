@@ -853,6 +853,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         ...(velocity ? {velocity} : {})});
     }
     held = null;
+    if (pushing?.prop.body) pushing.prop.body.enableCcd(false);
     pushing = null;
     chargeAt = null;
     toss = null;
@@ -1035,33 +1036,59 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function startPush(prop) {
     const point = prop.body.translation();
-    pushing = {
-      prop, until: .45,
-      pulling: Math.hypot(point.x - camera.position.x, point.z - camera.position.z) > 2.6,
-    };
+    const separation = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
+    pushing = {prop, reach: Math.min(4.2, Math.max(2.9, separation + 1.15))};
+    prop.body.enableCcd(true);
     prop.body.wakeUp();
   }
 
-  function moveHeavyFurniture(pushHeld) {
-    const {prop, pulling} = pushing;
-    pushing.until -= timestep;
+  function supportedHeavy(prop) {
+    // Use actual solver contacts, not a ray through the centre of a desk:
+    // compound feet may support a desk where its centre is over empty space.
+    let supported = false;
+    for (const collider of prop.colliders) {
+      world.contactPairsWith(collider, other => {
+        const body = other.parent();
+        if (supported || (body && !body.isFixed())) return;
+        world.contactPair(collider, other, (manifold, flipped) => {
+          const up = manifold.normal().y * (flipped ? 1 : -1);
+          if (up <= .60) return;
+          // Geometric contacts are available even when this Rapier build
+          // exposes an empty solver-contact list after a substep.
+          for (let i = 0; i < manifold.numContacts(); i++) {
+            if (manifold.contactDist(i) <= .012) { supported = true; return; }
+          }
+        });
+      });
+      if (supported) break;
+    }
+    return supported;
+  }
+
+  function moveHeavyFurniture(intent) {
+    const {prop, reach} = pushing;
     const point = prop.body.translation();
-    look.set(point.x - camera.position.x, 0, point.z - camera.position.z);
-    const distance = look.length();
-    if (distance > (pulling ? 4.5 : 2.9) || (pulling && distance <= 2)) {
+    const distance = Math.hypot(point.x - camera.position.x, point.z - camera.position.z);
+    if (!intent || distance > reach || Math.abs(point.y - camera.position.y) > 2.5) {
       release('drop');
       return;
     }
-    if (distance < .001 || (!pushHeld && pushing.until <= 0)) return;
+    const {forward, strafe, yaw} = intent;
+    if (![forward, strafe, yaw].every(Number.isFinite)) return;
+    const input = Math.min(1, Math.hypot(forward, strafe));
+    if (input < .03 || !supportedHeavy(prop)) return;
 
-    // A steady floor-level push must overcome contact friction. Cap the
-    // acceleration and leave mass, collisions and gravity to Rapier.
-    look.multiplyScalar((pulling ? -1 : 1) / distance);
+    // Same yaw basis as player movement: W forward, S backward, A/D strafe.
+    // Keep the body dynamic; only the horizontal motor applies an impulse.
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    look.set(strafe * cos - forward * sin, 0, -strafe * sin - forward * cos).normalize();
+    const weight = Math.max(1, prop.mass / 24);
+    const speed = 1.32 * input / weight ** .10;
+    const acceleration = 17 / weight ** .30;
     const current = prop.body.linvel();
-    const speed = look.x * current.x + look.z * current.z;
-    if (speed >= 1.25) return;
-    const acceleration = Math.min(12, 7.5 + (1.25 - speed) * 4);
-    prop.body.applyImpulse(look.multiplyScalar(acceleration * prop.mass * timestep), true);
+    if (Math.abs(current.y) > .45) return;
+    force.set((look.x * speed - current.x) * 42, 0, (look.z * speed - current.z) * 42);
+    prop.body.applyImpulse(force.clampLength(0, acceleration).multiplyScalar(prop.mass * timestep), true);
   }
 
   // The door leaf must not sweep through furniture. The weight threshold keeps the ball harmless.
@@ -1420,7 +1447,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       onThrow?.({pan: panFor(held.body.translation()), speed});
       release('throw', velocity);
     },
-    update(dt, eye, pushHeld = false) {
+    update(dt, eye, heavyIntent = null) {
       accumulator = Math.min(accumulator + dt, .08);
       dirty = false;
       stepRagdoll(dt);
@@ -1481,7 +1508,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       player.setNextKinematicTranslation(target);
       let awakened = 0;
       while (accumulator >= timestep) {
-        if (pushing) moveHeavyFurniture(pushHeld);
+        if (pushing) moveHeavyFurniture(heavyIntent);
         if (held && !held.item) {
           camera.getWorldDirection(look);
           const obstacle = hit(camera.position, look, carryDistance + .14);

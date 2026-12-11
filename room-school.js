@@ -108,6 +108,15 @@ export function createSchoolInteractions(layout, hit) {
     return !blocked(game, from, sight, range - .09) && !blocked(game, to, sight.negate(), range - .09);
   }
 
+  // Short owner pose increments also need wall checks for furniture. The
+  // player/interaction visibility helper deliberately skips paths <= .12 m.
+  function propMotionClear(game, from, to) {
+    const range = sight.subVectors(to, from).length();
+    if (range <= .003) return true;
+    sight.divideScalar(range);
+    return !blocked(game, from, sight, range - .002) && !blocked(game, to, sight.negate(), range - .002);
+  }
+
   function motion(state, id, time) {
     state.motions.set(id, time + 1000);
     if (state.motions.size > 24) state.motions.delete(state.motions.keys().next().value);
@@ -140,6 +149,7 @@ export function createSchoolInteractions(layout, hit) {
     coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
     visible,
+    propMotionClear,
     command(game, player, message, time, allowed) {
       if (!['cover-enter', 'cover-leave', 'door'].includes(message.type)) return null;
       if (!enabled || !player.pose) return false;

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
+import {createRoomItems} from '../room-items.js';
 
 const version = '5'.repeat(64);
 
@@ -183,4 +184,56 @@ test('a new round clears moved props and bumps the reset counter', () => {
   const room = context.room();
   const checkpoint = context.hub.checkpoint(room.code);
   assert.equal(checkpoint.game.itemReset, 1);
+});
+
+test('heavy ownership follows the accepted centre, rejects wall crossing on hold and drop, and cannot be reclassified or thrown', () => {
+  const actor = {id: 'a', pose: [0, 0, 0, 0]}, observer = {id: 'b', pose: [0, 0, 0, 0]};
+  const state = {game: {}}, sent = {a: [], b: []};
+  state.broadcast = (event, accepts) => {
+    for (const peer of [actor, observer]) if (!accepts || accepts(peer)) sent[peer.id].push(event);
+  };
+  const hit = (from, direction, length) => {
+    const distance = (.75 - from.x) / direction.x;
+    return distance > 0 && distance < length ? {distance} : null;
+  };
+  const items = createRoomItems(hit);
+  const id = 'desk_laminate#heavy';
+  const pose = (x, y = .45) => [x, y, -.8, 0, 0, 0, 1];
+  let stamp = 1000;
+  const send = (action, x, data = {}) => items.command(state, actor, {type:'item',action,id,pose:pose(x),...data}, stamp += 100, true);
+  assert.equal(send('grab', 0, {heavy:true}), true);
+  assert.equal(send('hold', .3, {heavy:false}), true);
+  assert.equal(items.snapshot(state.game).items[0].state, 'push', 'pose packets cannot switch grip class');
+  assert.equal(send('throw', .3, {velocity:[2,1,0]}), false, 'grounded heavy item is not a throwable');
+  assert.equal(send('hold', 1.15), false);
+  assert.deepEqual(items.snapshot(state.game).items[0], {id, p:[.3,.45,-.8],q:[0,0,0,1],owner:null,state:'idle'});
+  assert.equal(sent.a.at(-1).reason, 'blocked');
+  assert.ok(!sent.b.some(frame => frame.action === 'item-reject'), 'blocked feedback is private');
+
+  assert.equal(send('grab', .3, {heavy:false}), true);
+  assert.equal(items.snapshot(state.game).items[0].state,'push', 'ownership handoff keeps known heavy class');
+  assert.equal(send('hold', .4, {pose:pose(.4,1.1)}), false, 'reject a large lift between pose samples');
+  assert.equal(send('grab', .3, {heavy:true}), true);
+  assert.equal(send('drop', 1.15), false, 'release cannot bypass accepted path');
+  assert.deepEqual(items.snapshot(state.game).items[0].p,[.3,.45,-.8]);
+  assert.equal(items.snapshot(state.game).items[0].owner,null);
+});
+
+test('heavy centre sweep checks an accepted remote player on this floor but lets an existing overlap escape', () => {
+  const actor = {id:'a',socket:{},pose:[0,0,0,0]};
+  const peer = {id:'b',socket:{},pose:[.8,0,-.8,0]};
+  const room = {game:{},players:new Map([[actor.id,actor],[peer.id,peer]])};
+  const items = createRoomItems(()=>null);
+  const id='desk_laminate#heavy-peer';
+  const send=(action,x)=>items.command(room,actor,{type:'item',action,id,heavy:true,pose:[x,.45,-.8,0,0,0,1]},1000,true);
+  assert.equal(send('grab',0),true);
+  assert.equal(send('hold',1.6),false,'the end point can be clear but its swept segment crosses a peer');
+  assert.equal(items.snapshot(room.game).items[0].p[0],0);
+  assert.equal(send('grab',0),true);
+  peer.pose[1]=3.6;
+  assert.equal(send('hold',.5),true,'the same xz on another floor is clear');
+  peer.pose[1]=0;
+  assert.equal(send('hold',.35),true,'allow existing overlap to move away monotonically');
+  assert.equal(send('drop',.40),false,'even a small movement deeper into an overlap is rejected');
+  assert.equal(items.snapshot(room.game).items[0].p[0],.35);
 });

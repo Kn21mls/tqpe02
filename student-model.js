@@ -1,4 +1,4 @@
-import {AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} from 'three';
+import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -25,10 +25,14 @@ const fade = .2;
 
 // speed (m/s on the floor), then the pose flags. Returns the clip that should be playing.
 export function chooseClip({speed = 0, crouched = false, air = false, carry = false, landing = false, reach = false, emote = null,
-  seated = false, fallen = false, recovering = false}) {
+  seated = false, fallen = false, recovering = false, gripping = false}) {
   if (fallen) return 'fall';
   if (recovering) return 'getup';
   if (seated) return 'sit';
+  if (gripping && !air) {
+    if (crouched) return speed > .12 ? 'grip_crouch_walk' : 'grip_crouch_idle';
+    return speed > .12 ? 'grip_walk' : 'carry';
+  }
   if (emote && emoteClips[emote]) return emoteClips[emote];
   if (air) return 'jump';
   if (landing) return 'land';
@@ -41,10 +45,33 @@ export function chooseClip({speed = 0, crouched = false, air = false, carry = fa
 
 // Playback speed that keeps the feet from sliding: a walk cycle covers about 1.3 m, a run about 2.6 m.
 export function clipRate(clip, speed) {
-  if (clip === 'walk') return MathUtils.clamp(speed / 1.3, .6, 2);
+  if (clip === 'walk' || clip === 'grip_walk') return MathUtils.clamp(speed / 1.3, .6, 2);
   if (clip === 'run') return MathUtils.clamp(speed / 2.6, .8, 1.5);
-  if (clip === 'crouch_walk') return MathUtils.clamp(speed / .9, .6, 1.8);
+  if (clip === 'crouch_walk' || clip === 'grip_crouch_walk') return MathUtils.clamp(speed / .9, .6, 1.8);
   return 1;
+}
+
+const gripCache = new WeakMap();
+const gripArm = /^(upper_arm|forearm)[_.]?[LR]\.quaternion$/;
+
+// Keep the authored walk/crouch locomotion and only swap the exact four
+// upper/forearm tracks. No new rig, generated meshes or run-time IK.
+function withGripClips(clips) {
+  if (gripCache.has(clips)) return gripCache.get(clips);
+  const carry = clips.find(clip => clip.name === 'carry');
+  const arms = carry?.tracks.filter(track => gripArm.test(track.name));
+  const result = clips.slice();
+  if (arms?.length === 4 && carry.duration > 0) {
+    const replacement = new Map(arms.map(track => [track.name, track]));
+    for (const source of clips.filter(clip => ['walk', 'crouch_walk', 'crouch_idle'].includes(clip.name))) {
+      if (source.tracks.filter(track => replacement.has(track.name)).length !== 4) continue;
+      const tracks = source.tracks.map(track => replacement.has(track.name)
+        ? replacement.get(track.name).clone().scale(source.duration / carry.duration) : track);
+      result.push(new AnimationClip(`grip_${source.name}`, source.duration, tracks));
+    }
+  }
+  gripCache.set(clips, result);
+  return result;
 }
 
 export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
@@ -68,7 +95,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     object.frustumCulled = false;     // skinned bounds do not follow the pose
   });
   const mixer = new AnimationMixer(root);
-  const actions = new Map(gltf.animations.map(clip => {
+  const actions = new Map(withGripClips(gltf.animations).map(clip => {
     const action = mixer.clipAction(clip);
     if (oneShot.has(clip.name)) { action.setLoop(LoopOnce, 1); action.clampWhenFinished = true; }
     else action.setLoop(LoopRepeat, Infinity);
@@ -118,7 +145,8 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
         air = Boolean(motion.air);
         landing = Math.max(0, landing - dt);
       }
-      const name = chooseClip({...motion, fallen, seated, recovering, landing: landing > 0});
+      let name = chooseClip({...motion, fallen, seated, recovering, landing: landing > 0});
+      if (name.startsWith('grip_') && !actions.has(name)) name = name.slice(5);
       const changed = actions.has(name) && current !== actions.get(name);
       if (changed && pendingMixerTime > 0) sampleMixer();
       play(name, clipRate(name, motion.speed ?? 0));
