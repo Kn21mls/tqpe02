@@ -47,6 +47,7 @@ import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
 import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
+import {createHeadroomProbe} from './stance-headroom.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
@@ -2679,6 +2680,7 @@ for (const button of document.querySelectorAll('#pad [data-key]')) {
 const movementNormal = new T.Matrix3();
 const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
+const headroom = createHeadroomProbe(movementProbe, up, bodyRadius, hit);
 const stepProbe = new T.Vector3();
 const maxStep = .24;
 const contactSkin = .005;
@@ -2775,12 +2777,7 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   }
 }
 function headClearance(rise, dx = 0, dz = 0) {
-  const position = camera.position;
-  for (const [x, z] of [[0, 0], [-bodyRadius, 0], [bodyRadius, 0], [0, -bodyRadius], [0, bodyRadius]]) {
-    movementProbe.set(position.x + x + dx, position.y, position.z + z + dz);
-    if (hit(movementProbe, up, rise + .12)) return false;
-  }
-  return true;
+  return headroom.clear(camera.position, rise, dx, dz);
 }
 function vertical(dt,sprint){
   const p=camera.position;
@@ -2825,10 +2822,10 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   if (usesStamina()) {
     const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
-    const rise = nextEye - eye;
-    if (Math.abs(rise) > .001 && (rise < 0 || headClearance(rise))) {
+    const rise = headroom.stanceStep(camera.position, nextEye - eye);
+    if (rise !== 0) {
       camera.position.y += rise;
-      eye = nextEye;
+      eye += rise;
       dirty = true;
     }
   }
