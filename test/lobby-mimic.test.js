@@ -131,6 +131,28 @@ test('unsafe map, missed roll or an obstruction cannot yield retries or linger',
   }
 });
 
+test('the witness can approach the fictional anchor without touching a fake player or rerolling', () => {
+  const f = fixture();
+  f.tick(mimicDelayMs);
+  f.emote();
+  const cue = f.witness.snapshot.game.mimic;
+  assert.ok(cue);
+  const [x, y, z] = cue.pose;
+  for (let step = 1; step <= 15; step++) {
+    f.tick(110);
+    f.witness.send('pose', {pose: [x * step / 17, y, z * step / 17, -3 * Math.PI / 4]});
+    f.tick(10);
+  }
+  const accepted = f.room.players.get(f.witness.welcome.id).pose;
+  assert.ok(Math.hypot(accepted[0] - x, accepted[2] - z) < 1.2);
+  assert.ok(f.time < cue.until, 'approach, not natural expiry');
+  assert.equal(f.witness.snapshot.game.mimic, undefined);
+  assert.equal(f.source.snapshot.game.mimic, undefined);
+  assert.equal(f.other.snapshot.game.mimic, undefined);
+  f.emote();
+  assert.equal(f.draws, 1);
+});
+
 test('the replay reader and rendering lifecycle discard excess data, stale frames and invalid clips', () => {
   const scene = new Scene(), calls = [];
   const replay = createMimicActor(scene, {}, (_model, appearance) => ({

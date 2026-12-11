@@ -1,5 +1,5 @@
 import {Vector3} from 'three';
-import {mimicChance, mimicDelayMs, mimicDurationMs, mimicEmote, mimicWalkOffset} from './mimic-cue.js';
+import {mimicChance, mimicDelayMs, mimicDurationMs, mimicEmote, mimicWalkMeters, mimicWalkOffset} from './mimic-cue.js';
 import {poseAirborne, poseCrouched, poseDown} from './room-snapshots.js';
 
 export function createLobbyMimic({arena, hit, visible, covered, random = Math.random}) {
@@ -78,12 +78,15 @@ export function createLobbyMimic({arena, hit, visible, covered, random = Math.ra
     if (!current) return null;
     const witness = room.players.get(current.witness), source = room.players.get(current.source);
     const replay = current.payload.pose;
+    // Near approach ends the illusion before the visual-only actor can be touched.
+    // This uses only the witness and fictional anchor, never a hidden third actor.
+    const witnessDistance = witness?.pose ? Math.hypot(witness.pose[0] - replay[0], witness.pose[2] - replay[2]) : Infinity;
     if (game.phase !== 'wait' || time >= current.payload.until ||
         !eligible(game, witness) || !eligible(game, source) ||
         Math.abs(witness.pose[1] - source.pose[1]) > .55 ||
         Math.hypot(witness.pose[0] - source.pose[0], witness.pose[2] - source.pose[2]) > 10 ||
         Math.abs(witness.pose[1] - replay[1]) > .65 ||
-        Math.hypot(witness.pose[0] - replay[0], witness.pose[2] - replay[2]) > 8 ||
+        witnessDistance > 8 || witnessDistance < (current.payload.action === 'walk' ? 1.2 + mimicWalkMeters : 1.2) ||
         !visible(game, eyePoint(eye, witness.pose), eyePoint(other, source.pose)) ||
         !visible(game, eye, eyePoint(target, replay)) ||
         (current.payload.action === 'walk' && !pathClear(room, eye, other.fromArray(replay), replay[3]))) {
