@@ -1,3 +1,4 @@
+import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {scanSchoolProps} from './school-props.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
@@ -449,8 +450,19 @@ const wheel = createItemWheel($('item-wheel'), id => {
 let planeRecord = 0;
 const impactPoint = new T.Vector3();
 
+const perfDiagnostics = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+  && new URLSearchParams(location.search).get('perf') === '1' ? createPerfDiagnostics() : null;
+perfDiagnostics?.setDetails(() => ({
+  quality: prefs?.quality, effects: prefs?.effects,
+  buffer: renderer ? {width: renderer.domElement.width, height: renderer.domElement.height} : null,
+  webglObjects: renderer ? {...renderer.info.memory, programs: renderer.info.programs?.length ?? null} : null,
+  physics: sandbox?.stats() ?? null,
+}), () => prefs?.quality ?? '');
 let loadingObserver;
-function loading(stage, fraction) { loadingObserver?.(stage, fraction); }
+function loading(stage, fraction) {
+  perfDiagnostics?.stage(stage);
+  loadingObserver?.(stage, fraction);
+}
 
 // Let the loading state paint before beginning CPU work on the scene.
 function afterPaint() {
@@ -463,6 +475,7 @@ function afterPaint() {
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
+  perfDiagnostics?.beginLoad();
   pending ??= load().catch(error => { pending = null; throw error; });
   const assets = [pending];
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
@@ -507,6 +520,7 @@ function prepareArena() {
 async function load(){
   if(!renderer){
     renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
+    perfDiagnostics?.attach(renderer);
     scene=new T.Scene();nightOutput=createNightOutput(renderer);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
@@ -1450,6 +1464,7 @@ function walledCorridor(point, forward) {
   return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
 }
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
+  perfDiagnostics?.stage('enter');
   stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
@@ -1622,6 +1637,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   $('touch-crouch').setAttribute('aria-pressed', 'false');
   updateAudio();
   prev = performance.now();
+  perfDiagnostics?.ready(options.networkMode ?? options.mode ?? 'walk');
   renderer.setAnimationLoop(frame);
   return selected.name;
 }
@@ -2113,6 +2129,7 @@ function playGroundStep(strength) {
 }
 
 function frame(time) {
+  perfDiagnostics?.beginFrame(time, paused);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   prev = time;
@@ -2135,7 +2152,9 @@ function frame(time) {
     updateMovement(dt);
     updateAudioPose(time);
     advanceItemAction(time);
+    const physicsStarted = perfDiagnostics && sandbox ? performance.now() : null;
     if (sandbox?.update(dt, eye, itemAction?.kind === 'push' || itemAction?.kind === 'push-grab' || (touch && useHeld))) dirty = true;
+    if (physicsStarted !== null) perfDiagnostics.sandbox(performance.now() - physicsStarted);
     if (riseOffset.lengthSq() > 1e-6) { riseOffset.multiplyScalar(Math.exp(-9 * dt)); dirty = true; } else riseOffset.set(0, 0, 0);
     if (ragdollActive()) {
       sandbox.ragdollPose(camera.position, camera.quaternion);
@@ -2210,9 +2229,12 @@ function frame(time) {
   }
   if (captureView?.network) advanceNetworkCapture(time);
   if (dirty) {
-    renderFrame();
+    const measured = perfDiagnostics?.beforeRender(renderer, time);
+    try { renderFrame(); }
+    finally { if (measured) perfDiagnostics.afterRender(renderer); }
     dirty = false;
   }
+  perfDiagnostics?.endFrame();
   frames++;
   if (time - last > 650) {
     $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
