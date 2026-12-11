@@ -1942,8 +1942,14 @@ function showTennisVolley() {
   }
   tennisVolleyOutput.hidden = !status || status.phase === 'idle';
   if (tennisVolleyOutput.hidden) { tennisVolleyOutput.textContent = ''; return; }
+  const {finishMs, bestMs} = tennisVolley.record();
+  const seconds = ms => (ms / 1000).toLocaleString(language === 'en' ? 'en' : 'ru', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }) + say(' с', 's');
   tennisVolleyOutput.textContent = say('Поймано до пола: ', 'Caught before the bounce: ') +
-    status.catches + '/' + tennisVolleyGoal + (running ? '' : say(' · цель выполнена', ' · goal reached'));
+    status.catches + '/' + tennisVolleyGoal + (running ? '' : say(' · цель выполнена', ' · goal reached')) +
+    (finishMs === null ? '' : ' · ' + seconds(finishMs)) +
+    (bestMs === null ? '' : say(' · рекорд ', ' · best ') + seconds(bestMs));
 }
 function showBottleChallenge() {
   const status = bottleChallenge?.state();
@@ -1964,7 +1970,9 @@ function showBottleChallenge() {
       : say(' · попытки закончились', ' · out of tries');
   bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
 }
-function syncHoopClock() {
+function syncActivityClocks() {
+  const playing = !paused && !document.hidden && !perfRouteRun;
+  tennisVolley?.setActive(playing);
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
 }
 function showHoopChallenge() {
@@ -1994,7 +2002,7 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
-  if (hoopChallenge) document.removeEventListener('visibilitychange', syncHoopClock);
+  if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
   hoopChallenge = bottleChallenge = tennisVolley = null;
   showTennisVolley();
   showHoopChallenge();
@@ -2051,9 +2059,9 @@ function publishLocalProgress() {
   window.dispatchEvent(new CustomEvent('nis:localProgress', {detail: localProgress?.snapshot() ?? null}));
 }
 
-function noteLocalPlane(distance) {
+function noteLocalAchievement(event, evidence) {
   if (!localProgress || !solo || multiplayer || !active || paused || document.hidden || perfRouteRun) return false;
-  const earned = localProgress.observe('plane', distance);
+  const earned = localProgress.observe(event, evidence);
   if (!earned) return false;
   newestLocalAward = earned;
   publishLocalProgress();
@@ -2140,7 +2148,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
   if (options.mode === 'solo' && tennisVolleyEnabled(location.search)) {
-    tennisVolley = createTennisVolley();
+    tennisVolley = createTennisVolley({
+      playing: false,
+      onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
+    });
+    document.addEventListener('visibilitychange', syncActivityClocks);
     showTennisVolley();
   }
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
@@ -2183,7 +2195,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onHit: strength => stagger(strength),
       onPlane: (distance, completed) => {
         solo?.recordPhysicalPlane(distance);
-        if (completed && noteLocalPlane(distance)) showScore();
+        if (completed && noteLocalAchievement('plane', distance)) showScore();
       },
     });
   }
@@ -2193,7 +2205,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
     hoopChallenge = createHoopChallenge();
-    document.addEventListener('visibilitychange', syncHoopClock);
+    document.addEventListener('visibilitychange', syncActivityClocks);
     showHoopChallenge();
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
@@ -2251,7 +2263,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   dirty = false;
   active = true;
   paused = false;
-  syncHoopClock();
+  syncActivityClocks();
   $('pad').hidden = !touch;
   $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
   $('hunt-use').hidden = true;
@@ -2296,7 +2308,7 @@ export function pause() {
   if (!active || hunt?.finished) return;
   stopPerfRoute('interrupted');
   paused = true;
-  syncHoopClock();
+  syncActivityClocks();
   solo?.resetCorridor();
   solo?.noteActivity();
   dirty = true;
@@ -2317,7 +2329,7 @@ export function pause() {
 export function resume(capture = true) {
   if (hunt?.finished) return;
   paused = false;
-  syncHoopClock();
+  syncActivityClocks();
   dirty = true;
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();

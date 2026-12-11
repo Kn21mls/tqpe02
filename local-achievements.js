@@ -1,3 +1,5 @@
+import {tennisVolleyGoal} from './tennis-volley.js';
+
 // This ledger is strictly local/device-only. Never trust it for a room or remote profile.
 const prefix = 'nis-local-earned-v1:';
 const xpPerRank = 30;
@@ -13,6 +15,8 @@ const catalogue = Object.freeze({
     qualifies: (score) => score?.outcome === 'landed' && finiteCount(score.streak)}),
   tennis: Object.freeze({id:'wall-rally', xp:15, ru:'Серия у стены', en:'Wall rally',
     qualifies: (score) => score?.phase === 'returned' && finiteCount(score.streak) && score.streak >= 2}),
+  tennisVolley: Object.freeze({id:'clean-wall-rally', xp:15, ru:'Ловля с лёта', en:'Clean catches',
+    qualifies: (score) => score?.phase === 'completed' && score.catches === tennisVolleyGoal}),
   course: Object.freeze({id:'first-course', xp:15, ru:'Полоса пройдена', en:'First course finish',
     qualifies: (score) => score?.phase === 'finished' && score.total === 3 && score.next === 3 &&
       Number.isSafeInteger(score.elapsed) && score.elapsed >= 1 && score.elapsed <= 90_000}),
