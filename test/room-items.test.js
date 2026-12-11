@@ -14,9 +14,9 @@ function setup(mode = 'chaos', obstacle = () => null) {
     nodes, hunterStart: {position: new Vector3(4, 0, 0)}, taskNodes: [nodes[1], nodes[4], nodes[7]],
     contains: (x, z) => Math.abs(x) < 20 && Math.abs(z) < 20,
   };
-  function hit(point, direction, range) {
+  function hit(point, direction, range, ignorePropId) {
     if (direction.y < -.99) return point.y <= range ? {point: new Vector3(point.x, 0, point.z)} : null;
-    return obstacle(point, direction, range);
+    return obstacle(point, direction, range, ignorePropId);
   }
   const hub = createRoomHub({mapVersion: version, modes: {[mode]: createArenaRoomRules(mode, arena, hit)}, now: () => clock});
   const peers = [];
@@ -408,4 +408,37 @@ test('a 2.0 driver losing contact cannot move or drop its remaining crew before 
   send(b, 'hold', {pose: [.16, 1, .8, 0, 0, 0, 1]});
   c.tick();
   assert.equal(a.snapshot.game.items[0].p[0], .16);
+});
+
+
+test('a 2.0 grip and hold see through only the held prop’s own authored collision faces', () => {
+  const id = 'leather_red#exact-contact';
+  let foreignObstacle = false, sawExact = 0;
+  const c = setup('chaos', (point, dir, range, ignorePropId) => {
+    if (!dir.z) return null;
+    if (ignorePropId === id) sawExact++;
+    const own = ignorePropId === id ? [] : [.45];
+    const planes = foreignObstacle ? [...own, 1.33] : own;
+    const distance = planes.map(z => (z - point.z) / dir.z).find(d => d >= -.00001 && d < range);
+    return distance != null ? {distance, point: point.clone().addScaledVector(dir, distance)} : null;
+  });
+  const a = c.peer(null, null, true), b = c.peer(a.welcome.code, null, true);
+  stand(c, a, [0, 0, 0, 0]); stand(c, b, [0, 0, 1.7, 0]);
+  const send = (p, action, fields = {}) => p.send('item', {id, action, round: 0, heavy: true, pose: prop(), ...fields});
+  send(a, 'grab', {contact: [0, .1, -.15]});
+  c.tick();
+  assert.equal(a.snapshot.game.items[0].owner, a.welcome.id, 'own baked face cannot prevent an exact visual grab');
+  assert.ok(sawExact > 0, 'real owner ID is forwarded to the static collision query');
+  assert.equal(a.snapshot.game.items[0].grips.length, 1);
+  foreignObstacle = true;
+  send(b, 'grab', {contact: [.15, .1, .2]});
+  c.tick();
+  assert.equal(b.event.reason, 'busy', 'a wall or neighboring piece still prevents an occluded helper grip');
+  foreignObstacle = false;
+  send(b, 'grab', {contact: [.15, .1, .2]});
+  c.tick();
+  assert.equal(b.snapshot.game.items[0].grips.length, 2);
+  send(a, 'hold', {pose: [.03, 1, .80, 0, 0, 0, 1]});
+  c.tick();
+  assert.deepEqual(b.snapshot.game.items[0].p, [.03, 1, .80], 'hold validates a prospective pose without losing its exact own-face identity');
 });

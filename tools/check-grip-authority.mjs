@@ -26,10 +26,15 @@ const state=p=>p.snapshot?.game?.items?.find(i=>i.id===id);
 async function cmd(p,action,fields={}){const seq=++p.seq;send(p,{type:'item',id,round:0,action,seq,pose:itemPose,heavy:true,...fields});return (await until(()=>p.ack?.seq===seq && p.ack,'ack '+action)).accepted}
 try{
  const a=await join(),b=await join(a.welcome.code);
+ const visualContact=process.argv.includes('--visual-contact');
  const nodes=[nearest([64.10813,3.60009765625,29.73395]),nearest([64.55,3.60009765625,29.75])];
  console.log('paths',peers.map((p,i)=>path(nearest(p.snapshot.game.lobbySpawn),nodes[i]).length),'target positions',nodes.map(i=>nav.nodes[i].slice(2)));
  await Promise.all(peers.map((p,i)=>move(p,path(nearest(p.snapshot.game.lobbySpawn),nodes[i]))));
- assert.equal(a.snapshot.game.grip2,true);assert.equal(await cmd(a,'grab',{contact:[-.32,.40,.48]}),true,JSON.stringify(a.event));
+ if (visualContact) await move(a, [[64.10813,3.60009765625,29.73395,0]]);
+ const actualContact=[-.26194253689946834,.38120273352824263,.29967419854654054];
+ assert.equal(a.snapshot.game.grip2,true);
+ assert.equal(await cmd(a,'grab',{contact:visualContact ? actualContact : [-.32,.40,.48]}),true,JSON.stringify(a.event));
+ if (visualContact) console.log('Accepted exact authored grip captured by trusted Chromium touch; no visual-input claim for this protocol probe.');
  assert.equal(await cmd(b,'grab',{contact:[-.12,.48,.49]}),true,JSON.stringify(b.event));
  await until(()=>state(a)?.grips?.length===2&&state(b)?.grips?.length===2,'two grips confirmed');
  assert.equal(state(a).owner,a.welcome.id);

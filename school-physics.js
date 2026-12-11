@@ -9,6 +9,7 @@ import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxC
 import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.js';
 import {nearestChalkStroke} from './chalk-eraser.js';
 import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal} from './grip-link.js';
+import {createGripSurfaceProbe} from './grip-surface.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -1102,6 +1103,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const gripRotation = new Quaternion(), capsuleRotation = new Quaternion(), gripInstance = new Matrix4();
   const gripOrigin = new Vector3(), gripMotion = new Vector3(), gripNormalMatrix = new Matrix3();
   const gripCapsule = new RAPIER.Capsule(.37, .25);
+  const findGripBrace = createGripSurfaceProbe();
+  const braceNormal = new Vector3(), braceRight = new Vector3(), braceWorld = new Vector3();
   const isFurnitureCollider = collider => entryFromCollider.has(collider.handle);
 
   function worldGripPoint(grab = pushing) {
@@ -1175,17 +1178,29 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const rotation = prop.body.rotation();
     const local = new Vector3().copy(point).sub(prop.body.translation())
       .applyQuaternion(gripRotation.set(rotation.x, rotation.y, rotation.z, rotation.w).invert());
-    let normal;
+    let normal, brace;
     if (contact?.face?.normal) {
       transform.copy(contact.object.matrixWorld);
       if (contact.instanceId != null && contact.object.isInstancedMesh) {
         contact.object.getMatrixAt(contact.instanceId, gripInstance);
         transform.multiply(gripInstance);
       }
-      normal = contact.face.normal.clone().applyNormalMatrix(gripNormalMatrix.getNormalMatrix(transform))
-        .applyQuaternion(gripRotation);
+      braceNormal.copy(contact.face.normal).applyNormalMatrix(gripNormalMatrix.getNormalMatrix(transform));
+      // Double-sided fabric can report an away-facing triangle; probe from
+      // the visible side, not through the backside of the furniture.
+      if (braceWorld.subVectors(camera.position, point).dot(braceNormal) < 0) braceNormal.negate();
+      normal = braceNormal.clone().applyQuaternion(gripRotation);
+      braceRight.set(1, 0, 0).transformDirection(camera.matrixWorld);
+      // The local renderer already owns the converted child meshes, but their
+      // world matrices can lag one frame behind a just-received remote pose.
+      prop.mesh.position.copy(prop.body.translation());
+      prop.mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+      prop.mesh.updateMatrixWorld(true);
+      brace = findGripBrace(prop.parts, point, braceNormal, braceRight);
+      for (const side of ['left', 'right']) if (brace[side])
+        brace[side].sub(prop.body.translation()).applyQuaternion(gripRotation);
     }
-    pushing = {prop, local, normal, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
+    pushing = {prop, local, normal, brace, reach: Math.min(gripReach + .16, Math.max(1.12, separation + .32)),
       link: createGripLink(point), helper, cooperative, helpers: new Map(), unsupported: 0, blocked: 0, surface: 'hard', impact: 0};
     if (!helper) {
       prop.body.enableCcd(true);
@@ -1196,10 +1211,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function gripContact() {
     if (!pushing) return null;
-    const {prop, local, link, normal} = pushing;
+    const {prop, local, link, normal, brace} = pushing;
     const world = worldGripPoint().toArray();
+    const measurement = point => point && braceWorld.copy(point).applyQuaternion(gripRotation)
+      .add(prop.body.translation()).toArray();
     return {id: prop.id, local: local.toArray(), world,
       normal: normal && gripMotion.copy(normal).applyQuaternion(gripRotation).toArray(),
+      ...(brace ? {brace: {left:measurement(brace.left),right:measurement(brace.right)}} : {}),
       effort: link.effort, stretch: link.stretch};
   }
 
