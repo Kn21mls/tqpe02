@@ -1,0 +1,125 @@
+import {Vector3, Vector4} from 'three';
+
+export const corridorFixtureMaterial = name => /^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(name);
+export const corridorFade = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
+const floorGap = .45, ageLimit = 16, spacing = 1.8, segmentLimit = 9;
+const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;
+
+export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true) {
+  const trail = [];
+  const gaze = new Vector3(), probe = new Vector3(), origin = new Vector3(), last = new Vector3();
+  const midpoint = new Vector3();
+  let clock = 0, poll = 0, hasLast = false, event = null, started = 0;
+  function reset() {
+    event = null;
+    hasLast = false;
+    trail.length = 0;
+    for (const slot of output.value) slot.set(0, 0, 0, 0);
+  }
+  return {
+    update(dt, camera, walking, blocked) {
+      clock += dt;
+      if (blocked) {
+        const active = Boolean(event);
+        reset();
+        return active;
+      }
+      if (walking && clock >= poll) {
+        poll = clock + .23;
+        const position = camera.position;
+        if (!hasLast || position.distanceToSquared(last) > .28 ** 2) {
+          last.copy(position);
+          hasLast = true;
+          const at = findFixture(probe.copy(position));
+          if (at && !trail.some(item => item.at.distanceToSquared(at) < spacing ** 2)) {
+            trail.push({at: at.clone(), eyeY: position.y, time: clock});
+            if (trail.length > 8) trail.shift();
+          }
+        }
+      }
+      while (trail.length && clock - trail[0].time > ageLimit) trail.shift();
+      if (!event) return false;
+      // Keep the effect at the original authored corridor; restore when
+      // leaving it rather than revealing a darkened room on another floor.
+      if (Math.abs(camera.position.y - origin.y) > .85 || camera.position.distanceToSquared(origin) > 13 ** 2) {
+        reset();
+        return true;
+      }
+      let active = false;
+      for (let i = 0; i < event.length; i++) {
+        const elapsed = clock - started - delay * i;
+        const t = Math.max(0, Math.min(1, elapsed / fadeOut, (recoverAt + fadeIn - elapsed) / fadeIn));
+        output.value[i].w = t * t * (3 - 2 * t);
+        active ||= elapsed < recoverAt + fadeIn;
+      }
+      if (!active) reset();
+      return true;
+    },
+    tryCue(camera) {
+      if (!camera || event) return false;
+      camera.getWorldDirection(gaze);
+      gaze.y = 0;
+      if (gaze.lengthSq() < .25) return false;
+      gaze.normalize();
+      const p = camera.position;
+      const chain = trail.slice().reverse().filter(({at, eyeY}) => {
+        if (Math.abs(p.y - eyeY) > floorGap) return false;
+        const x = p.x - at.x, z = p.z - at.z;
+        const distance = x * gaze.x + z * gaze.z;
+        return distance >= 1.9 && distance <= segmentLimit &&
+          Math.abs(x * gaze.z - z * gaze.x) <= 1.1;
+      });
+      if (chain.length < 2) return false;
+      // Start just after the player, then move back along the travelled row.
+      // Refuse stale backtracking points or gaps (e.g. separate rooms).
+      const forward = at => (p.x - at.x) * gaze.x + (p.z - at.z) * gaze.z;
+      if (!segmentClear(p, chain[0].at)) return false;
+      const events = [chain[0].at];
+      for (const {at} of chain.slice(1)) {
+        const gap = forward(at) - forward(events.at(-1));
+        if (gap < 1.4 || gap > 4.8 || !segmentClear(p, at)) break;
+        events.push(at);
+        if (events.length === output.value.length) break;
+      }
+      if (events.length < 2) return false;
+      midpoint.copy(events[0]).lerp(events.at(-1), .5).y = p.y;
+      if (!corridorAt(p, gaze) || !corridorAt(midpoint, gaze)) return false;
+      origin.copy(p);
+      event = events;
+      started = clock;
+      for (let i = 0; i < event.length; i++) {
+        const {x, y, z} = event[i];
+        output.value[i].set(x, y, z, 0);
+      }
+      return true;
+    },
+    reset
+  };
+}
+
+// The map bundles several fixtures in a single material/mesh. Apply the cue
+// in world space so the other instances and shared surfaces stay unchanged.
+export function corridorShade(shader, position, fixture = false) {
+  shader.uniforms.corridorFade = corridorFade;
+  shader.fragmentShader = `uniform vec4 corridorFade[3];
+    float corridorDim(vec3 p) {
+      float result = 0.;
+      for (int i = 0; i < 3; i++) {
+        vec3 offset = p - corridorFade[i].xyz;
+        float radial = 1. - smoothstep(${fixture ? '.40, .95' : '.75, 2.35'}, length(offset.xz));
+        float level = ${fixture ? '1. - smoothstep(.10, .32, abs(offset.y))' :
+          'smoothstep(-3.3, -2.65, offset.y) * (1. - smoothstep(.03, .32, offset.y))'};
+        result = max(result, corridorFade[i].w * radial * level);
+      }
+      return result;
+    }
+    ` + shader.fragmentShader;
+  const hasFade = 'corridorFade[0].w + corridorFade[1].w + corridorFade[2].w > 0.';
+  if (fixture) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>\n if (${hasFade}) totalEmissiveRadiance *= 1. - corridorDim(${position});`);
+  } else {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>',
+      `#include <aomap_fragment>\n if (${hasFade}) {\n float corridorDarkening = corridorDim(${position});\n reflectedLight.indirectDiffuse *= 1. - .72 * corridorDarkening;\n reflectedLight.indirectSpecular *= 1. - .65 * corridorDarkening;\n }`);
+  }
+}
