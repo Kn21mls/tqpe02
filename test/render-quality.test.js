@@ -73,6 +73,31 @@ test('switching presets releases the unused target and restores bloom and scene 
   assert.equal(post.defines.SOFT_BLOOM, 1);
 });
 
+test('tracking loss uses the existing composite and draws a final clean frame', () => {
+  const {scene, view, calls, output} = fixture();
+  output.configure('medium', true);
+  output.loseTracking(.56);
+  output.render(scene, view);
+  assert.equal(calls.length, 2);
+  const tracking = calls[1].scene.children[0].material.uniforms.tracking.value;
+  assert.deepEqual(tracking.toArray(), [.56, 1]);
+  assert.equal(output.advanceTracking(.18), true);
+  assert.equal(tracking.y, .5);
+  assert.equal(output.advanceTracking(.21), true);
+  assert.equal(tracking.y, 0);
+  assert.equal(output.advanceTracking(.01), false);
+  output.loseTracking(.4);
+  assert.equal(output.advanceTracking(.01, true), true);
+  assert.equal(tracking.y, 0);
+  for (const [quality, enabled] of [['high',false], ['potato',true]]) {
+    output.configure('medium',true);
+    output.loseTracking(.45);
+    output.configure(quality, enabled);
+    output.loseTracking(.51);
+    assert.equal(output.advanceTracking(.01), false);
+  }
+});
+
 test('optional pass diagnostics isolate target preparation, scene submit and fullscreen submit', () => {
   const timings = [];
   const {scene, view, calls, renderer, output} = fixture(data => timings.push(data));

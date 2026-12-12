@@ -8,7 +8,7 @@ const edgeOffsets = [.82, .96, 1.06];
 const moveAngles = [Math.PI / 2, -Math.PI / 2, 0];
 export const detectionTime = .2;
 
-export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, directed = false} = {}) {
+export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false} = {}) {
   const figure = rig.root;
   // The same pupil silhouette catches the corridor lamps. Keep the face
   // unreadable and let only the shirt collar return a little more light.
@@ -137,9 +137,12 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         seenFor = direct && wasSeen ? seenFor + dt : 0;
         wasSeen = direct;
         unseenFor = hasView ? 0 : unseenFor + dt;
-        if (seenFor + 1e-9 >= detectionTime || (time >= expiry && (!hasView || time >= expiry + 4))) {
+        const recognized = seenFor + 1e-9 >= detectionTime;
+        if (recognized || (time >= expiry && (!hasView || time >= expiry + 4))) {
           figure.visible = false;
           if (!directed) eligibleAt = time + 55 + random() * 55;
+          // Pass only the affected tape line. Never hint at an unseen exit or relocation.
+          if (recognized) onRecognized?.(screen.y * .5 + .5);
           return true;
         }
         if (!hasView && unseenFor >= .85 && !relocated) {

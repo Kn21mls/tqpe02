@@ -9,7 +9,7 @@ const forward = new Vector3(0, 0, -1);
 export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
   mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, directed = true, directorRandom, corridorCue}) {
+export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom, corridorCue}) {
   const lights = directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
@@ -21,7 +21,8 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   const witness = observer && studentModel ? createStudentActor(studentModel) : null;
   // One still pose. The watcher never runs a permanent animation loop.
   witness?.update(.47,{speed:0});
-  const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit, {onStep: onObserverStep, directed}) : null;
+  const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit,
+    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed}) : null;
   // Camera and eligibility are provided by the existing Free Play update, never a timer.
   let observerCamera, observerEye;
   const director = presence && directed ? createHorrorDirector({

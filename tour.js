@@ -33,7 +33,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -2107,6 +2107,7 @@ function stopLocalMode(keepPhysics = false) {
   hunt = null;
   solo?.dispose();
   solo = null;
+  nightOutput?.advanceTracking(0, true);
   if (!savedDoors) return;
   for (const [hinge, angle] of savedDoors.angles) {
     hinge.rotation.y = angle;
@@ -2170,6 +2171,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
+      onRecognized: line => {
+        hushBallast();
+        if (!reducedMotion.matches && !prefs['reduced-capture']) nightOutput.loseTracking(line);
+      },
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
@@ -2941,6 +2946,8 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
+  if (solo && nightOutput.advanceTracking(clockDelta,
+    paused || document.hidden || reducedMotion.matches || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {

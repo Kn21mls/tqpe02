@@ -56,12 +56,13 @@ test('a window expires while busy and does not stack after a long pause', () => 
 });
 
 test('solo director owns appearance, preserves the 0.2s gaze rule and resets on exit', () => {
+  const lines = [];
   const scene = new Scene();
   const camera = new PerspectiveCamera(72, 16 / 9, .1, 100);
   camera.position.y = 1.52;
   camera.updateMatrixWorld();
   const game = () => createSoloSession({
-    scene, directorRandom: () => 0,
+    scene, directorRandom: () => 0, onRecognized: line => lines.push(line),
     hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
   });
   const play = game();
@@ -76,8 +77,12 @@ test('solo director owns appearance, preserves the 0.2s gaze rule and resets on 
   play.update(.02, camera, 1.52, .01);
   play.update(.02, camera, 1.52, .19);
   assert.equal(play.observer.visible, true);
+  assert.equal(lines.length, 0);
   play.update(.02, camera, 1.52, .01);
   assert.equal(play.observer.visible, false);
+  play.update(.02, camera, 1.52, 1);
+  assert.equal(lines.length, 1);
+  assert.ok(Math.abs(lines[0] - .5) < 1e-6);
   play.dispose();
   assert.equal(scene.children.length, 0);
   const revisited = game();

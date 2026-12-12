@@ -6,7 +6,7 @@ import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
-let context, bus, exterior, hum, steps, foley;
+let context, bus, exterior, hum, humReturn, steps, foley;
 const ballastLevel = .021;
 let lampLoss = 0;
 const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
@@ -34,7 +34,8 @@ function setup() {
   const overtone = context.createGain();
   overtone.gain.value = 0.12;
   harmonic.connect(overtone).connect(hum);
-  ballast.connect(hum).connect(bus);
+  humReturn = context.createGain();
+  ballast.connect(hum).connect(humReturn).connect(bus);
   ballast.start();
   harmonic.start();
 
@@ -69,9 +70,25 @@ export function unlockSchoolAudio() {
 }
 
 export function setSchoolAudio(active) {
-  if (enabled && !active) { effects.clear(); furnitureCues.clear(); }
+  if (enabled && !active) {
+    effects.clear();
+    furnitureCues.clear();
+    if (humReturn) {
+      humReturn.gain.cancelScheduledValues(context.currentTime);
+      humReturn.gain.setTargetAtTime(1, context.currentTime, .04);
+    }
+  }
   enabled = active;
   bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
+}
+
+// The room falls quiet for a beat. Leave voices, navigation sounds and
+// the independent corridor-light envelope alone.
+export function hushBallast() {
+  if (!schoolAudioRunning()) return;
+  const gain = humReturn.gain, now = context.currentTime;
+  gain.setTargetAtTime(.12, now, .025);
+  gain.setTargetAtTime(1, now + .32, .17);
 }
 
 // Fade only the fluorescent ballast, never footsteps, cover filtering, impacts or the master bus.
