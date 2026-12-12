@@ -5,7 +5,7 @@ import {createStudentActor} from './student-model.js';
 import {poseCrouched, poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 
 // `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
-export function createRemoteStudents(scene, makeMonster, studentModel = null) {
+export function createRemoteStudents(scene, makeMonster, studentModel = null, groundAt) {
   const shells = new Group();
   const jacket = new CapsuleGeometry(.19, .38, 3, 7);
   const head = new SphereGeometry(.13, 10, 7);
@@ -207,7 +207,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         if (actor.model) {
           // Use horizontal motion for stride. Older room servers only report positions.
           const step = Math.max(dt, .001);
-          actor.speed += (Math.hypot(target.x - root.position.x, target.z - root.position.z) / step - actor.speed) * Math.min(1, dt * 9);
+          const dx=target.x-root.position.x, dz=target.z-root.position.z;
+          actor.speed += (Math.hypot(dx,dz) / step - actor.speed) * Math.min(1, dt * 9);
           const rise = Math.abs(target.y - root.position.y) / step;
           const angle = pose[3] - root.rotation.y;
           root.position.copy(target);
@@ -221,7 +222,10 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           const holdingPeer = Boolean(body & poseCarryingPeer);
+          const yaw = root.rotation.y;
           actor.model.update(dt, {
+            yaw, forward:-dx*Math.sin(yaw)-dz*Math.cos(yaw), right:dx*Math.cos(yaw)-dz*Math.sin(yaw),
+            groundX:target.x, groundY:target.y, groundZ:target.z, groundAt:viewDistance<81 ? groundAt : null,
             speed: actor.speed < .08 ? 0 : actor.speed,
             fallen: down,
             crouched: Boolean(body & poseCrouched),

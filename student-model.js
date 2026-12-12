@@ -1,3 +1,4 @@
+import {createStudentContact} from './student-contact.js';
 import {finishStudent} from './student-finish.js';
 import {lightSchoolMaterial} from './school-field.js';
 import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} from 'three';
@@ -116,6 +117,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   });
   const mixer = new AnimationMixer(root);
   const gripIK = createGripArmIK(root);
+  const contact = createStudentContact(root);
   let canPoseGrip = false;
   const correctedCrouch = new Set();
   const actions = new Map(actorClips(gltf).map(clip => {
@@ -158,11 +160,12 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     root, mixer,
     get clip() { return current?.getClip().name; },
     get footstepAction() { return current; },
-    get needsFrame() { return Boolean(current && this.clip !== 'idle' && current.isRunning()); },
+    get needsFrame() { return Boolean(contact?.active || current && this.clip !== 'idle' && current.isRunning()); },
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
     // Distant actors reduce skeletal sampling, never state changes or clip selection.
     update(dt, motion, mixInterval = 0) {
       gripIK?.restore();
+      contact?.restore();
       // Falling holds the final grounded pose. Recover exactly once when that state ends;
       // seated holds and exits through blend, without playing the prone recovery.
       const down = Boolean(motion.fallen && actions.has('fall'));
@@ -189,11 +192,14 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
         ? crouchRate(actions.get(name).getClip().duration, speed) : clipRate(name, speed));
       pendingMixerTime += dt;
       if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
+      if (mixInterval || !canPoseGrip || motion.emote || landing>0 || motion.reach) contact?.reset();
+      else contact?.pose(dt,motion);
     },
     setFurnitureGrip(contact, dt) { return canPoseGrip && Boolean(gripIK?.pose(contact, dt)); },
     // The old procedural rigs were posed by time; this plays the matching clip at that time.
     emote(id, time) {
       gripIK?.reset();
+      contact?.reset();
       const name = emoteClips[id];
       const action = actions.get(name);
       if (!action) return;
@@ -204,6 +210,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     },
     stop() {
       gripIK?.reset();
+      contact?.reset();
       canPoseGrip = false;
       air = fallen = recovering = false;
       landing = pendingMixerTime = 0;

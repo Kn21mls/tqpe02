@@ -400,7 +400,7 @@ function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
     const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
-    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel, footHeight), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
@@ -2697,6 +2697,11 @@ function floorAt(x, feet, z, drop) {
   return hit(origin.set(x, feet + maxStep + contactSkin, z), down, maxStep + contactSkin + drop);
 }
 
+function footHeight(x,y,z) {
+  const support = floorAt(x,y,z,.22);
+  return support?.point.y ?? y;
+}
+
 function clearsRiser(contact, feet, heading, footOrigin) {
   if (!grounded) return false;
   // The capsule reaches a riser before its centre reaches the tread. Check
@@ -2883,7 +2888,8 @@ function updateMovement(dt, {forward, strafe}, gripping) {
       carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
     });
     if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights,
-      {gripping: Boolean(gripping) || holdingPeer})) dirty = true;
+      {gripping: Boolean(gripping) || holdingPeer, yaw,
+        groundX:camera.position.x, groundY:camera.position.y-eye, groundZ:camera.position.z, groundAt:footHeight})) dirty = true;
     if (!grounded) localFootsteps.reset();
     else if (!wasGrounded) {
       localFootsteps.reset();
