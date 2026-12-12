@@ -1,3 +1,4 @@
+import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
@@ -771,6 +772,7 @@ async function load(){
   const [g,bake]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
+    loadSchoolField(map.geometry.sha256),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
   ]);

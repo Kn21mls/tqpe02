@@ -1,3 +1,4 @@
+import {lightSchoolMaterial} from './school-field.js';
 import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
@@ -103,6 +104,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       // The night lighting is baked into the map; a character gets a faint glow of its own colour
       // so a player never turns into a black silhouette.
       copy.emissive = copy.color.clone().multiplyScalar(.42).addScalar(.012);
+      lightSchoolMaterial(copy);
       own.set(original, copy);
     }
     object.material = own.get(original);

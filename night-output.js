@@ -97,10 +97,12 @@ export function createNightOutput(renderer, onPassTiming) {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
     samples: 0,
   });
+  const depth = new T.DepthTexture(1, 1);
   const material = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
     uniforms: {
+      sceneDepth: {value: depth}, depthCamera: {value: new T.Vector3()},
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
       effect: {value: 1}, bloom: {value: .2}, tick: {value: 0}, exposure: {value: 1},
     },
@@ -124,8 +126,41 @@ export function createNightOutput(renderer, onPassTiming) {
         return min(sampleColor, vec3(5.)) * smoothstep(.84, 1.25, min(sampleColor.r, min(sampleColor.g, sampleColor.b)));
       }
 
+      #ifdef CONTACT
+        uniform highp sampler2D sceneDepth;
+        uniform vec3 depthCamera; // near, far, half-height at unit depth
+        float distanceAt(vec2 uv) {
+          float z = texture2D(sceneDepth,uv).x;
+          return depthCamera.x*depthCamera.y / mix(depthCamera.y,depthCamera.x,z);
+        }
+        // Opposing horizons cancel on flat walls, even at grazing incidence.
+        // Reject disocclusions: a chair cannot darken a wall metres behind it.
+        float horizon(vec2 offset, float center, float span) {
+          float dz = center-distanceAt(screenUv+offset*pixel);
+          return dz * inversesqrt(span*span+dz*dz) * (1.-smoothstep(.13,.46,abs(dz)));
+        }
+        float pairOcclusion(vec2 axis, float radius, float center, float metres) {
+          vec2 d = axis*radius;
+          float a = horizon(d,center,radius*metres);
+          float b = horizon(-d,center,radius*metres);
+          return clamp(a+b-.095,0.,1.);
+        }
+        float contact() {
+          float center = distanceAt(screenUv);
+          float metres = 2.*depthCamera.z*pixel.y*center;
+          float radius = clamp(.085/metres,2.,12.);
+          float corners = pairOcclusion(vec2(1.,0.),radius,center,metres)
+            + pairOcclusion(vec2(0.,1.),radius,center,metres)
+            + pairOcclusion(vec2(.707),radius*.55,center,metres)
+            + pairOcclusion(vec2(.707,-.707),radius*.55,center,metres);
+          return 1.-corners*.155*(1.-smoothstep(9.,19.,center));
+        }
+      #endif
       void main() {
         vec3 color = texture2D(image, screenUv).rgb;
+        #ifdef CONTACT
+          color *= contact();
+        #endif
         #ifdef SOFT_BLOOM
           vec3 halo = lamp(vec2(0., 4.)) + lamp(vec2(0., -4.)) + lamp(vec2(4., 0.)) + lamp(vec2(-4., 0.));
           halo += (lamp(vec2(5., 5.)) + lamp(vec2(-5., 5.)) + lamp(vec2(5., -5.)) + lamp(vec2(-5., -5.))) * .55;
@@ -153,14 +188,17 @@ export function createNightOutput(renderer, onPassTiming) {
       const releaseTarget = !direct && nextDirect;
       direct = nextDirect;
       const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
-      if (bloom !== Boolean(material.defines.SOFT_BLOOM)) {
-        material.defines = bloom ? {SOFT_BLOOM: 1} : {};
+      const contact = quality === 'medium' || quality === 'high';
+      const changeDepth = contact !== Boolean(target.depthTexture);
+      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth) {
+        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {})};
         material.needsUpdate = true;
       }
       const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
-      if (releaseTarget || target.samples !== samples) {
-        target.samples = samples;
+      if (releaseTarget || target.samples !== samples || changeDepth) {
         target.dispose();
+        target.depthTexture = contact ? depth : null;
+        target.samples = samples;
       }
       material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
     },
@@ -188,6 +226,7 @@ export function createNightOutput(renderer, onPassTiming) {
         target.setSize(size.x, size.y);
         material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       }
+      if (target.depthTexture) material.uniforms.depthCamera.value.set(view.near,view.far,1/view.projectionMatrix.elements[5]);
       material.uniforms.tick.value = Math.floor(performance.now() / 110) % 31;
       material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);

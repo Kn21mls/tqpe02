@@ -1,3 +1,4 @@
+import {lightSchoolMaterial} from './school-field.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
@@ -20,8 +21,8 @@ const look = {
 // Floor reflections of the ceiling panels (night-output.js reflectCeilingPanels).
 const floorReflection = {
   stone: 1, corridor: .75, rooms: .4,  // gloss per floor finish
-  strength: .5,        // overall level before Fresnel
-  peak: .08,           // cap, so a streak never outshines the lit floor or triggers bloom
+  strength: 1.2,        // overall level before Fresnel
+  peak: .17,           // cap, so a streak never outshines the lit floor or triggers bloom
   cone: .35,           // blur growth per metre of ray, times roughness
   reach: 22,           // metres of ray after which reflections fade out
 };
@@ -372,7 +373,7 @@ export function finishSurfaces(model, renderer, bake) {
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
-    const lamp = /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
+    const lamp = corridorFixtureMaterial(material.name) || /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
     if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
     // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
     const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
@@ -388,6 +389,9 @@ export function finishSurfaces(model, renderer, bake) {
         material.emissiveIntensity *= .24;
       }
     }
+    if (floor) lightSchoolMaterial(material,'surfaceWorld');
+    else if (!atriumCanopy && !lamp && !material.transparent) lightSchoolMaterial(material,'bakeWorld');
+    else if (/^(rail_glass|door_glass|glass)$/.test(material.name)) lightSchoolMaterial(material,'panelWorld');
     material.needsUpdate = true;
   }
 }

@@ -1,3 +1,4 @@
+import {lightSchoolMaterial} from './school-field.js';
 import {Group, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -23,7 +24,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   const bones = new Map();
   model.traverse(object => {
     if (firstPerson && /^Monitor(?:[ |_-])+[a-z]/i.test(object.name) && /[ |_-](head|neck)$/i.test(object.name)) object.visible = false;
-    if (object.isSkinnedMesh) skeletons.add(object.skeleton);
+    if (object.isSkinnedMesh) { skeletons.add(object.skeleton); lightSchoolMaterial(object.material); }
     if (object.isBone) bones.set(object.userData.name ?? object.name, {bone: object, rest: object.quaternion.clone()});
   });
   function bend(name, angle) {
