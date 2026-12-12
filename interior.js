@@ -23,7 +23,7 @@ const floorReflection = {
   stone: 1, corridor: .75, rooms: .4,  // gloss per floor finish
   strength: 1.2,        // overall level before Fresnel
   peak: .17,           // cap, so a streak never outshines the lit floor or triggers bloom
-  cone: .35,           // blur growth per metre of ray, times roughness
+  cone: .18,           // blur growth per metre of ray, times roughness
   reach: 22,           // metres of ray after which reflections fade out
 };
 const floorLevels = { f1: 0, f2: 3.55 };
@@ -328,6 +328,10 @@ export function finishSurfaces(model, renderer, bake) {
       stoneGrain(material, stone);
       material.roughness = .45;
     }
+    if (/^locker_(door|steel)/.test(material.name)) {
+      material.roughness = .39;
+      material.metalness = .18; // powder coat over steel
+    }
     if (material.name === 'drop_glass') {
       material.opacity = .53;
       material.emissiveIntensity = .34;
@@ -368,7 +372,7 @@ export function finishSurfaces(model, renderer, bake) {
     // Broad fabric highlights and tighter varnish reflections.
     if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(material.name)) material.roughness = 0.94;
     if (/^leather_/.test(material.name)) material.roughness = 0.56;
-    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak)$/.test(material.name)) material.roughness = 0.43;
+    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$/.test(material.name)) material.roughness = 0.43;
     // Foliage and lacquered surfaces: matte under neutral bounce.
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);

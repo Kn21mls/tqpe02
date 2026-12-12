@@ -84,7 +84,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       float grazing = pow(1. - abs(dot(incidence, reflectNormal)), 3.);
       ${glass ? 'diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);' : ''}
       ${glass ? 'outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);' : `
-        float fresnel = .03 + .97 * pow(1. - cosView, 5.);
+        float fresnel = .092 + .908 * pow(1. - cosView, 5.);
         outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
   };

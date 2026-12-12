@@ -1,3 +1,4 @@
+import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
@@ -66,7 +67,7 @@ import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
-let nightOutput;
+let nightOutput, surfaceFinish;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
 
@@ -552,6 +553,7 @@ export function configure(settings){
   }
   prefs=settings;
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
+  surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
   updateAudio();
   if(renderer){
@@ -789,6 +791,8 @@ async function load(){
     } catch {}
   }
   finishSurfaces(g.scene, renderer, bake);
+  surfaceFinish = createSurfaceFinish(g.scene);
+  surfaceFinish.setEnabled(surfaceFinishAllowed(prefs.quality));
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
