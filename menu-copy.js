@@ -2,6 +2,7 @@
 // Wording stays neutral: the mood comes from the visuals, not from the text.
 export const menuCopy = {
   ru: {
+    tapeCredit: 'Звук кассетного механизма — Alan / Filmshine’s Tapes. В наушниках начните с небольшой громкости.',
     tagline: 'Школа после уроков',
     navPlay: 'Играть', navCreate: 'Создать комнату', navJoin: 'Присоединиться', navSettings: 'Настройки', navAbout: 'Об игре', navHelp: 'Помочь проекту',
     navLabel: 'Главное меню',
@@ -41,6 +42,7 @@ export const menuCopy = {
     loading: 'Загрузка',
   },
   en: {
+    tapeCredit: 'Tape transport sound by Alan / Filmshine’s Tapes. Start at low volume with headphones.',
     tagline: 'The school after class',
     navPlay: 'Play', navCreate: 'Create room', navJoin: 'Join room', navSettings: 'Settings', navAbout: 'About', navHelp: 'Help the project',
     navLabel: 'Main menu',
@@ -86,4 +88,5 @@ export const menuFrames = [
   {stem: 'night-corridor', ru: 'КОРИДОР · 2 ЭТАЖ', en: 'CORRIDOR · FLOOR 2'},
   {stem: 'night-atrium', ru: 'АТРИУМ', en: 'ATRIUM'},
   {stem: 'night-hall', ru: 'ХОЛЛ · 1 ЭТАЖ', en: 'HALL · FLOOR 1'},
+  {stem: 'night-gallery', ru: 'ГАЛЕРЕЯ', en: 'GALLERY'},
 ];

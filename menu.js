@@ -12,7 +12,7 @@ const pad = n => String(n).padStart(2, '0');
 const unavailable = new Set(['operators', 'survival', 'escape']);
 
 let stage, language = 'ru', screen = 'title', roomTab = 'create';
-let titleOpener;
+let titleOpener, switchTimer, focusTimer;
 
 const lang = () => document.documentElement.lang === 'en' ? 'en' : 'ru';
 
@@ -72,6 +72,19 @@ function renderModes() {
     chip.setAttribute('aria-pressed', String(chip.dataset.proxy === mode));
     chip.disabled = $('mode-' + chip.dataset.proxy).classList.contains('is-locked');
   }
+  if (mode && stage.dataset.feed !== mode) {
+    stage.dataset.feed = mode;
+    if (screen === 'play' || screen === 'room') {
+      frameForScreen();
+      transportClick(.86);
+      if (screen === 'play' && effectsOn()) {
+        const title = $('mode-title');
+        title.getAnimations().forEach(a => a.cancel());
+        title.animate([{opacity:.25,transform:'translateX(-8px)'},{opacity:1,transform:'none'}],
+          {duration:270,easing:'ease-out'});
+      }
+    }
+  }
   const note = $('dev-note');
   const gated = Boolean(stage.dataset.devSel || (mode && unavailable.has(mode)));
   note.hidden = !gated;
@@ -101,12 +114,15 @@ function show(next, {push = true, tab} = {}) {
   const previous = screen;
   screen = next;
   stage.classList.add('is-switching');
-  setTimeout(() => stage.classList.remove('is-switching'), 320);
+  clearTimeout(switchTimer);
+  clearTimeout(focusTimer);
+  switchTimer = setTimeout(() => stage.classList.remove('is-switching'), 320);
+  transportClick(next === 'title' ? .78 : 1);
   for (const section of document.querySelectorAll('.screen')) {
     const on = section.dataset.screenId === next;
     if (on) {
       section.hidden = false;
-      requestAnimationFrame(() => section.classList.add('is-in'));
+      section.classList.add('is-in');
     } else {
       section.classList.remove('is-in');
       section.hidden = true;
@@ -120,11 +136,16 @@ function show(next, {push = true, tab} = {}) {
     if (!active || ['free', 'operators'].includes(active) || stage.dataset.devSel) pickMode('hunt');
   }
   stage.dataset.screen = next;
+  frameForScreen();
+  if (previous !== 'title' && next === 'title' && effectsOn()) {
+    $('menu').animate([{opacity:.1,transform:'scale(.966)'},{opacity:1,transform:'none'}],
+      {duration:390,easing:'cubic-bezier(.16,.8,.28,1)'});
+  }
   for (const item of document.querySelectorAll('.m-item')) {
     const current = item.dataset.go === next && (next !== 'room' || item.dataset.tab === roomTab);
     item.toggleAttribute('aria-current', current);
   }
-  $('menu').toggleAttribute('inert', next !== 'title' && matchMedia('(max-width: 1000px)').matches);
+  $('menu').toggleAttribute('inert', next !== 'title');
   if (push && previous !== next) history.pushState({menu: next}, '');
   if (next === 'title') {
     // Resume keyboard navigation from the control that opened the first screen.
@@ -133,7 +154,7 @@ function show(next, {push = true, tab} = {}) {
   } else {
     const target = document.querySelector(`#screen-${next}`);
     const focus = next === 'room' ? (roomTab === 'join' ? $('room-code') : $('create-room')) : next === 'play' ? document.querySelector('.cam.is-active') : target.querySelector('.back');
-    setTimeout(() => (focus && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))?.focus({preventScroll: true}), 60);
+    focusTimer = setTimeout(() => (focus && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))?.focus({preventScroll: true}), 60);
   }
 }
 
@@ -234,9 +255,20 @@ function tick() {
 function effectsOn() { return !document.documentElement.classList.contains('fx-off') && !matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
 function cycleFrame() {
-  if (document.hidden || stage.hidden || !effectsOn()) return;
+  if (document.hidden || stage.hidden || screen !== 'title' || !effectsOn()) return;
+  setFrame((frameIndex + 1) % menuFrames.length);
+}
+
+function frameForScreen() {
+  if (screen === 'title') return;
+  const channels = {free:0, hunt:2, chaos:3, seek:1, operators:3};
+  setFrame(screen === 'about' ? 1 : screen === 'help' ? 3 : channels[stage.dataset.feed] ?? 0);
+}
+
+function setFrame(index) {
+  if (frameIndex === index) return;
   const frames = [...stage.querySelectorAll('.bg')];
-  frameIndex = (frameIndex + 1) % frames.length;
+  frameIndex = index;
   frames.forEach((frame, index) => frame.classList.toggle('is-on', index === frameIndex));
   renderCamera();
 }
@@ -263,7 +295,35 @@ function applyFx(level) {
   store('nisFx', level);
 }
 
-// ---------------------------------------------------------------- lamp hum (WebAudio, no files)
+// A cut from the project's tape transport recording. One transient at a time,
+// respecting the existing menu sound switch and leaving navigation synchronous.
+let transport;
+function transportClick(rate) {
+  if (!gestured || !humWanted || stage.hidden || document.hidden || !transport) return;
+  transport.currentTime = 0;
+  transport.playbackRate = rate;
+  transport.play().catch(() => {});
+}
+
+function wireCamera() {
+  const backdrop = stage.querySelector('.stage-bg');
+  const fine = matchMedia('(hover:hover) and (pointer:fine)');
+  let pending = 0;
+  function pan(x = 0, y = 0) {
+    cancelAnimationFrame(pending);
+    pending = requestAnimationFrame(() => {
+      backdrop.style.setProperty('--pan-x', x+'px');
+      backdrop.style.setProperty('--pan-y', y+'px');
+    });
+  }
+  stage.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' && fine.matches && effectsOn() && !document.documentElement.classList.contains('fx-lite'))
+      pan((.5-e.clientX/innerWidth)*22,(.5-e.clientY/innerHeight)*13);
+  });
+  stage.addEventListener('pointerleave', () => pan());
+}
+
+// ---------------------------------------------------------------- lamp hum
 let audio, humNodes, humWanted = stored('nisHum', 'on') !== 'off', gestured = false;
 
 function startHum() {
@@ -277,6 +337,7 @@ function startHum() {
 }
 
 function stopHum() {
+  transport?.pause();
   if (!humNodes) return;
   stopMenuHum(audio, humNodes);
   humNodes = null;
@@ -305,6 +366,9 @@ export function initMenu() {
   $('fx-level').onchange = () => applyFx($('fx-level').value);
   $('hum-toggle').onclick = () => setHum(!humWanted);
   $('hum-setting').onchange = () => setHum($('hum-setting').checked);
+  transport = new Audio('audio/transport.mp3');
+  transport.volume = .27;
+  wireCamera();
   wireNavigation();
   applyCopy();
   stage.dataset.ready = '1';
