@@ -1,4 +1,5 @@
 export const spatialRange = 18;
+export const spatialReference = 1.2;
 const wallCutoff = 780;
 const roomWet = .24;
 const openWet = .08;
@@ -21,7 +22,16 @@ export function setListenerPose(context, position, forward) {
   } else listener.setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
 }
 
-export function connectSpatialVoice(context, tail, bus, reverb, point, blocked, nodes) {
+// Uses the same live collision ray as movement, but ignores the small part of
+// the ray next to the sound source so its contact surface isn't its occluder.
+export function worldSoundSource(listener, point, ray, hit, limit = spatialRange) {
+  const distance = ray.subVectors(point, listener).length();
+  if (!Number.isFinite(distance) || distance >= limit) return null;
+  const blocked = distance > .35 && Boolean(hit(listener, ray.divideScalar(distance), distance - .30));
+  return {point, blocked};
+}
+
+export function connectSpatialVoice(context, tail, bus, reverb, point, blocked, nodes, maxDistance = spatialRange) {
   if (blocked) {
     const lowpass = context.createBiquadFilter();
     lowpass.type = 'lowpass';
@@ -33,8 +43,8 @@ export function connectSpatialVoice(context, tail, bus, reverb, point, blocked, 
   const panner = context.createPanner();
   panner.panningModel = 'equalpower';
   panner.distanceModel = 'linear';
-  panner.refDistance = 1.2;
-  panner.maxDistance = spatialRange;
+  panner.refDistance = spatialReference;
+  panner.maxDistance = maxDistance;
   panner.rolloffFactor = 1;
   setPosition(panner, point, context.currentTime);
   tail.connect(panner);

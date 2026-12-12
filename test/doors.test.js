@@ -97,3 +97,24 @@ test('a packed door culling bound uses exactly indexed vertices and follows the 
     assert.ok(frustum.intersectsObject(near[0]));
   }
 });
+
+test('door movement emits once per actual swing and not for blocked or snap-only transitions', () => {
+  const hinge = new Group(), doors = new DoorSwings();
+  const heard = [];
+  const report = door => heard.push(door);
+  doors.toggle(hinge);
+  doors.update(.05, false, () => true, report);
+  assert.deepEqual(heard, []);
+  doors.toggle(hinge);
+  doors.update(0, false, null, report);
+  assert.deepEqual(heard, []);
+  doors.update(.1, false, null, report);
+  doors.update(.1, false, null, report);
+  assert.deepEqual(heard, [hinge]);
+  doors.toggle(hinge);
+  doors.update(.55, false, null, report);
+  assert.deepEqual(heard, [hinge, hinge]);
+  doors.setOpen(hinge, true, true);
+  doors.update(.55, true, null, report);
+  assert.deepEqual(heard, [hinge, hinge]);
+});

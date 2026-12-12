@@ -200,7 +200,7 @@ export class DoorSwings {
     this.moving.set(hinge, {progress, target, side});
   }
 
-  update(seconds, reducedMotion, obstructed) {
+  update(seconds, reducedMotion, obstructed, onMove) {
     if (!this.moving.size) return false;
     for (const [hinge, swing] of this.moving) {
       const step = reducedMotion ? 1 : seconds / 0.55;
@@ -218,6 +218,10 @@ export class DoorSwings {
       }
       swing.progress = p;
       if (p === swing.target) this.moving.delete(hinge);
+      if (!swing.moved && Math.abs(hinge.rotation.y - before) > 1e-6) {
+        swing.moved = true;
+        onMove?.(hinge);
+      }
     }
     return true;
   }

@@ -1,0 +1,22 @@
+name = "nis-files-operators-local-qa"
+main = "operators-local-qa.js"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[vars]
+OPERATORS_LOCAL_QA = "1"
+
+[assets]
+directory = "./assets"
+binding = "OPS_TEST_ASSETS"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "OPS_TEST_ROOM"
+class_name = "LocalOperatorsQA"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LocalOperatorsQA"]

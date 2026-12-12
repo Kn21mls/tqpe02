@@ -1,10 +1,18 @@
+import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
+import {huntRules} from './hunt-rules.js';
 import {createVoiceBudget} from './audio-voices.js';
+import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
 let context, bus, exterior, hum, steps;
+const ballastLevel = .021;
+let lampLoss = 0;
+const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
 let enabled = false, insideCover = false, enclosed = false, reverb;
 const effects = createVoiceBudget();
+const furnitureCues = createFurnitureAudioCues();
+const furnitureSamples = new Map();
 
 function setup() {
   context = new Audio();
@@ -20,7 +28,7 @@ function setup() {
   const harmonic = context.createOscillator();
   harmonic.frequency.value = 200.6;
   hum = context.createGain();
-  hum.gain.value = 0.021;
+  hum.gain.value = ballastGain();
   const overtone = context.createGain();
   overtone.gain.value = 0.12;
   harmonic.connect(overtone).connect(hum);
@@ -59,9 +67,17 @@ export function unlockSchoolAudio() {
 }
 
 export function setSchoolAudio(active) {
-  if (enabled && !active) effects.clear();
+  if (enabled && !active) { effects.clear(); furnitureCues.clear(); }
   enabled = active;
   bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
+}
+
+// Fade only the fluorescent ballast, never footsteps, cover filtering, impacts or the master bus.
+export function setCorridorLampLoss(loss) {
+  const next = Number.isFinite(loss) ? Math.min(1, Math.max(0, loss)) : 0;
+  if (next === lampLoss) return;
+  lampLoss = next;
+  if (hum) hum.gain.setTargetAtTime(ballastGain(), context.currentTime, .16);
 }
 
 export function setCoverAudio(covered) {
@@ -80,12 +96,25 @@ export function setSchoolAcoustics(value) {
   reverb?.setEnclosed(value);
 }
 
+export function groundStepSurface(material, monitor = false) {
+  if (monitor) return 'monitor';
+  if (typeof material !== 'string') return 'hard';
+  if (material === 'V15 • спортивное покрытие') return 'sport';
+  if (material === '77 · Антрацитовый ворс' || /carpet|rubber|fabric/i.test(material)) return 'soft';
+  if (material === 'hall_maple' || /wood|oak|parquet/i.test(material)) return 'wood';
+  return 'hard';
+}
+
+const stepProfile = Object.freeze({
+  hard: [.91, 3100, .34], wood: [.91, 1350, .34], soft: [.91, 580, .34],
+  sport: [.87, 1950, .34 * .88], monitor: [.68, 1000, .34],
+});
+
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!enabled || context?.state !== 'running') return;
   const sample = steps[Math.floor(Math.random() * steps.length)];
-  const rate = (surface === 'monitor' ? .68 : .91) + Math.random() * .19;
-  const frequency = surface === 'monitor' ? 1000 : surface === 'soft' ? 580 : surface === 'wood' ? 1350 : 3100;
-  playBuffered(sample, strength * 0.34, rate, pan, frequency, 'lowpass', false, worldSource);
+  const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
+  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, frequency, 'lowpass', false, worldSource);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -107,8 +136,8 @@ export function playMonitorBreath(strength = 1) {
   playBuffered(breathSample, strength * .11, 1, 0, 460, 'lowpass', true);
 }
 
-export function playSpark(strength = 1, pan = 0) {
-  if (!enabled || context?.state !== 'running') return;
+export function playSpark(worldSource) {
+  if (!worldSource || !schoolAudioRunning()) return;
   if (!sparkSample) {
     sparkSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.42), context.sampleRate);
     const buffer = sparkSample.getChannelData(0);
@@ -120,13 +149,13 @@ export function playSpark(strength = 1, pan = 0) {
       buffer[i] = (Math.random() * 2 - 1) * level * Math.exp(-t * 5.5);
     }
   }
-  playBuffered(sparkSample, strength * 0.22, 1, pan, 1800, 'highpass', true);
+  playBuffered(sparkSample, .22, 1, 0, 1800, 'highpass', true, worldSource, huntRules.sparkNoise);
 }
 
-let doorLatchSample, throwSample;
+let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance) {
   if (!enabled || context?.state !== 'running') return;
   effects.play(important, () => {
     const source = context.createBufferSource();
@@ -147,7 +176,7 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
     tail.connect(gain);
     if (worldSource && context.createPanner) {
       reverb ??= createSchoolReverb(context, bus, enclosed);
-      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes);
+      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes, maxDistance);
     } else if (context.createStereoPanner) {
       const panner = context.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
@@ -158,20 +187,40 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
   });
 }
 
+// Sample is an observable body pose/speed with material and optional collision impulse.
+export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
+  if (sample !== null && !schoolAudioRunning()) return;
+  let source;
+  furnitureCues.update(id, now, sample, ({kind, volume, rate, cutoff, point}) => {
+    // Resistance drives scrape synthesis; only the audible ray determines occlusion.
+    if (source === undefined) {
+      // Probe the near surface, not the centre surrounded by the piece itself.
+      // The audible location still follows the measured body, not player input.
+      const audible = sourceAt ? sourceAt(contact ?? point) : {blocked: false};
+      source = audible ? {point, blocked: audible.blocked} : null;
+    }
+    if (!source) return;
+    let buffer = furnitureSamples.get(kind);
+    if (!buffer) {
+      const seconds = kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;
+      buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
+      fillFurnitureSample(buffer.getChannelData(0), context.sampleRate, kind);
+      furnitureSamples.set(kind, buffer);
+    }
+    playBuffered(buffer, volume, rate, 0, cutoff, 'lowpass', false, source);
+  });
+}
+
 export function playDoor(open = true, pan = 0, worldSource) {
   if (!enabled || context?.state !== 'running') return;
-  if (!doorLatchSample) {
-    doorLatchSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.16), context.sampleRate);
-    const buffer = doorLatchSample.getChannelData(0);
-    for (let i = 0; i < buffer.length; i++) {
-      const t = i / context.sampleRate;
-      const click = Math.sin(t * 2 * Math.PI * 520) * Math.exp(-t * 95) * 0.45;
-      const thud = Math.sin(t * 2 * Math.PI * 115) * Math.exp(-t * 38) * 0.4;
-      const creak = (Math.random() * 2 - 1) * Math.exp(-t * 16) * 0.12;
-      buffer[i] = click + thud + creak;
-    }
+  let sample = open ? doorOpenSample : doorCloseSample;
+  if (!sample) {
+    sample = context.createBuffer(1, Math.floor(context.sampleRate * doorSoundSeconds), context.sampleRate);
+    fillDoorSound(sample.getChannelData(0), context.sampleRate, open);
+    if (open) doorOpenSample = sample;
+    else doorCloseSample = sample;
   }
-  playBuffered(doorLatchSample, 0.42, open ? 1.05 : 0.88, pan, 2400, 'lowpass', false, worldSource);
+  playBuffered(sample, 0.42, 1, pan, 2400, 'lowpass', false, worldSource);
 }
 
 export function playThrow(pan = 0) {

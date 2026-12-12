@@ -5,6 +5,7 @@ import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 import {createItemMesh, schoolItems} from '../school-items.js';
 import {wheelSelection} from '../item-wheel.js';
 import {createRoomItems} from '../room-items.js';
+import {scanSchoolProps} from '../school-props.js';
 
 test('inventory covers eight directions and all eight items have physical models', () => {
   assert.equal(wheelSelection(4, 4), -1);
@@ -146,7 +147,10 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
     assert.ok(visual, 'the desk turns into a rigid body');
     const start = visual.position.clone();
     assert.equal(sandbox.heldInfo()?.heavy, true);
-    for (let i = 0; i < 90; i++) sandbox.update(1 / 60, 1.62, {forward:1, strafe:0, yaw:0});
+    for (let i = 0; i < 90; i++) {
+      camera.position.z -= .008;
+      sandbox.update(1 / 60, 1.62, {dx:0, dz:-.008, active:true});
+    }
     assert.ok(visual.position.z < start.z - .15, 'W moves held furniture forward via Rapier');
 
     const hinge = new Group();
@@ -171,7 +175,7 @@ test('heavy furniture is pushed along the floor and blocks a door leaf', async (
   assert.deepEqual(scene.children, [floor, desk]);
 });
 
-function pushPullFixture({wall = false, height = .375} = {}) {
+function pushPullFixture({wall = false, height = .375, grab = true, cooperative = false, clock} = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(), ray = new Raycaster();
   const floor = new Mesh(new BoxGeometry(20,.2,20), new MeshBasicMaterial());
   floor.position.y = -.1;
@@ -190,22 +194,25 @@ function pushPullFixture({wall = false, height = .375} = {}) {
     ray.set(p,dir); ray.far=length;
     return ray.intersectObjects(meshes,false)[0];
   };
-  const sandbox = createSchoolPhysics({scene,meshes,camera,doors:new Map(),hit,activities:false});
-  assert.equal(sandbox.grab(false),true);
+  const sandbox = createSchoolPhysics({scene,meshes,camera,doors:new Map(),hit,activities:false,clock});
+  if (grab) assert.equal(sandbox.grab(false, cooperative),true);
   const visual = meshes.find(mesh => mesh !== desk && mesh.material === material);
-  assert.ok(visual);
+  if (grab) assert.ok(visual);
   function run(frames, intent, walk = [0,0]) {
     for(let n=0;n<frames;n++) {
-      camera.position.x += walk[0] / 60;
-      camera.position.z += walk[1] / 60;
+      let dx = walk[0] / 60, dz = walk[1] / 60;
+      const safe = sandbox.limitGripTravel(dx, dz, 1.62);
+      dx *= safe; dz *= safe;
+      camera.position.x += dx;
+      camera.position.z += dz;
       camera.updateMatrixWorld(true);
-      sandbox.update(1 / 60,1.62,intent);
+      sandbox.update(1 / 60,1.62,intent && {dx, dz, yaw: intent.yaw, active: intent.active !== false});
     }
   }
   return {visual,sandbox,camera,run};
 }
 
-test('held heavy furniture follows W/S/A/D and rotated yaw, not distance, without lifting', async () => {
+test('held heavy furniture follows actual W/S/A/D body travel without lifting', async () => {
   await preparePhysics();
   const cases = [
     ['W',{forward:1,strafe:0,yaw:0},[0,-1], [0,-1.02]],
@@ -218,7 +225,7 @@ test('held heavy furniture follows W/S/A/D and rotated yaw, not distance, withou
     const {visual,sandbox,run} = pushPullFixture();
     try {
       const before = visual.position.clone();
-      run(40,{forward:0,strafe:0,yaw:0});
+      run(40,{active:false,yaw:0});
       assert.ok(Math.hypot(visual.position.x-before.x,visual.position.z-before.z)<.015, 'idle hold does not push by itself');
       assert.equal(sandbox.heldInfo()?.heavy,true);
       run(65,intent,step);
@@ -237,29 +244,130 @@ test('grounded heavy Rapier body stops at a thin wall and at the local player ca
   await preparePhysics();
   const wall = pushPullFixture({wall:true});
   try {
-    wall.run(100,{forward:1,strafe:0,yaw:0});
+    wall.run(100,{active:true,yaw:0},[0,-.95]);
     assert.ok(wall.visual.position.z < -1.5,'desk moves toward the wall');
     assert.ok(wall.visual.position.z > -2.03,'desk centre stays in front of the .09m wall');
   } finally {wall.sandbox.dispose();}
   const player = pushPullFixture();
   try {
-    player.run(100,{forward:-1,strafe:0,yaw:0});
-    assert.ok(player.visual.position.z > -1.12,'desk pulls toward the local player');
-    assert.ok(player.visual.position.z < -.49,'desk stops at the player capsule');
+    player.run(4,{active:false});
+    const allowed = player.sandbox.limitGripTravel(0, -1.4, 1.62);
+    assert.ok(allowed > .1 && allowed < .7,'walking capsule cannot cross through compound furniture');
+    assert.equal(player.sandbox.limitGripTravel(0, 1.4, 1.62),1,'walking away is unobstructed');
   } finally {player.sandbox.dispose();}
 });
 
-test('the heavy motor cannot propel a desk before its feet have a floor contact', async () => {
+test('cooperative furniture has one real Rapier driver; stationary owner accepts fresh helper travel', async () => {
+  await preparePhysics();
+  const {visual, sandbox, run} = pushPullFixture();
+  try {
+    run(14, {active:false});
+    const local = sandbox.gripContact().local, state = sandbox.networkState();
+    const before = visual.position.clone();
+    const [x, y, z, qx, qy, qz, qw] = state.pose;
+    const base = {id: state.id, state: 'push', owner: 'driver', p: [x,y,z], q: [qx,qy,qz,qw]};
+    const snapshot = (stamp, step) => ({...base, grips: [
+      {id: 'driver', local}, {id: 'helper', local: [local[0] + .2, local[1], local[2]], step, stamp},
+    ]});
+    for (let n = 0; n < 5; n++) {
+      sandbox.applyRemote(snapshot(60 * n, [.06,0]), 'driver');
+      sandbox.applyRemote(base, 'driver'); // An event lacks the private holder list.
+      run(4, {active:false});
+    }
+    assert.ok(visual.position.x > before.x + .16, 'helper moves the prop while the driver stands still');
+    const moving = visual.position.clone();
+    for (let n = 0; n < 12; n++) {
+      sandbox.applyRemote(snapshot(240, [.06,0]), 'driver');
+      run(4, {active:false});
+    }
+    assert.ok(visual.position.x < moving.x + .14, 'duplicate timestamp is not replayed as new effort');
+    assert.equal(sandbox.heldInfo()?.heavy, true);
+    sandbox.applyRemote({...base, owner:'helper', grips:[{id:'helper', local}]}, 'driver');
+    assert.equal(sandbox.gripContact(), null, 'confirmed holder removal releases local grip');
+    assert.equal(sandbox.networkState(), null);
+  } finally { sandbox.dispose(); }
+});
+
+test('a helper never streams a pose until a validated handoff gives them the body', async () => {
+  await preparePhysics();
+  const owner = pushPullFixture(), guest = pushPullFixture({grab:false});
+  try {
+    const state = owner.sandbox.networkState(), local = owner.sandbox.gripContact().local;
+    const object = {id: state.id, owner:'A', state:'push', p:state.pose.slice(0,3), q:state.pose.slice(3)};
+    // Open the normal streamed cell before choosing the remote prop.
+    guest.run(20, {active:false});
+    guest.sandbox.applyRemote(object, 'B');
+    assert.equal(guest.sandbox.grab(false), false);
+    guest.run(1, {active:false});
+    assert.equal(guest.sandbox.grab(false, true), true);
+    assert.equal(guest.sandbox.networkState(), null);
+    guest.sandbox.applyRemote({...object, grips:[{id:'A',local}, {id:'B',local}]}, 'B');
+    guest.run(6, {active:true}, [0, .7]);
+    assert.equal(guest.sandbox.networkState(), null, 'a helper never drives the owner pose');
+    const moved = {...object, owner:'B', p:[object.p[0]+.1,object.p[1],object.p[2]], grips:[{id:'B',local}]};
+    guest.sandbox.applyRemote(moved, 'B');
+    const pose = guest.sandbox.networkState().pose;
+    assert.ok(Math.abs(pose[0] - moved.p[0]) < .0001, 'new driver starts from accepted handoff pose');
+  } finally { owner.sandbox.dispose(); guest.sandbox.dispose(); }
+});
+
+test('an orderly last grip release submits real coast only after idle confirmation; a new holder cancels it', async () => {
+  await preparePhysics();
+  let time = 0;
+  const {sandbox,run} = pushPullFixture({cooperative:true,clock:() => time});
+  try {
+    const state = sandbox.networkState();
+    const object = {id:state.id, owner:'driver', state:'push', p:state.pose.slice(0,3), q:state.pose.slice(3)};
+    const local = sandbox.gripContact().local;
+    sandbox.applyRemote({...object, grips:[{id:'driver', local}]},'driver');
+    run(40,{active:true},[0,-.7]);
+    sandbox.drop(true);
+    const drop = sandbox.drainNetworkEvents().at(-1);
+    assert.equal(drop.coast,true);
+    assert.equal(sandbox.networkState(),null);
+    assert.equal(sandbox.networkCoast(),null,'never settles before normal drop is accepted');
+    const idle = {...object, owner:null, state:'idle', p:drop.pose.slice(0,3), q:drop.pose.slice(3)};
+    sandbox.applyRemote(idle,'driver');
+    time += 32;
+    run(2,{active:false});
+    const coast = sandbox.networkCoast();
+    assert.ok(drop.pose[2]-coast.pose[2] > .006,'idle echo does not erase real release momentum');
+    sandbox.applyRemote({...idle, owner:'guest', state:'push'},'driver');
+    assert.equal(sandbox.networkCoast(),null,'new owner cancels an in-flight tail');
+  } finally {sandbox.dispose();}
+});
+
+test('cooperative release expires and forced drops never claim a coast', async () => {
+  await preparePhysics();
+  for (const orderly of [true,false]) {
+    let time = 0;
+    const {sandbox,run} = pushPullFixture({cooperative:true,clock:() => time});
+    try {
+      const state = sandbox.networkState(), local = sandbox.gripContact().local;
+      const object = {id:state.id, owner:'driver', state:'push', p:state.pose.slice(0,3), q:state.pose.slice(3)};
+      sandbox.applyRemote({...object, grips:[{id:'driver',local}]},'driver');
+      run(40,{active:true},[0,-.7]);
+      sandbox.drop(orderly);
+      const drop = sandbox.drainNetworkEvents().at(-1);
+      assert.equal(drop.coast,orderly ? true : undefined);
+      sandbox.applyRemote({...object, owner:null, state:'idle', p:drop.pose.slice(0,3), q:drop.pose.slice(3)},'driver');
+      assert.equal(Boolean(sandbox.networkCoast()),orderly);
+      time = 451;
+      assert.equal(sandbox.networkCoast(),null);
+    } finally {sandbox.dispose();}
+  }
+});
+
+test('the heavy link cannot propel a desk before its feet have a floor contact', async () => {
   await preparePhysics();
   const {visual,sandbox,run} = pushPullFixture({height: .95});
   try {
     const initial = visual.position.clone();
-    const forward = {forward:1, strafe:0, yaw:0};
-    run(9,forward);
+    const forward = {active:true,yaw:0};
+    run(9,forward,[0,-.65]);
     assert.ok(visual.position.y < initial.y-.04,'Rapier gravity advances the fall');
     assert.ok(Math.abs(visual.position.z-initial.z)<.025,'no airborne push impulse');
-    run(100,forward);
-    assert.ok(visual.position.z < initial.z-.3,'motor engages once the desk settles on the floor');
+    assert.ok(visual.position.y < initial.y-.04,'gravity is not disabled by gripping');
   } finally {sandbox.dispose();}
 });
 
@@ -295,7 +403,7 @@ test('walking away from a heavy piece releases its room ownership for the next p
     assert.equal(submit(guest, grab, 100), false, 'cannot take a prop while A owns it');
     for (let i = 1; i <= 60; i++) {
       host.pose[2] = camera.position.z = i * .033;
-      sandbox.update(1 / 60, 1.62, {forward:0, strafe:0, yaw:0});
+      sandbox.update(1 / 60, 1.62, {dx:0, dz:0, active:false});
     }
     assert.equal(sandbox.heldInfo(), null, 'A moved beyond local push distance without pressing Drop');
     const release = sandbox.drainNetworkEvents();
@@ -336,7 +444,12 @@ test('furniture streams in fixed, stays untouched on arrival, and keeps its move
   };
   const sandbox = createSchoolPhysics({scene, meshes, doors: new Map(), camera, hit});
   const live = () => meshes.filter(mesh => mesh.material === deskMaterial && mesh !== near && mesh !== quiet);
-  const run = frames => { for (let i = 0; i < frames; i++) sandbox.update(1 / 60, 1.62, {forward:1, strafe:0, yaw:0}); };
+  const run = (frames, walk = false) => {
+    for (let i = 0; i < frames; i++) {
+      if (walk) camera.position.z -= .008;
+      sandbox.update(1 / 60, 1.62, {dx:0, dz:walk ? -.008 : 0, active:walk});
+    }
+  };
   try {
     assert.equal(live().length, 0, 'a desk 80 m away is still part of the map');
     placeAt(80);
@@ -345,7 +458,7 @@ test('furniture streams in fixed, stays untouched on arrival, and keeps its move
     assert.equal(sandbox.aim()?.heavy, true);
     assert.equal(sandbox.grab(false), true);
     const desk = live()[0];
-    run(90);
+    run(90,true);
     assert.ok(desk.position.distanceTo(new Vector3(80, .375, -1.3)) > .15, 'the desk is pushed');
     sandbox.grab(false);
     run(60);
@@ -371,6 +484,50 @@ test('furniture streams in fixed, stays untouched on arrival, and keeps its move
   }
   assert.deepEqual(scene.children, [floor, near, quiet]);
   assert.equal(near.geometry.index.count, 36);
+});
+
+test('a streamed-out furniture update appears on approach, without another packet or local grab', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const floor = new Mesh(new BoxGeometry(260, .2, 30), new MeshBasicMaterial());
+  floor.position.set(100, -.1, 0);
+  const material = new MeshBasicMaterial();
+  material.name = 'table_white';
+  const table = new Mesh(new BoxGeometry(1, .75, .7), material);
+  table.position.set(80, .375, -1.3);
+  const meshes = [floor, table];
+  scene.add(...meshes);
+  scene.updateMatrixWorld(true);
+  const [{id}] = scanSchoolProps(meshes).entries;
+  const camera = new PerspectiveCamera();
+  const placeAt = x => {
+    camera.position.set(x, 1.62, 0);
+    camera.updateMatrixWorld(true);
+  };
+  placeAt(0);
+  const sandbox = createSchoolPhysics({scene, meshes, doors: new Map(), camera, hit: () => null, activities: false});
+  const run = (frames = 60) => { for (let i = 0; i < frames; i++) sandbox.update(1 / 60, 1.62); };
+  const visual = () => meshes.find(mesh => mesh !== table && mesh.material === material);
+  const moved = (x, owner = null) => ({id, owner, state: owner ? 'held' : 'idle',
+    p: [x, .375, -1.3], q: [0, 0, 0, 1]});
+  try {
+    run();
+    assert.equal(sandbox.applyRemote(moved(81.7), 'observer'), false, 'cell and body are not available yet');
+    assert.equal(visual(), undefined, 'do not activate remote furniture in an unloaded cell');
+    placeAt(80);
+    run();
+    assert.ok(visual(), 'approaching restores the moved furniture without waiting for a repeated snapshot');
+    assert.ok(Math.abs(visual().position.x - 81.7) < .01);
+    assert.equal(table.geometry.index.count, 0, 'the original map furniture is not duplicated');
+
+    placeAt(0);
+    run();
+    assert.equal(sandbox.applyRemote(moved(82.5, 'teammate'), 'observer'), false, 'later updates also wait for a detached body');
+    assert.equal(sandbox.applyRemote(moved(83), 'observer'), false, 'release replaces the preceding queued held pose');
+    placeAt(80);
+    run();
+    assert.ok(Math.abs(visual().position.x - 83) < .01, 'a previously converted table restores the latest pose');
+  } finally { sandbox.dispose(); }
 });
 
 test('a paper plane glides well beyond the ballistic range of a heavier item thrown just as hard', async () => {
@@ -462,7 +619,12 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
   }
 });
 
-test('a ragdoll falls as one jointed body, the camera follows the head, and the player stands up on the floor', async () => {
+// These four initial spins all reproduced drift beyond 1.5 m on main.
+for (const seed of [null, 67, 85, 131, 219]) test('a jointed ragdoll falls, follows the head and recovers near the drop: ' + (seed ?? 'random'), async (t) => {
+  if (seed) {
+    let value = Math.imul(seed, 25795667) >>> 0;
+    t.mock.method(Math, 'random', () => (value = (Math.imul(1664525, value) + 1013904223) >>> 0) / 2 ** 32);
+  }
   await preparePhysics();
   const scene = new Scene();
   const material = new MeshBasicMaterial();
@@ -510,7 +672,7 @@ test('a ragdoll falls as one jointed body, the camera follows the head, and the 
     assert.equal(sandbox.moveRagdollAnchor([3, 0, 2], false), true);
     for (let i = 0; i < 120; i++) sandbox.update(1 / 60, 1.62);
     const spot = sandbox.endRagdoll();
-    assert.ok(Math.hypot(spot.x - 3, spot.z - 2) < 1.5, 'recovery remains near the accepted drop anchor');
+    assert.ok(Math.hypot(spot.x - 3, spot.z - 2) < (seed ? 1.21 : 1.5), 'recovery remains near the accepted drop anchor');
     assert.ok(Math.abs(spot.y) < .05, 'stands on the floor: ' + spot.y);
     assert.ok(Number.isFinite(spot.yaw));
     assert.equal(sandbox.stats().ragdoll, false);
@@ -561,7 +723,7 @@ test('an item dropped into the waste bin is counted once, one that misses it is 
   }
 });
 
-function furnitureScene(build) {
+function furnitureScene(build, settings = {}) {
   const scene = new Scene();
   const floorMaterial = new MeshBasicMaterial();
   const floor = new Mesh(new BoxGeometry(30, .2, 30), floorMaterial);
@@ -585,7 +747,7 @@ function furnitureScene(build) {
   camera.updateMatrixWorld(true);
   const original = new Set(scene.children);
   const sandbox = createSchoolPhysics({
-    scene, meshes, doors: new Map(), camera,
+    scene, meshes, doors: new Map(), camera, ...settings,
     hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
   });
   return {scene, meshes, sandbox, camera, floor, pieces: () => scene.children.filter(child => !original.has(child) && (child.isGroup || /chair_beech|leather_red|desk_laminate/.test(child.material?.name ?? '')))};
@@ -644,7 +806,10 @@ test('a sofa of five touching parts is one heavy piece; two sofas bridged by one
     const [whole] = sofa.pieces();
     assert.equal(whole.children.length, 5);
     const start = whole.position.clone();
-    for (let i = 0; i < 30; i++) sofa.sandbox.update(1 / 60, 1.62, {forward:1, strafe:0, yaw:0});
+    for (let i = 0; i < 30; i++) {
+      sofa.camera.position.z -= .008;
+      sofa.sandbox.update(1 / 60, 1.62, {dx:0, dz:-.008, active:true});
+    }
     assert.ok(whole.position.distanceTo(start) > .02);
   } finally {
     sofa.sandbox.dispose();
@@ -728,4 +893,36 @@ test('a forgotten spawned item is removed after the idle time once it is out of 
     material.dispose();
     floor.geometry.dispose();
   }
+});
+
+test('rescuing a fading ball on a heavy desk restores its visual size when held and dropped', async () => {
+  await preparePhysics();
+  let now = 0;
+  const {sandbox,camera} = furnitureScene(named => [
+    named('desk_laminate', 0, .375, -1.4, 1.4, .75, .7),
+  ], {cleanupAfter:5000, clock:() => now});
+  const step = (frames, ms) => {
+    for (let i = 0; i < frames; i++) {
+      now += ms;
+      sandbox.update(1 / 60, 1.62);
+    }
+  };
+  try {
+    const ball = sandbox.spawnItem('tennis', new Vector3(0, .92, -1.4));
+    const natural = ball.scale.clone();
+    step(120, 20);
+    assert.ok(ball.position.y > .75 && ball.position.y < .86, 'desk provides actual Rapier support');
+    camera.lookAt(ball.position);
+    camera.updateMatrixWorld(true);
+    step(1, 66_000); // idle in view; begin, rather than skip, the visible cleanup fade
+    step(1, 200);    // halfway through the cleanup
+    assert.ok(ball.scale.x > .3 && ball.scale.x < .7, 'ball was shrinking before the grab');
+    assert.equal(sandbox.grab(false), true, 'ordinary view ray can recover it');
+    assert.equal(sandbox.heldInfo().name, 'tennis');
+    assert.ok(ball.scale.equals(natural), 'picked-up visual returns to collider scale in the same frame');
+    sandbox.drop();
+    step(40, 20);
+    assert.ok(ball.scale.equals(natural), 'dropping it again does not resume the old fade');
+    assert.equal(sandbox.stats().temporary, 1);
+  } finally { sandbox.dispose(); }
 });
