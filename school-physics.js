@@ -1942,7 +1942,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           if (prop.speed > (prop.item ? 1.6 : 3) && lost > (prop.item ? .75 : 2.4) && now - impactAt > 90) {
             impactAt = now;
             const point = prop.body.translation();
-            onImpact?.(Math.min(1, lost / 7), panFor(point), prop.item?.tone, point);
+            onImpact?.(Math.min(1, lost / 7), panFor(point), prop.item?.tone, point, prop.item?.sound);
           }
           if (speed < 3 || prop.mass < 2 || now - hitAt < 1200) continue;
           const point = prop.body.translation();

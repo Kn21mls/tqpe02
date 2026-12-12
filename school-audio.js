@@ -1,3 +1,4 @@
+import {loadFoley} from './school-foley.js';
 import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
 import {huntRules} from './hunt-rules.js';
 import {createVoiceBudget} from './audio-voices.js';
@@ -5,7 +6,7 @@ import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
-let context, bus, exterior, hum, steps;
+let context, bus, exterior, hum, steps, foley;
 const ballastLevel = .021;
 let lampLoss = 0;
 const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
@@ -16,6 +17,7 @@ const furnitureSamples = new Map();
 
 function setup() {
   context = new Audio();
+  if (globalThis.location?.protocol.startsWith('http')) loadFoley(context).then(bank => { foley=bank; });
   bus = context.createGain();
   bus.gain.value = enabled ? (insideCover ? .49 : .72) : 0;
   exterior = context.createBiquadFilter();
@@ -112,9 +114,10 @@ const stepProfile = Object.freeze({
 
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!enabled || context?.state !== 'running') return;
-  const sample = steps[Math.floor(Math.random() * steps.length)];
+  const recorded = foley?.(surface === 'monitor' ? 'hard' : surface);
+  const sample = recorded || steps[Math.floor(Math.random() * steps.length)];
   const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
-  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, frequency, 'lowpass', false, worldSource);
+  playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, recorded ? frequency*1.55 : frequency, 'lowpass', false, worldSource, undefined, !worldSource);
 }
 
 // A panel sparking after a wrong switch: a short crackle of filtered noise bursts, no sudden loud peak.
@@ -155,7 +158,7 @@ export function playSpark(worldSource) {
 let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance) {
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance, reflectLocal = false) {
   if (!enabled || context?.state !== 'running') return;
   effects.play(important, () => {
     const source = context.createBufferSource();
@@ -181,6 +184,10 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
       const panner = context.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       gain.connect(panner).connect(bus);
+      if (reflectLocal && context.createConvolver) {
+        reverb ??= createSchoolReverb(context, bus, enclosed);
+        panner.connect(reverb.input);
+      }
       nodes.push(panner);
     } else gain.connect(bus);
     return {source, nodes};
@@ -200,7 +207,7 @@ export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
       source = audible ? {point, blocked: audible.blocked} : null;
     }
     if (!source) return;
-    let buffer = furnitureSamples.get(kind);
+    let buffer = (kind === 'impact' && foley?.('thump')) || furnitureSamples.get(kind);
     if (!buffer) {
       const seconds = kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;
       buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
@@ -211,8 +218,11 @@ export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
   });
 }
 
-export function playDoor(open = true, pan = 0, worldSource) {
+export function playDoor(open = true, pan = 0, worldSource, type) {
   if (!enabled || context?.state !== 'running') return;
+  if (type === 'desk') return playThrow(pan);
+  const click = foley?.(type === 'locker' ? (open ? 'unlock' : 'latch') : (open ? 'open' : 'close'));
+  if (click) return playBuffered(click,.29,.94+Math.random()*.10,pan,4500,'lowpass',false,worldSource,undefined,!worldSource);
   let sample = open ? doorOpenSample : doorCloseSample;
   if (!sample) {
     sample = context.createBuffer(1, Math.floor(context.sampleRate * doorSoundSeconds), context.sampleRate);
@@ -225,6 +235,7 @@ export function playDoor(open = true, pan = 0, worldSource) {
 
 export function playThrow(pan = 0) {
   if (!enabled || context?.state !== 'running') return;
+  if (foley) return playBuffered(foley('sleeve'),.16,1.35+Math.random()*.15,pan,3800);
   if (!throwSample) {
     throwSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.14), context.sampleRate);
     const buffer = throwSample.getChannelData(0);
@@ -237,9 +248,11 @@ export function playThrow(pan = 0) {
   playBuffered(throwSample, 0.35, 1.15, pan, 1600);
 }
 
-export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400], worldSource) {
+export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400], worldSource, sound) {
   if (!enabled || context?.state !== 'running') return;
   const [pitch, cutoff] = profile;
+  const clip = foley?.(sound ?? (pitch === 105 ? 'thump' : null));
+  if (clip) return playBuffered(clip,Math.max(.05,Math.min(1,strength))*.35,.93+Math.random()*.16,pan,cutoff*2,'lowpass',false,worldSource);
   let impactSample = impactSamples.get(pitch);
   if (!impactSample) {
     impactSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.11), context.sampleRate);

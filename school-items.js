@@ -6,14 +6,14 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Metres, kilograms, and Rapier damping. These are the eight objects available in Free Play.
 export const schoolItems = {
-  plane: {ru: 'Бумажный самолётик', en: 'Paper plane', size: [.28, .045, .32], mass: .005, drag: .38, bounce: .05, speed: 7.8, tone: [530, 1700]},
-  apple: {ru: 'Откусанное яблоко', en: 'Bitten apple', size: [.082, .076, .082], mass: .125, drag: .22, bounce: .24, speed: 8.6, tone: [158, 980]},
-  paper: {ru: 'Скомканная бумага', en: 'Paper ball', size: [.073, .071, .075], mass: .013, drag: 1.45, bounce: .16, speed: 5.8, tone: [390, 2100]},
-  eraser: {ru: 'Ластик', en: 'Eraser', size: [.064, .025, .036], mass: .026, drag: .28, bounce: .19, speed: 7.4, tone: [195, 700]},
-  pencil: {ru: 'Карандаш', en: 'Pencil', size: [.009, .177, .009], mass: .007, drag: .58, bounce: .30, speed: 7.1, tone: [790, 2900]},
-  bottle: {ru: 'Пустая бутылка', en: 'Empty bottle', size: [.067, .211, .067], mass: .024, drag: .92, bounce: .37, speed: 6.8, tone: [290, 1750]},
+  plane: {sound: 'paper', ru: 'Бумажный самолётик', en: 'Paper plane', size: [.28, .045, .32], mass: .005, drag: .38, bounce: .05, speed: 7.8, tone: [530, 1700]},
+  apple: {sound: 'thump', ru: 'Откусанное яблоко', en: 'Bitten apple', size: [.082, .076, .082], mass: .125, drag: .22, bounce: .24, speed: 8.6, tone: [158, 980]},
+  paper: {sound: 'paper', ru: 'Скомканная бумага', en: 'Paper ball', size: [.073, .071, .075], mass: .013, drag: 1.45, bounce: .16, speed: 5.8, tone: [390, 2100]},
+  eraser: {sound: 'thump', ru: 'Ластик', en: 'Eraser', size: [.064, .025, .036], mass: .026, drag: .28, bounce: .19, speed: 7.4, tone: [195, 700]},
+  pencil: {sound: 'tap', ru: 'Карандаш', en: 'Pencil', size: [.009, .177, .009], mass: .007, drag: .58, bounce: .30, speed: 7.1, tone: [790, 2900]},
+  bottle: {sound: 'tin', ru: 'Пустая бутылка', en: 'Empty bottle', size: [.067, .211, .067], mass: .024, drag: .92, bounce: .37, speed: 6.8, tone: [290, 1750]},
   tennis: {ru: 'Теннисный мяч', en: 'Tennis ball', size: [.067, .067, .067], mass: .058, drag: .31, bounce: .79, speed: 10.1, tone: [230, 1240]},
-  chalk: {ru: 'Мел', en: 'Chalk', size: [.012, .063, .012], mass: .011, drag: .43, bounce: .29, speed: 6.7, tone: [680, 2300]},
+  chalk: {sound: 'tap', ru: 'Мел', en: 'Chalk', size: [.012, .063, .012], mass: .011, drag: .43, bounce: .29, speed: 6.7, tone: [680, 2300]},
 };
 
 export function paperPlaneGeometry() {

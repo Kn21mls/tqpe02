@@ -1137,7 +1137,7 @@ function playWorldDoor(hinge, open) {
 
 function playBotStep(position, chasing = false) {
   const source = schoolSoundAt(soundPoint.copy(position).addScaledVector(audioUp, .2), 15);
-  if (source) playStep(chasing ? .77 : .45, 0, 'hard', source);
+  if (source) playStep(chasing ? .77 : .45, 0, 'monitor', source);
 }
 
 export function playEmote() {
@@ -1340,7 +1340,7 @@ function enterCover(spot) {
   vy = 0;
   grounded = true;
   velocity.set(0, 0);
-  playDoor();
+  playDoor(true,0,undefined,cover.type);
   dirty = true;
   return true;
 }
@@ -1355,7 +1355,7 @@ function leaveCover() {
   }
   hunt?.leaveCover(cover);
   coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, elapsed: 0, leaving: true};
-  playDoor();
+  playDoor(true,0,undefined,cover.type);
   dirty = true;
 }
 
@@ -1405,7 +1405,7 @@ function advanceCover(dt) {
       sendCoverExit(cover, motion.outside);
       clearCover();
     }
-    else { yaw = cover.yaw; pitch = -.06; playDoor(false); }
+    else { yaw = cover.yaw; pitch = -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
     airTime = 0;
@@ -2274,10 +2274,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (phase === 'returned') ballRecords?.tennis.note(streak);
         showScore();
       },
-      onImpact: (strength, pan, profile, point) => {
+      onImpact: (strength, pan, profile, point, sound) => {
         if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
-        if (source) playImpact(strength, pan, profile, source);
+        if (source) playImpact(strength, pan, profile, source, sound);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
