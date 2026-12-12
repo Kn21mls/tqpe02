@@ -25,3 +25,32 @@ export function keepRecoveryCameraClear(eye, offset, ray, end, cast, suppressed)
   }
   return true;
 }
+
+// Tiny downward travel only. No new ray, no lateral peek and no changes to aim.
+export function createStrideCamera() {
+  let phase=0, weight=0, lean=0, land=0, step=0;
+  return {
+    y:0, roll:0,
+    reset(){
+      phase=weight=lean=land=step=this.y=this.roll=0;
+    },
+    update(dt, distance, right, rise, grounded, landed, running, crouched) {
+      const ease=1-Math.exp(-dt*13);
+      const pace=grounded ? Math.min(1,distance/Math.max(dt,.001)/2.4) : 0;
+      weight+=((crouched ? .45 : running ? 1.3 : 1)*pace-weight)*ease;
+      lean+=(Math.max(-1,Math.min(1,right/Math.max(dt,.001)/3))-lean)*ease;
+      if(grounded) phase=(phase+Math.PI*distance/(running ? .88 : crouched ? .42 : .68))%(Math.PI*2);
+      if(landed) land=.036;
+      else land*=Math.exp(-dt*12);
+      step*=Math.exp(-dt*17);
+      if(grounded && !landed && rise>.035 && rise<.25) step=Math.min(.048,step+.34*rise);
+      this.y=-Math.min(.052,land+step+.011*weight*Math.sin(phase)**2);
+      this.roll=.0026*weight*Math.sin(phase)+.003*lean;
+      if(weight+Math.abs(lean)+land+step<.00025){
+        this.y=this.roll=0;
+        return false;
+      }
+      return true;
+    }
+  };
+}

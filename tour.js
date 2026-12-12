@@ -46,7 +46,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
@@ -488,6 +488,7 @@ function updateMultiplayer(time, dt, force = false) {
 }
 let language = 'ru';
 const doorSwings = new DoorSwings();
+const strideCamera = createStrideCamera();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
 const doorDirection=new T.Vector3();
@@ -552,6 +553,7 @@ export function configure(settings){
     adaptiveCpuMs = undefined;
   }
   prefs=settings;
+  if (!prefs['stride-camera']) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
@@ -1769,8 +1771,12 @@ function renderFrame() {
   }
   const dancer = solo?.dancer;
   if (!dancer) {
-    const {roll, y: visualOffset} = cameraStagger(staggerTime, staggerStrength,
+    const staggerView = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: reducedMotion.matches, flying, monitorBob: monitorView?.bob});
+    const stride = prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover
+      && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
+    const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
+    const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
     const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
       reducedMotion.matches || flying || cover || coverMotion || ragdollActive());
@@ -1906,6 +1912,7 @@ function syncPlayer(dt = 0){
   if (player.setFurnitureGrip?.(gripFurniture() ? sandbox?.gripContact?.() ?? null : null, dt)) dirty = true;
 }
 function spawn(){
+  strideCamera.reset();
   endFurnitureGrip();
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
@@ -2958,7 +2965,13 @@ function frame(time) {
     advanceCover(clockDelta);
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
+    const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
+    if (prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+      const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
+      if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
+        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08)) dirty=true;
+    } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
     // Capture resolved planar body travel only, not raw buttons or camera pitch.
