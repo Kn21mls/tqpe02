@@ -7,6 +7,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {chooseClip, createStudentActor, studentModelURL} from '../student-model.js';
 import {createStudentBody} from '../student-body.js';
 import {createRemoteStudents} from '../remote-students.js';
+import {createStudentAttention} from '../student-attention.js';
 import {poseDown, poseCarryingPeer} from '../room-snapshots.js';
 
 const asset = async () => {
@@ -195,6 +196,35 @@ test('only the server-owned heavy grip adds the arm pose to moving remote studen
     students.update(.05, t0 + 35 * 50);
     assert.equal(students.review()[0].clip, 'walk', 'a light hand-held item keeps its former locomotion');
   } finally { students.dispose(); }
+});
+
+test('nearby pupils turn head first and release the whole upper body for other poses', async () => {
+  const model = createStudentActor(await asset());
+  const layer = createStudentAttention(model.root, 42);
+  const head = model.root.getObjectByName('head');
+  const chest = model.root.getObjectByName('chest');
+  const hand = joint(model.root,'handL'), shoe = joint(model.root,'footL');
+  const bones = [];
+  model.root.traverse(node => { if (node.isBone) bones.push([node,node.quaternion.clone()]); });
+  const restored = () => {
+    for (const [bone,q] of bones) assert.ok(bone.quaternion.equals(q),bone.name);
+  };
+  try {
+    for (let i=0;i<90;i++) {
+      layer.pose(1/60, -Math.PI+.15, Math.PI-.15, 0, 4, 'idle');
+      assert.ok(head.rotation.y > chest.rotation.y && head.rotation.y < .3);
+      assert.ok(joint(model.root,'footL').equals(shoe));
+      if (i===89) assert.ok(joint(model.root,'handL').distanceTo(hand)>.01);
+      layer.restore();
+      restored();
+    }
+    for (const clip of ['fall','getup','carry','grip_walk','wave','jump',null]) {
+      layer.pose(.04,1,0,0,4,clip);
+      restored();
+    }
+    layer.pose(.04,1,0,0,225,'idle');
+    restored();
+  } finally { model.dispose(); }
 });
 
 test('authoritative pose snapshots recover a remote rig without the one-shot stand event', async () => {

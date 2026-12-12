@@ -84,7 +84,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       float grazing = pow(1. - abs(dot(incidence, reflectNormal)), 3.);
       ${glass ? 'diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);' : ''}
       ${glass ? 'outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);' : `
-        float fresnel = .03 + .97 * pow(1. - cosView, 5.);
+        float fresnel = .092 + .908 * pow(1. - cosView, 5.);
         outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
   };
@@ -97,12 +97,15 @@ export function createNightOutput(renderer, onPassTiming) {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
     samples: 0,
   });
+  const depth = new T.DepthTexture(1, 1);
   const material = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
     uniforms: {
+      sceneDepth: {value: depth}, depthCamera: {value: new T.Vector3()},
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
       effect: {value: 1}, bloom: {value: .2}, tick: {value: 0}, exposure: {value: 1},
+      tracking: {value: new T.Vector2()},
     },
     vertexShader: `
       varying vec2 screenUv;
@@ -118,14 +121,62 @@ export function createNightOutput(renderer, onPassTiming) {
       uniform float bloom;
       uniform float tick;
       uniform float exposure;
+      uniform vec2 tracking; // affected scanline and remaining lock recovery
 
       vec3 lamp(vec2 offset) {
         vec3 sampleColor = texture2D(image, screenUv + offset * pixel).rgb;
         return min(sampleColor, vec3(5.)) * smoothstep(.84, 1.25, min(sampleColor.r, min(sampleColor.g, sampleColor.b)));
       }
 
+      #ifdef CONTACT
+        uniform highp sampler2D sceneDepth;
+        uniform vec3 depthCamera; // near, far, half-height at unit depth
+        float distanceAt(vec2 uv) {
+          float z = texture2D(sceneDepth,uv).x;
+          return depthCamera.x*depthCamera.y / mix(depthCamera.y,depthCamera.x,z);
+        }
+        // Opposing horizons cancel on flat walls, even at grazing incidence.
+        // Reject disocclusions: a chair cannot darken a wall metres behind it.
+        float horizon(vec2 offset, float center, float span) {
+          float dz = center-distanceAt(screenUv+offset*pixel);
+          return dz * inversesqrt(span*span+dz*dz) * (1.-smoothstep(.13,.46,abs(dz)));
+        }
+        float pairOcclusion(vec2 axis, float radius, float center, float metres) {
+          vec2 d = axis*radius;
+          float a = horizon(d,center,radius*metres);
+          float b = horizon(-d,center,radius*metres);
+          return clamp(a+b-.095,0.,1.);
+        }
+        float contact() {
+          float center = distanceAt(screenUv);
+          float metres = 2.*depthCamera.z*pixel.y*center;
+          float radius = clamp(.085/metres,2.,12.);
+          float corners = pairOcclusion(vec2(1.,0.),radius,center,metres)
+            + pairOcclusion(vec2(0.,1.),radius,center,metres)
+            + pairOcclusion(vec2(.707),radius*.55,center,metres)
+            + pairOcclusion(vec2(.707,-.707),radius*.55,center,metres);
+          return 1.-corners*.155*(1.-smoothstep(9.,19.,center));
+        }
+      #endif
       void main() {
-        vec3 color = texture2D(image, screenUv).rgb;
+        // A short loss of horizontal sync near the missing subject. The lens
+        // and HUD stay stable, and no previous frame or extra pass is needed.
+        vec2 sourceUv = screenUv;
+        float damage = 0., wobble = 0.;
+        if (tracking.y > 0.) {
+          float age = 1. - tracking.y;
+          float line = screenUv.y - tracking.x + age * .135;
+          float band = 1. - smoothstep(.002, .026, abs(line));
+          float echo = 1. - smoothstep(.0, .006, abs(line - .046));
+          damage = (band + .55 * echo) * tracking.y;
+          float row = floor(screenUv.y * 480.);
+          wobble = fract(sin(row * 7.13 + floor(age * 9.)) * 1347.) - .5;
+          sourceUv.x += damage * (.0075 + .009 * wobble);
+        }
+        vec3 color = texture2D(image, sourceUv).rgb;
+        #ifdef CONTACT
+          color *= contact();
+        #endif
         #ifdef SOFT_BLOOM
           vec3 halo = lamp(vec2(0., 4.)) + lamp(vec2(0., -4.)) + lamp(vec2(4., 0.)) + lamp(vec2(-4., 0.));
           halo += (lamp(vec2(5., 5.)) + lamp(vec2(-5., 5.)) + lamp(vec2(5., -5.)) + lamp(vec2(-5., -5.))) * .55;
@@ -139,30 +190,48 @@ export function createNightOutput(renderer, onPassTiming) {
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>
+        if (damage > 0.) {
+          float luma = dot(gl_FragColor.rgb, vec3(.299,.587,.114));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), .76 * damage);
+          gl_FragColor.rgb += damage * (.10 * grain + .09 * wobble);
+        }
         gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * .016 * effect, 0., 1.);
       }`,
   });
   const screen = new T.Scene();
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   const camera = new T.Camera();
+  const tracking = material.uniforms.tracking.value;
   let direct = false;
   return {
+    loseTracking(line) {
+      if (material.uniforms.effect.value) tracking.set(line, 1);
+    },
+    advanceTracking(seconds, cancel = false) {
+      if (tracking.y <= 0) return false;
+      tracking.y = cancel ? 0 : Math.max(0, tracking.y - seconds / .36);
+      return true; // redraw the clean frame even when the player stands still
+    },
     configure(quality, effects, potatoOutput) {
       const profile = renderQuality(quality);
       const nextDirect = profile.direct && potatoOutput !== 'offscreen';
       const releaseTarget = !direct && nextDirect;
       direct = nextDirect;
       const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
-      if (bloom !== Boolean(material.defines.SOFT_BLOOM)) {
-        material.defines = bloom ? {SOFT_BLOOM: 1} : {};
+      const contact = quality === 'medium' || quality === 'high';
+      const changeDepth = contact !== Boolean(target.depthTexture);
+      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth) {
+        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {})};
         material.needsUpdate = true;
       }
       const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
-      if (releaseTarget || target.samples !== samples) {
-        target.samples = samples;
+      if (releaseTarget || target.samples !== samples || changeDepth) {
         target.dispose();
+        target.depthTexture = contact ? depth : null;
+        target.samples = samples;
       }
       material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
+      if (!material.uniforms.effect.value) tracking.y = 0;
     },
     render(scene, view, exposure = 1) {
       const started = onPassTiming ? performance.now() : 0;
@@ -188,6 +257,7 @@ export function createNightOutput(renderer, onPassTiming) {
         target.setSize(size.x, size.y);
         material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       }
+      if (target.depthTexture) material.uniforms.depthCamera.value.set(view.near,view.far,1/view.projectionMatrix.elements[5]);
       material.uniforms.tick.value = Math.floor(performance.now() / 110) % 31;
       material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);

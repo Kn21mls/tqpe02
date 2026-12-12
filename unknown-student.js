@@ -1,4 +1,5 @@
-import {MeshBasicMaterial, Vector3} from 'three';
+import {MeshStandardMaterial, Vector3} from 'three';
+import {lightSchoolMaterial} from './school-field.js';
 
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
@@ -7,10 +8,18 @@ const edgeOffsets = [.82, .96, 1.06];
 const moveAngles = [Math.PI / 2, -Math.PI / 2, 0];
 export const detectionTime = .2;
 
-export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, directed = false} = {}) {
+export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false} = {}) {
   const figure = rig.root;
-  const shadow = new MeshBasicMaterial({color: 0x070809});
-  figure.traverse(part => { if (part.isMesh) part.material = shadow; });
+  // The same pupil silhouette catches the corridor lamps. Keep the face
+  // unreadable and let only the shirt collar return a little more light.
+  const shadow = new MeshStandardMaterial({color:0x10151d,roughness:1});
+  const collar = new MeshStandardMaterial({color:0x3e4443,roughness:1});
+  lightSchoolMaterial(shadow);
+  lightSchoolMaterial(collar);
+  figure.traverse(part => {
+    if (part.isMesh) part.material = part.material.name === 'shirt' ? collar : shadow;
+    if (part.isBone && part.userData.name === 'head') part.rotation.z -= .092;
+  });
   figure.visible = false;
   parent.add(figure);
 
@@ -128,9 +137,12 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         seenFor = direct && wasSeen ? seenFor + dt : 0;
         wasSeen = direct;
         unseenFor = hasView ? 0 : unseenFor + dt;
-        if (seenFor + 1e-9 >= detectionTime || (time >= expiry && (!hasView || time >= expiry + 4))) {
+        const recognized = seenFor + 1e-9 >= detectionTime;
+        if (recognized || (time >= expiry && (!hasView || time >= expiry + 4))) {
           figure.visible = false;
           if (!directed) eligibleAt = time + 55 + random() * 55;
+          // Pass only the affected tape line. Never hint at an unseen exit or relocation.
+          if (recognized) onRecognized?.(screen.y * .5 + .5);
           return true;
         }
         if (!hasView && unseenFor >= .85 && !relocated) {
@@ -162,6 +174,6 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
       eligibleAt = time + 3.5;
       return appear(camera, eye);
     },
-    dispose() { figure.removeFromParent(); shadow.dispose(); }
+    dispose() { figure.removeFromParent(); shadow.dispose(); collar.dispose(); }
   };
 }

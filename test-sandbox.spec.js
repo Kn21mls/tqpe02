@@ -166,6 +166,15 @@ test('a chair, sofa and classroom desk keep their components on the school map',
   await page.keyboard.press('KeyE');
   await expect(page.locator('#held-prop')).toBeHidden();
   await page.mouse.down();
+  // The chair starts upside down on a desk. Look up after grabbing to
+  // clear the tabletop before charging, as a player would in the room.
+  await page.evaluate(() => {
+    const {camera} = window.nisScene();
+    const forward = camera.getWorldDirection(camera.position.clone());
+    forward.y = 0;
+    window.nisFurnitureAim(camera.position.toArray(), forward.normalize().add(camera.position).toArray());
+  });
+  await expect(page.locator('#held-prop')).toBeVisible();
   await expect(page.locator('#held-prop')).toHaveText('стул');
   await expect(page.locator('#throw-meter')).toBeHidden();
   await page.mouse.up();
@@ -179,14 +188,16 @@ test('a chair, sofa and classroom desk keep their components on the school map',
 
   const desk = await aimAtFurniture('desk');
   expect(desk).toBeGreaterThanOrEqual(0);
+  // This desk weighs 24 kg. Its grip ends on mouseup, so check the live
+  // label while pushing instead of reading a hidden chip from a prior frame.
   await page.mouse.down();
-  await page.mouse.up();
-  await expectWhole(desk);
+  await expect(page.locator('#held-prop')).toBeVisible();
   await expect(page.locator('#held-prop')).toHaveText('стол');
-  await page.mouse.down();
+  await expect(page.locator('#throw-meter')).toBeHidden();
   await page.mouse.up();
   await expect(page.locator('#held-prop')).toBeHidden();
   await expect(page.locator('#throw-meter')).toBeHidden();
+  await expectWhole(desk);
 });
 
 test('solo Hall Monitor Hunt uses the shared locker interaction', async ({page}, testInfo) => {
@@ -258,6 +269,27 @@ test('walks up onto the school landing and runs back down without jumping', asyn
   } finally {
     await page.keyboard.up('KeyW');
     await page.keyboard.up('ShiftLeft');
+  }
+
+  // The last riser alone does not exercise the reversed double-sided
+  // treads in the middle of this diagonal flight. Traverse all eight.
+  await page.evaluate(() => window.nisFurnitureAim([55.65, 4.1121875, 29.55], [57.7, 5.22, 31.6]));
+  for (const direction of [1, -1]) {
+    if (direction === -1) {
+      await page.evaluate(() => {
+        const {position} = window.nisScene().camera;
+        window.nisFurnitureAim(position.toArray(), [position.x - 2, position.y - 1, position.z - 2]);
+      });
+    }
+    await page.keyboard.down('KeyW');
+    try {
+      await page.waitForFunction(dir => {
+        const {x, y} = window.nisScene().camera.position;
+        return dir > 0 ? x > 57.86 && Math.abs(y - 5.22) < .03 : x < 55.82 && Math.abs(y - 4.112) < .03;
+      }, direction, {timeout: 6000});
+    } finally {
+      await page.keyboard.up('KeyW');
+    }
   }
 });
 

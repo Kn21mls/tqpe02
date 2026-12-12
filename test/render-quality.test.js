@@ -1,10 +1,11 @@
+import {PerspectiveCamera} from 'three';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createNightOutput} from '../night-output.js';
 import {renderQuality} from '../render-quality.js';
 
 function fixture(onPassTiming) {
-  const scene = {}, view = {}, calls = [];
+  const scene = {}, view = new PerspectiveCamera(72,1,.1,350), calls = [];
   const renderer = {
     toneMappingExposure: .8,
     extensions: {has: key => key === 'EXT_color_buffer_float'},
@@ -45,6 +46,9 @@ test('switching presets releases the unused target and restores bloom and scene 
   const post = calls[1].scene.children[0].material;
   assert.equal(target.samples, 2);
   assert.equal(post.defines.SOFT_BLOOM, 1);
+  assert.equal(post.defines.CONTACT,1);
+  assert.equal(target.depthTexture,post.uniforms.sceneDepth.value);
+  assert.equal(post.uniforms.depthCamera.value.x,.1);
   let disposals = 0;
   target.addEventListener('dispose', () => disposals++);
   output.configure('potato', true);
@@ -60,11 +64,38 @@ test('switching presets releases the unused target and restores bloom and scene 
   assert.equal(calls.length, 2);
   assert.equal(calls[0].target, target);
   assert.equal(target.samples, 0);
+  assert.equal(target.depthTexture,null);
+  assert.equal(post.defines.CONTACT, undefined);
   assert.equal(post.defines.SOFT_BLOOM, undefined);
   assert.equal(post.uniforms.exposure.value, .77);
   output.configure('high', true);
   assert.equal(target.samples, 2);
   assert.equal(post.defines.SOFT_BLOOM, 1);
+});
+
+test('tracking loss uses the existing composite and draws a final clean frame', () => {
+  const {scene, view, calls, output} = fixture();
+  output.configure('medium', true);
+  output.loseTracking(.56);
+  output.render(scene, view);
+  assert.equal(calls.length, 2);
+  const tracking = calls[1].scene.children[0].material.uniforms.tracking.value;
+  assert.deepEqual(tracking.toArray(), [.56, 1]);
+  assert.equal(output.advanceTracking(.18), true);
+  assert.equal(tracking.y, .5);
+  assert.equal(output.advanceTracking(.21), true);
+  assert.equal(tracking.y, 0);
+  assert.equal(output.advanceTracking(.01), false);
+  output.loseTracking(.4);
+  assert.equal(output.advanceTracking(.01, true), true);
+  assert.equal(tracking.y, 0);
+  for (const [quality, enabled] of [['high',false], ['potato',true]]) {
+    output.configure('medium',true);
+    output.loseTracking(.45);
+    output.configure(quality, enabled);
+    output.loseTracking(.51);
+    assert.equal(output.advanceTracking(.01), false);
+  }
 });
 
 test('optional pass diagnostics isolate target preparation, scene submit and fullscreen submit', () => {

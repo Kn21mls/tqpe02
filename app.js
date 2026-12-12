@@ -18,7 +18,7 @@ import {createOperatorsHud} from './operators-hud.js';
 const $ = id => document.getElementById(id);
 const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'stride-camera': true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
@@ -550,6 +550,7 @@ function applyLanguage() {
   }
   renderRoom();
   $('game-language').value = gameLanguage;
+  $('stride-label').textContent = language === 'en' ? 'Camera motion while walking and landing' : 'Качание камеры при ходьбе и приземлении';
   $('player-nameplates-label').textContent = language === 'en' ? 'Show player names' : 'Показывать ники игроков';
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
@@ -603,7 +604,7 @@ function applySettings() {
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'school-audio', 'reduced-capture', 'player-nameplates']) {
+for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'effects', 'stride-camera', 'school-audio', 'reduced-capture', 'player-nameplates']) {
   const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];

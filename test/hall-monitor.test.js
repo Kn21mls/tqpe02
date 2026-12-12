@@ -22,5 +22,18 @@ test('the chase animation bends the exported skeleton without changing the cache
   actor.walk(1 / 60, .12, .4, true);
   assert.ok(arm.quaternion.angleTo(rest) > .15);
   assert.ok(sourceArm.quaternion.angleTo(rest) < .001);
+  const findSurface = (root, name) => {
+    let material;
+    root.traverse(part => { if (part.material?.name === name) material = part.material; });
+    return material;
+  };
+  const piping = 'Uniform | grey piping';
+  const cloth = 'Uniform | worn navy twill';
+  assert.equal(findSurface(actor.root, piping).vertexColors, false);
+  assert.equal(findSurface(scene, piping).vertexColors, true);
+  assert.equal(findSurface(actor.root, cloth).vertexColors, true);
+  assert.notEqual(findSurface(actor.root, cloth), findSurface(scene, cloth));
+  for(let i=0; i<100; i++) actor.walk(1/60, 0, .4);
+  assert.ok(arm.quaternion.angleTo(rest) < .001);
   actor.dispose();
 });

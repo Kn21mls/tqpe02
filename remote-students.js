@@ -2,10 +2,11 @@ import {BoxGeometry, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, SphereGeom
 import {createStudentModels, emoteDuration} from './student.js';
 import {createPoseTrack, createSnapshotClock} from './remote-timing.js';
 import {createStudentActor} from './student-model.js';
+import {createStudentAttention} from './student-attention.js';
 import {poseCrouched, poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 
 // `studentModel` is the loaded student glTF; without it players are drawn as simple shells.
-export function createRemoteStudents(scene, makeMonster, studentModel = null) {
+export function createRemoteStudents(scene, makeMonster, studentModel = null, groundAt) {
   const shells = new Group();
   const jacket = new CapsuleGeometry(.19, .38, 3, 7);
   const head = new SphereGeometry(.13, 10, 7);
@@ -46,7 +47,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       const root = new Group();
       root.add(model.root);
       shells.add(root);
-      const actor = {root, model, id, track: createPoseTrack(), role, team, speed: 0};
+      const actor = {root, model, id, track: createPoseTrack(), role, team, speed: 0,
+        attention: createStudentAttention(model.root, seed)};
       students.set(id, actor);
       return actor;
     }
@@ -82,6 +84,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       if (round != null && round !== currentRound) {
         if (currentRound != null) {
           for (const actor of students.values()) {
+            actor.attention?.restore();
             actor.fallUntil = actor.tilt = 0;
             delete actor.snapshotDown;
             actor.root.rotation.z = 0;
@@ -120,6 +123,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         if (roomFallAuthority) {
           const down = Boolean(body & poseDown);
           if (down !== isDown(student, performance.now())) {
+            student.attention?.restore();
             if (down && fallClips) student.model?.update(0, {fallen: true});
             changed = anchorPose(student, pose, body) || changed;
           }
@@ -147,6 +151,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
       if (!actor || actor.monster) return;
       if (roomFallAuthority) actor.snapshotDown = true;
       actor.fallUntil = performance.now() + 1200;
+      actor.attention?.restore();
       anchorPose(actor, pose, poseDown);
       // Events can arrive together before a slow renderer paints; latch the fall
       // edge so the accepted stand can still select recovery on the next frame.
@@ -207,7 +212,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
         if (actor.model) {
           // Use horizontal motion for stride. Older room servers only report positions.
           const step = Math.max(dt, .001);
-          actor.speed += (Math.hypot(target.x - root.position.x, target.z - root.position.z) / step - actor.speed) * Math.min(1, dt * 9);
+          const dx=target.x-root.position.x, dz=target.z-root.position.z;
+          actor.speed += (Math.hypot(dx,dz) / step - actor.speed) * Math.min(1, dt * 9);
           const rise = Math.abs(target.y - root.position.y) / step;
           const angle = pose[3] - root.rotation.y;
           root.position.copy(target);
@@ -221,7 +227,11 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
           const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           const holdingPeer = Boolean(body & poseCarryingPeer);
+          const yaw = root.rotation.y;
+          actor.attention?.restore();
           actor.model.update(dt, {
+            yaw, forward:-dx*Math.sin(yaw)-dz*Math.cos(yaw), right:dx*Math.cos(yaw)-dz*Math.sin(yaw),
+            groundX:target.x, groundY:target.y, groundZ:target.z, groundAt:viewDistance<81 ? groundAt : null,
             speed: actor.speed < .08 ? 0 : actor.speed,
             fallen: down,
             crouched: Boolean(body & poseCrouched),
@@ -230,7 +240,9 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null) {
             air: body === undefined ? rise > 1.6 : Boolean(body & poseAirborne),
             emote: actor.emote,
           }, actor.farAnimation ? 1 / 15 : 0);
-          actor.model.setFurnitureGrip(actor.farAnimation || !gripping.has(actor.id) ? null : gripContacts?.get(actor.id), dt);
+          const handIK = actor.model.setFurnitureGrip(actor.farAnimation || !gripping.has(actor.id) ? null : gripContacts?.get(actor.id), dt);
+          actor.attention?.pose(dt, pose[3], yaw, actor.speed, viewDistance,
+            handIK || gripping.has(actor.id) || holdingPeer || carrying.has(actor.id) ? null : actor.model.clip);
           dirty = true;
           continue;
         }

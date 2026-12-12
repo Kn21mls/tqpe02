@@ -100,7 +100,8 @@ test('the observer can shift offscreen and leaves only two quiet step cues', () 
   const footsteps = [];
   const observer = createUnknownStudent(scene, {root}, (point, heading) => {
     if (heading.y === -1) return {point: new Vector3(point.x, 0, point.z)};
-  }, {random: () => .025, onStep: at => footsteps.push(at.clone())});
+  }, {random: () => .025, onStep: at => footsteps.push(at.clone()),
+    onRecognized: () => assert.fail('offscreen changes must be silent on the tape')});
   try {
     observer.update(25, camera, 1.62);
     assert.equal(root.visible, true);
@@ -114,6 +115,8 @@ test('the observer can shift offscreen and leaves only two quiet step cues', () 
     observer.update(2, camera, 1.62);
     assert.equal(footsteps.length, 2);
     assert.ok(footsteps.every(point => point.equals(root.position)));
+    observer.update(12, camera, 1.62);
+    assert.equal(root.visible, false);
   } finally {
     observer.dispose();
   }

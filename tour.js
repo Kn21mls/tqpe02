@@ -1,3 +1,5 @@
+import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
+import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
@@ -31,7 +33,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -44,7 +46,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
@@ -65,7 +67,7 @@ import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null;
-let nightOutput;
+let nightOutput, surfaceFinish;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
 
@@ -398,7 +400,7 @@ function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
   if (lan) {
     const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
-    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel, footHeight), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
@@ -486,6 +488,7 @@ function updateMultiplayer(time, dt, force = false) {
 }
 let language = 'ru';
 const doorSwings = new DoorSwings();
+const strideCamera = createStrideCamera();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
 const doorDirection=new T.Vector3();
@@ -550,7 +553,9 @@ export function configure(settings){
     adaptiveCpuMs = undefined;
   }
   prefs=settings;
+  if (!prefs['stride-camera']) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
+  surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
   updateAudio();
   if(renderer){
@@ -771,6 +776,7 @@ async function load(){
   const [g,bake]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
+    loadSchoolField(map.geometry.sha256),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
   ]);
@@ -787,6 +793,8 @@ async function load(){
     } catch {}
   }
   finishSurfaces(g.scene, renderer, bake);
+  surfaceFinish = createSurfaceFinish(g.scene);
+  surfaceFinish.setEnabled(surfaceFinishAllowed(prefs.quality));
   doors = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
@@ -1131,7 +1139,7 @@ function playWorldDoor(hinge, open) {
 
 function playBotStep(position, chasing = false) {
   const source = schoolSoundAt(soundPoint.copy(position).addScaledVector(audioUp, .2), 15);
-  if (source) playStep(chasing ? .77 : .45, 0, 'hard', source);
+  if (source) playStep(chasing ? .77 : .45, 0, 'monitor', source);
 }
 
 export function playEmote() {
@@ -1334,7 +1342,7 @@ function enterCover(spot) {
   vy = 0;
   grounded = true;
   velocity.set(0, 0);
-  playDoor();
+  playDoor(true,0,undefined,cover.type);
   dirty = true;
   return true;
 }
@@ -1349,7 +1357,7 @@ function leaveCover() {
   }
   hunt?.leaveCover(cover);
   coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, elapsed: 0, leaving: true};
-  playDoor();
+  playDoor(true,0,undefined,cover.type);
   dirty = true;
 }
 
@@ -1399,7 +1407,7 @@ function advanceCover(dt) {
       sendCoverExit(cover, motion.outside);
       clearCover();
     }
-    else { yaw = cover.yaw; pitch = -.06; playDoor(false); }
+    else { yaw = cover.yaw; pitch = -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
     airTime = 0;
@@ -1763,8 +1771,12 @@ function renderFrame() {
   }
   const dancer = solo?.dancer;
   if (!dancer) {
-    const {roll, y: visualOffset} = cameraStagger(staggerTime, staggerStrength,
+    const staggerView = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: reducedMotion.matches, flying, monitorBob: monitorView?.bob});
+    const stride = prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover
+      && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
+    const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
+    const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
     const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
       reducedMotion.matches || flying || cover || coverMotion || ragdollActive());
@@ -1900,6 +1912,7 @@ function syncPlayer(dt = 0){
   if (player.setFurnitureGrip?.(gripFurniture() ? sandbox?.gripContact?.() ?? null : null, dt)) dirty = true;
 }
 function spawn(){
+  strideCamera.reset();
   endFurnitureGrip();
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
@@ -2094,6 +2107,7 @@ function stopLocalMode(keepPhysics = false) {
   hunt = null;
   solo?.dispose();
   solo = null;
+  nightOutput?.advanceTracking(0, true);
   if (!savedDoors) return;
   for (const [hinge, angle] of savedDoors.angles) {
     hinge.rotation.y = angle;
@@ -2157,6 +2171,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
+      onRecognized: line => {
+        hushBallast();
+        if (!reducedMotion.matches && !prefs['reduced-capture']) nightOutput.loseTracking(line);
+      },
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
@@ -2268,10 +2286,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (phase === 'returned') ballRecords?.tennis.note(streak);
         showScore();
       },
-      onImpact: (strength, pan, profile, point) => {
+      onImpact: (strength, pan, profile, point, sound) => {
         if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
-        if (source) playImpact(strength, pan, profile, source);
+        if (source) playImpact(strength, pan, profile, source, sound);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
       onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
@@ -2691,6 +2709,11 @@ function floorAt(x, feet, z, drop) {
   return hit(origin.set(x, feet + maxStep + contactSkin, z), down, maxStep + contactSkin + drop);
 }
 
+function footHeight(x,y,z) {
+  const support = floorAt(x,y,z,.22);
+  return support?.point.y ?? y;
+}
+
 function clearsRiser(contact, feet, heading, footOrigin) {
   if (!grounded) return false;
   // The capsule reaches a riser before its centre reaches the tread. Check
@@ -2700,6 +2723,9 @@ function clearsRiser(contact, feet, heading, footOrigin) {
   const tread = floorAt(stepProbe.x, feet, stepProbe.z, .02);
   if (!tread?.face || tread.point.y <= contact.point.y) return false;
   contactNormal.copy(tread.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(tread.object.matrixWorld));
+  // Some double-sided treads in the diagonal flight are wound downwards.
+  // The support ray comes from above. Test the slope of the side it reached.
+  if (tread.object.material?.side === T.DoubleSide && contactNormal.y < 0) contactNormal.negate();
   if (contactNormal.y < .7) return false;
   stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
   return !hit(stepProbe, heading, contact.distance + .035);
@@ -2877,7 +2903,8 @@ function updateMovement(dt, {forward, strafe}, gripping) {
       carrying: holdingPeer || Boolean(gripping) || Boolean(sandbox?.heldInfo() && !sandbox.heldInfo().heavy && !sandbox.heldInfo().charging && sandbox.heldInfo().mass > 5),
     });
     if (!monitorView && player.update(dt, forwardTravel, sideTravel, sprint, posture, weights,
-      {gripping: Boolean(gripping) || holdingPeer})) dirty = true;
+      {gripping: Boolean(gripping) || holdingPeer, yaw,
+        groundX:camera.position.x, groundY:camera.position.y-eye, groundZ:camera.position.z, groundAt:footHeight})) dirty = true;
     if (!grounded) localFootsteps.reset();
     else if (!wasGrounded) {
       localFootsteps.reset();
@@ -2922,6 +2949,8 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
+  if (solo && nightOutput.advanceTracking(clockDelta,
+    paused || document.hidden || reducedMotion.matches || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
@@ -2946,7 +2975,13 @@ function frame(time) {
     advanceCover(clockDelta);
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
+    const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
+    if (prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+      const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
+      if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
+        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08)) dirty=true;
+    } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
     // Capture resolved planar body travel only, not raw buttons or camera pitch.

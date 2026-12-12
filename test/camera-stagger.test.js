@@ -51,3 +51,21 @@ test('actual one-sided geometry cancels recovery from either side without moving
   assert.equal(keepRecoveryCameraClear(eye,open,ray,end,()=>assert.fail('no hit test under reduced motion'),true),false);
   assert.equal(open.length(),0);
 });
+
+test('stride follows displacement, absorbs stair rises, and returns to rest', async()=>{
+  const {createStrideCamera}=await import('../camera-stagger.js');
+  for(const rate of [30,60,120]){
+    const camera=createStrideCamera();
+    for(let i=0;i<rate;i++){
+      camera.update(1/rate,4/rate,.4/rate,i===4?.15:0,true,i===6,true,false);
+      assert.ok(camera.y<=0 && camera.y>=-.052 && Math.abs(camera.roll)<.007);
+    }
+    for(let i=0;i<rate;i++) camera.update(1/rate,0,0,0,true,false,false,false);
+    assert.equal(camera.y,0);
+    assert.equal(camera.roll,0);
+    camera.update(1/rate,0,0,0,true,true,false,false);
+    assert.ok(camera.y<-.03);
+    camera.reset();
+    assert.equal(camera.y,0);
+  }
+});
