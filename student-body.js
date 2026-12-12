@@ -34,6 +34,7 @@ export function createStudentBody(gltf) {
       smooth += (raw - smooth) * Math.min(1, dt * 12);
       const speed = smooth < .08 ? 0 : smooth;
       const motion = {
+        bodyRear: firstPersonBodyRear(weights.crouch, false),
         speed, forward, right, yaw, groundX, groundY, groundZ, groundAt, crouched: weights.crouch > .5, air: weights.air > .5,
         carry: weights.carry > .5, reach: weights.reach > .5, seated, fallen, gripping,
       };

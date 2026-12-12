@@ -2723,6 +2723,9 @@ function clearsRiser(contact, feet, heading, footOrigin) {
   const tread = floorAt(stepProbe.x, feet, stepProbe.z, .02);
   if (!tread?.face || tread.point.y <= contact.point.y) return false;
   contactNormal.copy(tread.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(tread.object.matrixWorld));
+  // Some double-sided treads in the diagonal flight are wound downwards.
+  // The support ray comes from above. Test the slope of the side it reached.
+  if (tread.object.material?.side === T.DoubleSide && contactNormal.y < 0) contactNormal.negate();
   if (contactNormal.y < .7) return false;
   stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
   return !hit(stepProbe, heading, contact.distance + .035);

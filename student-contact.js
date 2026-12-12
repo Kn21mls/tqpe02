@@ -23,7 +23,7 @@ export function createStudentContact(rig) {
   }));
   const hipAt=new Vector3(), dir=new Vector3(), pole=new Vector3(), aim=new Vector3();
   const parent=new Quaternion(), q1=new Quaternion(), q2=new Quaternion(), q=new Quaternion();
-  let adjusted=false, previousYaw, side=0, advance=1, swing=-1, phase=0, stairTime=0, poll=0, previousY;
+  let adjusted=false, settled=false, previousYaw, side=0, advance=1, swing=-1, phase=0, stairTime=0, poll=0, previousY;
   function restore(){
     if(!adjusted)return;
     bones.forEach((b,i)=>b.quaternion.copy(saved[i]));
@@ -32,6 +32,7 @@ export function createStudentContact(rig) {
   }
   function reset(){
     restore();
+    settled=false;
     previousYaw=previousY=undefined;
     swing=-1; side=phase=stairTime=poll=0; advance=1;
     for(const s of soles)s.yaw=s.height=s.target=0;
@@ -52,7 +53,7 @@ export function createStudentContact(rig) {
     foot.quaternion.copy(parent.copy(q2).invert().multiply(s.rotation));
   }
   return {reset,restore,
-    get active(){return adjusted;},
+    get active(){return adjusted && !settled;},
     pose(dt,m){
       if (!Number.isFinite(m.yaw) || !dt) return reset();
       const turn=previousYaw===undefined ? 0 : wrap(m.yaw-previousYaw);
@@ -81,11 +82,17 @@ export function createStudentContact(rig) {
       }
       const rise=m.groundY-previousY;
       previousY=m.groundY;
-      if(m.groundAt && Math.abs(rise)>.03 && Math.abs(rise)<.245)stairTime=.42;
+      // A stopped foot must stay on its tread after probing goes to sleep.
+      // Re-evaluate the support if the stance turns or moves away.
+      const planted=soles.some(s=>s.target!==0);
+      if(!m.groundAt || Math.abs(rise)>=.245)stairTime=0;
+      else if(Math.abs(rise)>.03 || (planted && (moving || Math.abs(turn)>.001)))stairTime=.42;
       stairTime=Math.max(0,stairTime-dt);
       poll-=dt;
+      const hold=m.groundAt && !moving && Math.abs(rise)<.001 && planted;
+      settled=false;
       if(swing<0 && Math.abs(side)<.003 && advance>.997 && !stairTime &&
-         soles.every(s=>Math.abs(s.yaw)<.003 && Math.abs(s.height)<.002))return;
+         !planted && soles.every(s=>Math.abs(s.yaw)<.003 && Math.abs(s.height)<.002))return;
       adjusted=true;
       bones.forEach((b,i)=>saved[i].copy(b.quaternion));
       savedHip.copy(hips.position);
@@ -108,22 +115,27 @@ export function createStudentContact(rig) {
         if(i===swing)a.y+=transfer*.048;
         s.rotation.premultiply(q.setFromAxisAngle(up,s.yaw-side*.28));
         if(sample){
-          const x=m.groundX+a.x*Math.cos(m.yaw)+a.z*Math.sin(m.yaw);
-          const z=m.groundZ+a.z*Math.cos(m.yaw)-a.x*Math.sin(m.yaw);
+          // The v2 sole extends 157 mm in front of the ankle, 67 mm behind.
+          // Include the visual body setback, which is absent on network peers.
+          const soleZ=a.z+(m.bodyRear ?? 0)-.045;
+          const x=m.groundX+a.x*Math.cos(m.yaw)+soleZ*Math.sin(m.yaw);
+          const z=m.groundZ+soleZ*Math.cos(m.yaw)-a.x*Math.sin(m.yaw);
           const delta=m.groundAt(x,m.groundY,z)-m.groundY;
           s.target=Math.abs(delta)<.215 ? delta : 0;
         }
-        if(!stairTime)s.target=0;
+        if(!stairTime && !hold)s.target=0;
         s.height+=(s.target-s.height)*(1-Math.exp(-dt*28));
         a.y+=s.height;
       });
       hips.position.x+=.018*transfer*(swing===0?-1:1);
-      hips.position.y+=Math.min(0,soles[0].height,soles[1].height)*.76-.019*transfer-.024*Math.abs(side);
+      hips.position.y+=Math.min(0,soles[0].height,soles[1].height)-.019*transfer-.024*Math.abs(side);
       const twist=(soles[0].yaw+soles[1].yaw)*.32-side*.28;
       hips.quaternion.premultiply(q.setFromAxisAngle(up,twist));
       chest.quaternion.premultiply(q.setFromAxisAngle(up,-twist*.75));
       chest.rotation.z-=.045*side;
       legs.forEach((leg,i)=>solve(leg,soles[i]));
+      settled=hold && !stairTime && swing<0 && Math.abs(side)<.003 && advance>.997 &&
+        soles.every(s=>Math.abs(s.yaw)<.003 && Math.abs(s.height-s.target)<.001);
     }
   };
 }

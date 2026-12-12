@@ -65,3 +65,29 @@ test('side travel keeps ankle order, step probes sleep on the flat and release a
   assert.equal(actor.needsFrame,false);
   actor.dispose();
 });
+
+test('the first person setback plants both soles on the previous stair even after stopping',()=>{
+  for(const direction of [-1,1]){
+    const {sample,actor}=setup();
+    const dt=1/60, tread=.1385*direction;
+    let casts=0;
+    const stance={groundX:0,groundY:0,groundZ:0,bodyRear:.31,
+      groundAt(x,y,z){casts++;return z>.16 ? 0 : tread;}};
+    let base,feet;
+    for(let i=0;i<30;i++)base=sample(dt,0,stance);
+    stance.groundY=tread;
+    for(let i=0;i<60;i++)feet=sample(dt,0,stance);
+    for(let i=0;i<2;i++)assert.ok(Math.abs(feet[i].y+tread-base[i].y)<.006);
+    assert.ok(casts>0 && casts<=12);
+    assert.equal(actor.needsFrame,false);
+    const stopped=casts;
+    for(let i=0;i<60;i++)sample(dt,0,stance);
+    assert.equal(casts,stopped);
+    stance.groundZ=-.5;
+    sample(dt,0,{...stance,forward:.04,speed:2.4});
+    for(let i=0;i<60;i++)feet=sample(dt,0,stance);
+    for(let i=0;i<2;i++)assert.ok(Math.abs(feet[i].y-base[i].y)<.006);
+    assert.equal(actor.needsFrame,false);
+    actor.dispose();
+  }
+});

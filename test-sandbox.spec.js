@@ -270,6 +270,27 @@ test('walks up onto the school landing and runs back down without jumping', asyn
     await page.keyboard.up('KeyW');
     await page.keyboard.up('ShiftLeft');
   }
+
+  // The last riser alone does not exercise the reversed double-sided
+  // treads in the middle of this diagonal flight. Traverse all eight.
+  await page.evaluate(() => window.nisFurnitureAim([55.65, 4.1121875, 29.55], [57.7, 5.22, 31.6]));
+  for (const direction of [1, -1]) {
+    if (direction === -1) {
+      await page.evaluate(() => {
+        const {position} = window.nisScene().camera;
+        window.nisFurnitureAim(position.toArray(), [position.x - 2, position.y - 1, position.z - 2]);
+      });
+    }
+    await page.keyboard.down('KeyW');
+    try {
+      await page.waitForFunction(dir => {
+        const {x, y} = window.nisScene().camera.position;
+        return dir > 0 ? x > 57.86 && Math.abs(y - 5.22) < .03 : x < 55.82 && Math.abs(y - 4.112) < .03;
+      }, direction, {timeout: 6000});
+    } finally {
+      await page.keyboard.up('KeyW');
+    }
+  }
 });
 
 test('mouse sensitivity is numeric, persistent and resettable', async ({page}) => {
