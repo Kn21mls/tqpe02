@@ -234,28 +234,55 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .brand-mark{filter:grayscale(1) brightness(1.6)}
 
 /* ================================================================ chosen design: «Бодикам» (scoped by html[data-v=b]) */
-/* B · «Бодикам»: green-grey bodycam feed, centred, letterboxed, menu as a command list */
-html[data-v=b]{--lamp:#cfe8c4;--lamp-2:#9fbd96;--lamp-bright:#e6f5df;--lamp-glow:rgba(180,230,170,.25);--paper:#d4dcd0;--paper-2:#92a08e;--paper-3:#66725f}
-html[data-v=b] .bg img{filter:grayscale(1) sepia(.35) hue-rotate(60deg) saturate(1.6) contrast(1.2) brightness(.9)}
-html[data-v=b] .stage::before,html[data-v=b] .stage::after{content:"";position:absolute;left:0;right:0;height:9vh;background:#000;z-index:2}
-html[data-v=b] .stage::before{top:0}html[data-v=b] .stage::after{bottom:0}
-html[data-v=b] .stage-shade{background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.25) 30%,rgba(0,0,0,.85) 100%)}
+/* The existing centered bodycam layout, graded like a working school at dusk.
+   Keep the picture readable at the edges; put contrast immediately behind UI text. */
+html[data-v=b]{--lamp:#f3ebd4;--lamp-2:#c8bca2;--lamp-bright:#fff8e6;--lamp-glow:rgba(240,226,189,.22);--paper:#f2eee4;--paper-2:#d9d3c6;--paper-3:#b9b4a7}
+html[data-v=b] .bg img{filter:brightness(1.56) contrast(.98) saturate(.87)}
+html[data-v=b] .stage::before,html[data-v=b] .stage::after{content:"";position:absolute;left:0;right:0;height:9vh;background:#080807;z-index:2}
+html[data-v=b] .stage::before{top:0;background:linear-gradient(#080807 0%,rgba(8,8,7,.8) 56%,rgba(8,8,7,.15) 100%)}
+html[data-v=b] .stage::after{bottom:0;background:linear-gradient(0deg,#080807 0%,rgba(8,8,7,.8) 56%,rgba(8,8,7,.15) 100%)}
+html[data-v=b] .stage-shade{background:radial-gradient(ellipse at 50% 48%,rgba(13,12,10,.28) 0%,rgba(13,12,10,.09) 43%,rgba(13,12,10,.27) 100%)}
 html[data-v=b] .menu{width:100%;align-items:center;text-align:center;padding-top:calc(9vh + 16px);padding-bottom:calc(9vh + 16px)}
-html[data-v=b] .menu-head{justify-items:center}
+html[data-v=b] .menu-head{justify-items:center;text-shadow:0 2px 5px #0b0a08}
 html[data-v=b] .logo{align-items:center}
-html[data-v=b] .logo-nis{font-size:clamp(60px,min(11vw,16vh),130px)}
+html[data-v=b] .logo-nis{font-size:clamp(60px,min(11vw,16vh),130px);text-shadow:-1px 0 rgba(255,94,76,.26),1px 0 rgba(141,184,204,.23),0 3px 9px #0b0a08}
 html[data-v=b] .logo-nis::after{display:none}
 html[data-v=b] .logo-files{margin-top:.3em}
-html[data-v=b] .menu-list{width:min(420px,100%);border:1px solid rgba(207,232,196,.3);background:rgba(0,10,0,.55);border-top:1px solid rgba(207,232,196,.3)}
-html[data-v=b] .m-item{justify-content:center;font:500 clamp(15px,2.3vh,19px)/1 var(--f-mono);letter-spacing:.2em;padding:12px 10px;border-bottom:1px dashed rgba(207,232,196,.2)}
+html[data-v=b] .menu-list{width:min(420px,100%);border:1px solid rgba(234,224,200,.36);background:rgba(19,17,13,.76)}
+html[data-v=b] .m-item{justify-content:center;font:500 clamp(15px,2.3vh,19px)/1 var(--f-mono);letter-spacing:.2em;padding:12px 10px;border-bottom:1px dashed rgba(234,224,200,.22)}
 html[data-v=b] .m-item:last-child{border-bottom:0}
 html[data-v=b] .m-item .n{display:none}
-html[data-v=b] .m-item:hover,html[data-v=b] .m-item:focus-visible,html[data-v=b] .m-item[aria-current]{padding-left:10px;background:var(--lamp);color:#0a1408}
+html[data-v=b] .m-item:hover,html[data-v=b] .m-item:focus-visible,html[data-v=b] .m-item[aria-current]{padding-left:10px;background:var(--lamp);color:#1c1914}
 html[data-v=b] .m-item::before,html[data-v=b] .m-item::after{display:none}
 html[data-v=b] .menu-foot{justify-content:center}
 html[data-v=b] .cam-osd{inset:calc(9vh + 8px) 16px}
 html[data-v=b] .stage:not([data-screen=title]) .menu{opacity:.25}
-html[data-v=b] .screen{left:0;top:9vh;bottom:9vh;background:rgba(0,8,0,.9);border-left:0;border-top:1px solid rgba(207,232,196,.25);border-bottom:1px solid rgba(207,232,196,.25)}
+html[data-v=b] .screen{left:0;top:9vh;bottom:9vh;background:rgba(23,21,17,.86);border-left:0;border-top:1px solid rgba(234,224,200,.24);border-bottom:1px solid rgba(234,224,200,.24)}
 html[data-v=b] .screen-title{font-family:var(--f-mono);font-weight:500;letter-spacing:.14em;font-size:clamp(22px,3.6vh,32px)}
-html[data-v=b] .cam::before{background:#2c4a28}
-html[data-v=b] .cam img{filter:grayscale(1) contrast(1.2) brightness(.85)}
+html[data-v=b] .cam::before{opacity:.16}
+html[data-v=b] .cam::after{background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,#0000 1px 3px),linear-gradient(0deg,rgba(12,11,9,.90),rgba(12,11,9,.15) 52%,#0000 70%)}
+html[data-v=b] .cam img{filter:brightness(1.42) contrast(.98) saturate(.82)}
+html[data-v=b] .cam:is(:hover,:focus-visible) img{filter:brightness(1.56) contrast(1.02) saturate(.9)}
+html[data-v=b] .cam.is-locked img{filter:brightness(1.04) saturate(.52)}
+html[data-v=b] .dossier{background:rgba(25,23,19,.96)}
+@media(max-width:640px){
+  html[data-v=b] .stage-shade{background:linear-gradient(0deg,rgba(13,12,10,.38),rgba(13,12,10,.13) 55%,rgba(13,12,10,.19))}
+  /* Long Russian names and two-line network status need independent space. */
+  html[data-v=b] .cam{min-height:116px}
+  html[data-v=b] .cam-name{bottom:34px;font-size:clamp(14px,4.25vw,18px)}
+}
+
+/* Match the existing loading still to the menu without touching the live render. */
+html[data-v=b] #tour:not(.live-view) .tape-preview img{opacity:.86;filter:brightness(1.27) contrast(.98) saturate(.8)}
+html[data-v=b] #tour:not(.live-view) .tape-preview::before{
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.13) 0 1px,transparent 1px 4px),radial-gradient(ellipse,rgba(12,11,9,.35) 22%,rgba(12,11,9,.09) 62%,rgba(12,11,9,.43) 100%);
+}
+
+/* Keep the full ten-character code clear of the translated copy action on phones. */
+@media (max-width:640px){
+  #room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr)}
+  #room-invite-code{font-size:clamp(19px,7.5vw,30px);letter-spacing:.2em}
+  #copy-room{justify-self:start;max-width:100%;white-space:normal}
+  #screen-room .tabs{gap:12px}
+  #screen-room .tab{flex:1 1 0;min-width:0;margin-right:0;padding-inline:0;font-size:15px;letter-spacing:.08em;overflow-wrap:anywhere}
+}

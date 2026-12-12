@@ -1,0 +1,120 @@
+import {Vector3} from 'three';
+import {createOperatorsRoomRules} from './room-operators.js';
+import {operatorsRules} from './operators-round.js';
+import {createSchoolInteractions} from './room-school.js';
+import {poseAirborne, poseCrouched} from './room-snapshots.js';
+import {emoteIds} from './student.js';
+
+const standing = 1.62, crouching = .92;
+
+export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
+  const school = createSchoolInteractions(interactions, hit);
+  const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
+  const origin = new Vector3(), target = new Vector3();
+  const starts = [];
+  for (const {position} of arena.nodes) {
+    if (starts.every(p => p.distanceToSquared(position) >= .85 ** 2)) starts.push(position);
+    if (starts.length === 4) break;
+  }
+  if (starts.length < 4) throw new Error('Operators preview requires four safe navigation starts');
+  const motion = new WeakMap();
+  const doorCenters = new Map((interactions?.doors ?? []).map(({key,center}) => [key,center]));
+
+
+  function start(room, player) {
+    if (!player.operatorsSpawn) {
+      const used = new Set([...room.players.values()].filter(p => p !== player).map(p => p.operatorsSlot));
+      player.operatorsSlot = starts.findIndex((_, index) => !used.has(index));
+      const point = starts[player.operatorsSlot];
+      if (!point) return null;
+      player.operatorsSpawn = [point.x, point.y, point.z, -Math.PI / 2];
+    }
+    return player.operatorsSpawn;
+  }
+
+  const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
+  const rules = createOperatorsRoomRules({
+    visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
+    cameraPose([x, y, z, yaw], body, id, pitch) {
+      return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];
+    },
+    school: {
+      acceptPose(room, player, pose, at, {pitch}) {
+        if (pitch === undefined || Math.abs(pose[3]) > 3.142 || !['wait', 'filming'].includes(room.game.phase)) return false;
+        const floor = floorAt(pose);
+        if (!floor || pose[1] < floor.y - .13 || pose[1] > floor.y + .94 || !arena.contains(pose[0], pose[2], floor.y)) return false;
+        const previous = player.pose ?? start(room, player);
+        if (!previous) return false;
+        origin.fromArray(previous);
+        target.fromArray(pose);
+        const dt = player.pose ? Math.max(0, Math.min(.42, (at - player.poseAt) / 1000)) : 0;
+        if (origin.distanceToSquared(target) > (.40 + dt * 6.5) ** 2) return false;
+        // Test two body heights. A small packet slack is not clearance to step through a door.
+        for (const height of [.32, .88]) {
+          if (!school.visible(room.game, origin.fromArray(previous).addScaledVector(down, -height),
+            target.fromArray(pose).addScaledVector(down, -height))) return false;
+        }
+        return true;
+      },
+      poseAccepted(room, player, at) {
+        const floor = floorAt(player.pose);
+        if (!floor) return;
+        const above = player.pose[1] - floor.y;
+        const state = motion.get(player) ?? {jumpHeight: 0, lastJump: -Infinity, groundedAt: -Infinity};
+        if (above >= .12 && at - state.groundedAt < 900) {
+          state.launchedAt ??= at;
+          state.jumpHeight = Math.max(state.jumpHeight, above);
+        }
+        if (above <= .085) {
+          // Score a demonstrated supported-to-air-to-supported pose sequence,
+          // not an airborne bit or a client-submitted "stunt" event.
+          if (room.game.phase === 'filming' && state.jumpHeight >= .28 &&
+              at - state.launchedAt >= 120 && at - state.launchedAt <= 950 && at - state.lastJump > 1500) {
+            state.lastJump = at;
+            rules.signal(room, 'stunt', [player.pose[0], player.pose[1] + .76, player.pose[2]], at);
+          }
+          state.jumpHeight = 0;
+          state.launchedAt = undefined;
+          state.groundedAt = at;
+        }
+        motion.set(player, state);
+      },
+      emote(room, player, message, at) {
+        if (room.game.phase !== 'filming' || !player.pose || at - player.poseAt > 450 ||
+            player.body & poseAirborne || !emoteIds.includes(message.emote) || (player.nextOperatorsEmote ?? 0) > at) return null;
+        const floor = floorAt(player.pose);
+        if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
+        player.nextOperatorsEmote = at + 4000;
+        return {
+          position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
+          animation:{id:player.id, emote:message.emote},
+        };
+      },
+      rematch(room) {
+        school.reset(room.game);
+        for (const player of room.players.values()) {
+          motion.delete(player);
+          player.nextOperatorsEmote = 0;
+          player.nextSchoolActionAt = 0;
+        }
+      },
+      doors: room => school.snapshot(room.game).doorsOpen,
+      doorEvent(key) {
+        const center = doorCenters.get(key);
+        return center ? [...center] : null;
+      },
+      door(room, player, message, at) {
+        if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;
+        return true;
+      },
+      snapshot(room, player, at) {
+        const spawn = start(room, player);
+        const game = room.game;
+        const current = player.pose ?? spawn;
+        return {...school.snapshot(game), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
+          seconds: game.phase === 'filming' ? Math.max(0, Math.ceil((game.startedAt + operatorsRules.roundMs - at) / 1000)) : 0};
+      },
+    },
+  });
+  return rules;
+}

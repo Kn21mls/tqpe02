@@ -65,3 +65,12 @@ test('adding the shove key keeps an older binding that already used G', () => {
   assert.equal(resolve(codeFor('shove')),'KeyG');
   resetBindings();
 });
+
+test('adding the Seek ability does not take over a saved V binding', () => {
+  loadBindings({use: 'KeyV'});
+  assert.equal(codeFor('use'), 'KeyV');
+  assert.notEqual(codeFor('seek-decoy'), 'KeyV');
+  assert.equal(resolve(codeFor('seek-decoy')), 'KeyV');
+  assert.notEqual(keyHint('V'), 'V');
+  resetBindings();
+});

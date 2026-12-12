@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene} from 'three';
 import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
+import {createLocalAchievements} from '../local-achievements.js';
+import {createTennisVolley} from '../tennis-volley.js';
 import {createWallTennis, tennisContact} from '../wall-tennis.js';
 
 test('an actual wall reflection is distinguished from floor and grazing contacts', () => {
@@ -58,32 +60,80 @@ test('Free Play tennis scores real Rapier wall bounces and reselect resets witho
   const camera = new PerspectiveCamera();
   camera.position.set(0, 1.6, 0);
   camera.updateMatrixWorld(true);
-  const status = [];
+  let activeTime = 0;
+  const status = [], data = new Map();
+  const storage = () => ({getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)});
+  const progress = createLocalAchievements({storage, clock:()=>1000});
+  const drill = createTennisVolley({storage, now:()=>activeTime,
+    onFinish: evidence => progress.observe('tennisVolley', evidence)});
+
+  drill.start();
   const sandbox = createSchoolPhysics({
     scene, meshes, doors: new Map(), camera,
     hit(position, direction, distance) { ray.set(position, direction); ray.far = distance; return ray.intersectObjects(meshes, false)[0]; },
-    onTennis: state => status.push(state),
+    onTennis: state => status.push(state), onTennisVolley: drill.observe,
   });
   try {
     assert.equal(sandbox.equip('tennis'), true);
     const ball = scene.children.at(-1);
     assert.equal(sandbox.charge(0), true);
     sandbox.throw(800);
-    for (let i = 0; i < 80 && status.at(-1).streak === 0; i++) sandbox.update(1 / 60, 1.6);
+    for (let i = 0; i < 80 && status.at(-1).streak === 0; i++) {
+      sandbox.update(1 / 60, 1.6);
+      activeTime += 1000 / 60;
+    }
     assert.deepEqual(status.at(-1), {streak: 1, phase: 'returned'});
     for (let i = 0; i < 15; i++) sandbox.update(1 / 60, 1.6);
     camera.lookAt(ball.position);
     camera.updateMatrixWorld(true);
     assert.equal(sandbox.grab(false), true);
     assert.deepEqual(status.at(-1), {streak: 1, phase: 'ready'});
+    assert.deepEqual(drill.state(), {phase:'running',catches:1}, 'the same real Rapier ball was caught before floor contact');
+    for (let shot = 2; shot <= 3; shot++) {
+      camera.lookAt(0, 1.6, -2.2);
+      camera.updateMatrixWorld(true);
+      assert.equal(sandbox.charge(0), true);
+      sandbox.throw(800);
+      for (let i = 0; i < 80 && status.at(-1).streak < shot; i++) {
+        sandbox.update(1 / 60, 1.6);
+        activeTime += 1000 / 60;
+      }
+      assert.deepEqual(status.at(-1), {streak:shot, phase:'returned'});
+      for (let i = 0; i < 15; i++) {
+        sandbox.update(1 / 60, 1.6);
+        activeTime += 1000 / 60;
+      }
+      camera.lookAt(ball.position);
+      camera.updateMatrixWorld(true);
+      assert.equal(sandbox.grab(false), true);
+    }
+    assert.deepEqual(drill.state(), {phase:'completed',catches:3});
+    assert.ok(drill.record().bestMs > 0);
+    assert.equal(createLocalAchievements({storage}).snapshot().achievements[0].id, 'clean-wall-rally');
+    drill.start();
     camera.lookAt(0, 1.6, -2.2);
     camera.updateMatrixWorld(true);
     assert.equal(sandbox.charge(0), true);
     sandbox.throw(800);
-    for (let i = 0; i < 80 && status.at(-1).streak < 2; i++) sandbox.update(1 / 60, 1.6);
-    assert.deepEqual(status.at(-1), {streak: 2, phase: 'returned'});
+    for (let i = 0; i < 80 && status.at(-1).streak < 4; i++) sandbox.update(1 / 60, 1.6);
+    assert.deepEqual(status.at(-1), {streak: 4, phase: 'returned'});
+    let bounced = false;
+    for (let i = 0; i < 100; i++) {
+      const before = ball.position.y;
+      sandbox.update(1 / 60, 1.6);
+      if (before < .075 && ball.position.y > before + .005) { bounced = true; break; }
+    }
+    assert.equal(bounced,true,'dirty return bounces on the actual Rapier floor');
+    camera.position.set(ball.position.x, 1.3, ball.position.z + .6);
+    camera.lookAt(ball.position);
+    camera.updateMatrixWorld(true);
+    assert.equal(sandbox.grab(false),true);
+    assert.deepEqual(status.at(-1), {streak: 4, phase: 'ready'});
+    assert.equal(drill.state().catches,0,'the floor bounce breaks only the clean-catch challenge');
+    camera.position.set(0, 1.6, 0);
     assert.equal(sandbox.equip('tennis'), true);
     assert.deepEqual(status.at(-1), {streak: 0, phase: 'ready'});
+    assert.equal(drill.state().catches,0);
     assert.equal(sandbox.stats().temporary, 1);
     camera.lookAt(0, 0, -1);
     camera.updateMatrixWorld(true);

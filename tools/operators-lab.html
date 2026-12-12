@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operators VHS Lab / Лаборатория VHS</title>
+<main>
+  <h1>Operators VHS Lab / Лаборатория VHS</h1>
+  <p>Local, map-independent test room / Локальная тестовая комната без школьной карты.</p>
+  <p><button id="create">Create / Создать</button>
+  <input id="code" aria-label="Room code / Код комнаты" size="12" maxlength="10">
+  <button id="join">Join / Войти</button></p>
+  <p id="status" role="status">Not connected / Не подключено</p>
+  <p id="invite"></p>
+  <p>
+    <button id="start" disabled>Start / Начать</button>
+    <button id="record" disabled>Record / Запись</button>
+    <button id="stop" disabled>Stop / Стоп</button>
+    <button id="offer" disabled>Offer camera / Передать камеру</button>
+    <button id="accept" disabled>Accept camera / Принять камеру</button>
+    <button id="review" disabled>Review / Просмотр</button>
+  </p>
+  <p><button data-motion="left">↶</button> <button data-motion="up">↑</button>
+  <button data-motion="down">↓</button> <button data-motion="right">↷</button></p>
+  <canvas id="view" width="400" height="230" style="max-width:100%;background:#14191f" aria-label="Game and replay viewport / Окно игры и повтора"></canvas>
+  <section id="clips" aria-label="NIS Tube clips / Клипы NIS Tube"></section>
+  <p id="replay"></p>
+</main>
+<script type="module" src="/operators-lab.js"></script>
+</html>

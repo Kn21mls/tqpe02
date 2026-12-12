@@ -1,6 +1,33 @@
 {
   "buildCommand": "npm run check:map && npm run build",
   "outputDirectory": "dist",
+  "git": {
+    "deploymentEnabled": {
+      "dot/wave14-*": false,
+      "playtest/gameplay-wave-14": false,
+      "dot/wave15-*": false,
+      "playtest/gameplay-wave-15": false,
+      "dot/wave16-*": false,
+      "playtest/gameplay-wave-16": false,
+      "dot/wave17-*": false,
+      "playtest/gameplay-wave-17": false,
+      "dot/wave18-*": false,
+      "playtest/gameplay-wave-18": false,
+      "dot/wave19-*": false,
+      "playtest/gameplay-wave-19": false,
+      "dot/wave20-*": false,
+      "playtest/gameplay-wave-20": false,
+      "dot/wave21-*": false,
+      "playtest/gameplay-wave-21": false,
+      "dot/wave22-*": false,
+      "playtest/gameplay-wave-22": false,
+      "dot/wave23-*": false,
+      "playtest/gameplay-wave-23": false,
+      "dot/night-shift-*": false,
+      "release/night-shift-2026-12-12": false,
+      "playtest/night-shift-2026-12-12": false
+    }
+  },
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/handler?p=:path*" }
   ],

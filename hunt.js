@@ -1,6 +1,7 @@
 import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
+import {bypassHuntObstruction, freshHuntBranch} from './hunt-search.js';
 import {huntRules, panelCount} from './hunt-rules.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
@@ -18,13 +19,17 @@ const senseRange = 1.5;                           // ignores the view cone, not 
 const reaction = .5;
 const loseAfter = 2;
 const searchTime = 6;
+const blockedCheckTime = 2;
+const blockedPatrolTime = 2;
+const searchRadius = 2.4;
+const searchProbeInterval = .38;
 const pressureRange = 12;
 const pressureWindow = 40;
 const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -41,6 +46,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   const patrol = [...tasks.map(task => arena.nearestNode(task.position)), arena.first, arena.hunterStart];
   let current = arena.hunterStart, destination = null, patrolIndex = 0, steps = 0;
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
+  let searchOrigin = null, searchReached = false;
+  let searchRoute = [], searchProbeAt = 0, searchDetours = 0;
+  const searchInspected = new Set();
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
   let watchedCover, capture;
@@ -66,6 +74,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       mode = next;
       modeTime = 0;
       destination = null;
+      searchOrigin = next === 'search' ? node : null;
+      searchReached = false;
+      searchRoute = [];
+      searchInspected.clear();
+      searchProbeAt = searchDetours = 0;
     }
     goal = node;
   }
@@ -94,7 +107,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   // Sound the player made: the monitor walks over to check unless it is busy chasing or retreating.
   function noise(position, radius) {
     if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat') return false;
-    if (monitor.root.position.distanceTo(position) > radius) return false;
+    if (capture || monitor.root.position.distanceTo(position) > radius) return false;
     setMode('check', arena.nearestNode(position));
     return true;
   }
@@ -152,7 +165,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function nextGoal() {
-    if (goal) return goal;
+    if (goal || mode === 'search') return goal;
     const node = patrol[patrolIndex];
     if (current === node) {
       patrolIndex = (patrolIndex + 1) % patrol.length;
@@ -161,12 +174,49 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     return node;
   }
 
+  function searchEdgeClear(from, to) {
+    // For the very first edge the Warden may be partway between baked nodes.
+    // Query his actual feet rather than routing from the stale graph endpoint.
+    const feet = from === current ? monitor.root.position : from.position;
+    for (const height of [.37, .82, 1.22]) {
+      origin.copy(feet).y += height;
+      target.copy(to.position).y += height;
+      if (!clearRay(origin, target)) return false;
+    }
+    return true;
+  }
+
+  function rerouteSearch(blocked) {
+    searchRoute = [];
+    if (!searchReached && searchDetours++ < 2) {
+      // Look a few existing graph edges ahead so the unchanged shortest path
+      // won't immediately select the obstruction again after rejoining.
+      const route = arena.route(current, searchOrigin);
+      const rejoin = route[Math.min(4, route.length - 1)] ?? searchOrigin;
+      searchRoute = bypassHuntObstruction(current, rejoin, (from, to) =>
+        (from !== current || to !== blocked) && searchEdgeClear(from, to));
+      if (searchRoute.length) return;
+    }
+    goal = null;
+    if (!searchReached) {
+      // No short bypass: look around the last reachable side of the blockage.
+      // This preserves the original search time cap instead of restarting it.
+      searchOrigin = current;
+      searchReached = true;
+    }
+    searchInspected.add(current);
+    if (blocked) searchInspected.add(blocked);
+    searchProbeAt = modeTime + searchProbeInterval;
+  }
+
   function moveHunter(dt) {
     if (!destination) {
       const aim = nextGoal();
-      destination = arena.route(current, aim)[0] ?? null;
+      if (!aim) return;
+      destination = (mode === 'search' && searchRoute.length ? searchRoute.shift() : arena.route(current, aim)[0]) ?? null;
       if (!destination) {
         if (goal && current === goal) goal = null;
+        else if (mode === 'search') rerouteSearch(null);
         return;
       }
     }
@@ -179,11 +229,17 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       // Routes were built with doors closed. Recheck a live segment before following it.
       origin.copy(position).y += .82;
       target.copy(destination.position).y += .82;
-      if (!clearRay(origin, target)) {
+      const pass = mode === 'search' ? searchEdgeClear(current, destination) : clearRay(origin, target);
+      if (!pass) {
+        const blocked = destination;
         destination = null;
+        if (mode === 'search') rerouteSearch(blocked);
         return;
       }
       position.lerp(destination.position, step / distance);
+      // Real movement keeps a long investigation alive; a blocked or empty
+      // route eventually returns to patrol instead of retrying forever.
+      if ((mode === 'check' || mode === 'patrol') && step > 0) modeTime = 0;
       heading = angle;
       monitor.walk(dt, step, angle, running);
       steps += step;
@@ -195,6 +251,10 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     if (distance <= step + .001) {
       current = destination;
       destination = null;
+      if (mode === 'search' && searchReached) {
+        searchInspected.add(current);
+        searchProbeAt = modeTime + searchProbeInterval;
+      }
     }
   }
 
@@ -211,8 +271,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     return best;
   }
 
-  function trackPressure(dt, distance) {
-    pressure.push([dt, distance <= pressureRange || mode === 'chase']);
+  function trackPressure(dt, active) {
+    pressure.push([dt, active]);
     let span = 0, pressed = 0;
     for (let i = pressure.length - 1; i >= 0; i--) {
       span += pressure[i][0];
@@ -239,28 +299,49 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
           }
         } else {
           spotted = 0;
-          if (speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise);
+          if (!hidden && speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise);
         }
       }
       if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
+    }
+    if (mode === 'patrol' && modeTime >= blockedPatrolTime) {
+      // Closed doors can strand one cached leg; check another existing node.
+      patrolIndex = (patrolIndex + 1) % patrol.length;
+      modeTime = 0;
+      destination = null;
     }
     if (mode === 'chase') {
       unseen = visiblePlayer ? 0 : unseen + dt;
       goal = lastSeen;
       if (unseen >= loseAfter) setMode('search', lastSeen);
-    } else if (mode === 'check' && goal && current === goal && !destination) {
-      setMode('search', goal);
+    } else if (mode === 'check') {
+      if (goal && current === goal && !destination) setMode('search', goal);
+      else if (modeTime >= blockedCheckTime) setMode('patrol');
     } else if (mode === 'search') {
-      // Look around the last known spot: step to a random neighbour now and then.
-      if (!destination && current.links?.length && random() < dt * 1.5) goal = current.links[Math.floor(random() * current.links.length)];
       if (modeTime >= searchTime) setMode('patrol');
+      else if (searchOrigin) {
+        if (current === searchOrigin) {
+          searchReached = true;
+          searchInspected.add(current);
+        }
+        if (!searchReached) goal = searchOrigin;
+        else if (!destination && !goal && modeTime >= searchProbeAt && random() < dt * 1.5) {
+          searchProbeAt = modeTime + searchProbeInterval;
+          searchRoute = freshHuntBranch(current, searchOrigin, searchRadius, searchInspected, searchEdgeClear, random);
+          goal = searchRoute.at(-1) ?? null;
+        }
+      }
     } else if (mode === 'retreat' && (retreatLeft -= dt) <= 0) {
       pressure.length = 0;
       setMode('patrol');
     }
-    if (mode !== 'retreat' && trackPressure(dt, distance) > pressureLimit) {
+    // Pressure measures pursuit or witnessed proximity, not where a hidden
+    // player is now. Retreat away from the last witnessed navigation node.
+    const pressureActive = mode === 'chase' || visiblePlayer && lastSeen &&
+      monitor.root.position.distanceTo(lastSeen.position) <= pressureRange;
+    if (mode !== 'retreat' && trackPressure(dt, Boolean(pressureActive)) > pressureLimit && lastSeen) {
       retreatLeft = retreatTime[0] + random() * (retreatTime[1] - retreatTime[0]);
-      setMode('retreat', farthestTask(playerFeet));
+      setMode('retreat', farthestTask(lastSeen.position));
     }
   }
 
@@ -280,6 +361,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       return round.state.phase === 'round' ? nearbyStation(position, round.state) : -1;
     },
     noise,
+    panelLidNoise(position, task) {
+      const state = round.state;
+      if (!stations[task] || state.phase !== 'round' || task !== nearbyStation(position, state)) return false;
+      return noise(stations[task].box.position, huntRules.lidNoise);
+    },
     // A wrong switch order: the panel sparks, the monitor hears it from far away.
     spark(task) {
       const station = stations[task];
@@ -287,6 +373,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       sparkTask = task;
       sparkUntil = huntRules.sparkMark;
       noise(station.box.position, huntRules.sparkNoise);
+      onSpark?.(station.box.position);
       return true;
     },
     repair(position, task) {

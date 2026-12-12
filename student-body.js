@@ -17,6 +17,7 @@ export function createStudentBody(gltf) {
   return {
     root,
     get clip() { return actor.clip; },
+    get footstepAction() { return actor.footstepAction; },
     reset() { smooth = 0; actor.root.position.z = standingBodyRear; actor.stop(); },
     recoverFromFall() {
       this.reset();
@@ -44,6 +45,7 @@ export function createStudentBody(gltf) {
       // Only a body that is doing something asks for a new frame; standing still costs nothing.
       return shifted || speed > 0 || wasAnimated || actor.needsFrame || motion.crouched || motion.air;
     },
+    setFurnitureGrip(contact, dt) { return actor.setFurnitureGrip(contact, dt); },
     dispose() { disposeGeometry(); actor.dispose(); },
   };
 }

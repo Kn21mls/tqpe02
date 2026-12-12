@@ -12,12 +12,13 @@ export function tennisContact(normal, before, after) {
   return Math.abs(enter) > 1 && enter * exit < -.25 ? 'wall' : null;
 }
 
-export function createWallTennis(onStatus) {
-  let phase = 'idle', streak = 0, elapsed = 0, floorBounces = 0;
+export function createWallTennis(onStatus, onVolley) {
+  let phase = 'idle', streak = 0, elapsed = 0, floorBounces = 0, floorTouched = false;
   function show() { onStatus?.({streak, phase}); }
   function reset(nextPhase) {
     streak = 0;
     phase = nextPhase;
+    onVolley?.('reset');
     show();
   }
   return {
@@ -25,6 +26,8 @@ export function createWallTennis(onStatus) {
     launch() {
       phase = 'flight';
       elapsed = floorBounces = 0;
+      floorTouched = false;
+      onVolley?.('launch');
       show();
     },
     tick(dt) {
@@ -32,8 +35,10 @@ export function createWallTennis(onStatus) {
       if ((elapsed += dt) >= flightLimit) { reset('miss'); return false; }
       return true;
     },
+    noteFloor() { floorTouched = true; },
     impact(kind) {
       if (phase !== 'flight' && phase !== 'returned') return;
+      if (kind === 'ground') floorTouched = true;
       if (kind === 'wall' && phase === 'flight') {
         phase = 'returned';
         streak = Math.min(maxScore, streak + 1);
@@ -42,7 +47,10 @@ export function createWallTennis(onStatus) {
     },
     retrieve() {
       if (phase === 'flight') reset('ready');
-      else if (phase !== 'ready') { phase = 'ready'; show(); }
+      else if (phase !== 'ready') {
+        if (phase === 'returned') onVolley?.(floorTouched ? 'reset' : 'clean');
+        phase = 'ready'; show();
+      }
     },
     drop() { reset('ready'); },
     discard() { reset('idle'); },

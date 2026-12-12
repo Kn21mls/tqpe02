@@ -4,6 +4,7 @@ import {Mesh, Raycaster, Vector3} from 'three';
 import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {installDoors} from '../doors.js';
+import {createPropHitOwners} from '../prop-hit-owner.js';
 
 // Parse the same packed geometry as the game. Materials keep their names for
 // door detection, while texture decoding is unnecessary for a raycast.
@@ -47,7 +48,7 @@ export async function loadMapCollision(bytes, doorOptions) {
   const scene = await loadMapScene(bytes);
   const doors = installDoors(scene, doorOptions);
   scene.updateMatrixWorld(true);
-  const meshes = [], sourceMeshes = [];
+  const meshes = [], sourceMeshes = [], packedSources = new WeakMap();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     sourceMeshes.push(mesh);
@@ -60,6 +61,7 @@ export async function loadMapCollision(bytes, doorOptions) {
         mesh.getMatrixAt(i, part.matrixWorld);
         part.matrixWorld.premultiply(mesh.matrixWorld);
         part.raycast = acceleratedRaycast;
+        packedSources.set(part, {mesh, instance: i});
         meshes.push(part);
       }
     } else {
@@ -69,14 +71,28 @@ export async function loadMapCollision(bytes, doorOptions) {
   });
 
   const ray = new Raycaster();
-  ray.firstHitOnly = true;
-  function hit(origin, heading, distance) {
+  let ownerForHit;
+  function hit(origin, heading, distance, ignorePropId = null) {
     ray.set(origin, heading);
     ray.far = distance;
-    return ray.intersectObjects(meshes, false)[0];
+    ray.firstHitOnly = true;
+    const first = ray.intersectObjects(meshes, false)[0];
+    if (!ignorePropId || !first?.face) return first;
+    ownerForHit ??= createPropHitOwners(sourceMeshes);
+    function owned(contact) {
+      if (!contact.face) return false;
+      const {a,b,c} = contact.face;
+      const instance = packedSources.get(contact.object);
+      return ownerForHit(instance?.mesh ?? contact.object, a,b,c,instance?.instance) === ignorePropId;
+    }
+    if (!owned(first)) return first;
+    // Only follow through exact claimed faces; take the next real wall,
+    // leaf, unrelated object, or ambiguous triangle even on the same mesh.
+    ray.firstHitOnly = false;
+    return ray.intersectObjects(meshes, false).find(contact => !owned(contact));
   }
 
-  return {hit, doors, meshes, sourceMeshes};
+  return {hit, doors, meshes, sourceMeshes, packedSources};
 }
 
 export async function checkSpawnGeometry(bytes, spawns, defaultSpawnId, reviewEntry) {

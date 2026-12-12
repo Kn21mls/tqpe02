@@ -55,9 +55,9 @@ export function createSchoolInteractions(layout, hit) {
   const ownCover = (game, id) => game.school?.hiding.get(id);
 
   const ray = new Ray(), probe = new Vector3(), localHit = new Vector3(), sight = new Vector3();
-  function blocked(game, origin, heading, length) {
+  function blocked(game, origin, heading, length, ignorePropId) {
     const open = game.school?.doors;
-    if (!open?.size) return Boolean(hit(origin, heading, length));
+    if (!open?.size) return Boolean(hit(origin, heading, length, ignorePropId));
     for (const [key, side] of open) {
       const door = doors.get(key);
       const pose = door?.poses.get(side);
@@ -69,7 +69,7 @@ export function createSchoolInteractions(layout, hit) {
     probe.copy(origin);
     let distance = 0;
     for (let step = 0; step < 12 && distance < length; step++) {
-      const contact = hit(probe, heading, length - distance);
+      const contact = hit(probe, heading, length - distance, ignorePropId);
       if (!contact) return false;
       let closedLeaf = false;
       for (const key of open.keys()) {
@@ -110,11 +110,11 @@ export function createSchoolInteractions(layout, hit) {
 
   // Short owner pose increments also need wall checks for furniture. The
   // player/interaction visibility helper deliberately skips paths <= .12 m.
-  function propMotionClear(game, from, to) {
+  function propMotionClear(game, from, to, ignorePropId) {
     const range = sight.subVectors(to, from).length();
     if (range <= .003) return true;
     sight.divideScalar(range);
-    return !blocked(game, from, sight, range - .002) && !blocked(game, to, sight.negate(), range - .002);
+    return !blocked(game, from, sight, range - .002, ignorePropId) && !blocked(game, to, sight.negate(), range - .002, ignorePropId);
   }
 
   function motion(state, id, time) {
@@ -146,6 +146,16 @@ export function createSchoolInteractions(layout, hit) {
   return {
     reset(game) { if (enabled) game.school = fresh(); },
     ownCover,
+    inspect(game, player, key, time) {
+      const cover = covers.get(key);
+      if (!player.pose || !cover || game.items?.has(cover.prop) || !nearEntry(game, player, cover)) return null;
+      const [x, , z, yaw] = player.pose;
+      const dx = cover.threshold.x - x, dz = cover.threshold.z - z;
+      if (-Math.sin(yaw) * dx - Math.cos(yaw) * dz < Math.hypot(dx, dz) * .55) return null;
+      const state = school(game);
+      motion(state, key, time);
+      return {occupant: state.occupants.get(key), until: state.motions.get(key)};
+    },
     coverEntry(game, id) { return covers.get(ownCover(game, id))?.entry; },
     release,
     visible,

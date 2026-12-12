@@ -16,10 +16,12 @@ test('the clip follows what the student is doing, in priority order', () => {
   assert.equal(chooseClip({emote: 'wave', air: true}), 'wave', 'an emote overrides everything');
 });
 
-test('every emote the game offers has a clip, and the feet do not slide', () => {
+test('every emote the game offers has a clip; gait rates remain bounded and share grip timing', () => {
   for (const id of emoteIds) assert.ok(emoteClips[id], id);
-  assert.equal(clipRate('walk', 1.3), 1);
-  assert.ok(clipRate('walk', 2.4) > 1.5 && clipRate('walk', 2.4) <= 2);
+  assert.equal(clipRate('walk', 2.8), 1);
+  assert.equal(clipRate('run', 6.66), 1);
+  assert.ok(clipRate('walk', .4) < .2, 'slow movement does not force a hurried stepping cadence');
+  assert.equal(clipRate('grip_walk', 1.1), clipRate('walk', 1.1));
   assert.equal(clipRate('run', 20), 1.5, 'clamped');
   assert.equal(clipRate('idle', 3), 1);
 });

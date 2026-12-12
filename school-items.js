@@ -39,6 +39,13 @@ export function createItemMesh(id) {
   };
   const tube = (top, bottom, height, sides, y, color) => paint(new CylinderGeometry(top, bottom, height, sides).translate(0, y, 0), color);
   const box = (x, y, z, offset, color) => paint(new BoxGeometry(x, y, z).translate(offset, 0, 0), color);
+  if (id === 'chaos-crate:blue' || id === 'chaos-crate:red') {
+    const straps = id.endsWith('blue') ? 0x4b87bd : 0xad4b4b;
+    box(.37, .28, .30, 0, 0x72756b);
+    box(.036, .29, .31, -.115, straps);
+    box(.036, .29, .31, .115, straps);
+    box(.14, .035, .022, 0, 0x252923);
+  }
   if (id === 'plane') paint(paperPlaneGeometry(), 0xe6dfcd);
   if (id === 'apple') {
     const fruit = paint(new SphereGeometry(1, 18, 12), 0xa9362d);

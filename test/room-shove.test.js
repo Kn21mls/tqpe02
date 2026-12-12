@@ -3,7 +3,8 @@ import test from 'node:test';
 import {Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
-import {poseAirborne, poseDown} from '../room-snapshots.js';
+import {carryLocomotion} from '../carry-locomotion.js';
+import {poseAirborne, poseDown, poseCarryingPeer, readPoseFlags, createSnapshotWriter, createSnapshotReader} from '../room-snapshots.js';
 
 const version = '3'.repeat(64);
 const door = {key: 'hall', center: [2, 1, 0], min: [0, 0, -.02], max: [1, 2, .02],
@@ -205,10 +206,14 @@ test('ally carry requires explicit consent, moves real authority poses and allow
     rooms.receive(carrier.socket,{type:'pose',pose:[.9,0,-.35,0]});
     tick(100);
     assert.deepEqual(feet(victim),[.9,0,-1], 'an offer cannot move its target');
+    const observedCarrier = () => foe.snapshot.players.find(p => p.id === carrier.welcome.id);
+    assert.equal(Boolean(observedCarrier().body & poseCarryingPeer), false, 'an offer has no carrier posture');
     assert.equal(victim.send('carry',{action:'accept',offerId:id}),true);
     tick(1_300);
     assert.equal(victim.snapshot.game.carriedBy,carrier.welcome.id);
     assert.equal(carrier.snapshot.game.carryPartner,victim.welcome.id);
+    assert.equal(Boolean(observedCarrier().body & poseCarryingPeer), true);
+    assert.equal(foe.snapshot.game.carryPartner, undefined, 'observers only see posture, not private consent state');
     assert.equal(victim.send('stand',{pose:[.9,0,-1,0]}),false,'stand is blocked until either participant drops');
     rooms.receive(carrier.socket,{type:'pose',pose:[.9,0,-.55,0]});
     tick();
@@ -221,6 +226,7 @@ test('ally carry requires explicit consent, moves real authority poses and allow
     tick();
     assert.equal(victim.snapshot.game.carriedBy,undefined);
     assert.equal(carrier.snapshot.game.carryPartner,undefined);
+    assert.equal(Boolean(observedCarrier().body & poseCarryingPeer), false, 'drop clears the replicated posture');
     assert.deepEqual(feet(victim),observed.pose.slice(0,3),'drop keeps last valid anchor');
     assert.equal(victim.send('stand',{pose:observed.pose}),true);
   }
@@ -259,4 +265,68 @@ test('carry cancels safely at obstructions and on carrier disconnect; declined o
   tick();
   assert.equal(replacement.snapshot.game.carryTargets,undefined);
   assert.equal(replacement.send('carry',{action:'offer',target:victim.welcome.id}),false);
+});
+
+
+test('compact snapshots preserve authority-only carrier posture on visible avatars', () => {
+  const write = createSnapshotWriter(), read = createSnapshotReader();
+  const payload = read(JSON.parse(write({players:[
+    {id:'a', name:'carrier', pose:[0,0,0,0], body:poseCarryingPeer | poseAirborne},
+    {id:'b', name:'hidden', pose:null, body:poseCarryingPeer},
+    {id:'c', name:'fallen', pose:[1,0,1,0], body:poseDown},
+  ]})));
+  assert.equal(payload.players[0].body, poseCarryingPeer | poseAirborne);
+  assert.equal(payload.players[1].body, undefined);
+  assert.equal(payload.players[2].body, poseDown);
+  assert.equal(readPoseFlags(poseCarryingPeer), undefined, 'clients cannot author carrier pose');
+  assert.equal(readPoseFlags(poseCarryingPeer | poseAirborne), undefined);
+});
+
+test('consent cannot start player carry while the intended carrier is a co-op furniture helper', () => {
+  const {victim, foe, carrier, tick} = carrySetup();
+  const id = offer(carrier, victim, tick);
+  foe.peer.grip2 = carrier.peer.grip2 = true;
+  const prop = {round:1,id:'desk_laminate#carry-helper',heavy:true,pose:[.9,1,-.5,0,0,0,1],contact:[0,.1,.05]};
+  assert.equal(foe.send('item',{...prop,action:'grab'}), true);
+  assert.equal(carrier.send('item',{...prop,action:'grab'}), true);
+  tick();
+  assert.equal(carrier.snapshot.game.items[0].grips.length, 2);
+  assert.equal(carrier.snapshot.game.items[0].owner, foe.welcome.id, 'carrier is a helper, not item owner');
+  assert.equal(victim.send('carry',{action:'accept',offerId:id}), false);
+  tick();
+  assert.equal(victim.snapshot.game.carriedBy, undefined);
+});
+
+test('holding movement controls during an accepted carry survives a 150 ms position update', () => {
+  const {victim, carrier, rooms, tick} = carrySetup();
+  const offerId = offer(carrier, victim, tick);
+  assert.equal(carryLocomotion(carrier.snapshot.game), null, 'offer alone cannot change controls');
+  assert.equal(victim.send('carry', {action:'accept', offerId}), true);
+  tick(50);
+  assert.equal(victim.snapshot.game.carriedBy, carrier.welcome.id);
+  const pace = carryLocomotion(carrier.snapshot.game);
+  assert.ok(pace > 2 && pace < 2.8, 'accepted carrier uses walking pace, not desktop/touch sprint');
+  assert.equal(carryLocomotion(victim.snapshot.game), null, 'the passenger uses the existing recovery rules');
+  const position = carrier.peer.pose.slice();
+  const before = feet(victim).slice();
+  rooms.receive(carrier.socket, {type:'pose', pose:position});
+  tick(150);
+  position[2] -= .150 * pace;
+  rooms.receive(carrier.socket, {type:'pose', pose:position});
+  tick(50);
+
+  assert.ok(carrier.peer.pose.every((value, i) => Math.abs(value - position[i]) < .001), 'normal movement is accepted by the room pose envelope');
+  assert.equal(victim.snapshot.game.carriedBy, carrier.welcome.id, 'consented carry must survive ordinary held movement controls');
+  assert.ok(feet(victim)[2] < before[2] - .3, 'passenger follows the accepted step');
+
+  assert.equal(carrier.send('carry', {action:'cancel'}), true);
+  tick(50);
+  assert.equal(carryLocomotion(carrier.snapshot.game), null, 'ordinary controls resume after drop');
+  const dropped = feet(victim).slice();
+  position[2] -= .15 * 4.3;
+  tick(100);
+  rooms.receive(carrier.socket, {type:'pose', pose:position});
+  tick(50);
+  assert.ok(carrier.peer.pose.every((value, i) => Math.abs(value - position[i]) < .001), 'uncarrying player retains ordinary sprint allowance');
+  assert.deepEqual(feet(victim), dropped, 'passenger stays at the accepted drop');
 });

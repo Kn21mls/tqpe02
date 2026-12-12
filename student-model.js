@@ -2,6 +2,8 @@ import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} f
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {createGripArmIK} from './grip-arm-ik.js';
+import {crouchRate, isGroundedCrouch, withGroundedCrouch} from './student-crouch.js';
 
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
 export const studentModelURL = 'characters/student-v2.glb';
@@ -43,19 +45,31 @@ export function chooseClip({speed = 0, crouched = false, air = false, carry = fa
   return carry ? 'carry' : 'idle';
 }
 
-// Playback speed that keeps the feet from sliding: a walk cycle covers about 1.3 m, a run about 2.6 m.
+// Native clip-space speed of the planted sole on the corrected packed v2.
+// Test the deformation, not just the ankle track: the stance window is a
+// fraction of the clip, and the running clip lasts only ~0.667 s.
+const plantedWalkSpeed = 2.8, plantedRunSpeed = 6.66;
 export function clipRate(clip, speed) {
-  if (clip === 'walk' || clip === 'grip_walk') return MathUtils.clamp(speed / 1.3, .6, 2);
-  if (clip === 'run') return MathUtils.clamp(speed / 2.6, .8, 1.5);
+  if (clip === 'walk' || clip === 'grip_walk') return MathUtils.clamp(speed / plantedWalkSpeed, .04, 2);
+  if (clip === 'run') return MathUtils.clamp(speed / plantedRunSpeed, .32, 1.5);
   if (clip === 'crouch_walk' || clip === 'grip_crouch_walk') return MathUtils.clamp(speed / .9, .6, 1.8);
   return 1;
 }
 
 const gripCache = new WeakMap();
+const actorClipCache = new WeakMap();
+function actorClips(gltf) {
+  let clips = actorClipCache.get(gltf);
+  if (!clips) {
+    clips = withGripClips(withGroundedCrouch(gltf.scene, gltf.animations));
+    actorClipCache.set(gltf, clips);
+  }
+  return clips;
+}
 const gripArm = /^(upper_arm|forearm)[_.]?[LR]\.quaternion$/;
 
 // Keep the authored walk/crouch locomotion and only swap the exact four
-// upper/forearm tracks. No new rig, generated meshes or run-time IK.
+// upper/forearm tracks. Used as the base for IK and as the distant fallback.
 function withGripClips(clips) {
   if (gripCache.has(clips)) return gripCache.get(clips);
   const carry = clips.find(clip => clip.name === 'carry');
@@ -95,7 +109,11 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     object.frustumCulled = false;     // skinned bounds do not follow the pose
   });
   const mixer = new AnimationMixer(root);
-  const actions = new Map(withGripClips(gltf.animations).map(clip => {
+  const gripIK = createGripArmIK(root);
+  let canPoseGrip = false;
+  const correctedCrouch = new Set();
+  const actions = new Map(actorClips(gltf).map(clip => {
+    if (clip.name.endsWith('crouch_walk') && isGroundedCrouch(clip)) correctedCrouch.add(clip.name);
     const action = mixer.clipAction(clip);
     if (oneShot.has(clip.name)) { action.setLoop(LoopOnce, 1); action.clampWhenFinished = true; }
     else action.setLoop(LoopRepeat, Infinity);
@@ -108,7 +126,14 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     if (!next) return false;
     next.timeScale = rate;
     if (next === current) return true;
+    const previous = current?.getClip();
+    const target = next.getClip();
+    const sharedLocomotion = previous && previous.name.replace(/^grip_/, '') === target.name.replace(/^grip_/, '');
+    const previousTime = current?.time;
     next.reset().fadeIn(fade).play();
+    // The grip variant changes only arm tracks. Keep the support foot in
+    // phase when grabbing or releasing rather than restarting the same stride.
+    if (sharedLocomotion) next.time = previousTime * target.duration / previous.duration;
     current?.fadeOut(fade);
     current = next;
     return true;
@@ -126,10 +151,12 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   return {
     root, mixer,
     get clip() { return current?.getClip().name; },
+    get footstepAction() { return current; },
     get needsFrame() { return Boolean(current && this.clip !== 'idle' && current.isRunning()); },
     // dt in seconds, motion as chooseClip takes it; `emote` is an emote id or null.
     // Distant actors reduce skeletal sampling, never state changes or clip selection.
     update(dt, motion, mixInterval = 0) {
+      gripIK?.restore();
       // Falling holds the final grounded pose. Recover exactly once when that state ends;
       // seated holds and exits through blend, without playing the prone recovery.
       const down = Boolean(motion.fallen && actions.has('fall'));
@@ -145,16 +172,22 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
         air = Boolean(motion.air);
         landing = Math.max(0, landing - dt);
       }
+      canPoseGrip = !down && !recovering && !seated && !motion.air;
+      if (!canPoseGrip) gripIK?.reset();
       let name = chooseClip({...motion, fallen, seated, recovering, landing: landing > 0});
       if (name.startsWith('grip_') && !actions.has(name)) name = name.slice(5);
       const changed = actions.has(name) && current !== actions.get(name);
       if (changed && pendingMixerTime > 0) sampleMixer();
-      play(name, clipRate(name, motion.speed ?? 0));
+      const speed = motion.speed ?? 0;
+      play(name, correctedCrouch.has(name)
+        ? crouchRate(actions.get(name).getClip().duration, speed) : clipRate(name, speed));
       pendingMixerTime += dt;
       if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
     },
+    setFurnitureGrip(contact, dt) { return canPoseGrip && Boolean(gripIK?.pose(contact, dt)); },
     // The old procedural rigs were posed by time; this plays the matching clip at that time.
     emote(id, time) {
+      gripIK?.reset();
       const name = emoteClips[id];
       const action = actions.get(name);
       if (!action) return;
@@ -164,6 +197,8 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       mixer.update(0);
     },
     stop() {
+      gripIK?.reset();
+      canPoseGrip = false;
       air = fallen = recovering = false;
       landing = pendingMixerTime = 0;
       if (current?.getClip().name !== 'idle') {
