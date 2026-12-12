@@ -1,4 +1,5 @@
-import {MeshBasicMaterial, Vector3} from 'three';
+import {MeshStandardMaterial, Vector3} from 'three';
+import {lightSchoolMaterial} from './school-field.js';
 
 const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
@@ -9,8 +10,16 @@ export const detectionTime = .2;
 
 export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, directed = false} = {}) {
   const figure = rig.root;
-  const shadow = new MeshBasicMaterial({color: 0x070809});
-  figure.traverse(part => { if (part.isMesh) part.material = shadow; });
+  // The same pupil silhouette catches the corridor lamps. Keep the face
+  // unreadable and let only the shirt collar return a little more light.
+  const shadow = new MeshStandardMaterial({color:0x10151d,roughness:1});
+  const collar = new MeshStandardMaterial({color:0x3e4443,roughness:1});
+  lightSchoolMaterial(shadow);
+  lightSchoolMaterial(collar);
+  figure.traverse(part => {
+    if (part.isMesh) part.material = part.material.name === 'shirt' ? collar : shadow;
+    if (part.isBone && part.userData.name === 'head') part.rotation.z -= .092;
+  });
   figure.visible = false;
   parent.add(figure);
 
@@ -162,6 +171,6 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
       eligibleAt = time + 3.5;
       return appear(camera, eye);
     },
-    dispose() { figure.removeFromParent(); shadow.dispose(); }
+    dispose() { figure.removeFromParent(); shadow.dispose(); collar.dispose(); }
   };
 }

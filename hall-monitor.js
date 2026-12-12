@@ -20,11 +20,39 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   model.scale.setScalar(.94);
   root.add(model);
 
-  const skeletons = new Set();
+  const skeletons = new Set(), surfaces = new Map();
   const bones = new Map();
   model.traverse(object => {
     if (firstPerson && /^Monitor(?:[ |_-])+[a-z]/i.test(object.name) && /[ |_-](head|neck)$/i.test(object.name)) object.visible = false;
-    if (object.isSkinnedMesh) { skeletons.add(object.skeleton); lightSchoolMaterial(object.material); }
+    if (object.isSkinnedMesh) {
+      skeletons.add(object.skeleton);
+      const source = object.material;
+      if (!surfaces.has(source)) {
+        const material = source.clone();
+        // Several small uniform inserts have a valid base color and an
+        // empty COLOR_0 layer from Blender. Never multiply those by black.
+        const colors = object.geometry.getAttribute('color');
+        if (colors && material.vertexColors && material.color.getHex() !== 0xffffff) {
+          let painted = false;
+          for (let i=0; i<colors.count && !painted; i++)
+            painted = colors.getX(i)+colors.getY(i)+colors.getZ(i)>0;
+          if (!painted) material.vertexColors = false;
+        }
+        // Broad ceiling and side return for the deep unlit stairwells.
+        // Keep the actual skin mottling, cloth grain and occluded recesses.
+        material.customProgramCacheKey = () => 'monitor-bounce-v1';
+        material.onBeforeCompile = shader => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+            vec3 monitorN = inverseTransformDirection(normal,viewMatrix);
+            float lift = .073 + .24 * max(dot(monitorN,vec3(.47,.82,-.32)),0.);
+            reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.85,.96,1.) * lift;
+            #include <aomap_fragment>`);
+        };
+        lightSchoolMaterial(material);
+        surfaces.set(source,material);
+      }
+      object.material = surfaces.get(source);
+    }
     if (object.isBone) bones.set(object.userData.name ?? object.name, {bone: object, rest: object.quaternion.clone()});
   });
   function bend(name, angle) {
@@ -33,21 +61,34 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   }
   // One alternating gait for the posed skeleton, with a wider stride during pursuit.
   const rotation = root.quaternion.clone();
-  let phase = 0;
+  let phase = 0, breath = 0, effort = 0, glance = 0;
   return {
     root,
     walk(dt, distance, angle, running = false) {
       const turn = Math.atan2(Math.sin(angle - root.rotation.y), Math.cos(angle - root.rotation.y));
       root.rotation.y += turn * (1 - Math.exp(-dt * (running ? 24 : 11)));
       phase = (phase + distance * (running ? 8 : 6.5)) % (2 * Math.PI);
-      const strength = distance > 0 ? (running ? .31 : .16) : .04;
-      const swing = Math.sin(phase) * strength;
-      model.position.y = Math.abs(Math.cos(phase)) * strength * .095;
-      bend('head', -.075 - Math.abs(swing) * .22);
-      bend('chest', running ? -.073 : .013);
+      // The head acquires the new bearing before the shoulders. The long
+      // forearms trail the stride, settling gradually after a stop.
+      breath += dt * (running ? 2.6 : 1.37);
+      const moving = distance > .0001;
+      const blend = moving ? Math.min(1, distance/.1 + dt*8) : 1-Math.exp(-dt*10);
+      effort += ((moving ? (running ? .31 : .16) : 0)-effort)*blend;
+      const swing = Math.sin(phase)*effort;
+      const trail = Math.sin(phase-.64)*effort;
+      const inhale = Math.sin(breath)*.015;
+      glance += (Math.max(-.35, Math.min(.35,turn))-glance)*(1-Math.exp(-dt*15));
+      model.position.y = (Math.abs(Math.cos(phase))-.5)*effort*.068;
+      bend('head', -.075 - Math.abs(swing)*.16 - inhale*.33);
+      bend('neck', -.035 + inhale*.46);
+      bend('chest', .013-effort*.28 + inhale);
+      bones.get('neck')?.bone.rotateY(glance*.78);
+      bones.get('chest')?.bone.rotateY(-swing*.31+glance*.18);
+      bones.get('head')?.bone.rotateZ(-glance*.17+trail*.08);
       for (const [side, sign] of [['L', 1], ['R', -1]]) {
         bend('upper_arm.' + side, sign * swing);
-        bend('forearm.' + side, -sign * swing * .37);
+        bend('forearm.' + side, -sign * trail * .43-.038);
+        bend('hand.' + side, sign*Math.sin(phase-1.1)*effort*.26);
         bend('thigh.' + side, -sign * swing * .86);
         bend('shin.' + side, Math.max(0, sign * swing) * .61);
       }
@@ -56,10 +97,12 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       root.rotation.y = Math.atan2(root.position.x - target.x, root.position.z - target.z);
       model.position.y = -(locker ? .26 : .08) * reach;
       bend('head', -.20 * reach);
+      bend('neck',0);
       bend('chest', (locker ? .54 : .33) * reach);
       for (const side of ['L', 'R']) {
         bend('upper_arm.' + side, -(side === 'R' ? 1.38 : 1.08) * reach);
         bend('forearm.' + side, -.46 * reach);
+        bend('hand.' + side,0);
         bend('thigh.' + side, -.32 * reach);
         bend('shin.' + side, .43 * reach);
       }
@@ -71,6 +114,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       return point.copy(root.position).add(new Vector3(0, 1.65, 0));
     },
     dispose() {
+      for (const material of surfaces.values()) material.dispose();
       for (const skeleton of skeletons) skeleton.dispose();
     }
   };

@@ -18,7 +18,10 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);
-  const presence = observer ? createUnknownStudent(actors, models.create(), hit, {onStep: onObserverStep, directed}) : null;
+  const witness = observer && studentModel ? createStudentActor(studentModel) : null;
+  // One still pose. The watcher never runs a permanent animation loop.
+  witness?.update(.47,{speed:0});
+  const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit, {onStep: onObserverStep, directed}) : null;
   // Camera and eligibility are provided by the existing Free Play update, never a timer.
   let observerCamera, observerEye;
   const director = presence && directed ? createHorrorDirector({
@@ -160,6 +163,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       director?.dispose();
       lights?.reset();
       presence?.dispose();
+      witness?.dispose();
       dancer.dispose?.();
       models.dispose();
       plane.geometry.dispose();
