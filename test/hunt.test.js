@@ -393,3 +393,27 @@ test('solo Warden branches from a real heard cue without retrying blocked or alr
   assert.ok(trail.every(p => p[0] <= 0 && p[2] <= 1.2), 'stay on reachable nearby branches');
   hunt.dispose();
 });
+
+test('the solo monitor scans the sound source and does not track movement behind a floor', () => {
+  const start = {position:new Vector3(),links:[]};
+  const arena = {first:start,hunterStart:start,taskNodes:[start],nearestNode:()=>start,route:()=>[]};
+  const root = new Group(), turns = [];
+  const hunt = createHuntSession({scene:new Scene(), arena, headStart:0, hit:()=>({distance:.1}),
+    random:()=>1, monitor:{root,walk(dt, step, angle) {
+      assert.equal(step,0);
+      root.rotation.y=angle;
+      turns.push(angle);
+    },dispose(){}}});
+  const run = n => {
+    for (let i=0;i<n;i++) hunt.update(.05,.05,new Vector3(-4,5.62,1),1.62,4.5);
+  };
+  run(1);
+  assert.equal(hunt.noise(new Vector3(0,4,0),12),false);
+  assert.equal(hunt.noise(new Vector3(7,0,0),9),false);
+  assert.equal(hunt.noise(new Vector3(2,0,0),9),true);
+  run(62);
+  assert.equal(hunt.mode,'search');
+  assert.ok(Math.max(...turns)>1 && Math.min(...turns)<-1);
+  assert.deepEqual(root.position.toArray(),[0,0,0]);
+  hunt.dispose();
+});
