@@ -19,7 +19,7 @@ export function createGripArmIK(root) {
     const upper = bones.get('upper_arm' + side), lower = bones.get('forearm' + side);
     const hand = bones.get('hand' + side);
     return upper && lower?.parent === upper && hand?.parent === lower
-      ? {upper, lower, hand, sign, u: new Quaternion(), l: new Quaternion(), h: new Quaternion(), faceSign: 0} : null;
+      ? {upper, lower, hand, sign, u: new Quaternion(), l: new Quaternion(), h: new Quaternion(), faceSign: 0, scale: hand.scale.clone()} : null;
   });
   if (arms.some(arm => !arm)) return null;
 
@@ -34,7 +34,7 @@ export function createGripArmIK(root) {
   const axis = new Vector3(), desired = new Vector3(), side = new Vector3();
   const parentRotation = new Quaternion(), original = new Quaternion(), swing = new Quaternion();
   const rootRotation = new Quaternion();
-  let applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceWeight = 0;
+  let device = false, applied = false, weight = 0, previousId = null, primary = 1, measuredBrace = false, braceWeight = 0;
 
   function readNormal(target, value) {
     if (!validPoint(value)) return target.set(0, 0, 0);
@@ -44,12 +44,13 @@ export function createGripArmIK(root) {
 
   function restore() {
     if (!applied) return;
-    for (const {upper, lower, hand, u, l, h} of arms) {
+    for (const {upper, lower, hand, u, l, h, scale} of arms) {
       upper.quaternion.copy(u);
       lower.quaternion.copy(l);
       hand.quaternion.copy(h);
+      if (device) hand.scale.copy(scale);
     }
-    applied = false;
+    device = applied = false;
   }
 
   // Shortest swing toward the destination, preserving the authored axial roll.
@@ -154,6 +155,22 @@ export function createGripArmIK(root) {
   return {
     restore,
     reset() { restore(); weight = braceWeight = 0; previousId = null; },
+    // The phone carries articulated fingers. Drive the authored sleeves to
+    // both wrists and restore the original mitten bones before the next mix.
+    poseDevice(positive, negative) {
+      restore();
+      root.getWorldQuaternion(rootRotation);
+      for (const arm of arms) {
+        arm.u.copy(arm.upper.quaternion);
+        arm.l.copy(arm.lower.quaternion);
+        arm.h.copy(arm.hand.quaternion);
+        arm.scale.copy(arm.hand.scale);
+        aim.copy(arm.sign > 0 ? positive : negative);
+        solve(arm, 0, 1, normal.set(0,0,0));
+        arm.hand.scale.multiplyScalar(.01);
+      }
+      device = applied = true;
+    },
     pose(grip, dt) {
       restore();
       let active = validPoint(grip?.world), braceFound = false;

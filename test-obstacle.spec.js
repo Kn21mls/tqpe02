@@ -4,17 +4,20 @@ import {openMenu} from './menu-helpers.js';
 const game = new URL('/#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080');
 const local = ['localhost', '127.0.0.1'].includes(game.hostname);
 
-test('the default solo menu launches the obstacle course and records three real gates', async ({page}, testInfo) => {
+test('solo obstacle course clears three gates and reloads its record', async ({page}, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium' || !local, 'local desktop heading instrumentation');
   test.setTimeout(180000);
-  await page.setViewportSize({width: 640, height: 420});
+  await page.setViewportSize({width: 480, height: 360});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality: 'potato', effects: false})));
+  const enterFreePlay = async () => {
+    await openMenu(page, 'menu-play');
+    await page.click('#start-solo');
+    await page.waitForSelector('#tour.live-view', {timeout: 120000});
+  };
   await page.goto(game.href);
-  await openMenu(page, 'menu-play');
-  await page.click('#start-solo');
-  await page.waitForSelector('#tour.live-view', {timeout: 120000});
+  await enterFreePlay();
   const pause = page.locator('#game-menu');
   const action = page.locator('#game-actions [data-activity="obstacle"]');
   const status = page.locator('#obstacle-challenge-status');
@@ -44,10 +47,23 @@ test('the default solo menu launches the obstacle course and records three real 
         }, null, {timeout: 25000});
         await page.keyboard.press('Space');
       }
-      await expect(status).toContainText(['2/3', '3/3', 'рекорд'][index], {timeout: 25000});
-    } finally { if (!page.isClosed()) await page.keyboard.up('KeyW').catch(() => {}); }
+      await expect(status).toContainText(['2/3', '3/3', 'рекорд'][index], {timeout: 35000});
+    } finally {
+      if (!page.isClosed()) await page.keyboard.up('KeyW').catch(() => {});
+    }
   }
-  expect(await page.evaluate(() =>
-    Object.keys(localStorage).some(key => key.startsWith('nis-obstacle-v2:') && +localStorage.getItem(key) > 0))).toBe(true);
+  const record = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('nis-obstacle-v2:'));
+    return key ? Number(localStorage.getItem(key)) : 0;
+  });
+  expect(record).toBeGreaterThan(0);
+  const best = (record / 1000).toLocaleString('ru', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  await expect(status).toContainText('рекорд ' + best);
+  await page.reload();
+  await enterFreePlay();
+  await pause.click();
+  await action.click();
+  await expect(status).toContainText('таймер запустится');
+  await expect(status).toContainText('рекорд ' + best);
   expect(errors).toEqual([]);
 });

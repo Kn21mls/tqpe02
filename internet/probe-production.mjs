@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 import WebSocket from 'ws';
+import {probeCapabilities, publicOrigins, requireOperators} from './probe-capabilities.mjs';
 
 const {version} = JSON.parse(await readFile('internet/assets/pin.json', 'utf8'));
-const {socketURL} = JSON.parse(await readFile('dist/room-service.json', 'utf8'));
-const origins = ['https://nisfiles.vercel.app', 'https://tqpe02.vercel.app'];
+const config = JSON.parse(await readFile('dist/room-service.json', 'utf8'));
+const {socketURL} = config;
+const origins = publicOrigins;
 
 async function verifyChaosRules(host, guest) {
   async function until(predicate, detail) {
@@ -51,6 +53,7 @@ async function join(origin, sockets, {code, mode = 'hunt', modern = false} = {})
 for (let attempt = 1; ; attempt++) {
   const sockets = [];
   try {
+    requireOperators(await probeCapabilities(config));
     const owner = await join(origins[0], sockets);
     const guest = await join(origins[1], sockets, {code:owner.welcome.code});
     assert.equal(guest.welcome.code, owner.welcome.code);

@@ -34,14 +34,22 @@ export function obstacleRecordKey(mapVersion, gates, start = []) {
     [...position.map(value => Math.round(value * 5)), Number(jump)]).join(',');
 }
 
-export function createObstacleTrial(gates, mapVersion, startedAt, storage = () => globalThis.localStorage, start) {
+function readBest(key, storage) {
+  try {
+    const best = Number(storage()?.getItem(key));
+    return validTime(best) ? best : null;
+  } catch { return null; }
+}
+
+const deviceStorage = () => globalThis.localStorage;
+
+export function readObstacleBest(mapVersion, gates, start, storage = deviceStorage) {
+  return readBest(obstacleRecordKey(mapVersion, gates, start), storage);
+}
+
+export function createObstacleTrial(gates, mapVersion, startedAt, storage = deviceStorage, start) {
   const key = obstacleRecordKey(mapVersion, gates, start);
-  const read = () => {
-    try {
-      const best = Number(storage()?.getItem(key));
-      return validTime(best) ? best : null;
-    } catch { return null; }
-  };
+  const read = () => readBest(key, storage);
   let state = {phase: 'running', next: 0, total: gates.length, elapsed: 0, best: read()};
 
   return {

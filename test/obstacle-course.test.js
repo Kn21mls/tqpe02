@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {chaosBearing} from '../chaos-delivery.js';
-import {createObstacleTrial, findObstacleCourse, obstacleRecordKey} from '../obstacle-course.js';
+import {createObstacleTrial, findObstacleCourse, obstacleRecordKey, readObstacleBest} from '../obstacle-course.js';
 
 const start = [20, 4, 12];
 const flat = point => point[1];
@@ -47,6 +47,10 @@ test('records persist by map and route and a slower tab cannot overwrite a bette
   const slow = createObstacleTrial(gates, 'map-A', 1_000, storage);
   const key = obstacleRecordKey('map-A', gates);
   state.set(key, '900');
+  assert.equal(readObstacleBest('map-A', gates, undefined, storage), 900);
+  assert.equal(readObstacleBest('map-A', gates, start, storage), null);
+  assert.equal(readObstacleBest('map-B', gates, undefined, storage), null);
+  assert.equal(readObstacleBest('map-A', gates, undefined, () => { throw Error('disabled'); }), null);
   complete(slow, 1_000);
   assert.equal(slow.state.best, 900);
   assert.equal(state.get(key), '900');

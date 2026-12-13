@@ -33,3 +33,31 @@ test('returning to the title restores the menu control that opened the screen', 
     await expect(page.locator('#menu-play')).toBeFocused();
   }
 });
+
+test('Operators explains an unavailable authority and can retry from the mode card', async ({page}) => {
+  let requests = 0;
+  await page.route('**/room-service.json', route => route.fulfill({json: {
+    kind: 'online', protocol: 1, modes: ['hunt', 'chaos', 'seek'],
+    socketURL: 'ws://127.0.0.1:8080/socket', listingURL: '/operators-status-test',
+  }}));
+  await page.route('**/operators-status-test?*', async route => {
+    requests++;
+    await route.fulfill({json: requests === 1 ? {rooms: []} : {operators: 1, rooms: []}});
+  });
+  await page.goto('http://127.0.0.1:8080/');
+  await openMenu(page, 'menu-play');
+  await expect.poll(() => requests).toBe(1);
+  const operators = page.locator('#mode-operators');
+  await operators.click();
+  await expect(page.locator('#solo-intro')).toContainText('недоступны');
+  await expect(page.locator('#start-room')).toBeHidden();
+  await page.locator('#mode-chaos').click();
+  await expect(page.locator('#start-room')).toBeVisible();
+  await expect.poll(async () => {
+    await operators.click();
+    return requests;
+  }, {intervals: [250, 500, 1000], timeout: 6000}).toBe(2);
+  await expect(page.locator('#start-room')).toBeVisible();
+  await expect(page.locator('#solo-intro')).toContainText('NIS Tube');
+  expect(requests).toBe(2);
+});

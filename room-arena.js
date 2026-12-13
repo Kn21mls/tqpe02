@@ -59,10 +59,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
 
   const carryFrom = new Vector3(), carryTo = new Vector3(), carryGround = new Vector3();
   const carryOffsets = [[0, 0], [.23, 0], [-.23, 0], [0, .23], [0, -.23]];
-  function clearCarryPath(game, a, b, dx, dz, height) {
+  function clearCarryPath(game, a, b, dx, dz, height, swept = false) {
     carryFrom.set(a[0] + dx, a[1] + height, a[2] + dz);
     carryTo.set(b[0] + dx, b[1] + height, b[2] + dz);
-    return school.visible(game, carryFrom, carryTo);
+    return swept ? school.bodyMotionClear(game, carryFrom, carryTo) : school.visible(game, carryFrom, carryTo);
   }
   function carryLanding(game, point) {
     const [x, y, z] = point;
@@ -92,8 +92,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const feet = carryLanding(game, [oldFeet[0] + dx, oldFeet[1], oldFeet[2] + dz]);
       if (!feet || !clearCarryPath(game, pose, feet, 0, 0, .85)) return null;
       for (const [x, z] of carryOffsets) {
-        if (!clearCarryPath(game, oldFeet, feet, x, z, .42) ||
-            !clearCarryPath(game, oldFeet, feet, x, z, 1.15)) return null;
+        if (!clearCarryPath(game, oldFeet, feet, x, z, .42, true) ||
+            !clearCarryPath(game, oldFeet, feet, x, z, 1.15, true)) return null;
       }
       return feet;
     },
