@@ -654,6 +654,13 @@ function stopHuntHud() {
   previousLanHud = {};
 }
 
+const tapeLabels = {
+  ru: {pause: 'Пауза', online: 'Меню', settings: 'Настройки', actions: 'Эмоции и действия',
+    invite: 'Пригласить друга', live: 'Игра продолжается', gameMenu: 'Игровое меню', loading: 'Загрузка'},
+  en: {pause: 'Paused', online: 'Menu', settings: 'Settings', actions: 'Emotes and actions',
+    invite: 'Invite a friend', live: 'Play continues', gameMenu: 'Game menu', loading: 'Loading'},
+};
+
 function applyLanguage() {
   const gameArea = area !== 'reports';
   const language = gameArea ? gameLanguage : 'ru';
@@ -671,7 +678,15 @@ function applyLanguage() {
   $('touch-crouch').textContent = copy.crouch;
   $('touch-emote').textContent = language === 'en' ? 'Emote' : 'Эмоция';
   $('emote-label').textContent = copy.emoteChoice;
-  $('game-menu').textContent = language === 'en' ? 'Menu' : 'Меню';
+  const tape = tapeLabels[language];
+  const network = area === 'multiplayer';
+  $('game-menu').setAttribute('aria-label', network ? tape.gameMenu : tape.pause);
+  $('game-menu').title = network ? tape.gameMenu : tape.pause;
+  $('pause-title').textContent = network ? tape.online : tape.pause;
+  $('pause-actions').textContent = network ? tape.invite : tape.actions;
+  document.querySelector('.veil-play').textContent = tape.loading;
+  document.querySelector('.menu-osd').textContent = tape.online;
+  document.querySelector('[data-pause="settings"]').textContent = tape.settings;
   for (const [id, key] of Object.entries({
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',
     'create-room': 'roomCreate', 'cancel-room': 'roomCancel', 'copy-room': 'roomCopy'
@@ -688,7 +703,7 @@ function applyLanguage() {
   $('quality-note').textContent = qualityDescription(language, prefs.quality);
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
-  $('leave').textContent = gameArea ? copy.leave : 'К обзору';
+  $('loading-leave').textContent = gameArea ? copy.leave : 'К обзору';
   document.querySelector('[data-pause="leave"]').textContent = gameArea ? copy.pauseExit : 'Вернуться к обзору';
   localizeControls(language, gameArea, area === 'multiplayer', area === 'hunt');
   if (area === 'multiplayer') $('tour').setAttribute('aria-label', copy.roomTitle);
@@ -701,6 +716,9 @@ $('game-language').onchange = () => {
   applyLanguage();
 };
 
+// A flight is an event, not a permanent statistics panel. Keep the final
+// readings in the DOM, but stow them after the player has seen the result.
+let stowFlight;
 // One OSD line per value; "in flight" comes from data-flying in CSS, a bot challenge is a note line.
 function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   const c = gameCopy[gameLanguage];
@@ -720,6 +738,9 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   }));
   status.dataset.flying = c.flying;
   status.classList.toggle('in-flight', inFlight);
+  clearTimeout(stowFlight);
+  status.classList.toggle('show-flight', Boolean(throws || inFlight));
+  if (!inFlight && throws) stowFlight = setTimeout(() => status.classList.remove('show-flight'), 6000);
 }
 
 function applySettings() {
@@ -781,25 +802,33 @@ function openPanel(help, actions = false) {
       },
     });
   }
-  $('panelTitle').textContent = actions ? $('game-menu').textContent : panelTitle(area === 'reports' ? 'ru' : gameLanguage, help);
+  const language = area === 'reports' ? 'ru' : gameLanguage;
+  $('panelTitle').textContent = actions ? $('pause-actions').textContent :
+    help ? panelTitle(language, true) : tapeLabels[language].settings;
   $('game-actions').hidden = !actions;
   $('options').hidden = help || actions;
   $('instructions').hidden = !help || actions;
   $('panel').classList.toggle('settings-dialog', !help && !actions);
   if (!$('panel').open) $('panel').showModal();
 }
-$('game-menu').onclick = () => openPanel(false, true);
+$('game-menu').onclick = () => tour?.pause();
+$('pause-view').oncancel = event => {
+  // Escape dismisses the active dialog only, never the loading screen.
+  event.preventDefault();
+  if ($('tour').classList.contains('live-view')) tour?.resume(false);
+};
 $('settings').onclick = () => openPanel(false);
 $('help').onclick = () => openPanel(true);
 $('close').onclick = () => $('panel').close();
-for (const button of document.querySelectorAll('[data-pause]')) {
-  button.onclick = () => button.dataset.pause === 'leave' ? leaveTour() : openPanel(button.dataset.pause === 'help');
+// Keep the pause sheet mounted underneath the dialog. Its opener receives
+// focus on close even on browsers that don't focus a button on pointer down.
+for (const button of document.querySelectorAll('#pause-view [aria-haspopup="dialog"]')) {
+  button.onclick = () => {
+    button.focus({preventScroll:true});
+    openPanel(button.dataset.pause === 'help', button.id === 'pause-actions');
+  };
 }
-$('panel').addEventListener('close', () => {
-  if (!$('game-actions').hidden && !$('tour').hidden && $('tour').classList.contains('live-view')) {
-    tour?.resume(false);
-  }
-});
+$('panel').addEventListener('close', () => bindingsView?.stop());
 
 let closeLoadingPlane;
 async function openTour(button, mode) {
@@ -831,6 +860,8 @@ async function openTour(button, mode) {
   meter.removeAttribute('value');
 
   $('place-name').textContent = networkMode ? copy[modeCards[networkMode].title] : multiplayer ? copy.roomTitle : solo ? copy.title : copy.modeHunt;
+  $('pause-mode').textContent = (solo ? copy.modeFree : $('place-name').textContent) +
+    (multiplayer ? ' / ' + tapeLabels[gameLanguage].live : '');
   $('game-lobby').hidden = true;
   $('snap').hidden = gameActive;
   $('reset').hidden = Boolean(hunt || networkRound);
@@ -844,7 +875,8 @@ async function openTour(button, mode) {
   resume.textContent = networkRound ? copy.roomEntryConnected : gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
   $('loading-tip').textContent = networkRound ? copy[modeCards[networkMode].intro] : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
-  $('leave').focus();
+  if (!$('pause-view').open) $('pause-view').show();
+  $('loading-leave').focus({preventScroll: true});
   try {
     tour = await import('./tour.js');
     if (current !== session) return;
@@ -893,6 +925,7 @@ async function openTour(button, mode) {
     if (hunt || networkRound) $('stamina').hidden = false;
     renderRoom();
     closeLoadingPlane?.();
+    $('pause-view').close();
     $('tour').classList.add('live-view');
     $('snap').disabled = $('reset').disabled = false;
     resume.disabled = false;
@@ -920,6 +953,8 @@ function stopTour() {
   stopHuntHud();
   gameActive = false;
   if ($('panel').open) $('panel').close();
+  $('pause-view').close();
+  clearTimeout(stowFlight);
   $('tour').hidden = true;
 }
 function leaveTour() {
@@ -996,7 +1031,7 @@ $('play-emote').onclick = () => {
 $('touch-emote').onclick = () => tour?.playEmote();
 $('throw-plane').onclick = () => tour?.throwPlane();
 $('hunt-ability').onclick = () => tour?.huntAbility();
-$('leave').onclick = leaveTour;
+$('loading-leave').onclick = $('leave').onclick = leaveTour;
 initMenu();
 window.addEventListener('hashchange', route);
 window.addEventListener('pagehide', closeRoom);

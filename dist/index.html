@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="hud.css?v=uiux-20261213">
 <link rel="stylesheet" href="menu.css?v=uiux-20261213">
 <link rel="stylesheet" href="settings.css?v=1">
+<link rel="stylesheet" href="immersive.css?v=1">
 </head>
 <body>
 
@@ -246,15 +247,13 @@
 <section id="tour" hidden aria-label="Прогулка">
   <div id="viewport"></div>
   <div class="tape-preview" aria-hidden="true"><img id="tape-still" alt=""></div>
-  <div class="tour-osd" aria-hidden="true">
+  <div class="tour-osd" data-hud-ambient aria-hidden="true">
     <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-    <p class="osd-rec"><span class="rec"><b></b>REC</span><span class="timecode" id="tourTime">00:00:00</span></p>
-    <p class="osd-date" id="tourDate">--.--.----</p>
   </div>
   <div class="tourbar">
-    <button id="leave" class="exit-sign" type="button">Выход</button>
+    <button id="loading-leave" class="exit-sign" type="button">Выход</button>
     <b id="place-name"></b>
-    <button id="game-menu" class="game-menu" type="button" aria-haspopup="dialog">Меню</button>
+    <button id="game-menu" class="game-menu" type="button" aria-haspopup="dialog" aria-controls="pause-view" aria-keyshortcuts="Escape" aria-label="Пауза"><span>Esc</span></button>
   </div>
   <div id="school-room" hidden>
     <strong id="school-room-mode"></strong>
@@ -283,18 +282,25 @@
     </div>
     <button class="item-wheel-close" type="button" aria-label="Закрыть">×</button>
   </div>
-  <div class="tour-center">
-    <p class="veil-osd" aria-hidden="true"><span class="veil-play">PLAY</span><span class="veil-pause">PAUSE</span></p>
-    <button id="resume" class="btn" type="button">продолжить</button>
-    <progress id="load-meter" aria-label="Загрузка модели"></progress>
-    <button id="loading-plane" type="button" hidden><canvas width="240" height="88" aria-hidden="true"></canvas><span></span></button>
-    <p class="veil-tip" id="loading-tip"></p>
+  <dialog id="pause-view" class="tour-center" aria-labelledby="veil-title">
+    <header class="veil-osd">
+      <h2 id="veil-title"><span class="veil-play">PLAY</span><span class="veil-pause" id="pause-title">Пауза</span></h2>
+      <span class="pause-tape"><span id="tourDate">--.--.----</span><time id="tourTime">00:00:00</time></span>
+      <span id="pause-mode"></span>
+    </header>
     <div class="pause-menu">
-      <button class="ghost" type="button" data-pause="settings" data-copy="pauseSettings">Графика</button>
-      <button class="ghost" type="button" data-pause="help" data-copy="pauseHelp">Управление</button>
-      <button class="ghost ghost-exit" type="button" data-pause="leave" data-copy="pauseExit">Выйти в лобби</button>
+      <div class="pause-controls">
+        <button id="resume" class="btn" type="button" autofocus>Продолжить</button>
+        <progress id="load-meter" aria-label="Загрузка модели"></progress>
+        <button id="loading-plane" type="button" hidden><canvas width="240" height="88" aria-hidden="true"></canvas><span></span></button>
+        <p class="veil-tip" id="loading-tip"></p>
+        <button id="pause-actions" class="ghost" type="button" aria-haspopup="dialog">Действия</button>
+        <button class="ghost" type="button" data-pause="settings" aria-haspopup="dialog">Настройки</button>
+        <button class="ghost" type="button" data-pause="help" data-copy="pauseHelp" aria-haspopup="dialog">Управление</button>
+        <button id="leave" class="ghost ghost-exit" type="button" data-pause="leave" data-copy="pauseExit">Выйти в лобби</button>
+      </div>
     </div>
-  </div>
+  </dialog>
   <div id="pad" hidden>
     <div id="joystick" aria-hidden="true"><span></span></div>
     <div id="look-stick" aria-hidden="true"><span></span></div>

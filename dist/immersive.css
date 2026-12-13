@@ -1,0 +1,240 @@
+/* Playback deck. The school is the picture. Only actions and live state use
+   solid backing; the tape index is drawn once when the player calls it up. */
+:root{
+  --film-ink:#f5f2e5; --film-dim:#c4c7b8; --film-accent:#e2e8b4; --film-red:#ff8e7d;
+  --film-paper:rgba(15,19,15,.94); --film-line:rgba(233,238,216,.24);
+  --film-mono:var(--f-mono); --film-sans:var(--f-text)
+}
+body:has(#tour:not([hidden])){overflow:hidden}
+body:has(#tour:not([hidden]))>.osd{display:none}
+#tour{
+  height:100vh;height:100dvh;
+  --film-unit:var(--game-hud-scale,1);
+  --film-plate:rgb(12 16 13 / var(--game-hud-opacity,.86));
+  --film-edge:max(12px,min(2.25vw,28px));
+  --film-top:max(var(--film-edge),env(safe-area-inset-top));
+  --film-start:max(var(--film-edge),env(safe-area-inset-left));
+  --film-end:max(var(--film-edge),env(safe-area-inset-right))
+}
+#tour .tour-osd .corner{width:15px;height:15px;border-color:#eee9d87a;filter:none}
+#tour .tour-osd .corner:is(.tl,.tr){top:var(--film-top);border-top-width:1px}
+#tour .tour-osd .corner:is(.bl,.br){bottom:max(var(--film-edge),env(safe-area-inset-bottom));border-bottom-width:1px}
+#tour .tour-osd .corner:is(.tl,.bl){left:var(--film-start);border-left-width:1px}
+#tour .tour-osd .corner:is(.tr,.br){right:var(--film-end);border-right-width:1px}
+#tour .tourbar{top:max(8px,env(safe-area-inset-top));left:var(--film-start);right:var(--film-end)}
+#tour:not(.live-view) #game-menu,#tour.live-view :is(#loading-leave,#place-name){display:none}
+#tour.live-view .tourbar{
+  left:auto;right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));z-index:6
+}
+#tour.live-view #game-menu{
+  min-width:44px;min-height:44px;justify-content:center;padding:6px 10px;
+  color:var(--film-ink);background:transparent;border:1px solid transparent;text-shadow:0 1px 3px #000,0 0 3px #000;
+  font:500 calc(12px * var(--film-unit))/1 var(--film-mono);letter-spacing:.05em;touch-action:manipulation
+}
+#tour.live-view #game-menu::before{
+  width:5px;height:14px;border-inline:4px solid;background:none;box-shadow:0 1px 2px #0009
+}
+#tour.live-view #game-menu:is(:hover,:focus-visible){background:var(--film-plate);border-color:var(--film-line)}
+#tour.live-view .corner.tr{display:none}
+#tour.live-view:has(.hud-results.is-on) :is(.tourbar,#pad,#school-room){visibility:hidden}
+#tour.live-view:has(#pause-view[open]) :is(.tourbar,#viewport::after){visibility:hidden}
+#tour.live-view:has(#pause-view[open]) #viewport::after{display:none}
+#tour .game-readout{max-width:min(28rem,calc(100% - 2 * var(--film-edge)));gap:5px}
+#tour .game-readout :is(.chip,.hud-readout span){
+  max-width:100%;text-align:start;text-transform:none;font:500 calc(15px * var(--film-unit))/1.3 var(--film-sans);
+  letter-spacing:.01em;overflow-wrap:anywhere;border:0;border-inline-start:2px solid var(--film-accent);
+  background:var(--film-plate);border-radius:0;padding:7px 11px;color:var(--film-ink)
+}
+#tour .game-readout .chip:empty,#tour #solo-status:not(.show-flight),#tour #stamina[value="100"]{display:none}
+#tour .game-readout [id$="-challenge-status"]{font-variant-numeric:tabular-nums}
+#tour #solo-status{gap:1px;min-width:0}
+#tour #solo-status b{font:500 1em var(--film-mono)}
+#tour #solo-status i{font-size:.8em}
+#tour #solo-status.in-flight::after{animation:none}
+#tour #stamina{width:min(142px,36vw);height:8px;border:0;padding:1px;border-radius:0;background:#11160fcc}
+#tour #stamina::-webkit-progress-value{box-shadow:none}
+#tour #fps{top:max(54px,calc(env(safe-area-inset-top) + 46px));right:var(--film-end);font:500 13px var(--film-mono)}
+#tour .hud :is(.hud-phase,.hud-tasks,.hud-near,.hud-prompt,.hud-spectate,.hud-toast),
+#school-room:not(:has(#operators-hud:not([hidden]))){
+  border-radius:0;background:var(--film-plate);border-color:var(--film-line);color:var(--film-ink)
+}
+#tour .hud .hud-timer{font:500 calc(23px * var(--film-unit))/1.1 var(--film-mono);letter-spacing:.025em}
+#tour .hud .hud-phase.is-late{border-bottom-color:var(--film-red)}
+#tour .hud .hud-phase.is-late .hud-timer{color:var(--film-red);text-shadow:none}
+#tour .hud .hud-tasks li{font-size:calc(14px * var(--film-unit))}
+#tour .hud .hud-toast{border-inline-start-color:var(--amber)}
+#tour .hud .hud-badge{border-radius:1px}
+#school-room:not(:has(#operators-hud:not([hidden]))){
+  top:var(--film-top);max-width:min(42rem,calc(100% - 160px));gap:6px 12px;
+  padding:6px 12px;font-size:calc(12px * var(--film-unit));border-top:2px solid var(--film-accent)
+}
+#school-room:not(:has(#operators-hud:not([hidden]))) .ghost{
+  color:var(--film-accent);border:1px solid var(--film-line);border-radius:0;min-height:34px
+}
+#school-room:not(:has(#operators-hud:not([hidden]))) #school-room-start:enabled{
+  background:var(--film-accent);color:#171911
+}
+#school-room:not(:has(#operators-hud:not([hidden]))) #school-room-status{
+  color:var(--film-dim);font-size:1em;overflow-wrap:anywhere
+}
+
+/* A single real dialog: non-modal during load (cancel remains reachable),
+   modal over a live session. Nested settings use native focus restoration. */
+#pause-view{
+  width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;
+  background:none;color:var(--film-ink);box-shadow:none
+}
+#tour #pause-view:not([open]){display:none}
+#pause-view::backdrop{background:none}
+#pause-view #veil-title{color:inherit;font:inherit;margin:0;display:block;letter-spacing:inherit}
+#tour:not(.live-view) #pause-view :is(.pause-menu,.pause-controls){display:contents}
+#tour:not(.live-view) #pause-view :is(.pause-tape,#pause-mode,.ghost,.practice-rack){display:none}
+#tour.live-view #pause-view{
+  --index-width:25rem;
+  --index-gap:clamp(16px,4.5vw,60px);
+  --index-pad:clamp(18px,2.4vw,35px);
+  position:fixed;gap:0;pointer-events:auto;scrollbar-width:thin;
+  padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
+    max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  background:linear-gradient(90deg,#060a07b8,#070a0873 65%,#0a0b09a6)
+}
+#tour.live-view #pause-view:has(.practice-rack [data-activity]:not([hidden])){--index-width:54rem}
+#tour.live-view #pause-view :is(.veil-osd,.pause-menu){
+  width:min(100%,var(--index-width));padding-inline:var(--index-pad);text-align:start;
+  color:var(--film-ink);background:var(--film-paper);text-shadow:none
+}
+#tour.live-view #pause-view .veil-osd{
+  display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px 12px;
+  padding-block:var(--index-pad) 15px;border-top:2px solid var(--film-ink);margin:auto 0 0;
+  font:850 clamp(37px,6.8dvh,64px)/.96 var(--f-sign);letter-spacing:.025em
+}
+#tour.live-view #pause-view .veil-pause::before{
+  animation:none;width:.105em;height:.68em;vertical-align:0;border-inline:.13em solid var(--film-accent);
+  padding:0;margin-right:.26em
+}
+#pause-mode,.pause-tape{
+  color:var(--film-dim);font:500 12px/1.35 var(--film-mono);text-transform:uppercase;letter-spacing:.1em
+}
+#pause-mode{grid-column:1/-1;overflow-wrap:anywhere}
+.pause-tape{display:grid;justify-items:end;gap:4px;font-variant-numeric:tabular-nums}
+.pause-tape time{color:var(--film-ink);font-size:17px;letter-spacing:.055em}
+#tour.live-view #pause-view .pause-menu{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--index-gap);align-items:start;
+  margin:0 0 auto;padding-bottom:var(--index-pad)
+}
+#tour.live-view .pause-controls{display:grid;min-width:0;gap:3px}
+#tour.live-view #pause-view .pause-controls button,#tour .hud-results-actions button{
+  width:100%;justify-content:flex-start;border-radius:0;min-height:46px;padding:11px 14px;box-shadow:none;
+  font:600 17px/1.25 var(--film-sans);text-transform:none;letter-spacing:.01em;overflow-wrap:anywhere;
+  text-align:start;touch-action:manipulation
+}
+#tour.live-view #pause-view .pause-controls .ghost,#tour .hud-results-actions .ghost{
+  border:0;border-bottom:1px solid var(--film-line);color:var(--film-ink);background:transparent
+}
+#tour.live-view #pause-view .pause-controls #leave{color:#ffab99}
+#tour.live-view #pause-view .pause-controls .ghost::after{content:"›";font:22px/1 var(--film-mono);margin-inline-start:auto}
+#tour.live-view #pause-view .pause-controls #leave::after{content:"↵";font-size:17px}
+#tour.live-view #pause-view .pause-controls #resume,#tour .hud-results-actions .btn{
+  min-height:52px;margin:0 0 4px;gap:12px;color:#151812;background:var(--film-ink);font-weight:700
+}
+#tour.live-view #pause-view #resume::before{
+  content:"";border:6px solid transparent;border-inline-start:9px solid;border-inline-end:0
+}
+#tour.live-view #pause-view .practice-rack{gap:0;margin:0}
+#pause-view .practice-rack h3{margin:0 0 7px;color:var(--film-accent)}
+#pause-view .practice-rack h3::after{border-top:1px solid var(--film-line)}
+#pause-view .practice-rack .ghost[data-activity]{
+  border:0;border-block-end:1px solid var(--film-line);border-radius:0;padding:12px 8px;
+  background:transparent;grid-template-columns:30px minmax(0,1fr) 12px;gap:3px 12px;color:var(--film-ink);
+  font:650 17px/1.2 var(--film-sans);overflow-wrap:anywhere;touch-action:manipulation
+}
+#pause-view .practice-rack .ghost[data-activity]::before{
+  content:"";width:28px;height:28px;display:block;color:var(--film-accent);background:currentColor;
+  -webkit-mask:var(--activity-icon) center/contain no-repeat;mask:var(--activity-icon) center/contain no-repeat
+}
+#pause-view [data-activity="hoop"]{
+  --activity-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='black' stroke-width='1.6'%3E%3Ccircle cx='16' cy='16' r='13'/%3E%3Cpath d='M6.8 6.8l18.4 18.4M6.8 25.2L25.2 6.8M3 16a13 13 0 0 0 13-13m0 26a13 13 0 0 1 13-13'/%3E%3C/svg%3E")
+}
+#pause-view [data-activity="bottle"]{
+  --activity-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round'%3E%3Cg transform='rotate(24 16 16)'%3E%3Cpath d='M13 3h6v6q3 2 3 5v13q0 2-2 2h-8q-2 0-2-2V14q0-3 3-5zM13 6h6m-9 9h12m-12 8h12'/%3E%3C/g%3E%3C/svg%3E")
+}
+#pause-view [data-activity="tennis-volley"]{
+  --activity-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='black' stroke-width='1.6'%3E%3Ccircle cx='16' cy='16' r='13'/%3E%3Cpath d='M10 4C20 18 5 16 14 29m4-26c-2 13 13 10 7 22'/%3E%3C/svg%3E")
+}
+#pause-view .practice-rack .ghost[data-activity] small{color:var(--film-dim);line-height:1.35}
+#pause-view .practice-rack .ghost[data-activity].in-progress{border-inline-start:2px solid var(--film-accent)}
+#pause-view .practice-rack .ghost[data-activity^="cancel-"]{font-size:15px;color:#ffb7a6}
+#pause-view .practice-rack .ghost[data-activity^="cancel-"]::before{display:none}
+#tour.live-view #pause-view .ghost:is(:hover,:focus-visible),#tour .hud-results-actions .ghost:is(:hover,:focus-visible){
+  background:#e1eacc19;color:#fff
+}
+#tour.live-view #pause-view #resume:is(:hover,:focus-visible),#tour .hud-results-actions .btn:is(:hover,:focus-visible){
+  background:var(--film-accent)
+}
+#tour #pause-view button:focus-visible,#tour .hud-results-actions button:focus-visible{
+  outline:2px solid var(--film-accent);outline-offset:2px
+}
+#tour .hud .hud-results-panel{border:0;border-top:2px solid var(--film-ink);background:var(--film-paper);box-shadow:none}
+#tour .hud .hud-results-panel h2{color:var(--film-ink)}
+#tour .hud-results-title{color:var(--film-accent)}
+#tour .hud-results-panel li{border:0;border-block-end:1px solid var(--film-line);border-radius:0}
+#tour .hud-results-actions button{justify-content:center}
+#tour .hud-results-actions .btn{margin:0}
+#tour .hud-results-note{color:var(--film-dim)}
+body:has(#tour:not([hidden])) #panel{background:var(--film-paper);border-color:var(--film-line);color:var(--film-ink)}
+body:has(#tour:not([hidden])) #panel .dialog-head{background:#1c2019;border-bottom-color:var(--film-line)}
+#panel #close{width:44px;height:44px}
+#panel #game-actions .practice-rack{display:none}
+@media(min-width:660px){
+  #tour.live-view #pause-view .pause-menu:has(.practice-rack [data-activity]:not([hidden])){
+    grid-template-columns:minmax(0,.84fr) minmax(0,1.26fr)
+  }
+}
+@media(max-width:660px),(pointer:coarse){
+  #tour #game-menu span{display:none}
+  #tour.live-view #game-menu{background:#0c110e99;border-color:var(--film-line)}
+  #school-room:not(:has(#operators-hud:not([hidden]))){
+    top:max(58px,calc(env(safe-area-inset-top) + 54px));max-width:calc(100% - var(--film-start) - var(--film-end));
+    gap:3px 7px;padding:5px 7px
+  }
+  #school-room:not(:has(#operators-hud:not([hidden]))) .ghost{min-height:44px}
+  #tour.live-view #pause-view{--index-gap:18px;--index-pad:16px}
+  #tour.live-view #pause-view .pause-controls button{padding:8px 12px;min-height:44px}
+  #pause-view .practice-rack .ghost[data-activity]{padding:10px 4px;gap:3px 8px;font-size:16px}
+  #tour .game-readout{left:var(--film-start);max-width:calc(100% - var(--film-start) - var(--film-end))}
+}
+@media(max-width:410px){
+  #pause-view #tourDate{display:none}
+  #tour.live-view #pause-view .veil-osd{font-size:32px}
+  #tour.live-view #pause-view .pause-tape time{font-size:14px}
+  #tour .hud-results-actions{grid-template-columns:1fr}
+  #panel #emote-controls{grid-template-columns:1fr;min-width:0}
+  #panel #emote-controls select{min-width:0;width:100%}
+  #panel .dialog-head{gap:7px;padding:8px 12px}
+  #panel .menu-osd{display:none}
+  #panel .dialog-head{grid-template-columns:minmax(0,1fr) auto}
+}
+@media(max-height:510px){
+  #tour.live-view #pause-view{--index-pad:12px;--index-gap:14px;padding-block:6px}
+  #tour.live-view #pause-view .veil-osd{grid-template-columns:auto 1fr auto;gap:10px;font-size:24px;padding-block:9px}
+  #pause-view #pause-mode{grid-column:2;grid-row:1;font-size:11px}
+  #pause-view #tourDate{display:none}
+  #tour.live-view #pause-view .pause-controls button,#tour.live-view #pause-view .pause-controls #resume{
+    min-height:44px;padding:6px 10px;margin:0;font-size:15px
+  }
+  #pause-view .practice-rack .ghost[data-activity]{padding-block:6px}
+  #tour .hud .hud-tasks{top:55px}
+  #tour .hud .hud-tasks li{font-size:13px}
+  #tour .hud .hud-tasks ol{gap:1px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.game-reduced-motion,.fx-off,.fx-lite) #tour.live-view #pause-view[open],
+  html:not(.game-reduced-motion,.fx-off,.fx-lite) #tour .hud-results.is-on .hud-results-panel{
+    animation:film-open .16s ease-out both
+  }
+  html:not(.game-reduced-motion) #tour.live-view #pause-view .ghost::after{transition:translate .14s var(--ease-out)}
+  html:not(.game-reduced-motion) #tour.live-view #pause-view .ghost:is(:hover,:focus-visible)::after{translate:3px}
+}
+@keyframes film-open{from{opacity:.15}to{opacity:1}}
+html #tour #pause-view,html #tour .pause-menu{animation:none}
+html.game-reduced-motion #tour :is(.hud,.hud *,.tour-center,.tour-center *){animation:none!important;transition:none!important}

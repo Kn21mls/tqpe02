@@ -2661,7 +2661,7 @@ export function leave() {
 }
 export function pause() {
   carryControls.hidden = true;
-  if (!active || hunt?.finished) return;
+  if (!active || hunt?.finished || paused) return;
   stopPerfRoute('interrupted');
   paused = true;
   syncActivityClocks();
@@ -2680,7 +2680,13 @@ export function pause() {
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (usesStamina() || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
+  $('pause-actions').hidden = ['game-invite', 'emote-controls', 'reset', 'snap'].every(id => $(id).hidden);
   for (const note of document.querySelectorAll('.practice-rack p')) note.textContent = '';
+  // A real modal keeps pad, room and replay controls out of the tab order.
+  // Releasing pointer lock fires another pause; don't open/focus twice.
+  const sheet = $('pause-view');
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 export function resume(capture = true) {
   if (hunt?.finished) return;
@@ -2690,6 +2696,7 @@ export function resume(capture = true) {
   if (prefs['school-audio']) unlockSchoolAudio();
   updateAudio();
   $('resume').hidden = true;
+  $('pause-view').close();
   if (capture) lock();
 }
 export function elevation() { return camera.position.y; }
@@ -2944,6 +2951,7 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (key === 'Escape') {
+    event.preventDefault();
     pause();
     $('resume').focus({preventScroll:true});
     return;
