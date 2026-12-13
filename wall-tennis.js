@@ -14,8 +14,10 @@ export function tennisContact(normal, before, after) {
 
 export function createWallTennis(onStatus, onVolley) {
   let phase = 'idle', streak = 0, elapsed = 0, floorBounces = 0, floorTouched = false;
+  let handTime = 0;
   function show() { onStatus?.({streak, phase}); }
   function reset(nextPhase) {
+    handTime = 0;
     streak = 0;
     phase = nextPhase;
     onVolley?.('reset');
@@ -24,13 +26,25 @@ export function createWallTennis(onStatus, onVolley) {
   return {
     select() { reset('ready'); },
     launch() {
+      handTime = 0;
       phase = 'flight';
       elapsed = floorBounces = 0;
       floorTouched = false;
       onVolley?.('launch');
       show();
     },
+    // A separate click raises a hand briefly. It can precede the rebound,
+    // but retrieval still needs a real reflection and a reachable ball.
+    tracking() { return phase === 'flight' || phase === 'returned'; },
+    reach() {
+      if (!this.tracking()) return false;
+      handTime = .48;
+      return true;
+    },
+    readyToCatch() { return phase === 'returned' && handTime > 0; },
+    cancelReach() { handTime = 0; },
     tick(dt) {
+      handTime = Math.max(0, handTime - dt);
       if (phase !== 'flight' && phase !== 'returned') return false;
       if ((elapsed += dt) >= flightLimit) { reset('miss'); return false; }
       return true;
@@ -46,6 +60,7 @@ export function createWallTennis(onStatus, onVolley) {
       } else if (kind === 'ground' && (phase === 'flight' || ++floorBounces > 1)) reset('miss');
     },
     retrieve() {
+      handTime = 0;
       if (phase === 'flight') reset('ready');
       else if (phase !== 'ready') {
         if (phase === 'returned') onVolley?.(floorTouched ? 'reset' : 'clean');

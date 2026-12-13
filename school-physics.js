@@ -128,6 +128,22 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
   const schoolStatics = tennis ? new Set() : null;
   let tennisBall;
+  const toBall = new Vector3();
+  function catchReturn() {
+    if (held || pushing || ragdoll || !tennis.readyToCatch()) return;
+    // Test the moving centre at physics frequency, before the next frame.
+    // A hand can reach below the eye but cannot reach through a wall.
+    toBall.copy(tennisBall.body.translation()).sub(camera.position);
+    const distance = toBall.length();
+    if (distance > 1.45 || distance < .05 || toBall.y < -1.19 || toBall.y > .42) return;
+    toBall.divideScalar(distance);
+    if (camera.getWorldDirection(look).dot(toBall) < .52) return;
+    const obstacle = hit(camera.position, toBall, distance - .035);
+    if (obstacle && obstacle.object !== tennisBall.mesh) return;
+    tennis.retrieve();
+    placeInHand(tennisBall);
+    dirty = true;
+  }
   const beforeTennis = new Vector3();
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
@@ -1627,7 +1643,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     ragdollStandingSpot: () => ragdoll?.ready ? standingSpot() : null,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
-    cancelCharge() { chargeAt = null; toss = null; },
+    cancelCharge() { chargeAt = null; toss = null; tennis?.cancelReach(); },
+    canCatch() { return Boolean(!held && !pushing && !ragdoll && tennisBall && tennis?.tracking()); },
+    reachForBall() { return this.canCatch() && tennis.reach(); },
     stopDrawing,
     canErase: () => Boolean(eraserContact()),
     erase,
@@ -1917,6 +1935,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             });
           });
           tennis.impact(impact);
+          catchReturn();
         }
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;

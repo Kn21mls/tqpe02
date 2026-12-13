@@ -1,6 +1,5 @@
 export const tennisVolleyGoal = 3;
 export const tennisVolleyMaxTimeMs = 600_000;
-export const tennisVolleyEnabled = query => new URLSearchParams(query).get('tennisVolley') === '1';
 const bestKey = 'nis-tennis-clean-volley-best-ms';
 const validTime = ms => Number.isSafeInteger(ms) && ms > 0 && ms <= tennisVolleyMaxTimeMs;
 

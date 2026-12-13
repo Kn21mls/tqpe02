@@ -2,7 +2,7 @@ import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
-import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
+import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
@@ -1215,6 +1215,8 @@ function interactPrompt(shoveTarget) {
       : say(`${back} — тяни · ${forward} — толкай · ${turn} — поверни`, `${back} pull · ${forward} push · ${turn} turn`)};
   }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
+  if (sandbox?.canCatch()) return {key:touch ? '' : say('ЛКМ', 'LMB'),
+    action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
   const spot = coverAhead();
   if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
@@ -1228,6 +1230,9 @@ function interactPrompt(shoveTarget) {
     if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
     if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
+    if (tennisVolley && info.name === 'tennis') return {key:touch ? '' : primary, action:info.charging
+      ? say('Отпусти и нажми ещё раз, чтобы поймать', 'Release and press again to catch')
+      : say('Встань в двух шагах от стены и брось сильно', 'Stand two steps from a wall and throw hard')};
     if (info.bottleFlip) return {key: primary, action: info.charging
       ? say('Отпусти, чтобы подбросить бутылку', 'Release to flip the bottle')
       : say('Подбрось бутылку на треть силы', 'Try a bottle flip at one-third power')};
@@ -2006,6 +2011,10 @@ function activityControls(id, current, render, after) {
     function activate(method) {
       const challenge = current();
       if (!active || !challenge) return;
+      if (method === 'start' && id === 'tennis-volley') {
+        if (cover || ragdollActive() || !sandbox?.equip('tennis')) return;
+        solo?.cancelEmote();
+      }
       challenge[method]();
       render();
       if ($('panel').open) $('panel').close();
@@ -2234,8 +2243,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (tennisPhase !== 'idle') {
       const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.tennis.best ?? 0) + ')';
       const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
-        : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
-        : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
+        : tennisPhase === 'returned' ? say('Лови!', 'Catch!')
+        : tennisPhase === 'miss' ? say('Подбери мяч или выбери его снова', 'Pick up or reselect the ball') : '';
       parts.push(hint ? score + ' · ' + hint : score);
     }
     if (bottleScore) {
@@ -2259,7 +2268,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
-  if (options.mode === 'solo' && tennisVolleyEnabled(location.search)) {
+  if (options.mode === 'solo') {
     tennisVolley = createTennisVolley({
       playing: false,
       onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
@@ -2563,6 +2572,11 @@ function startItemAction(event) {
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
   const aim = !held && sandbox.aim();
+  if (!held && (!aim || event.currentTarget.id === 'item-use') && sandbox.reachForBall()) {
+    bodyGraph.reach();
+    event.preventDefault();
+    return true;
+  }
   if ((held?.heavy || aim?.heavy) && (!grounded || flying)) return;
   if (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy') return;
   const at = itemPointerTime(event.timeStamp, performance.now());
@@ -3045,8 +3059,9 @@ function frame(time) {
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
-        $('item-use').hidden = Boolean(cover || !held || (held.heavy && sandbox.gripContact()?.helper));
-        $('item-use').textContent = held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
+        const catching = sandbox.canCatch();
+        $('item-use').hidden = Boolean(cover || (!held && !catching) || (held?.heavy && sandbox.gripContact()?.helper));
+        $('item-use').textContent = catching ? say('Лови','Catch') : held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
           : sandbox.canErase() ? say('Стереть', 'Erase')
           : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }
