@@ -108,6 +108,17 @@ export function createSchoolInteractions(layout, hit) {
     return !blocked(game, from, sight, range - .09) && !blocked(game, to, sight.negate(), range - .09);
   }
 
+  // Body sweeps need the full segment, not visibility's lenient reach and
+  // endpoint guard. Probe both directions and a millimetre past each end so
+  // consecutive packets cannot step onto a thin door/wall before crossing it.
+  function bodyMotionClear(game, from, to) {
+    const range = sight.subVectors(to, from).length();
+    if (range <= 1e-8) return true;
+    sight.divideScalar(range);
+    return !blocked(game, from, sight, range + .001) &&
+      !blocked(game, to, sight.negate(), range + .001);
+  }
+
   // Short owner pose increments also need wall checks for furniture. The
   // player/interaction visibility helper deliberately skips paths <= .12 m.
   function propMotionClear(game, from, to, ignorePropId) {
@@ -160,6 +171,7 @@ export function createSchoolInteractions(layout, hit) {
     release,
     visible,
     propMotionClear,
+    bodyMotionClear,
     command(game, player, message, time, allowed) {
       if (!['cover-enter', 'cover-leave', 'door'].includes(message.type)) return null;
       if (!enabled || !player.pose) return false;
