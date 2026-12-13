@@ -87,9 +87,39 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     handoff = null;
     holder = null;
   };
+  // A reverse shot is earned by trading places, not by passing an idle
+  // camera. Each operator has to film the other in a credited take.
+  let pair, checked = -1;
+  function reverseShots() {
+    if (checked === clips.length) return pair;
+    checked = clips.length;
+    if (pair) return pair;
+    const contains = (clip,id) => clip.score > 0 &&
+      clip.frames.filter(frame => frame.actors.some(actor => actor[0] === id)).length >= 3;
+    for (let i=1; i<clips.length; i++) {
+      const second = clips[i];
+      for (const first of clips.slice(0,i)) {
+        if (first.owner !== second.owner && contains(first, second.owner) && contains(second, first.owner)) {
+          pair = [first, second];
+          return pair;
+        }
+      }
+    }
+  }
+  const peakOffset = clip => {
+    const peak = clip?.events.filter(e => e.original).sort((a,b) => weights[b.kind] - weights[a.kind])[0];
+    return peak ? Math.max(0,peak.at - 1250) : null;
+  };
   const advance = stamp => {
     if (!Number.isFinite(stamp) || stamp < time) return false;
     time = stamp;
+    if (view?.cut === 1) {
+      const shots = reverseShots();
+      const span = shots && Math.min(4500, Math.max(1700, shots[0].duration-view.offset));
+      if (shots && relative(time) >= view.at+span) {
+        view = {clip:shots[1].id, offset:peakOffset(shots[1]), at:view.at+span, by:view.by, cut:2};
+      }
+    }
     if (handoff && time > handoff.expires) handoff = null;
     if (active && time >= Math.min(active.start + operatorsRules.clipMs, deadline)) {
       stop(Math.min(active.start + operatorsRules.clipMs, deadline));
@@ -226,11 +256,16 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     command(id, type, stamp, argument) {
       if (!team.includes(id) || !advance(stamp)) return false;
       if (phase === 'review') {
+        if (type === 'duet') {
+          const shots = reverseShots();
+          if (!shots) return false;
+          view = {clip:shots[0].id, offset:peakOffset(shots[0]), at:relative(time), by:id, cut:1};
+          return true;
+        }
         if (type === 'highlight') {
-          const clip = clips.find(c => c.id === argument);
-          const peak = clip?.events.filter(e => e.original).sort((a,b) => weights[b.kind] - weights[a.kind])[0];
-          if (!peak) return false;
-          view = {clip: argument, at: relative(time), by: id, offset:Math.max(0, peak.at - 1250)};
+          const offset = peakOffset(clips.find(c => c.id === argument));
+          if (offset == null) return false;
+          view = {clip:argument, at:relative(time), by:id, offset};
           return true;
         }
         if (type === 'play' && clips.some(clip => clip.id === argument)) {
@@ -306,6 +341,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
         takeCount: clips.length,
+        ...(clips.length >= 2 && reverseShots() && {duet:true}),
         ...(active && findWitness && {framed:active.frames.at(-1)?.actors.length ?? 0,
           locked:!!active.subject && active.lastFrame - active.since >= 3000}),
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,

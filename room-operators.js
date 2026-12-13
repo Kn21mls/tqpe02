@@ -108,7 +108,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       }
       const action = typeof message.type === 'string' && message.type.startsWith('operators-')
         ? message.type.slice('operators-'.length) : null;
-      const playback = action === 'play' || action === 'highlight';
+      const playback = action === 'play' || action === 'highlight' || action === 'duet';
       const accepted = !!action && round.command(player.id, action, at, playback ? message.clip : message.target);
       // A final room normally ticks at 2 Hz. Send the playback anchor at the next tick
       // so that even a short take starts at the same moment for both viewers.

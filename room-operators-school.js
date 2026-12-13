@@ -106,7 +106,9 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
         player.nextOperatorsEmote = at + 4000;
         return {
-          position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
+          // The hands and torso are the subject. At handoff distance the
+          // waist can be just outside the cone even with a centred face.
+          position:[player.pose[0], player.pose[1] + 1.2, player.pose[2]],
           animation:{id:player.id, emote:message.emote},
         };
       },
