@@ -674,7 +674,7 @@ test('ragdoll recovery chooses clear shoulder space beside an overhanging shelf'
     hit(position, direction, range) {
       if (Math.abs(direction.y) < .99) return null;
       if (position.x >= .20 && position.x <= .26) {
-        const distance = (1.43 - position.y) / direction.y;
+        const distance = (1.82 - position.y) / direction.y;
         if (distance > 0 && distance < range) return {distance};
       }
       return direction.y < -.99 && position.y < range && position.y >= 0

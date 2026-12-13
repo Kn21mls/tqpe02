@@ -5,11 +5,11 @@ import {Vector3} from 'three';
 const radius = .23;
 const footprint = [[0, 0], [-radius, 0], [radius, 0], [0, -radius], [0, radius]];
 
-export function createRagdollClearance(segmentClear) {
+export function createRagdollClearance(segmentClear, height = 1.75) {
   const from = new Vector3(), to = new Vector3();
   return (x, y, z, game) => footprint.every(([dx, dz]) => {
     from.set(x + dx, y + .05, z + dz);
-    to.set(x + dx, y + 1.75, z + dz);
+    to.set(x + dx, y + height, z + dz);
     return segmentClear(from, to, game);
   });
 }

@@ -1616,8 +1616,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
+  // Retain the client's original 1.8 m ray from 5 cm above the floor.
   const standClear = createRagdollClearance((from, to) =>
-    !hit(from, up, to.y - from.y) && !hit(to, down, to.y - from.y));
+    !hit(from, up, to.y - from.y) && !hit(to, down, to.y - from.y), 1.85);
 
   // Where to stand: under the pelvis if there is room, otherwise the nearest clear spot.
   function standingSpot() {
