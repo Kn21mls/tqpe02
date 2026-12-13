@@ -1,4 +1,5 @@
 import {renderQuality} from './render-quality.js';
+import {corridorFade} from './corridor-lights.js';
 import * as T from 'three';
 
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
@@ -23,6 +24,35 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       #endif
       panelWorld = (modelMatrix * panelPosition).xyz;
       #include <project_vertex>`);
+    shader.fragmentShader = shader.fragmentShader.replace('uniform vec4 corridorFade[3];', '');
+    shader.uniforms.corridorFade = corridorFade;
+    // Match the atlas encoder's nearest-plane bins. A panel can be several
+    // centimetres off the nominal plane; a fixture on a different tile must
+    // never extinguish this reflection even at the same X/Z.
+    const panelFade = `
+      uniform vec4 corridorFade[3];
+      float panelLayer(float y) {
+        return y <= 4.8 ? 0. : y <= 6.7 ? 1. : y <= 7.35 ? 2.
+          : y <= 8.625 ? 3. : y <= 10.175 ? 4. : 5.;
+      }
+      float panelLit(vec2 hit, float layer, float blur, float sampleEnergy) {
+        if (sampleEnergy <= 0. ||
+            corridorFade[0].w + corridorFade[1].w + corridorFade[2].w <= 0.) return 1.;
+        float dim = 0.;
+        for (int i = 0; i < 3; i++) {
+          vec4 fade = corridorFade[i];
+          if (fade.w > 0. && panelLayer(fade.y) == layer) {
+            vec2 offset = hit - fade.xz;
+            // The outage stores the actual ray hit on the diffuser, not the
+            // mesh centre. Include the panel footprint, plus a bounded blur
+            // fringe for floor streaks, but leave the next fixture intact.
+            float outer = .95 + min(blur * .45, .28);
+            dim = max(dim, fade.w * (1. - smoothstep(.72, outer * outer, dot(offset, offset))));
+          }
+        }
+        return 1. - dim;
+      }
+    `;
     const floorPanel = `
       uniform sampler2D panelPool;
       uniform float floorGloss;
@@ -40,9 +70,11 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         float sum = 0.;
         for (int i = 0; i < 4; i++) {
           float t = (float(i) - 1.5) / 1.5;
-          vec2 uv = (hit + floorAlong * t * spread * floorStretch - vec2(4., 0.)) / vec2(128., 96.);
+          vec2 footprint = hit + floorAlong * t * spread * floorStretch;
+          vec2 uv = (footprint - vec2(4., 0.)) / vec2(128., 96.);
           float inside = step(0., uv.x) * step(uv.x, 1.) * step(0., uv.y) * step(uv.y, 1.);
-          sum += textureLod(panelPool, (clamp(uv, .002, .998) + tile) / vec2(3., 2.), lod).g * inside * (1. - .4 * abs(t));
+          float energy = textureLod(panelPool, (clamp(uv, .002, .998) + tile) / vec2(3., 2.), lod).g * inside;
+          sum += energy * panelLit(footprint, tile.x + tile.y * 3., spread, energy) * (1. - .4 * abs(t));
         }
         return sum / 2.93 * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
       }
@@ -52,16 +84,17 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         if (ray.y < .025 || height < panelWorld.y) return 0.;
         float travel = (height - panelWorld.y) / ray.y;
         if (travel > 19.) return 0.;
-        vec2 uv = ((panelWorld + ray * travel).xz - vec2(4., 0.)) / vec2(128., 96.);
+        vec2 hit = (panelWorld + ray * travel).xz;
+        vec2 uv = (hit - vec2(4., 0.)) / vec2(128., 96.);
         if (any(lessThanEqual(uv, vec2(0.))) || any(greaterThanEqual(uv, vec2(1.)))) return 0.;
         vec2 fixture = texture2D(panelAtlas, (uv + tile) / vec2(3., 2.)).rg;
-        return fixture.r * (1. - smoothstep(9., 19., travel));
+        return fixture.r * panelLit(hit, tile.x + tile.y * 3., 0., fixture.r) * (1. - smoothstep(9., 19., travel));
       }
     `;
     shader.fragmentShader = `
       uniform sampler2D panelAtlas;
       varying vec3 panelWorld;
-    ` + (glass ? glassPanel : floorPanel) + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    ` + panelFade + (glass ? glassPanel : floorPanel) + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 reflectNormal = inverseTransformDirection(normal, viewMatrix);
       vec3 incidence = normalize(panelWorld - cameraPosition);
       vec3 reflected = reflect(incidence, reflectNormal);
