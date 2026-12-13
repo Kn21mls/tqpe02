@@ -34,7 +34,7 @@ test('returning to the title restores the menu control that opened the screen', 
   }
 });
 
-test('Operators explains an unavailable authority and can retry from the mode card', async ({page}) => {
+test('Operators rechecks availability after an upgrade and rollback', async ({page}) => {
   let requests = 0;
   await page.route('**/room-service.json', route => route.fulfill({json: {
     kind: 'online', protocol: 1, modes: ['hunt', 'chaos', 'seek'],
@@ -42,7 +42,7 @@ test('Operators explains an unavailable authority and can retry from the mode ca
   }}));
   await page.route('**/operators-status-test?*', async route => {
     requests++;
-    await route.fulfill({json: requests === 1 ? {rooms: []} : {operators: 1, rooms: []}});
+    await route.fulfill({json: requests === 2 ? {operators: 1, rooms: []} : {rooms: []}});
   });
   await page.goto('http://127.0.0.1:8080/');
   await openMenu(page, 'menu-play');
@@ -60,4 +60,15 @@ test('Operators explains an unavailable authority and can retry from the mode ca
   await expect(page.locator('#start-room')).toBeVisible();
   await expect(page.locator('#solo-intro')).toContainText('NIS Tube');
   expect(requests).toBe(2);
+  // Emulate a public Worker rollback without reloading the browser tab.
+  await page.locator('#mode-chaos').click();
+  await expect.poll(async () => {
+    await operators.click();
+    return requests;
+  }, {intervals: [250, 500, 1000], timeout: 6000}).toBe(3);
+  await expect(page.locator('#start-room')).toBeHidden();
+  await expect(page.locator('#solo-intro')).toContainText('недоступны');
+  await page.locator('#mode-chaos').click();
+  await expect(page.locator('#start-room')).toBeVisible();
+  expect(requests).toBe(3);
 });

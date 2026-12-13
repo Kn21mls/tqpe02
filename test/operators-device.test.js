@@ -84,6 +84,19 @@ test('the shipped v2 sleeve ends reach the handset and release to normal animati
       assert.ok(hand.getWorldPosition(new Vector3()).distanceTo(handset.localToWorld(anchor)) < .006);
       assert.ok(hand.scale.length() < .03,'mitten vertices yield to visible phone fingers');
     }
+    const holdingPosition = handset.position.clone();
+    avatar.update(.08,{crouched});
+    assert.equal(camera.update({...args,snapshot:{...args.snapshot,passing:true}}),true);
+    assert.ok(handset.position.y < holdingPosition.y - .02,'presenting lowers the phone without transferring it');
+    for (const hand of hands) {
+      const anchor = new Vector3(...deviceWrist);
+      if (hand.name.endsWith('R')) anchor.x *= -1;
+      assert.ok(hand.getWorldPosition(new Vector3()).distanceTo(handset.localToWorld(anchor)) < .006,
+        'both remote hands keep contact throughout the consent pose');
+    }
+    avatar.update(.08,{crouched});
+    assert.equal(camera.update(args),true);
+    assert.ok(handset.position.distanceTo(holdingPosition) < 1e-6,'an expired offer restores the old pose');
     avatar.update(.08,{crouched});
     assert.equal(camera.update({...args,snapshot:{...args.snapshot,device:'stowed'}}),false);
     assert.equal(camera.debug().remote,false);

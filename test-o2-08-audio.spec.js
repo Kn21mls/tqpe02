@@ -160,3 +160,62 @@ test('floor timbres differ, and furniture occlusion follows the wall instead of 
     footsteps:[3100,1350,1950,580],resistance:[1763],wallOnly:[1763,780],sounds:2,quiet:0
   });
 });
+
+test('a reversed door swing emits closing foley and a blocked or initial-snapshot door stays silent', async ({page}) => {
+  const bundle = await build({stdin: {resolveDir: process.cwd(), contents: `
+    export {DoorSwings} from './doors.js';
+    export {Group} from 'three';
+    export {playDoor, setSchoolAudio, unlockSchoolAudio, schoolAudioRunning} from './school-audio.js';
+  `}, format: 'iife', globalName: 'nisDoorAudio', bundle: true, write: false});
+  await page.setContent('<button>Enable audio</button>');
+  await page.addScriptTag({content: bundle.outputFiles[0].text});
+  await page.evaluate(() => {
+    const audio = window.nisDoorAudio;
+    const started = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Distinguish the actual opening/closing synthesized buffers by their RMS envelope.
+      const data = this.buffer.getChannelData(0), rate = this.buffer.sampleRate;
+      const rms = (lo, hi) => {
+        let energy = 0;
+        const first = Math.round(lo * rate), last = Math.round(hi * rate);
+        for (let i = first; i < last; i++) energy += data[i] ** 2;
+        return Math.sqrt(energy / (last - first));
+      };
+      started.push({early: rms(0, .02), middle: rms(.06, .085), late: rms(.125, .15)});
+      return start.apply(this, args);
+    };
+    document.querySelector('button').onclick = () => {
+      audio.setSchoolAudio(true);
+      audio.unlockSchoolAudio();
+    };
+    window.moveAudibleDoor = () => {
+      const hinge = new audio.Group(), swings = new audio.DoorSwings();
+      const onMove = (_door, open) => audio.playDoor(open);
+      swings.setOpen(hinge, true, true);
+      swings.update(.035, false, null, onMove);
+      const afterInitial = started.length;
+      swings.setOpen(hinge, false, true);
+      swings.toggle(hinge);
+      swings.update(.035, false, () => true, onMove);
+      const afterObstruction = started.length;
+      swings.toggle(hinge);
+      swings.update(.035, false, null, onMove);
+      const reversalAngle = hinge.rotation.y;
+      swings.toggle(hinge);
+      swings.update(.035, false, null, onMove);
+      swings.update(.55, false, null, onMove);
+      return {started, afterInitial, afterObstruction, reversalAngle};
+    };
+  });
+  await page.getByRole('button', {name: 'Enable audio'}).click();
+  await expect.poll(() => page.evaluate(() => window.nisDoorAudio.schoolAudioRunning())).toBe(true);
+  const {started, afterInitial, afterObstruction, reversalAngle} = await page.evaluate(() => window.moveAudibleDoor());
+  expect(afterInitial).toBe(0);
+  expect(afterObstruction).toBe(0);
+  expect(reversalAngle).toBeGreaterThan(0);
+  expect(reversalAngle).toBeLessThan(.2);
+  expect(started).toHaveLength(2);
+  expect(started[0].early).toBeGreaterThan(started[1].early * 2);
+  expect(started[1].late).toBeGreaterThan(started[1].middle * 2);
+});
