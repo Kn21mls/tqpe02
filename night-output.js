@@ -204,6 +204,7 @@ export function createNightOutput(renderer, onPassTiming) {
   const tracking = material.uniforms.tracking.value;
   let direct = false;
   return {
+    get sceneColor() { return direct ? null : target.texture; },
     loseTracking(line) {
       if (material.uniforms.effect.value) tracking.set(line, 1);
     },

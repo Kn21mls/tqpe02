@@ -1,8 +1,9 @@
+import {phone, lensContains} from './operator-device.js';
 // Map- and renderer-independent VHS round. Callers provide accepted world poses
 // and gameplay signals; this module never reads a screen, microphone or device.
 export const operatorsRules = Object.freeze({
-  version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: 24_000,
-  sampleMs: 125, maxClips: 6, handoffMetres: 2.5, signalRange: 18,
+  version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: phone.clipMs,
+  sampleMs: 125, maxClips: phone.maxClips, handoffMetres: 2.5, signalRange: 18,
 });
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
@@ -31,7 +32,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   const originalityKey = event => [event.kind, ...event.position.map(value=>Math.floor(value / .75)),
     event.animation?.emote ?? ''].join(':');
   let holder = ids[0], phase = 'filming', active = null, time = now, view = null;
-  let handoff = null;
+  let handoff = null, device = 'held';
   const deadline = now + operatorsRules.roundMs;
   const relative = stamp => Math.round(stamp - now);
   if (archive) {
@@ -132,11 +133,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   const inFrame = (camera, position) => {
     const dist = distance(camera, position);
     if (dist < .2 || dist > operatorsRules.signalRange) return false;
-    const pitch = camera[4];
-    const dot = (-Math.sin(camera[3]) * Math.cos(pitch) * (position[0] - camera[0]) +
-      Math.sin(pitch) * (position[1] - camera[1]) -
-      Math.cos(camera[3]) * Math.cos(pitch) * (position[2] - camera[2])) / dist;
-    return dot >= Math.cos(Math.PI / 5) && visible(camera, position);
+    return lensContains(camera, position) && visible(camera, position);
   };
   const recordDoors = () => {
     if (!active || typeof doors !== 'function' || active.doorsOverflow) return;
@@ -250,6 +247,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (handoff && [handoff.from, handoff.to].includes(id)) handoff = null;
       if (holder === id) {
         stop(time);
+        device = 'held';
         holder = team.find(other => other !== id && livePose(other)) ?? null;
       }
     },
@@ -280,11 +278,17 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         const from = livePose(holder), to = livePose(id);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
         stop(time);
+        device = 'held';
         holder = id;
         handoff = null;
         return true;
       }
       if (id !== holder) return false;
+      if (type === 'device') {
+        if (active || handoff || !['stowed','held','raised'].includes(argument)) return false;
+        device = argument;
+        return true;
+      }
       if (type === 'nearest') {
         const from = livePose(id);
         if (!from) return false;
@@ -304,10 +308,12 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (type === 'offer' && argument !== id && team.includes(argument)) {
         const from = livePose(holder), to = livePose(argument);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
+        if (device === 'stowed') device = 'held';
         handoff = {from: id, to: argument, expires: time + 3000};
         return true;
       }
       if (type === 'record' && !active && clips.length < operatorsRules.maxClips && livePose(id)) {
+        device = 'raised';
         active = {owner: id, start: time, frames: [], events: [], doorTrack: [], doorState:new Map()};
         recordDoors();
         sample();
@@ -340,6 +346,8 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (!team.includes(id)) return null;
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
+        device: holder ? device : 'stowed', passing: !!handoff,
+        lensPitch: holder && device !== 'stowed' ? livePose(holder)?.[4] ?? 0 : 0,
         takeCount: clips.length,
         ...(clips.length >= 2 && reverseShots() && {duet:true}),
         ...(active && findWitness && {framed:active.frames.at(-1)?.actors.length ?? 0,
