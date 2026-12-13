@@ -64,7 +64,7 @@ export function createFinder() {
   const ink=instruments();
   const target=new T.WebGLRenderTarget(320,160,{depthBuffer:true});
   const lens=new T.PerspectiveCamera(phone.verticalFov,phone.aspect,.05,350);
-  const size=new T.Vector2();
+  const size=new T.Vector2(), corner=new T.Vector2();
   // Most frames are a crop of the existing school render. Only a narrow
   // viewport or low player FOV requires a separate optical perspective.
   const crop=new T.Scene(), quad=new T.Camera();
@@ -98,34 +98,46 @@ export function createFinder() {
         #include <colorspace_fragment>
       }`,
   });
-  let copied, previous=-Infinity, previousWidth=0;
+  let copied, previous=-Infinity, previousWidth=0, frames=0, fallbackFrames=0, path=null;
   return {
     panel,
+    get frames() { return frames; },
+    get fallbackFrames() { return fallbackFrames; },
+    get path() { return path; },
     refresh(renderer,scene,view,source,settings) {
       const {quality,touch,slow,close,time,state}=settings;
       const {width,fps}=finderProfile(quality,touch,slow,close);
       ink.draw(state);
-      if(time-previous<1000/fps && previousWidth===width) return;
+      const ratio=Math.tan(T.MathUtils.degToRad(phone.verticalFov/2))/Math.tan(T.MathUtils.degToRad(view.getEffectiveFOV()/2));
+      const sx=ratio*phone.aspect/view.aspect;
+      const canCrop = sx <= 1 && ratio <= 1;
+      // Narrow FOVs/portrait need a second school pass, so bound cadence
+      // separately from the cheap crop, particularly on phones and Potato.
+      const cadence = canCrop ? fps : Math.min(fps, touch || quality === 'potato' ? 8 : 12);
+      if(time-previous<1000/cadence && previousWidth===width) return;
       previous=time;
       previousWidth=width;
       target.setSize(width,width/phone.aspect);
-      const ratio=Math.tan(T.MathUtils.degToRad(phone.verticalFov/2))/Math.tan(T.MathUtils.degToRad(view.getEffectiveFOV()/2));
-      const sx=ratio*phone.aspect/view.aspect;
       const old=renderer.getRenderTarget(), shadows=renderer.shadowMap.autoUpdate;
+      const autoClear = renderer.autoClear;
       try {
-        if(sx<=1 && ratio<=1){
+        renderer.autoClear = true;
+        if(canCrop){
           if(!source){
             renderer.getDrawingBufferSize(size);
-            if(copied?.image.width!==size.x || copied.image.height!==size.y) {
+            const w = Math.max(1, Math.round(size.x*sx)), h = Math.max(1, Math.round(size.y*ratio));
+            if(copied?.image.width!==w || copied.image.height!==h) {
               copied?.dispose();
-              copied=new T.FramebufferTexture(size.x,size.y);
+              copied=new T.FramebufferTexture(w,h);
               copied.magFilter=copied.minFilter=T.LinearFilter;
             }
-            renderer.copyFramebufferToTexture(copied);
+            corner.set(Math.floor((size.x-w)/2),Math.floor((size.y-h)/2));
+            renderer.copyFramebufferToTexture(copied,corner);
           }
+          path=source ? 'offscreen-crop' : 'direct-crop';
           sampler.uniforms.encoded.value=!source;
           sampler.uniforms.source.value=source ?? copied;
-          sampler.uniforms.scale.value.set(sx,ratio);
+          sampler.uniforms.scale.value.set(source ? sx : 1,source ? ratio : 1);
           panel.uniforms.gain.value=source ? renderer.toneMappingExposure : 1;
           renderer.setRenderTarget(target);
           renderer.render(crop,quad);
@@ -138,13 +150,17 @@ export function createFinder() {
           panel.uniforms.gain.value=renderer.toneMappingExposure;
           renderer.setRenderTarget(target);
           renderer.render(scene,lens);
+          path='optical-fallback';
+          fallbackFrames++;
         }
+        frames++;
       } finally {
+        renderer.autoClear=autoClear;
         renderer.shadowMap.autoUpdate=shadows;
         renderer.setRenderTarget(old);
       }
     },
     sleep(){previous=-Infinity;},
-    dispose(){copied?.dispose(); target.dispose(); ink.texture.dispose(); sampler.dispose(); plane.dispose();},
+    dispose(){copied?.dispose(); target.dispose(); ink.texture.dispose(); sampler.dispose(); plane.dispose(); panel.dispose();},
   };
 }

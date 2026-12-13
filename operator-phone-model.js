@@ -55,12 +55,14 @@ export function createPhoneModel(screen) {
   const skin=finish(0xb77b5e,9), nail=finish(0xd9a48b), cuff=finish(0xbab7ad), sleeve=finish(0x192339);
   skin.specular.set(0x100907);
   const led=new T.MeshBasicMaterial({color:0x4c2926,toneMapped:false});
+  const worldScreen=screen ? null : finish(0x121723,55);
   function part(g,mat,x=0,y=0,z=0,parent=objects) {
     g.translate(x,y,z);
     if(!staticParts.has(parent)) staticParts.set(parent,new Map());
     const batch=staticParts.get(parent);
     if(!batch.has(mat)) batch.set(mat,[]);
     const geo=g.index ? g.toNonIndexed() : g;
+    if (geo !== g) g.dispose();
     geo.deleteAttribute('uv');
     batch.get(mat).push(geo);
   }
@@ -79,11 +81,11 @@ export function createPhoneModel(screen) {
   }
   disc(3.6,60,24,-6.7,cuff);
   disc(3.5,60,14,-6.7,led);
-  if(screen) {
+  {
     const g=new T.ShapeGeometry(outline(150,75,8),8);
     const {position,uv}=g.attributes;
     for(let i=0;i<uv.count;i++) uv.setXY(i,position.getX(i)/150+.5,position.getY(i)/75+.5);
-    const panel=new T.Mesh(g,screen);
+    const panel=new T.Mesh(g,screen ?? worldScreen);
     panel.position.z=4.8;
     objects.add(panel);
     disc(2.55,-70,0,5,glass,.35);
@@ -152,7 +154,7 @@ export function createPhoneModel(screen) {
     dispose() {
       root.removeFromParent();
       const materials=new Set();
-      root.traverse(o=>{if(o.isMesh){o.geometry.dispose(); materials.add(o.material);}});
+      root.traverse(o=>{if(o.isMesh){o.geometry.dispose(); if (o.material !== screen) materials.add(o.material);}});
       materials.forEach(m=>m.dispose());
     },
   };
