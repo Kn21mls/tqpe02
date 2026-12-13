@@ -1,6 +1,5 @@
 export const bottlePracticeGoal = 3;
 export const bottlePracticeLimit = 5;
-export const bottlePracticeEnabled = search => new URLSearchParams(search).get('bottleChallenge') === '1';
 
 // Voluntary, untimed drill built solely from the existing physical flight and
 // landing events. The ordinary Bottle Flip streak and local record are separate.

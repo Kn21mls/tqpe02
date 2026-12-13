@@ -1166,6 +1166,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     grip.multiplyScalar(Math.min(1, clearance / distance));
     hand.position.copy(grip);
     hand.rotation.set(-.12 - charge * .38 + reach * .48, -.17 - charge * .3, .14);
+    // Keep the wrist upright when looking down at the landing area.
+    // This is the held pose only. Once released, orientation belongs to Rapier.
+    if (bottleFlip && held.name === 'bottle') {
+      const pitch = Math.asin(Math.max(-1, Math.min(1, camera.getWorldDirection(look).y)));
+      hand.rotation.x -= Math.max(-.9, Math.min(.9, pitch));
+    }
     const visible = clearance > .2;
     if (hand.visible !== visible) dirty = true;
     hand.visible = visible;

@@ -4,7 +4,7 @@ import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
-import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
+import {createBottleChallenge, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
@@ -1231,6 +1231,11 @@ function chaosObjective(held) {
   return {key:'', action:label + ' · ' + arrow + ' ' + metres + ' ' + gameCopy[language].unit};
 }
 
+function nextBottle() {
+  const drill = bottleChallenge?.state();
+  return drill?.phase === 'running' && !drill.inFlight && drill.used > 0;
+}
+
 function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
@@ -1269,9 +1274,9 @@ function interactPrompt(shoveTarget) {
     if (tennisVolley && info.name === 'tennis') return {key:touch ? '' : primary, action:info.charging
       ? say('Отпусти и нажми ещё раз, чтобы поймать', 'Release and press again to catch')
       : say('Встань в двух шагах от стены и брось сильно', 'Stand two steps from a wall and throw hard')};
-    if (info.bottleFlip) return {key: primary, action: info.charging
-      ? say('Отпусти, чтобы подбросить бутылку', 'Release to flip the bottle')
-      : say('Подбрось бутылку на треть силы', 'Try a bottle flip at one-third power')};
+    if (info.bottleFlip) return {key: touch ? '' : primary, action: info.charging
+      ? say('Отпусти в отмеченной зоне', 'Release in the marked range')
+      : say('Подбрось на треть силы · найди ровную площадку', 'Use one-third power · aim for flat ground')};
     return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
   }
   const aimed = sandbox?.aim();
@@ -1283,6 +1288,7 @@ function interactPrompt(shoveTarget) {
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
+  if (nextBottle()) return {key:touch ? '' : primary, action:say('Взять ещё бутылку · смени место броска', 'Take another bottle · try a clear spot')};
   if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
   const guide = chaosObjective(null);
   if (guide) return guide;
@@ -1301,6 +1307,7 @@ function updatePropReadout() {
   chip.textContent = propLabel(info.name);
   meter.hidden = !info.charging || wheel.open || Boolean(cover);
   meter.value = info.charge || 0;
+  meter.classList.toggle('flip-range', Boolean(info.bottleFlip));
 }
 
 function coverAhead() {
@@ -2050,9 +2057,17 @@ function activityControls(id, current, render, after) {
     function activate(method) {
       const challenge = current();
       if (!active || !challenge) return;
-      if (method === 'start' && id === 'tennis-volley') {
-        if (cover || ragdollActive() || !sandbox?.equip('tennis')) return;
+      if (method === 'start') {
+        if (cover || ragdollActive()) return;
+        const item = id === 'bottle' ? 'bottle' : id === 'tennis-volley' ? 'tennis' : null;
+        if (item && !sandbox?.equip(item)) return;
         solo?.cancelEmote();
+        // Keep one goal and its own clock visible. Old physical throws
+        // finish normally, but cannot count towards a new series.
+        for (const [other, refresh] of [[tennisVolley, showTennisVolley], [hoopChallenge, showHoopChallenge],
+          [bottleChallenge, showBottleChallenge]]) {
+          if (other && other !== challenge) { other.cancel(); refresh(); }
+        }
       }
       challenge[method]();
       render();
@@ -2092,7 +2107,7 @@ function showTennisVolley() {
     (finishMs === null ? '' : ' · ' + seconds(finishMs)) +
     (bestMs === null ? '' : say(' · рекорд ', ' · best ') + seconds(bestMs));
 }
-function showBottleChallenge() {
+function showBottleChallenge(result) {
   const status = bottleChallenge?.state();
   const running = status?.phase === 'running';
   for (const {action, cancel} of bottleChallengeMenus) {
@@ -2109,7 +2124,8 @@ function showBottleChallenge() {
     : say(' · попыток осталось: ', ' · tries left: ') + remaining)
     : status.phase === 'completed' ? say(' · цель выполнена', ' · goal reached')
       : say(' · попытки закончились', ' · out of tries');
-  bottleChallengeOutput.textContent = say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
+  bottleChallengeOutput.textContent = (running && !status.inFlight && status.used ? (result === 'landed'
+    ? say('Устояла · ', 'Upright · ') : say('Не устояла · ', 'Miss · ')) : '') + say('Подбросы бутылки: ', 'Bottle flips: ') + status.landed + '/' + bottlePracticeGoal + tail;
 }
 function syncTennisClock() {
   tennisVolley?.setActive(active && !paused && !document.hidden && !perfRouteRun);
@@ -2286,7 +2302,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         : tennisPhase === 'miss' ? say('Подбери мяч или выбери его снова', 'Pick up or reselect the ball') : '';
       parts.push(hint ? score + ' · ' + hint : score);
     }
-    if (bottleScore) {
+    if (bottleScore && bottleChallenge?.state().phase !== 'running') {
       const score = say('Переворот бутылки', 'Bottle flip') + ': ' + bottleScore.streak +
         ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.bottle.best ?? 0) + ')';
       const hint = bottleScore.outcome === 'landed' ? say('Устойчиво приземлилась', 'Landed upright')
@@ -2322,7 +2338,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onBottleFlip: score => {
         bottleScore = score;
         if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
-        if (bottleChallenge?.observe(score.outcome)) showBottleChallenge();
+        if (bottleChallenge?.observe(score.outcome)) showBottleChallenge(score.outcome);
         showScore();
       },
       onBasket: score => {
@@ -2365,7 +2381,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     });
   }
   if (binPrecision && sandbox?.hasBin) showScore();
-  if (options.mode === 'solo' && sandbox && bottlePracticeEnabled(location.search)) {
+  if (options.mode === 'solo' && sandbox) {
     bottleChallenge = createBottleChallenge();
     showBottleChallenge();
   }
@@ -2617,6 +2633,11 @@ function startItemAction(event) {
   if (!held && (!aim || event.currentTarget.id === 'item-use') && sandbox.reachForBall()) {
     bodyGraph.reach();
     event.preventDefault();
+    return true;
+  }
+  if (!held && (!aim || event.currentTarget.id === 'item-use') && nextBottle() && sandbox.equip('bottle')) {
+    event.preventDefault();
+    bodyGraph.reach();
     return true;
   }
   if ((held?.heavy || aim?.heavy) && (!grounded || flying)) return;
@@ -3102,8 +3123,9 @@ function frame(time) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
         const catching = sandbox.canCatch();
-        $('item-use').hidden = Boolean(cover || (!held && !catching) || (held?.heavy && sandbox.gripContact()?.helper));
-        $('item-use').textContent = catching ? say('Лови','Catch') : held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
+        const refill = !held && nextBottle();
+        $('item-use').hidden = Boolean(cover || (!held && !catching && !refill) || (held?.heavy && sandbox.gripContact()?.helper));
+        $('item-use').textContent = refill ? say('Ещё бутылку', 'Next bottle') : catching ? say('Лови','Catch') : held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
           : sandbox.canErase() ? say('Стереть', 'Erase')
           : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }

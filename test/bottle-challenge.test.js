@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene} from 'three';
-import {createBottleChallenge, bottlePracticeEnabled} from '../bottle-challenge.js';
+import {createBottleChallenge} from '../bottle-challenge.js';
 import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 
 function offer(challenge, landed) {
   challenge.observe('flight');
   assert.equal(challenge.observe(landed ? 'landed' : 'missed'), true);
 }
-
-test('the playtest route is default off and requires the explicit opt-in value', () => {
-  assert.equal(bottlePracticeEnabled(''),false);
-  assert.equal(bottlePracticeEnabled('?bottleChallenge=0'),false);
-  assert.equal(bottlePracticeEnabled('?bottleChallenge=true'),false);
-  assert.equal(bottlePracticeEnabled('?bottleChallenge=1'),true);
-});
 
 test('an opt-in bottle practice counts three nonconsecutive landings in five throws', () => {
   const drill = createBottleChallenge();
@@ -69,7 +62,7 @@ test('three real Rapier landings complete voluntarily while preserving the ordin
   try {
     drill.start();
     for (const [n,[x,z]] of [[0,-1],[1,0],[-1,0]].entries()) {
-      camera.lookAt(x,1.62,z);
+      camera.lookAt(x,1.62 + [0,-.36,.24][n],z);
       camera.updateMatrixWorld(true);
       assert.equal(sandbox.equip('bottle'),true);
       const old=outcome;
