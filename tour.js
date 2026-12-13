@@ -1619,8 +1619,9 @@ function getUp() {
     return;
   }
   if (multiplayer?.game?.myFall !== undefined && multiplayer.selfFallRecovery?.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command)) return;
-  const spot = sandbox?.endRagdoll();
+  const spot = sandbox?.ragdollStandingSpot();
   if (!spot) return;
+  sandbox.endRagdoll(spot);
   announceStand(spot);
   applyGetUp(spot);
 }
