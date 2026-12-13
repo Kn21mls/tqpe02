@@ -16,7 +16,9 @@ export function createOperatorsHud(parent, command, onFrame) {
   const summary = document.createElement('summary');
   const title = document.createElement('strong');
   const timecode = document.createElement('span');
-  summary.append(title, timecode);
+  const handoffClock = document.createElement('small');
+  handoffClock.hidden = true;
+  summary.append(title, handoffClock, timecode);
   const actions = document.createElement('div');
   const clips = document.createElement('div');
   clips.className = 'operators-takes';
@@ -31,6 +33,10 @@ export function createOperatorsHud(parent, command, onFrame) {
   result.hidden = true;
   const hint = document.createElement('p');
   hint.className = 'operators-cue';
+  const receipt = document.createElement('p');
+  receipt.className = 'operators-receipt';
+  receipt.setAttribute('role', 'status');
+  receipt.hidden = true;
   const touch = matchMedia('(pointer:coarse)').matches;
   // When tabbing the strip, Space activates a control rather than jumping.
   root.addEventListener('keydown', event => {
@@ -38,7 +44,7 @@ export function createOperatorsHud(parent, command, onFrame) {
   });
   const progress = document.createElement('progress');
   progress.hidden = true;
-  root.append(summary, target, actions, hint, result, clips, playback, progress);
+  root.append(summary, target, actions, receipt, hint, result, clips, playback, progress);
   parent.append(root);
   let room, own, labels = 'ru', state, key, currentClip, request, animation;
   const reviewClock = createOperatorsReviewClock();
@@ -47,7 +53,22 @@ export function createOperatorsHud(parent, command, onFrame) {
     stunt:say('Прыжок','Jump'), comedy:say('Эмоция','Emote'), door:say('Дверь','Door'),
     creature:say('Силуэт','Figure'), anomaly:say('Аномалия','Anomaly'),
   })[kind] ?? kind;
-  const fire = (type, extra) => command(type, extra);
+  const seconds = ms => labels === 'en' ? (ms / 1000).toFixed(1) + ' s'
+    : (ms / 1000).toFixed(1).replace('.', ',') + ' с';
+  // Filming snapshots already carry the room clock and the private offer.
+  // Never start a client countdown or report an accepted command optimistically.
+  let receiptUntil = 0;
+  function note(text, problem = false) {
+    receiptUntil = state.now + 2100;
+    receipt.hidden = false;
+    receipt.dataset.problem = String(problem);
+    receipt.textContent = text;
+  }
+  function fire(type, extra) {
+    const sent = command(type, extra);
+    if (sent === false && type !== 'clip') note(say('Команда не отправлена. Попробуй ещё раз.', 'Could not send. Try again.'), true);
+    return sent;
+  }
   // Keep the same native buttons across snapshots. A focus lock change can
   // land between pointerdown/up, or while a keyboard player is on a take.
   function controls() {
@@ -84,13 +105,13 @@ export function createOperatorsHud(parent, command, onFrame) {
     else if (state?.holder === null) fire('claim');
   }
   window.addEventListener('keydown', event => {
-    if (root.hidden || !document.getElementById('resume').hidden || document.querySelector('dialog[open]') ||
+    if (root.hidden || !document.getElementById('resume').hidden || document.querySelector('dialog[open], #item-wheel:not([hidden])') ||
         event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
         event.target?.matches?.('input, textarea, select, [contenteditable]')) return;
     if (state?.phase !== 'filming') return;
     const code = resolve(event.code);
     if (code === 'KeyV') capture();
-    if (code === 'KeyH' && state.holder === own) fire('nearest');
+    if (code === 'KeyH' && state.holder === own && state.takeCount < operatorsRules.maxClips) fire('nearest');
     if (code === 'KeyJ' && state.handoff?.to === own) fire('accept');
     if (code === 'KeyP' && room.owner === own) fire('review');
   });
@@ -100,7 +121,7 @@ export function createOperatorsHud(parent, command, onFrame) {
     const position = reviewClock.position(stamp);
     if (currentClip?.id !== state.view.clip || position === null) {
       const text = currentClip?.id !== state.view.clip ? say('Загрузка записи…', 'Loading tape…')
-        : say('Синхронный просмотр через ', 'Shared playback in ') + Math.max(1, Math.ceil(-reviewClock.elapsed(stamp) / 1000)) + ' s';
+        : say('Синхронный просмотр через ', 'Shared playback in ') + Math.max(1, Math.ceil(-reviewClock.elapsed(stamp) / 1000)) + say(' с', ' s');
       if (playback.textContent !== text) playback.textContent = text;
       if (currentClip?.id === state.view.clip) animation = requestAnimationFrame(draw);
       return;
@@ -108,16 +129,19 @@ export function createOperatorsHud(parent, command, onFrame) {
     const frame = sampleOperatorsClip(currentClip, position);
     if (!frame || state.view.clip !== currentClip.id) return;
     onFrame?.(frame);
-    progress.hidden = false;
-    progress.max = currentClip.duration;
-    progress.value = frame.at;
+    if (progress.hidden) progress.hidden = false;
+    if (progress.max !== currentClip.duration) progress.max = currentClip.duration;
+    // The scene still receives every sampled frame. Only the small transport
+    // meter is quantized; always show the actual first and final positions.
+    const tick = frame.at === currentClip.duration ? frame.at : Math.floor(frame.at / 50) * 50;
+    if (progress.value !== tick) progress.value = tick;
     if (!root.classList.contains('playing') && frame.at < currentClip.duration &&
         (actions.contains(document.activeElement) || clips.contains(document.activeElement))) {
       summary.focus({preventScroll:true});
     }
     root.classList.toggle('playing', frame.at < currentClip.duration);
-    const text = (state.view.cut ? say('Дуэт ', 'Duet ') + state.view.cut + '/2 · ' : '') + 'VHS ' + currentClip.id + ' · ' + (frame.at / 1000).toFixed(1) + ' s · ' +
-      (currentClip.duration / 1000).toFixed(1) + ' s  ' +
+    const text = (state.view.cut ? say('Дуэт ', 'Duet ') + state.view.cut + '/2 · ' : '') + 'VHS ' + currentClip.id + ' · ' + seconds(frame.at) + ' / ' +
+      seconds(currentClip.duration) + '  ' +
       frame.events.filter(event => frame.at - event.at < 1200).map(event => category(event.kind)).join(' · ');
     if (playback.textContent !== text) playback.textContent = text;
     if (frame.at < currentClip.duration) animation = requestAnimationFrame(draw);
@@ -126,7 +150,7 @@ export function createOperatorsHud(parent, command, onFrame) {
     update(snapshot, self, language) {
       const visible = snapshot?.mode === 'operators' && !!snapshot.game?.operators;
       const wasVisible = !root.hidden;
-      root.hidden = !visible;
+      if (wasVisible !== visible) root.hidden = !visible;
       if (!visible) {
         if (wasVisible) onFrame?.(null);
         if (animation) cancelAnimationFrame(animation);
@@ -140,7 +164,9 @@ export function createOperatorsHud(parent, command, onFrame) {
         target.hidden = true;
         return;
       }
-      if (!wasVisible || room.game?.round !== snapshot.game?.round || state?.phase !== snapshot.game.operators.phase) {
+      const fresh = !wasVisible || room.game?.round !== snapshot.game?.round || state?.phase !== snapshot.game.operators.phase;
+      if (fresh) {
+        receipt.hidden = true;
         root.open = true;
         progress.hidden = true;
         root.classList.remove('playing');
@@ -152,6 +178,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         if (animation) cancelAnimationFrame(animation);
         animation = 0;
       }
+      const previous = fresh ? null : state;
       room = snapshot;
       own = self;
       labels = language;
@@ -161,6 +188,24 @@ export function createOperatorsHud(parent, command, onFrame) {
       const review = state.phase === 'review';
       const take = state.takeCount ?? 0;
       const tapeFull = take >= operatorsRules.maxClips;
+      const offer = state.handoff;
+      const incoming = offer?.to === self;
+      if (!receipt.hidden && (state.now >= receiptUntil || offer || previous?.recording == null && state.recording)) receipt.hidden = true;
+      if (incoming && previous?.handoff?.expires !== offer.expires) root.open = true;
+      if (offer) {
+        const left = Math.max(0, Math.ceil((offer.expires - state.now) / 1000));
+        const countdown = (incoming ? '← ' : '→ ') + left + say(' с', ' s');
+        if (handoffClock.textContent !== countdown) handoffClock.textContent = countdown;
+      }
+      if (handoffClock.hidden !== !offer) handoffClock.hidden = !offer;
+      if (previous?.handoff && !offer && state.holder === previous.handoff.to) {
+        note(state.holder === self ? say('Телефон у тебя', 'You have the phone') : say('Телефон передан', 'Phone passed'));
+      } else if (previous?.handoff && !offer && state.now > previous.handoff.expires) {
+        note(say('Время передачи истекло', 'Handoff expired'), true);
+      } else if (!offer && previous?.recording?.owner === self && !state.recording) {
+        if (take > previous.takeCount) note(say('Сохранён дубль ', 'Saved take ') + String(take).padStart(2, '0'));
+        else note(say('Дубль не сохранён. Снимай от 0,5 с.', 'No take saved. Film for at least 0.5 s.'), true);
+      }
       const timer = review ? (take ? say('Дубли','Takes') + ' · ' + take : '—') :
         (state.recording ? tapeTime(operatorsRules.clipMs - state.recording.elapsed) + ' / ' : '') +
         tapeTime(state.deadline - state.now) + ' · ' + take + '/' + operatorsRules.maxClips;
@@ -183,15 +228,22 @@ export function createOperatorsHud(parent, command, onFrame) {
           : state.holder ? name(state.holder) : say('Камера свободна','Camera available');
         root.dataset.state = review ? 'review' : state.recording ? 'rec' : 'standby';
         root.dataset.finder = !review && hold && (state.device === 'raised' || state.recording) ? 'raised' : '';
-        title.textContent = review ? 'NIS TUBE  /  VHS' : (state.recording ? '● REC' : 'VHS') + ' · ' + owner;
+        root.dataset.handoff = !offer ? '' : incoming ? 'in' : 'out';
+        root.style.setProperty('--tape-fill', 100 * take / operatorsRules.maxClips + '%');
+        root.style.setProperty('--tape-slot', 100 / operatorsRules.maxClips + '%');
+        title.textContent = review ? 'NIS TUBE  /  VHS' : (state.recording ? '● REC' : 'VHS') + ' · ' +
+          (incoming ? say('Прими телефон', 'Accept phone') : owner);
+        timecode.title = review ? say('Сохранённые дубли', 'Saved takes') :
+          (state.recording ? say('Остаток дубля / ', 'Take left / ') : '') + say('Остаток раунда · дубли', 'Round left · takes');
+
         const range = operatorsRules.handoffMetres.toLocaleString(labels === 'en' ? 'en' : 'ru');
         hint.textContent = review ? (take
-          ? say('Выбери дубль. Его увидит вся команда.', 'Pick a take to play it for everyone.')
+          ? say('Выбери дубль для всех: номер · очки · просмотры · время.', 'Pick a take for everyone: # · points · views · time.')
           : say('Нет дублей. Снимай не меньше 0,5 с.', 'No takes. Record for at least 0.5 s.'))
           : tapeFull ? (room.owner === self ? say('Кассета заполнена. Перейди к просмотру.', 'Tape full. Start the review.')
             : say('Кассета заполнена. Просмотр начнёт ведущий.', 'Tape full. The host starts the review.'))
-          : state.handoff ? (hold ? say('Ждём ответ · ', 'Waiting for ') + name(state.handoff.to)
-            : say('Прими телефон рядом с оператором', 'Stay close and accept the phone'))
+          : offer ? (hold ? say('Ждём ответ · ', 'Waiting for ') + name(offer.to)
+            : name(offer.from) + say(' передаёт телефон. Стой рядом.', ' offers the phone. Stay close.'))
           : hold && state.recording ? (!state.framed ? say('Найди напарника в кадре','Frame a teammate') :
             state.locked ? say('Фокус пойман · сними трюк','Locked · capture a stunt') :
               say('Удерживай напарника в кадре 3 с','Keep a teammate in frame for 3s'))
@@ -229,6 +281,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         result.hidden = !state?.result;
         if (state?.result) {
           const stats = state.result;
+          result.dataset.reached = String(stats.targetReached);
           result.textContent = stats.simulatedViews + '/' + state.target.amount + say(' усл. просмотров · ', ' simulated views · ') +
             stats.score + say(' очк. · ', ' pt · ') + say('События ', 'Events ') + stats.originalEvents +
             say(' · Открыли ', ' · Opened by ') + stats.teamRequesters + ' · ' +
@@ -249,10 +302,11 @@ export function createOperatorsHud(parent, command, onFrame) {
           const best = state.result?.bestClip === clip.id && clip.score > 0;
           const kinds = (clip.kinds ?? []).map(category).join(' + ');
           const takeButton = button(clips, 'clip-' + clip.id, (best ? '★ ' : '') + '#' + clip.id + ' · ' +
-            clip.score + say(' очк. · ', ' pts · ') +
-            clip.views + say(' просм.', ' views') + ' · ' + (clip.duration / 1000).toFixed(1) + ' s' + (kinds ? ' / ' + kinds : ''),
+            clip.score + ' · ' + clip.views + say(' просм.', ' views') + ' · ' + seconds(clip.duration) + (kinds ? ' / ' + kinds : ''),
             () => fire('play', {clip:clip.id}));
           takeButton.setAttribute('aria-pressed', String(state.view?.clip === clip.id));
+          takeButton.setAttribute('aria-label', takeButton.textContent.replace(' · ' + clip.score + ' · ',
+            ' · ' + clip.score + say(' очк. · ', ' pts · ')));
           takeButton.title = say('Запросили клип: ', 'Opened by team members: ') + (clip.reviewers ?? 0);
         }
         sync();

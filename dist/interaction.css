@@ -114,3 +114,64 @@
 }
 @keyframes nis-dial-in{from{opacity:.6;scale:.97}}
 @keyframes nis-cue-in{from{opacity:.55;translate:0 4px}}
+
+/* A folding transport strip, not a second viewfinder. The physical phone,
+   the 3D replay and all review-clock ownership stay with the match. */
+#school-room:has(#operators-hud:not([hidden])){
+  background:rgb(12 17 14 / .93);border-inline-start:2px solid var(--film-accent,#e2e8b4);
+  font:500 calc(12px * var(--game-hud-scale,1))/1.35 var(--f-mono);
+  color:var(--film-ink,#f5f2e5);text-transform:none;letter-spacing:0
+}
+#school-room:has(#operators-hud[data-state=rec]:not([hidden])){border-inline-start-color:var(--film-red,#ff7e6c)}
+#operators-hud{
+  --transport:var(--film-accent,#e2e8b4);--stock:#e9eed83d;
+  --panel:#101610
+}
+#operators-hud[data-state=rec]{--transport:var(--film-red,#ff7e6c)}
+#operators-hud summary{
+  position:relative;display:flex;align-items:center;gap:6px;
+  min-height:32px;padding:6px 0 8px;border:0;color:var(--film-ink,#f5f2e5)
+}
+#operators-hud summary::-webkit-details-marker{display:none}
+#operators-hud summary::before{
+  content:"";display:block;flex:0 0 6px;height:6px;border:solid currentColor;
+  border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg);margin:0 3px
+}
+#operators-hud:not([open]) summary::before{transform:rotate(-45deg)}
+#operators-hud:not([data-state=review]) summary::after{
+  content:"";position:absolute;inset:auto 0 0;height:3px;pointer-events:none;
+  background:linear-gradient(to right,var(--transport) var(--tape-fill),var(--stock) var(--tape-fill));
+  mask:repeating-linear-gradient(to right,#000 0 calc(var(--tape-slot) - 3px),transparent calc(var(--tape-slot) - 3px) var(--tape-slot))
+}
+#operators-hud summary strong{
+  flex:1;min-width:0;color:var(--transport);font-size:1em;letter-spacing:0;
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+#operators-hud summary small{color:var(--transport);font:inherit;white-space:nowrap}
+#operators-hud summary span{float:none;white-space:nowrap;font-size:.95em}
+#operators-hud p {font:500 calc(13px * var(--game-hud-scale,1))/1.32 var(--f-text);overflow-wrap:anywhere}
+#operators-hud .operators-receipt{color:var(--film-accent,#e2e8b4)}
+#operators-hud .operators-receipt[data-problem=true]{color:var(--film-red,#ff7e6c)}
+#operators-hud button{border-color:var(--stock);padding-inline:7px;border-radius:0;font-size:1em}
+#operators-hud :is(#operators-record-button,#operators-accept-button,button[aria-pressed=true]){
+  color:var(--panel);border-color:var(--transport);background:var(--transport);font-weight:600
+}
+#operators-hud button:is(:hover,:focus-visible){background:var(--film-ink,#f5f2e5);color:var(--panel)}
+#operators-hud[data-state=review] #operators-team-result{border:0;border-inline-start:2px solid var(--transport);padding:3px 8px}
+#operators-hud[data-state=review] #operators-team-result[data-reached=false]{border-inline-start-color:var(--film-red,#ff7e6c)}
+#operators-hud output:not(:empty){font-size:1em;line-height:1.45}
+#operators-hud progress:not([hidden]){accent-color:var(--transport)}
+@media(max-height:470px),(max-width:620px){
+  #school-room:has(#operators-hud:not([hidden])){font-size:calc(11px * var(--game-hud-scale,1))}
+  #operators-hud p{font-size:calc(12px * var(--game-hud-scale,1))}
+  #operators-hud summary{padding-block:4px 6px}
+}
+@media(pointer:coarse){
+  #operators-hud[data-finder=raised] button:not([hidden]),#operators-hud button:not([hidden]){min-width:44px;min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.game-reduced-motion) #operators-hud[open] :is(.operators-receipt:not([hidden]),.operators-takes button){
+    animation:nis-cue-in 120ms ease-out
+  }
+  html:not(.game-reduced-motion) #operators-hud button{transition:color 90ms,background-color 90ms}
+}

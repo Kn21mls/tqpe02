@@ -43,7 +43,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setContent('<section id="tour" class="live-view"><button hidden id="resume"></button><div id="school-room"></div></section>');
-  for (const css of ['style','hud','menu']) await page.addStyleTag({content:await readFile('dist/'+css+'.css','utf8')});
+  for (const css of ['style','hud','menu','interaction']) await page.addStyleTag({content:await readFile('dist/'+css+'.css','utf8')});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   await page.evaluate(() => startStrip());
   const record = page.locator('#operators-record-button');
@@ -60,6 +60,35 @@ try {
   await page.evaluate(() => refresh({framed:2,locked:true}));
   await page.mouse.up();
   assert.deepEqual(await page.evaluate(() => commands.map(([c]) => c)), ['stop','stop']);
+  // Issuing Stop does not itself create a clip or imply a successful transfer.
+  const receipt = page.locator('.operators-receipt');
+  assert.ok(await receipt.isHidden());
+  await page.evaluate(() => refresh({recording:null,takeCount:1}));
+  assert.match(await receipt.textContent(), /Saved take 01/);
+  await page.evaluate(() => {
+    document.getElementById('operators-hud').open = false;
+    window.offer = now => refresh({holder:'b', recording:null, takeCount:1, now,
+      passing:true,handoff:{from:'b',to:'a',expires:4500}});
+    offer(1500);
+  });
+  const accept = page.locator('#operators-accept-button');
+  assert.ok(await accept.isVisible());
+  await accept.focus();
+  assert.match(await page.locator('#operators-hud summary small').textContent(), /3 s/);
+  await page.evaluate(() => offer(3500));
+  assert.match(await page.locator('#operators-hud summary small').textContent(), /1 s/);
+  assert.ok(await accept.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => commands.at(-1)[0]), 'accept');
+  assert.ok(await receipt.isHidden());
+  await page.evaluate(() => refresh({recording:null,takeCount:1,now:3550}));
+  assert.match(await receipt.textContent(), /You have the phone/);
+  await page.evaluate(() => refresh({recording:null,takeCount:1,now:7500}));
+  assert.ok(await receipt.isHidden());
+  await page.evaluate(() => refresh({takeCount:1,now:7600}));
+  await page.evaluate(() => refresh({takeCount:1,recording:null,now:7800},'ru'));
+  assert.match(await receipt.textContent(), /не сохранён/);
+  await record.focus();
   await page.evaluate(() => {
     window.review = reviewers => refresh({phase:'review', takeCount:1, recording:null,
       result:{bestClip:1,score:50,originalEvents:1,simulatedViews:110,teamRequesters:reviewers,targetReached:false},
@@ -113,7 +142,7 @@ try {
   await page.evaluate(() => match.destroy());
   assert.deepEqual(errors, []);
   console.log('Hunt: role bindings, camera tools and cooldown, quota, host switch and rematch reason passed');
-  console.log('Operators: key remap, framed/locked focus, pointer hold, review, shared take, 320px layout passed');
+  console.log('Operators: key remap, framed/locked focus, pointer hold, take receipt, private offer expiry clock, review, shared take, 320px layout passed');
 } finally {
   await browser.close();
 }

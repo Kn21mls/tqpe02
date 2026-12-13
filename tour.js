@@ -269,7 +269,13 @@ export function remoteEvent(event, self) {
   }
   // A refused grab is the authority telling this client to let go of a contested piece.
   if (event.action === 'item-reject') {
-    if (event.from === self && sandbox?.rejectItem(event.id)) dirty = true;
+    if (event.from === self && sandbox) {
+      const released = sandbox.rejectItem(event.id);
+      if (released) dirty = true;
+      // A blocked authoritative pose can already have detached the local
+      // grip; throw commands also let go before the server's reply arrives.
+      if (released || event.reason === 'blocked' || event.reason === 'throw') itemRefusal(event.reason);
+    }
     return;
   }
   if (event.action === 'item') {
@@ -368,6 +374,27 @@ function spectateView(snapshot, game, self) {
 function stationPoint(index) {
   const box = multiplayer?.panels?.stations[index]?.box;
   return box ? [box.position.x, box.position.y - .92, box.position.z] : null;
+}
+
+function itemRefusal(reason) {
+  // One private receipt per attempt burst. Never reveal a second player's
+  // location or whether a desk is serving as someone's hiding place.
+  const now = performance.now();
+  if (multiplayer.itemNoticeAt > now) return;
+  multiplayer.itemNoticeAt = now + 2300;
+  let text;
+  switch (reason) {
+    case 'busy': text = multiplayer.mode === 'seek'
+      ? say('Сейчас предмет недоступен', 'Item unavailable right now')
+      : say('Предмет занят', 'Item in use'); break;
+    case 'reach': text = say('Подойди ближе без преград и попробуй снова', 'Step closer with a clear view and try again'); break;
+    case 'blocked': text = say('Перемещение остановлено. Попробуй с другой стороны.', 'Movement blocked. Try another angle.'); break;
+    case 'throw': text = say('Сервер отклонил бросок', 'The server rejected that throw'); break;
+    case 'owner': text = say('Захват недействителен. Отпусти предмет и попробуй снова.', 'Grip no longer valid. Release and try again.'); break;
+    case 'limit': text = say('Достигнут лимит предметов в комнате', 'Room item limit reached'); break;
+    default: text = say('Не удалось взять предмет', 'Could not pick up the item');
+  }
+  window.dispatchEvent(new CustomEvent('nis:toast', {detail:{text}}));
 }
 
 function toast(key) {
