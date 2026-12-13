@@ -179,8 +179,11 @@ export function remoteSnapshot(snapshot, self) {
   }
   const old = multiplayer.game;
   multiplayer.game = game;
-  if (reviewingOperators() && old?.phase !== 'final' && document.pointerLockElement) {
-    document.exitPointerLock();
+  if (game.phase === 'final' && old?.phase !== 'final') {
+    // The shared review AND ordinary scorecards need a free pointer. This
+    // transition is not the player pressing Escape; don't cover it with pause.
+    wheel.close();
+    if (document.pointerLockElement) document.exitPointerLock();
   }
   if (multiplayer.mode === 'hunt') {
     setMonitorView(game.role === 'monitor');
@@ -2699,7 +2702,13 @@ export function pause() {
   sheet.scrollTop = 0;
 }
 export function resume(capture = true) {
-  if (hunt?.finished) return;
+  if (hunt?.finished) {
+    // A capture can complete in the background of the pause sheet.
+    $('resume').hidden = true;
+    $('pause-view').close();
+    document.querySelector('.hud-results.is-on button:not([hidden]):enabled')?.focus({preventScroll:true});
+    return;
+  }
   paused = false;
   syncActivityClocks();
   dirty = true;
@@ -2718,18 +2727,18 @@ $('reset').onclick = () => {
 };
 // Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
 // (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
-function reviewingOperators() {
-  return multiplayer?.mode === 'operators' && multiplayer.game?.phase === 'final';
+function showingRoundEnd() {
+  return multiplayer?.game?.phase === 'final';
 }
 function lock(){
-  if(touch||document.pointerLockElement||reviewingOperators())return;
+  if(touch||document.pointerLockElement||showingRoundEnd())return;
   const el=renderer.domElement;
   try{
     const request=el.requestPointerLock?.({unadjustedMovement:true});
     request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!reviewingOperators())pause();});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!showingRoundEnd())pause();});
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
@@ -2948,7 +2957,8 @@ function pressMovement(key, held = keys) {
   held.add(key);
 }
 window.addEventListener('keydown', event => {
-  if (!active || paused || hunt?.finished || hunt?.capturing || $('panel').open || $('repair-panel').open || event.target instanceof HTMLSelectElement) return;
+  if (!active || paused || hunt?.finished || hunt?.capturing || $('panel').open || $('repair-panel').open ||
+      event.target instanceof HTMLSelectElement || event.target.closest?.('.hud-results')) return;
   if (!wheel.open && !event.repeat && (event.code === 'KeyY' && carryCommand('accept') ||
       event.code === 'KeyN' && (carryCommand('decline') || carryCommand('cancel')))) {
     event.preventDefault();

@@ -643,7 +643,6 @@ function showHuntStatus(state) {
     huntHud.showResults({title: copy.huntResults[state.result], rows: [
       {name: copy.huntTaskScore, score: state.done.length + '/' + state.quota}
     ]});
-    huntHud.element.querySelector('.hud-results-actions button')?.focus();
   }
 }
 
@@ -685,7 +684,7 @@ function applyLanguage() {
   $('pause-title').textContent = network ? tape.online : tape.pause;
   $('pause-actions').textContent = network ? tape.invite : tape.actions;
   document.querySelector('.veil-play').textContent = tape.loading;
-  document.querySelector('.menu-osd').textContent = tape.online;
+  document.querySelector('#panel .menu-osd').textContent = tape.online;
   document.querySelector('[data-pause="settings"]').textContent = tape.settings;
   for (const [id, key] of Object.entries({
     'room-title': 'roomTitle', 'room-code-label': 'roomCode', 'join-room-submit': 'roomJoin',

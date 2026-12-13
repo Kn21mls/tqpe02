@@ -97,11 +97,19 @@ try {
   await page.evaluate(() => match.showResults({title:'The required panels are repaired — the lights are on',
     rows:[{name:'Panels', score:'2/2'}], rematch:{owner:false,canRematch:false,reason:'Host starts the next round'}}));
   assert.ok(await page.locator('.hud-results-actions .btn').isHidden());
+  assert.ok(await page.locator('.hud-results-actions .ghost').evaluate(el => el === document.activeElement),
+    'A guest starts on the only action they can take');
   assert.equal(await page.locator('.hud-results-note').textContent(), 'Host starts the next round');
   await page.locator('.hud-results-actions .ghost').focus();
   await page.evaluate(() => match.showResults({title:'Lights on', rematch:{owner:true,canRematch:true}}));
   assert.ok(await page.locator('.hud-results-actions .ghost').evaluate(el => el === document.activeElement));
   assert.ok(await page.locator('.hud-results-actions .btn').isEnabled());
+  await page.evaluate(() => {
+    match.showResults();
+    match.showResults({title:'Lights on', rematch:{owner:true,canRematch:true}});
+  });
+  assert.ok(await page.locator('.hud-results-actions .btn').evaluate(el => el === document.activeElement),
+    'The host can start a rematch from the keyboard');
   await page.evaluate(() => match.destroy());
   assert.deepEqual(errors, []);
   console.log('Hunt: role bindings, camera tools and cooldown, quota, host switch and rematch reason passed');

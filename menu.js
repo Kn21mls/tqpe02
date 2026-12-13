@@ -318,12 +318,16 @@ function renderCamera() {
 }
 
 function tick() {
-  const now = new Date();
-  $('clock').textContent = time(now);
-  $('lobbyDate').textContent = stamp(now) + ' ' + time(now);
-  if (!$('tour').hidden) {
+  // Don't invalidate clocks hidden behind a live game. Only the foreground
+  // archive needs a time, including immediately after opening pause.
+  if (!stage.hidden) {
+    const now = new Date();
+    $('lobbyDate').textContent = stamp(now) + ' ' + time(now);
+  } else if ($('pause-view').open && $('tour').classList.contains('live-view')) {
+    const now = new Date();
     $('tourTime').textContent = time(now);
-    $('tourDate').textContent = stamp(now);
+    const date = stamp(now);
+    if ($('tourDate').textContent !== date) $('tourDate').textContent = date;
   }
 }
 
@@ -458,6 +462,7 @@ export function initMenu() {
     if (sel && $('mode-title').textContent !== sel.querySelector('.cam-name').textContent) showDev(sel);
   }).observe($('mode-title'), {childList: true, characterData: true, subtree: true});
   tick();
+  new MutationObserver(tick).observe($('pause-view'), {attributes:true, attributeFilter:['open']});
   setInterval(tick, 1000);
   setInterval(cycleFrame, 19000);
   anomaly();
@@ -465,6 +470,6 @@ export function initMenu() {
   const unlock = () => { gestured = true; startHum(); };
   addEventListener('pointerdown', unlock, {once: true});
   addEventListener('keydown', unlock, {once: true});
-  new MutationObserver(() => stage.hidden ? stopHum() : startHum()).observe(stage, {attributes: true, attributeFilter: ['hidden']});
+  new MutationObserver(() => { tick(); stage.hidden ? stopHum() : startHum(); }).observe(stage, {attributes: true, attributeFilter: ['hidden']});
   document.addEventListener('visibilitychange', () => document.hidden ? stopHum() : startHum());
 }

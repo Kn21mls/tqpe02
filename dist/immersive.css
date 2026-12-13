@@ -37,7 +37,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour.live-view #game-menu:is(:hover,:focus-visible){background:var(--film-plate);border-color:var(--film-line)}
 #tour.live-view .corner.tr{display:none}
 #tour.live-view:has(.hud-results.is-on) :is(.tourbar,#pad,#school-room){visibility:hidden}
-#tour.live-view:has(#pause-view[open]) :is(.tourbar,#viewport::after){visibility:hidden}
+#tour.live-view:has(#pause-view[open]) .tourbar{visibility:hidden}
 #tour.live-view:has(#pause-view[open]) #viewport::after{display:none}
 #tour .game-readout{max-width:min(28rem,calc(100% - 2 * var(--film-edge)));gap:5px}
 #tour .game-readout :is(.chip,.hud-readout span){

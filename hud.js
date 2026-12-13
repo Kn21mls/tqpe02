@@ -14,6 +14,9 @@ function el(tag, className, text) {
   return node;
 }
 
+const setText = (node, value) => {
+  if (node.textContent !== value) node.textContent = value;
+};
 const pad = n => String(n).padStart(2, '0');
 const clock = seconds => `${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))}`;
 
@@ -109,7 +112,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
 
   function tick() {
     const left = Math.max(0, (endsAt - Date.now()) / 1000);
-    timer.textContent = clock(Math.ceil(left));
+    setText(timer, clock(Math.ceil(left)));
     phase.classList.toggle('is-late', left > 0 && left <= 10);
     frame = left > 0 ? setTimeout(tick, 250) : 0;
   }
@@ -130,7 +133,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       next.setAttribute('aria-label', text.next);
       chatInput.placeholder = text.chatPlaceholder;
       chatInput.setAttribute('aria-label', text.chatPlaceholder);
-      phaseName.textContent = text.phases[phaseKey] || '';
+      setText(phaseName, text.phases[phaseKey] || '');
     },
     // mode: free | hunt | chaos | seek. role: student | monitor | seeker | hider | spectator.
     setMode({mode = 'free', role: who} = {}) {
@@ -140,7 +143,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
     // phase: wait | prep | search | round | final; endsAt: host clock in ms, already corrected for offset.
     setTimer({phase: name, endsAt: end} = {}) {
       phaseKey = name || '';
-      phaseName.textContent = text.phases[phaseKey] || '';
+      setText(phaseName, text.phases[phaseKey] || '');
       endsAt = end || 0;
       clearTimeout(frame);
       show(phase, endsAt);
@@ -149,8 +152,8 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
     setCountdown({phase: name, seconds = 0} = {}) {
       clearTimeout(frame);
       phaseKey = name || '';
-      phaseName.textContent = text.phases[phaseKey] || '';
-      timer.textContent = clock(seconds);
+      setText(phaseName, text.phases[phaseKey] || '');
+      setText(timer, clock(seconds));
       phase.classList.toggle('is-late', seconds > 0 && seconds <= 10 && phaseKey !== 'prep');
       show(phase, phaseKey);
     },
@@ -195,8 +198,8 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
     },
     // {key: 'E', action: 'Открыть дверь'} or null.
     setPrompt(detail) {
-      promptKey.textContent = detail?.key || '';
-      promptText.textContent = detail?.action || '';
+      setText(promptKey, detail?.key || '');
+      setText(promptText, detail?.action || '');
       show(prompt, detail?.action);
     },
     setSpectating(name, tools) {
@@ -257,6 +260,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       show(chat, true);
     },
     showResults(detail) {
+      const entering = !results.classList.contains('is-on');
       const previousAction = results.contains(document.activeElement) && document.activeElement;
       results.replaceChildren();
       if (!detail) return show(results, false);
@@ -290,14 +294,15 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       show(results, true);
       // If the host changes while someone is using the scorecard, retain a
       // reachable button. Never steal focus from an open dialog or chat.
-      if (previousAction) {
-        (previousAction.classList.contains('btn') && !again.disabled && !again.hidden ? again : lobby)
-          .focus({preventScroll:true});
+      if ((entering || previousAction) && !document.querySelector('dialog[open]') &&
+          !document.activeElement?.closest?.('.hud-chat')) {
+        const preferAgain = entering || previousAction.classList.contains('btn');
+        (preferAgain && !again.disabled && !again.hidden ? again : lobby).focus({preventScroll:true});
       }
     },
     // A short tape glitch on the OSD. Skipped with reduced motion or the effects switch off.
     cue() {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('effects-off')) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.matches('.effects-off,.game-reduced-motion')) return;
       hud.classList.remove('is-cue');
       void hud.offsetWidth;
       hud.classList.add('is-cue');
