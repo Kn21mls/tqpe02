@@ -48,16 +48,30 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
 const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
   frame => tour?.setOperatorsReplayFrame(frame));
-const serviceReady = discoverRoomService().then(info => {
-  roomService = info;
-  if (!roomService) return;
-  // The rest of the menu is immediately usable even if the Worker is asleep.
-  if (info.kind === 'online') supportsOperators(info).then(supported => {
-    if (!supported || roomService !== info) return;
-    roomService = {...info, modes: [...info.modes, 'operators']};
+let operatorsProbe = null, operatorsRetryAt = 0;
+function refreshOperatorsCapability() {
+  const info = roomService;
+  if (info?.kind !== 'online' || !info.listingURL || info.modes.includes('operators') ||
+      operatorsProbe || performance.now() < operatorsRetryAt) return;
+  // Fail closed, but don't lock this tab out if an initial request timed out.
+  // Only startup and a player selecting the mode can request a check.
+  operatorsProbe = supportsOperators(info).then(supported => {
+    if (supported && roomService === info) {
+      roomService = {...info, modes: [...info.modes, 'operators']};
+    }
+  }).finally(() => {
+    operatorsProbe = null;
+    operatorsRetryAt = performance.now() + 2000;
     updateModeCard();
     renderRoom();
   });
+  updateModeCard();
+  renderRoom();
+}
+const serviceReady = discoverRoomService().then(info => {
+  roomService = info;
+  if (!roomService) return;
+  refreshOperatorsCapability();
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (code && /^[A-F0-9]{10}$/.test(code)) {
     $('room-code').value = code;
@@ -75,7 +89,7 @@ const serviceReady = discoverRoomService().then(info => {
 
 function roomAvailabilityHint(copy, mode) {
   if (mode === 'free') return copy.freeSoloOnly;
-  if (mode === 'operators') return copy.operatorsUnavailable;
+  if (mode === 'operators') return operatorsProbe ? copy.operatorsChecking : copy.operatorsUnavailable;
   return roomService ? copy['room-mode'] : copy.lanOnly;
 }
 
@@ -403,7 +417,8 @@ function updateModeCard() {
   const network = roomModeAvailable(selectedMode, roomService?.modes);
   const count = card.solo && !network ? '1' : (card.solo ? 1 : card.minPlayers) + '–' + card.maxPlayers;
   $('mode-title').textContent = copy[card.title];
-  $('solo-intro').textContent = copy[card.intro];
+  $('solo-intro').textContent = selectedMode === 'operators' && !network
+    ? roomAvailabilityHint(copy, selectedMode) : copy[card.intro];
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
@@ -842,6 +857,7 @@ for (const [mode, card] of Object.entries(modeCards)) {
     if (selectedMode === mode && card.solo && !roomService) return startSelectedMode();
     if (selectedMode !== mode) resetDiscovery();
     selectedMode = mode;
+    if (mode === 'operators') serviceReady.then(refreshOperatorsCapability);
     updateModeCard();
     renderRoom();
     if (card.solo) $('start-solo').focus();
