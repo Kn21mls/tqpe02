@@ -248,3 +248,40 @@ test('shots are counted while filming but only sealed clips expose categories', 
   assert.equal(take.events,undefined);
   assert.equal(take.frames,undefined);
 });
+
+test('a continuous shot reveals one pupil only on tape, with a shared rewindable highlight', () => {
+  let clear = true;
+  const round = createOperatorsRound(['a','b'],start,{
+    visible:()=>clear, findWitness:()=>[1,0,-6],
+  });
+  const shoot = ms => {
+    const at = start+ms;
+    round.pose('a',camera,at);
+    round.pose('b',friend,at);
+    round.tick(at);
+  };
+  shoot(0);
+  assert.ok(round.command('a','record',start));
+  for (let i=125;i<=6500;i+=125) {
+    clear = i !== 2000;
+    shoot(i);
+  }
+  const live = round.snapshot('a');
+  assert.equal(live.framed,1);
+  assert.equal(live.locked,true);
+  assert.equal(JSON.stringify(live).includes('witness'),false);
+  assert.equal(round.command('a','highlight',start+6500,1),false);
+  round.finish(start+6600);
+  const clip = round.clip('b',1);
+  assert.equal(clip.events.length,1);
+  const peak = clip.events[0].at;
+  assert.equal(peak,5125,'losing line of sight restarts continuous framing');
+  assert.equal(sampleOperatorsClip(clip,peak-1).witness,undefined);
+  assert.deepEqual(sampleOperatorsClip(clip,peak).witness.slice(0,3),[1,0,-6]);
+  assert.ok(round.command('b','highlight',start+6700,1));
+  assert.equal(round.snapshot('a').view.offset,peak-1250);
+  const restored = createOperatorsRound(['a','b'],start,{archive:round.checkpoint()});
+  assert.deepEqual(restored.snapshot('b').view,round.snapshot('a').view);
+  assert.ok(restored.command('a','play',start+6800,1));
+  assert.equal(restored.snapshot('b').view.offset,undefined);
+});
