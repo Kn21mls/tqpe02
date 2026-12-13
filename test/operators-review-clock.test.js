@@ -4,7 +4,7 @@ import {createOperatorsReviewClock} from '../operators-review-clock.js';
 
 test('clients buffer a short tape and start from the same shared playhead', () => {
   const a = createOperatorsReviewClock(), b = createOperatorsReviewClock();
-  const view = {clip:1, at:5000, by:'a', delay:900};
+  const view = {clip:1, at:5900, by:'a'};
   assert.equal(a.observe(view, 5050, 0), true);
   assert.equal(b.observe(view, 5350, 100), true);
   assert.equal(a.position(120), null);
@@ -17,12 +17,12 @@ test('clients buffer a short tape and start from the same shared playhead', () =
 
 test('late duplicate snapshots cannot rewind playback; replay of the same clip resets it', () => {
   const clock = createOperatorsReviewClock();
-  const view = {clip:1, at:5000, by:'a', delay:900, offset:350};
+  const view = {clip:1, at:5900, by:'a', offset:350};
   clock.observe(view, 5500, 10);
   assert.equal(clock.position(610), 550);
   assert.equal(clock.observe(view, 6000, 610), false);
   assert.equal(clock.position(610), 550);
-  assert.equal(clock.observe({...view, at:6100}, 6150, 700), true);
+  assert.equal(clock.observe({...view, at:7000}, 6150, 700), true);
   assert.equal(clock.position(700), null);
   assert.equal(clock.position(1550), 350);
 });

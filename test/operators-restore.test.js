@@ -64,7 +64,10 @@ test('fresh private authority restores sealed clip and clock, requires tickets a
   const last=peer(review,code,a.welcome.ticket);
   step(50,review);
   assert.deepEqual(last.game.operators.view,originalView);
+  assert.ok(last.game.operators.now < originalView.at,'restart preserves remaining pre-roll instead of replaying it early');
+  step(550,review);
   assert.ok(last.game.operators.now > originalView.at);
+  assert.deepEqual(last.game.operators.view,originalView);
   last.send('operators-clip',{clip:1});
   assert.equal(last.frames.findLast(m=>m.action==='operators-clip')?.clip.score,20);
 });

@@ -304,7 +304,14 @@ test('duet requires two credited reverse angles and cuts on the shared clock aft
   r.finish(start+4000);
   assert.ok(r.snapshot('a').duet);
   assert.ok(r.command('b','duet',start+4200));
-  const restored = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  const saved = r.checkpoint();
+  assert.equal(saved.view.at,4200,'checkpoint retains the action time for older authorities');
+  assert.equal(saved.view.delay,operatorsRules.reviewLeadMs);
+  assert.equal(r.snapshot('a').view.at,5100,'even an old client reads the scheduled start');
+  assert.equal(r.snapshot('a').view.delay,undefined);
+  const legacy = createOperatorsRound(['a','b'],start,{archive:{...saved,view:{...saved.view,delay:undefined}}});
+  assert.equal(legacy.snapshot('a').view.at,4200,'prior checkpoints still start immediately');
+  const restored = createOperatorsRound(['a','b'],start,{archive:saved});
   restored.tick(start+6799);
   assert.equal(restored.snapshot('b').view.clip,1);
   restored.tick(start+6800);

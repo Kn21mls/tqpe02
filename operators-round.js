@@ -347,6 +347,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     },
     snapshot(id) {
       if (!team.includes(id)) return null;
+      // Wire at means start time for old and new viewers. Checkpoints retain
+      // the earlier action time so an older Worker can still restore them.
+      const {delay = 0, ...playing} = view ?? {};
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
         device: holder ? device : 'stowed', passing: !!handoff,
@@ -360,7 +363,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
         clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary,
           kinds:[...new Set(events.map(event => event.kind))], reviewers:opened.get(summary.id)?.size ?? 0})) : [],
-        view,
+        view: view ? {...playing, at:playing.at + delay} : null,
         ...(phase === 'review' && {result:teamResult()}),
       });
     },

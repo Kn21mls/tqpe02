@@ -5,7 +5,7 @@ export function createOperatorsReviewClock() {
   function clear() { signature = null; }
   function observe(view, now, stamp) {
     if (!view) { clear(); return false; }
-    const next = JSON.stringify([view.clip, view.at, view.delay, view.by, view.offset, view.cut]);
+    const next = JSON.stringify([view.clip, view.at, view.by, view.offset, view.cut]);
     if (next === signature) {
       // Catch up if a delayed initial snapshot left this viewer substantially
       // behind. Never use a delayed snapshot to move the playhead backward.
@@ -18,7 +18,7 @@ export function createOperatorsReviewClock() {
     signature = next;
     serverTime = now;
     receivedAt = stamp;
-    start = view.at + (view.delay ?? 0);
+    start = view.at;
     offset = view.offset ?? 0;
     return true;
   }
