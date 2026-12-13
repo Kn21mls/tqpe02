@@ -72,9 +72,20 @@ let player, emoteCamera, studentModel = null;
 let nightOutput, surfaceFinish;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
+import {operatorsRules} from './operators-round.js';
 import {createOperatorCamera} from './operator-camera.js';
 
 let dirty=true;
+// Optional, presentation-only coaching. Learn from accepted local input and
+// authoritative snapshots, never by changing physics or sending a command.
+let gameGuide, guideDistance = 0, guideTurn = 0, guideDoor = null, guideDoorUntil = 0;
+export function setGameGuide(next) {
+  gameGuide = next;
+  guideDistance = guideTurn = 0;
+  guideDoor = null;
+}
+const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
+
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
 let monitorTemplate, captureView, monitorView;
 const monitorEye = 1.89;
@@ -1100,6 +1111,10 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   }
   const hinge = doorAhead();
   if (!hinge) return;
+  if (soloGuide() && gameGuide.wants('door')) {
+    guideDoor = hinge;
+    guideDoorUntil = performance.now() + 1000;
+  }
   if (multiplayer?.mode === 'free') {
     multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
   } else {
@@ -1179,6 +1194,10 @@ function hearMovedDoor(hinge, open) {
   if (!active) return;
   playWorldDoor(hinge, open);
   if (monitorSwings.delete(hinge)) return;
+  if (hinge === guideDoor) {
+    guideDoor = null;
+    if (performance.now() <= guideDoorUntil) gameGuide?.observe('door');
+  }
   const bounds = hinge.userData.leafBounds;
   if (hunt && bounds) hunt.doorSound(hinge, hinge.localToWorld(bounds.getCenter(soundPoint)), !open);
 }
@@ -2212,6 +2231,7 @@ function activityControls(id, current, render, after) {
       if (method === 'start' && id === 'hoop') challenge.prepare();
       else challenge[method]();
       render();
+      if (method === 'start') gameGuide?.observe('activities');
       if ($('panel').open) $('panel').close();
       resume(false);
     }
@@ -2696,12 +2716,16 @@ document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockEleme
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
+  const priorYaw = yaw, priorPitch = pitch;
   yaw -= x*.0023*scale;
   if (cover) {
     const delta = T.MathUtils.euclideanModulo(yaw - cover.yaw + Math.PI, Math.PI * 2) - Math.PI;
     yaw = cover.yaw + T.MathUtils.clamp(delta, -.55, .55);
   }
   pitch = T.MathUtils.clamp(pitch-y*.0023*scale,cover ? -.43 : -1.48,cover ? .32 : 1.48);
+  if (soloGuide() && gameGuide.wants('look')) {
+    if ((guideTurn += Math.abs(yaw - priorYaw) + Math.abs(pitch - priorPitch)) >= .22) gameGuide.observe('look');
+  }
   look();
 }
 $('viewport').onpointerdown = event => {
@@ -2870,6 +2894,7 @@ function showItems(touchInput) {
   resetTouch();
   emitPrompt(null);
   wheel.show(language === 'en' ? 'en' : 'ru', touchInput, Boolean(tennisVolley));
+  if (wheel.open) gameGuide?.observe('inventory');
 }
 $('item-select').onclick = () => showItems(true);
 const syncUseHeld = () => { useHeld = keyboardUseHeld || useDoorHold.active || huntUseHold.active; };
@@ -3265,6 +3290,13 @@ function frame(time) {
     gripFrame.dz = camera.position.z - beforeZ;
     gripFrame.active = Math.hypot(source.forward, source.strafe) > .04;
     gripFrame.yaw = yaw;
+    if (gameGuide && solo && !multiplayer && !flying && grounded && !ragdollActive() && gripFrame.active) {
+      const moved = gripFrame.dx * gripFrame.dx + gripFrame.dz * gripFrame.dz;
+      if (gameGuide.wants('move') && (guideDistance += Math.sqrt(moved)) >= .35) gameGuide.observe('move');
+      if (moved >= .002 ** 2 && gameGuide.wants('furniture') && gripFurniture() && !sandbox.gripContact()?.jammed) {
+        gameGuide.observe('furniture');
+      }
+    }
     updateAudioPose(time);
     advanceItemAction(time);
     const physicsStarted = perfDiagnostics && sandbox ? performance.now() : null;
@@ -3292,6 +3324,15 @@ function frame(time) {
         const target = aimedShove();
         showTouchControl(shoveTouch, touch && target, say('Толкнуть игрока', 'Shove player'));
         emitPrompt(interactPrompt(carryTarget() ? null : target));
+        if (gameGuide) {
+          const phone = multiplayer?.game?.operators;
+          const holdingPhone = phone?.phase === 'filming' && phone.holder === multiplayer.self;
+          if (holdingPhone && phone.recording?.owner === multiplayer.self) gameGuide.observe('camera');
+          gameGuide.update({now:time, solo:soloGuide(), camera:holdingPhone && phone.takeCount < operatorsRules.maxClips,
+            inventory:Boolean(sandbox && !huntTools()),
+            activities:Boolean(hoopChallenge || tennisVolley || bottleChallenge), touch,
+            quiet: !wheel.open && !cover && !coverMotion && !ragdollActive() && !captureView && !$('panel').open && !repairPanel.open});
+        }
       }
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();

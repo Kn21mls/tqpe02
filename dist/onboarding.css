@@ -1,0 +1,44 @@
+.context-guide[hidden], #tour:has(#resume:not([hidden])) .context-guide,
+#tour:has(#item-wheel:not([hidden])) .context-guide {display:none}
+.context-guide {
+  position:absolute; z-index:5; pointer-events:none;
+  inset-inline-start:max(22px,env(safe-area-inset-left));
+  inset-block-end:max(56px,calc(env(safe-area-inset-bottom) + 24px));
+  display:grid; gap:5px; width:max-content; max-inline-size:min(258px, calc(100vw - 44px));
+  padding:9px 12px 10px; border-inline-start:2px solid var(--film-accent,#e2e8b4);
+  background:var(--film-paper,rgba(15,19,15,.94)); color:var(--film-ink,#f5f2e5);
+  font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);
+}
+.context-guide strong {
+  font:600 .65rem/1.3 var(--film-mono,monospace);
+  color:var(--film-accent,#e2e8b4); text-transform:uppercase; letter-spacing:.11em;
+}
+.context-guide[data-lesson="camera"] {inset-block-end:auto; inset-block-start:max(66px,calc(env(safe-area-inset-top) + 36px));}
+.context-guide-settings .setting-note {margin:.32rem 0 .65rem;}
+.context-guide-settings div {display:flex; flex-wrap:wrap; gap:.5rem;}
+.context-guide-settings button.ghost {min-height:44px; white-space:normal;}
+@media (pointer:coarse) {
+  .context-guide {
+    inset-block-start:max(62px,calc(env(safe-area-inset-top) + 50px));
+    inset-block-end:auto; inset-inline-start:max(12px,env(safe-area-inset-left));
+    max-inline-size:min(226px,calc(100vw - 24px));
+  }
+  .context-guide[data-lesson="camera"] {inset-block-start:auto; inset-block-end:max(137px,calc(env(safe-area-inset-bottom) + 116px));}
+}
+@media (pointer:coarse) and (max-height:470px) {
+  .context-guide {inset-block-start:max(55px,calc(env(safe-area-inset-top) + 10px));}
+  .context-guide[data-lesson="camera"] {display:none;}
+}
+#tour.live-view #room-game-status:not([hidden]) {
+  position:absolute; z-index:7; display:block; pointer-events:none;
+  inset-inline-start:max(14px,env(safe-area-inset-left));
+  inset-block-start:max(58px,calc(env(safe-area-inset-top) + 48px));
+  max-inline-size:min(320px,calc(100vw - 28px));
+  border-inline-start:2px solid var(--film-accent,#e2e8b4); border-radius:0;
+  color:var(--film-ink,#f5f2e5); background:var(--film-paper,rgba(15,19,15,.94));
+  padding:8px 11px; white-space:normal;
+  font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);
+}
+#tour.live-view #room-game-status:is([data-state="room-lan-lost"],[data-state="reconnecting"],[data-state="start-failed"],[data-state="start-unavailable"]) {
+  border-inline-start-color:var(--film-red,#ff7e6c);
+}

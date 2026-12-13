@@ -246,6 +246,10 @@ function wireNavigation() {
     if (event.target.closest('.cam[data-mode]')) renderModes();
   });
   $('about-controls').addEventListener('click', () => $('help').click());
+  stage.addEventListener('nis:room-retry', () => {
+    show('room', {tab: 'join', push: false});
+    $('room-code').focus({preventScroll:true});
+  });
   stage.addEventListener('nis:menu-return', () => {
     const restore = screen === 'room' ? $('room-tab-' + roomTab)
       : screen === 'play' ? stage.querySelector('.cam.is-active')
