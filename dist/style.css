@@ -562,6 +562,18 @@ body:has(#tour:not([hidden])) .osd{background:#0b0c0a;border-bottom-color:rgba(2
 #pad button[data-key="Space"]{background:linear-gradient(180deg,var(--lamp-bright),var(--lamp-2));color:var(--ink);border-color:var(--lamp);box-shadow:0 0 18px rgba(172,229,0,.25)}
 #touch-crouch{position:absolute;left:var(--pad-edge-left);bottom:calc(var(--pad-base) + var(--pad-stick) + var(--pad-gap));width:var(--pad-stick)}
 #touch-crouch[aria-pressed="true"],#padFly.on{border-color:var(--wall)!important;color:#dcebf6!important;background:rgba(143,177,201,.24)!important}
+@media (max-width:460px){
+  body:has(#tour:not([hidden])) .osd{
+    gap:6px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))
+  }
+  body:has(#tour:not([hidden])) .brand{min-width:0;gap:6px}
+  body:has(#tour:not([hidden])) .brand-mark{width:24px;height:24px}
+  body:has(#tour:not([hidden])) .brand-name{font-size:18px;overflow:hidden;text-overflow:ellipsis}
+  body:has(#tour:not([hidden])) .header-tools{gap:4px}
+  body:has(#tour:not([hidden])) .header-tools .tool{
+    min-width:44px;min-height:44px;padding-inline:6px;font-size:11px;letter-spacing:.015em
+  }
+}
 /* Separate control lanes on a narrow phone; keep the center free for aiming. */
 @media (max-width:640px) and (orientation:portrait){
   .touch-actions{
