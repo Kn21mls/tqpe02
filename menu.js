@@ -4,6 +4,7 @@
 import {gameModes} from './game-modes.js';
 import {menuCopy, menuFrames} from './menu-copy.js';
 import {createMenuHum, stopMenuHum} from './menu-hum.js';
+import {readRoomCode} from './room-service.js';
 
 const $ = id => document.getElementById(id);
 const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
@@ -12,7 +13,7 @@ const pad = n => String(n).padStart(2, '0');
 const unavailable = new Set(['survival', 'escape']);
 
 let stage, language = 'ru', screen = 'title', roomTab = 'create';
-let titleOpener, switchTimer, focusTimer;
+let titleOpener, switchTimer;
 
 const lang = () => document.documentElement.lang === 'en' ? 'en' : 'ru';
 
@@ -47,10 +48,17 @@ function applyCopy() {
 function modeStatus(button) {
   const copy = menuCopy[language], mode = button.dataset.mode || button.dataset.dev;
   if (unavailable.has(mode)) return copy.statusDev;
-  if (button.classList.contains('is-locked')) return copy.statusOffline;
+  if (button.classList.contains('is-locked')) return lockedStatus(copy, button.dataset.availability);
   const definition = gameModes[mode];
-  return definition?.solo && definition.multiplayer ? copy.statusAvailable + ' · ' + copy.soloAndOnline
+  return definition?.solo && definition.multiplayer && button.dataset.availability === 'supported' ? copy.statusAvailable + ' · ' + copy.soloAndOnline
     : definition?.solo ? copy.statusAvailable + ' · 1' : copy.statusOnline + ' · ' + definition.minPlayers + '–' + definition.maxPlayers;
+}
+
+function lockedStatus(copy, state) {
+  if (state === 'checking') return copy.statusChecking;
+  if (state === 'legacy') return copy.statusLegacy;
+  if (state === 'unreachable') return copy.statusUnreachable;
+  return copy.statusOffline;
 }
 
 function renderModes() {
@@ -69,8 +77,15 @@ function renderModes() {
   }
   const mode = document.querySelector('.cam.is-active')?.dataset.mode;
   for (const chip of document.querySelectorAll('.chip-mode')) {
+    const card = $('mode-' + chip.dataset.proxy);
     chip.setAttribute('aria-pressed', String(chip.dataset.proxy === mode));
-    chip.disabled = $('mode-' + chip.dataset.proxy).classList.contains('is-locked');
+    chip.dataset.availability = card.dataset.availability;
+    // Selecting an unavailable mode is useful: it shows the reason and
+    // can re-check network support. Only the create action is gated.
+    const label = card.classList.contains('is-locked') ? chip.textContent + ' · ' + modeStatus(card) : chip.textContent;
+    chip.setAttribute('aria-label', label);
+    if (chip.dataset.proxy === mode) chip.setAttribute('aria-describedby', 'room-status');
+    else chip.removeAttribute('aria-describedby');
   }
   if (mode && stage.dataset.feed !== mode) {
     stage.dataset.feed = mode;
@@ -95,7 +110,10 @@ function renderModes() {
 function showDev(cam) {
   const copy = menuCopy[language];
   stage.dataset.devSel = cam.dataset.dev;
-  for (const other of document.querySelectorAll('.cam')) other.classList.toggle('is-active', other === cam);
+  for (const other of document.querySelectorAll('.cam')) {
+    other.classList.toggle('is-active', other === cam);
+    other.setAttribute('aria-pressed', String(other === cam));
+  }
   const number = cam.querySelector('.cam-ch-no').textContent;
   $('mode-title').textContent = cam.querySelector('.cam-name').textContent;
   $('solo-intro').textContent = copy[cam.dataset.dev];
@@ -103,19 +121,44 @@ function showDev(cam) {
   $('mode-player-count').textContent = copy.players + ': ' + copy.playersTbd;
   $('selected-mode-time').textContent = copy.statusDev;
   $('mode-opposition').hidden = true;
+  $('start-solo').hidden = true;
+  $('start-room').hidden = true;
+  document.querySelector('.mode-meta .ready').hidden = true;
   $('dev-note').hidden = false;
   $('dev-note').textContent = copy.devNote;
 }
 
 // ---------------------------------------------------------------- screens
-function show(next, {push = true, tab} = {}) {
+function renderRoomTabs() {
+  for (const tabButton of document.querySelectorAll('#screen-room .tab')) {
+    const active = tabButton.dataset.tab === roomTab;
+    tabButton.id = 'room-tab-' + tabButton.dataset.tab;
+    tabButton.setAttribute('aria-controls', 'room-pane-' + tabButton.dataset.tab);
+    tabButton.setAttribute('aria-selected', String(active));
+    tabButton.tabIndex = active ? 0 : -1;
+  }
+  for (const pane of document.querySelectorAll('#screen-room .pane')) {
+    pane.id = 'room-pane-' + pane.dataset.pane;
+    pane.setAttribute('aria-labelledby', 'room-tab-' + pane.dataset.pane);
+    pane.hidden = pane.dataset.pane !== roomTab;
+  }
+  $('screen-room').dataset.tab = roomTab;
+  $('screen-room').dispatchEvent(new Event('nis:room-tab'));
+}
+
+function show(next, {push = true, tab, focusTab = false} = {}) {
   if (tab) roomTab = tab;
-  if (next === screen && !tab) return;
+  if (next === screen) {
+    if (next === 'room' && tab) {
+      renderRoomTabs();
+      if (focusTab) $('room-tab-' + roomTab).focus({preventScroll: true});
+    }
+    return;
+  }
   const previous = screen;
   screen = next;
   stage.classList.add('is-switching');
   clearTimeout(switchTimer);
-  clearTimeout(focusTimer);
   switchTimer = setTimeout(() => stage.classList.remove('is-switching'), 320);
   transportClick(next === 'title' ? .78 : 1);
   for (const section of document.querySelectorAll('.screen')) {
@@ -129,9 +172,7 @@ function show(next, {push = true, tab} = {}) {
     }
   }
   if (next === 'room') {
-    $('screen-room').dataset.tab = roomTab;
-    for (const tabButton of document.querySelectorAll('#screen-room .tab')) tabButton.setAttribute('aria-selected', String(tabButton.dataset.tab === roomTab));
-    for (const pane of document.querySelectorAll('#screen-room .pane')) pane.hidden = pane.dataset.pane !== roomTab;
+    renderRoomTabs();
     const active = document.querySelector('.cam.is-active')?.dataset.mode;
     if (!active || active === 'free' || stage.dataset.devSel) pickMode('hunt');
   }
@@ -151,18 +192,21 @@ function show(next, {push = true, tab} = {}) {
     // Resume keyboard navigation from the control that opened the first screen.
     const focus = titleOpener?.isConnected && !titleOpener.disabled ? titleOpener : $('menu-play');
     focus?.focus({preventScroll: true});
+  } else if (next === 'room' && focusTab) {
+    $('room-tab-' + roomTab).focus({preventScroll: true});
   } else {
     const target = document.querySelector(`#screen-${next}`);
-    const focus = next === 'room' ? (roomTab === 'join' ? $('room-code') : $('create-room')) : next === 'play' ? document.querySelector('.cam.is-active') : target.querySelector('.back');
-    focusTimer = setTimeout(() => (focus && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))?.focus({preventScroll: true}), 60);
+    const focus = next === 'room' ? (roomTab === 'join' ? $('room-code') : $('create-room').disabled ? $('room-tab-create') : $('create-room'))
+      : next === 'play' ? document.querySelector('.cam.is-active') : target.querySelector('.back');
+    (focus && !focus.disabled && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))
+      ?.focus({preventScroll: next !== 'play'});
   }
 }
 
-// Rooms need a networked mode. Clicking the real mode button keeps app.js the only owner of the selection
-// (it would start a solo round if the same mode were clicked twice, so an active mode is never re-clicked).
+// The real mode button lets app.js own selection and refresh network eligibility.
 function pickMode(mode) {
   const button = $('mode-' + mode);
-  if (button.classList.contains('is-active') || button.classList.contains('is-locked')) return;
+  if (!button) return;
   delete stage.dataset.devSel;
   button.click();
   renderModes();
@@ -175,6 +219,11 @@ function back() {
 }
 
 function wireNavigation() {
+  // Clear the planned dossier before the real card's own handler writes
+  // its new title. A MutationObserver can run between separate listeners.
+  stage.addEventListener('click', event => {
+    if (event.target.closest('.cam[data-mode]')) delete stage.dataset.devSel;
+  }, {capture: true});
   stage.addEventListener('click', event => {
     const go = event.target.closest('[data-go]');
     if (go) {
@@ -188,15 +237,32 @@ function wireNavigation() {
     const action = event.target.closest('[data-action="settings"]');
     if (action) $('settings').click();
     const tabButton = event.target.closest('#screen-room .tab');
-    if (tabButton) show('room', {tab: tabButton.dataset.tab});
+    if (tabButton) return show('room', {tab: tabButton.dataset.tab, focusTab: true});
     const chip = event.target.closest('.chip-mode');
     if (chip) return pickMode(chip.dataset.proxy);
     const dev = event.target.closest('.cam[data-dev]');
     if (dev) return showDev(dev);
     // A real mode: app.js has already refreshed the dossier.
-    if (event.target.closest('.cam[data-mode]')) { delete stage.dataset.devSel; renderModes(); }
+    if (event.target.closest('.cam[data-mode]')) renderModes();
   });
   $('about-controls').addEventListener('click', () => $('help').click());
+  stage.addEventListener('nis:menu-return', () => {
+    const restore = screen === 'room' ? $('room-tab-' + roomTab)
+      : screen === 'play' ? stage.querySelector('.cam.is-active')
+      : screen === 'title' ? titleOpener ?? $('menu-play')
+      : stage.querySelector(`#screen-${screen} .back`);
+    restore?.focus();
+  });
+  $('screen-room').querySelector('.tabs').addEventListener('keydown', event => {
+    const tabs = [...event.currentTarget.querySelectorAll('.tab')];
+    const index = tabs.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+      : event.key === 'ArrowRight' ? (index + 1) % tabs.length : -1;
+    if (index < 0 || next < 0) return;
+    event.preventDefault();
+    show('room', {tab: tabs[next].dataset.tab, focusTab: true});
+  });
   window.addEventListener('popstate', () => {
     if (location.hash === '#solo' || location.hash === '#hunt' || location.hash === '#multiplayer') return;
     if (screen !== (history.state?.menu || 'title')) show(history.state?.menu || 'title', {push: false});
@@ -210,7 +276,11 @@ function wireNavigation() {
       : active?.closest('.cams') ? [...document.querySelectorAll('.cam')] : null;
     if (!group) return;
     event.preventDefault();
-    const step = active.closest('.cams') ? 2 : 1;
+    // CSS may make the channel bank 2, 4 or 7 columns. Use the
+    // actual first row, rather than jumping across unrelated columns.
+    const top = group[0].parentElement.offsetTop;
+    const firstNewRow = active.closest('.cams') ? group.findIndex(button => button.parentElement.offsetTop !== top) : 1;
+    const step = firstNewRow > 0 ? firstNewRow : active.closest('.cams') ? group.length : 1;
     const next = group[(group.indexOf(active) + (event.key === 'ArrowDown' ? step : -step) + group.length) % group.length];
     next.focus();
   });
@@ -223,7 +293,8 @@ function wireNavigation() {
     event.preventDefault();
   });
   // Invitation link: open straight on the join tab.
-  if (/^[A-Fa-f0-9]{10}$/.test(new URLSearchParams(location.search).get('room') || '')) show('room', {tab: 'join', push: false});
+  renderRoomTabs();
+  if (readRoomCode(new URLSearchParams(location.search).get('room'))) show('room', {tab: 'join', push: false});
 }
 
 function renderKeys() {
@@ -362,6 +433,10 @@ function setHum(wanted) {
 // ---------------------------------------------------------------- init
 export function initMenu() {
   stage = $('game-lobby');
+  for (const button of stage.querySelectorAll('.cam[data-dev]')) {
+    button.removeAttribute('aria-disabled');
+    button.setAttribute('aria-pressed', 'false');
+  }
   applyFx(['full', 'lite', 'off'].includes(stored('nisFx', 'full')) ? stored('nisFx', 'full') : 'full');
   $('fx-level').onchange = () => applyFx($('fx-level').value);
   $('hum-toggle').onclick = () => setHum(!humWanted);
@@ -373,7 +448,7 @@ export function initMenu() {
   applyCopy();
   stage.dataset.ready = '1';
   new MutationObserver(applyCopy).observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
-  for (const button of document.querySelectorAll('.cam')) new MutationObserver(renderModes).observe(button, {attributes: true, attributeFilter: ['class']});
+  for (const button of document.querySelectorAll('.cam')) new MutationObserver(renderModes).observe(button, {attributes: true, attributeFilter: ['class', 'data-availability']});
   new MutationObserver(() => {
     const sel = stage.dataset.devSel && document.querySelector(`.cam[data-dev="${stage.dataset.devSel}"]`);
     if (sel && $('mode-title').textContent !== sel.querySelector('.cam-name').textContent) showDev(sel);

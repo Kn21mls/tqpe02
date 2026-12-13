@@ -6,7 +6,7 @@ import {unlockSchoolAudio} from './school-audio.js';
 import {initMenu} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
-import {supportsOperators} from './room-service.js';
+import {probeOperatorsCapability, readRoomCode} from './room-service.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
@@ -40,7 +40,17 @@ let gameActive = false;
 let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
 let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
-let copiedUntil = 0;
+let copiedUntil = 0, copyFailedUntil = 0;
+let roomAttempt = 0, roomCodeInvalid = false;
+const initialRoomCode = readRoomCode(new URLSearchParams(location.search).get('room'));
+if (initialRoomCode) {
+  $('room-code').value = initialRoomCode;
+  roomStatus = 'room-invited';
+}
+const joinCancel = Object.assign(document.createElement('button'), {
+  id: 'cancel-join-room', className: 'ghost ghost-exit', type: 'button', hidden: true,
+});
+$('join-room-submit').after(joinCancel);
 const rpsHud = createRpsHud($('school-room'), (action, data) => room?.command('rps', {action, ...data}));
 function renderRps(snapshot = roomSnapshot, self = roomSelf) {
   rpsHud.update({snapshot, self, language: gameLanguage,
@@ -49,7 +59,8 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
 const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
   frame => tour?.setOperatorsReplayFrame(frame));
-let operatorsProbe = null, operatorsRetryAt = 0;
+let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
+let serviceReady, serviceState = 'checking';
 function refreshOperatorsCapability() {
   const info = roomService;
   if (info?.kind !== 'online' || !info.listingURL || room || preparingRoom ||
@@ -57,8 +68,11 @@ function refreshOperatorsCapability() {
   // Retry when the player selects Operators. A previously successful check
   // must not leave the button enabled after a Worker rollback. Never change
   // mode availability underneath an ongoing or opening room.
-  operatorsProbe = supportsOperators(info).then(supported => {
-    if (roomService === info && !room && !preparingRoom && supported !== info.modes.includes('operators')) {
+  operatorsProbe = probeOperatorsCapability(info).then(state => {
+    if (roomService !== info || room || preparingRoom) return;
+    operatorsAvailability = state;
+    const supported = state === 'supported';
+    if (supported !== info.modes.includes('operators')) {
       const modes = supported ? [...info.modes, 'operators'] : info.modes.filter(mode => mode !== 'operators');
       roomService = {...info, modes};
     }
@@ -71,29 +85,37 @@ function refreshOperatorsCapability() {
   updateModeCard();
   renderRoom();
 }
-const serviceReady = discoverRoomService().then(info => {
-  roomService = info;
-  if (!roomService) return;
-  refreshOperatorsCapability();
-  const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
-  if (code && /^[A-F0-9]{10}$/.test(code)) {
-    $('room-code').value = code;
-    if (area === 'play' && !roomStatus) {
-      roomStatus = 'room-invited';
-      requestAnimationFrame(() => {
-        if (area === 'play' && roomStatus === 'room-invited') $('join-room-submit').scrollIntoView({block: 'center', behavior: 'instant'});
-      });
-    }
-  }
-  updateModeCard();
-  $('start-solo').textContent = gameCopy[gameLanguage].startSolo;
-  renderRoom();
-});
+function findRoomService(retry = false) {
+  if (serviceReady && !(retry && serviceState === 'missing')) return serviceReady;
+  serviceState = 'checking';
+  serviceReady = discoverRoomService().then(info => {
+    roomService = info;
+    serviceState = info ? 'ready' : 'missing';
+    refreshOperatorsCapability();
+    updateModeCard();
+    $('start-solo').textContent = info ? gameCopy[gameLanguage].startSolo : gameCopy[gameLanguage].start;
+    renderRoom();
+  });
+  return serviceReady;
+}
+findRoomService();
+
+function roomAvailability(mode) {
+  if (roomModeAvailable(mode, roomService?.modes)) return 'supported';
+  if (serviceState === 'checking' || (mode === 'operators' && operatorsProbe)) return 'checking';
+  if (mode === 'operators' && roomService?.kind === 'online') return operatorsAvailability;
+  return roomService ? 'unavailable' : 'missing';
+}
 
 function roomAvailabilityHint(copy, mode) {
   if (mode === 'free') return copy.freeSoloOnly;
-  if (mode === 'operators') return operatorsProbe ? copy.operatorsChecking : copy.operatorsUnavailable;
-  return roomService ? copy['room-mode'] : copy.lanOnly;
+  switch (roomAvailability(mode)) {
+    case 'checking': return mode === 'operators' ? copy.operatorsChecking : copy.roomChecking;
+    case 'legacy': return copy.operatorsLegacy;
+    case 'unreachable': return copy.operatorsUnreachable;
+    case 'missing': return copy.roomServiceMissing;
+    default: return mode === 'operators' ? copy.operatorsUnavailable : copy['room-mode'];
+  }
 }
 
 function renderRoom() {
@@ -101,7 +123,7 @@ function renderRoom() {
   operatorsHud.update(area === 'multiplayer' ? roomSnapshot : null, roomSelf, gameLanguage);
   const copy = gameCopy[gameLanguage];
   const networkMode = roomMode ?? selectedMode;
-  const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free';
+  const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free' && serviceState !== 'checking';
   const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/' + roomMax
     + (roomLatency != null ? ' · ' + roomLatency + ' ms' : '') : '';
   const online = roomService?.kind === 'online';
@@ -116,7 +138,11 @@ function renderRoom() {
   const canStart = Boolean(roomSnapshot?.players.length >= 2);
   const lobbyStatus = coordinated && roomStatus === 'room-lan-ready' && match.phase === 'wait'
     ? canStart ? (owner ? copy['room-lan-ready'] : copy.lanWait) : copy.lanMinimum : '';
-  const status = lobbyStatus || copy[roomStatus] || (!available ? roomAvailabilityHint(copy, networkMode) : '');
+  const joining = $('screen-room').dataset.tab === 'join';
+  const joinOnlyStatus = ['room-code-invalid', 'room-invited'].includes(roomStatus);
+  const status = lobbyStatus || (!joinOnlyStatus || joining ? copy[roomStatus] : '') || (joining ? copy.roomJoinHint
+    : !available ? roomAvailabilityHint(copy, networkMode)
+    : networkMode === 'operators' ? copy.operatorsInviteOnly : '');
   const roster = roomSnapshot?.players.map(({id, name}, index) =>
     (name || copy.guest + ' ' + (index + 1)) + (id === roomSnapshot.owner ? ' ★' : '')).join(' · ') ?? '';
   $('room-roster').hidden = !inviteUrl || !roster;
@@ -135,7 +161,13 @@ function renderRoom() {
   $('room-list-status').textContent = copy[discoveryStatus] ?? '';
   $('create-room').disabled = Boolean(room || preparingRoom || !available);
   $('join-room-submit').disabled = Boolean(room || preparingRoom);
-  $('cancel-room').hidden = !room;
+  $('join-room').setAttribute('aria-busy', String(Boolean((room || preparingRoom) && roomGuest && !roomCode)));
+  if (roomCodeInvalid) $('room-code').setAttribute('aria-invalid', 'true');
+  else $('room-code').removeAttribute('aria-invalid');
+  $('room-code').setAttribute('aria-describedby', 'room-status');
+  $('cancel-room').hidden = !room && !preparingRoom;
+  joinCancel.hidden = !room && !preparingRoom;
+  joinCancel.textContent = copy.roomCancel;
   $('room-invite').hidden = !room || !roomCode;
   $('enter-lan').hidden = !inviteUrl || !roomSnapshot || roomStatus !== 'room-lan-ready' ||
     (coordinated && (!owner || !['wait', 'final'].includes(match.phase)));
@@ -149,6 +181,7 @@ function renderRoom() {
   $('school-room').dataset.phase = match?.phase ?? '';
   $('school-room-mode').textContent = copy[modeCards[networkMode]?.title] || copy.roomTitle;
   $('school-room-code').textContent = roomCode;
+  const failure = Date.now() < copyFailedUntil;
   $('school-room-code').setAttribute('aria-label', copy.lanRoomCode);
   const playerCount = roomSnapshot ? `${copy.lanHeads} ${roomSnapshot.players.length}/${roomMax}` : '';
   $('school-room-status').textContent = schoolLobby ? `${copy.lanWaitingPlayers} · ${playerCount}` : playerCount;
@@ -157,14 +190,15 @@ function renderRoom() {
   $('school-room-start').textContent = copy.lanStart;
   $('game-invite').hidden = !inviteUrl || area !== 'multiplayer';
   const copied = Date.now() < copiedUntil;
-  $('copy-game-invite').textContent = copied ? copy.lanCopied : copy.lanCopy;
-  $('copy-room').textContent = inviteUrl ? (copied ? copy.lanCopied : copy.lanCopy) : (copied ? copy.roomCopied : copy.roomCopy);
+  $('copy-game-invite').textContent = failure ? copy.roomCopyManual : copied ? copy.lanCopied : copy.lanCopy;
+  $('copy-room').textContent = failure ? copy.roomCopyManual : inviteUrl ? (copied ? copy.lanCopied : copy.lanCopy) : (copied ? copy.roomCopied : copy.roomCopy);
 }
 
 function clearRoomDetails() {
   cancelSchoolWarmup();
   inviteUrl = '';
   copiedUntil = 0;
+  copyFailedUntil = 0;
   roomCode = '';
   roomMax = null;
   $('room-qr').removeAttribute('src');
@@ -176,6 +210,7 @@ function closeRoom() {
   room = null;
   roomStatus = '';
   preparingRoom = false;
+  roomAttempt++;
   clearRoomDetails();
   renderRoom();
 }
@@ -197,13 +232,15 @@ function enterLanView() {
 async function startRoom(code) {
   if (room || preparingRoom) return;
   resetDiscovery();
+  const attempt = ++roomAttempt;
+  const chosenMode = selectedMode;
   preparingRoom = true;
   roomGuest = Boolean(code);
   roomStatus = 'room-starting';
   renderRoom();
-  await serviceReady;
-  if (!preparingRoom) return;
-  if (!code && roomService && !roomModeAvailable(selectedMode, roomService.modes)) {
+  await findRoomService();
+  if (!preparingRoom || attempt !== roomAttempt) return;
+  if (!code && (roomService ? !roomModeAvailable(chosenMode, roomService.modes) : chosenMode !== 'free')) {
     preparingRoom = false;
     roomStatus = '';
     renderRoom();
@@ -263,7 +300,7 @@ async function startRoom(code) {
     renderRoom();
   }
   try {
-    roomMode = roomService ? selectedMode : 'free';
+    roomMode = roomService ? chosenMode : 'free';
     next = roomService ? createServerRoom(roomService, {onCode, onStatus, onSnapshot(snapshot, self, latency) {
       if (room !== next) return;
       const lobbyChanged = !roomSnapshot
@@ -363,46 +400,76 @@ async function findRooms(quick) {
 $('show-rooms').onclick = () => findRooms(false);
 $('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
-$('cancel-room').onclick = closeRoom;
+$('cancel-room').onclick = joinCancel.onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
 $('school-room-start').onclick = enterLan;
-$('school-room-code').onclick = async () => {
-  const code = roomCode;
-  try {
-    await navigator.clipboard.writeText(code);
-    if (roomCode === code) $('school-room-code').title = gameCopy[gameLanguage].lanCopied;
-  } catch {
-    const range = document.createRange();
-    range.selectNodeContents($('school-room-code'));
-    window.getSelection()?.removeAllRanges();
-    window.getSelection()?.addRange(range);
-  }
-};
+$('room-code').addEventListener('paste', event => {
+  const code = readRoomCode(event.clipboardData?.getData('text/plain'));
+  if (!code) return;
+  event.preventDefault();
+  $('room-code').value = code;
+  $('room-code').dispatchEvent(new Event('input', {bubbles: true}));
+});
+$('room-code').addEventListener('input', () => {
+  if (!roomCodeInvalid && !['room-invited', 'room-unavailable', 'room-code-invalid'].includes(roomStatus)) return;
+  roomCodeInvalid = false;
+  roomStatus = '';
+  renderRoom();
+});
+$('join-room').noValidate = true;
 $('join-room').onsubmit = event => {
   event.preventDefault();
-  startRoom($('room-code').value.trim().toUpperCase());
+  const field = $('room-code');
+  const code = readRoomCode(field.value);
+  roomCodeInvalid = !code;
+  if (!code) {
+    roomStatus = 'room-code-invalid';
+    renderRoom();
+    field.focus();
+    return;
+  }
+  field.value = code;
+  startRoom(code);
 };
-async function copyRoom(target) {
+async function copyRoom(target, value, codeOnly = false) {
+  if (!value) return;
   let copied = false;
   try {
-    await navigator.clipboard.writeText(inviteUrl || roomCode);
+    await navigator.clipboard.writeText(value);
     copied = true;
   } catch {
     const range = document.createRange();
-    range.selectNodeContents(target);
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
-    copied = document.execCommand('copy');
-    if (copied) window.getSelection().removeAllRanges();
+    const selection = window.getSelection();
+    if (selection) {
+      range.selectNodeContents(target);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try { copied = document.execCommand('copy'); } catch {}
+      if (copied) selection.removeAllRanges();
+    }
   }
-  if (copied) {
-    copiedUntil = Date.now() + 1600;
+  if ((codeOnly ? roomCode : inviteUrl || roomCode) !== value) return;
+  const until = Date.now() + 2200;
+  if (codeOnly) {
+    const key = copied ? 'roomCopied' : 'roomCopyManual';
+    target.title = gameCopy[gameLanguage][key];
+    target.setAttribute('aria-label', gameCopy[gameLanguage][key]);
+    setTimeout(() => {
+      if (roomCode !== value) return;
+      target.removeAttribute('title');
+      target.setAttribute('aria-label', gameCopy[gameLanguage].lanRoomCode);
+    }, 2200);
+  } else {
+    copiedUntil = copied ? until : 0;
+    copyFailedUntil = copied ? 0 : until;
     renderRoom();
-    setTimeout(renderRoom, 1600);
+    setTimeout(renderRoom, 2200);
   }
 }
-$('copy-room').onclick = () => copyRoom($(inviteUrl ? 'room-invite-link' : 'room-invite-code'));
-$('copy-game-invite').onclick = () => copyRoom($('game-invite-link'));
+$('school-room-code').onclick = () => copyRoom($('school-room-code'), roomCode, true);
+$('copy-room').onclick = () => copyRoom($(inviteUrl ? 'room-invite-link' : 'room-invite-code'), inviteUrl || roomCode);
+$('copy-game-invite').onclick = () => copyRoom($('game-invite-link'), inviteUrl);
+$('screen-room').addEventListener('nis:room-tab', renderRoom);
 
 function updateGameProfile() {
   const copy = gameCopy[gameLanguage];
@@ -420,14 +487,14 @@ function updateModeCard() {
   const network = roomModeAvailable(selectedMode, roomService?.modes);
   const count = card.solo && !network ? '1' : (card.solo ? 1 : card.minPlayers) + '–' + card.maxPlayers;
   $('mode-title').textContent = copy[card.title];
-  $('solo-intro').textContent = selectedMode === 'operators' && !network
+  $('solo-intro').textContent = card.multiplayer && !card.solo && !network
     ? roomAvailabilityHint(copy, selectedMode) : copy[card.intro];
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
   $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
-  $('start-room').hidden = card.solo || !network;
+  $('start-room').hidden = !network;
   $('start-room').textContent = copy.lanCreate;
   document.querySelector('.mode-meta .ready').hidden = !card.solo && !network;
   for (const [mode, definition] of Object.entries(modeCards)) {
@@ -436,6 +503,8 @@ function updateModeCard() {
     button.classList.toggle('is-active', selected);
     button.classList.toggle('is-locked', !definition.solo && !roomModeAvailable(mode, roomService?.modes));
     button.setAttribute('aria-pressed', String(selected));
+    const availability = roomAvailability(mode);
+    if (button.dataset.availability !== availability) button.dataset.availability = availability;
   }
 }
 
@@ -843,7 +912,7 @@ function route() {
     openTour($('start-solo'), 'hunt');
   } else {
     window.scrollTo(0, 0);
-    if (wasTour) $('mode-' + selectedMode).focus();
+    if (wasTour) $('game-lobby').dispatchEvent(new Event('nis:menu-return'));
   }
 }
 function startSelectedMode() {
@@ -855,14 +924,17 @@ function startSelectedMode() {
 for (const [mode, card] of Object.entries(modeCards)) {
   const button = $('mode-' + mode);
   button.onclick = () => {
-    if (selectedMode === mode && card.solo && !roomService) return startSelectedMode();
     if (selectedMode !== mode) resetDiscovery();
+    if (selectedMode !== mode && !room && !preparingRoom && roomStatus !== 'room-invited') {
+      roomStatus = '';
+      roomCodeInvalid = false;
+    }
     selectedMode = mode;
-    if (mode === 'operators') serviceReady.then(refreshOperatorsCapability);
+    if (card.multiplayer) findRoomService(true).then(() => {
+      if (mode === 'operators') refreshOperatorsCapability();
+    });
     updateModeCard();
     renderRoom();
-    if (card.solo) $('start-solo').focus();
-    else if (!$('create-room').disabled) $('create-room').focus();
   };
 }
 $('start-solo').onclick = startSelectedMode;
