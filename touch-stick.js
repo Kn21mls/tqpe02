@@ -19,10 +19,10 @@ export function bindPointerHold(element, {canStart = () => true, onStart, onMove
     if (element.hasPointerCapture?.(previous)) {
       try { element.releasePointerCapture(previous); } catch {}
     }
-    onEnd?.(event);
+    onEnd?.(event, previous);
   }
   element.onpointerdown = event => {
-    if (event.button !== 0 || pointer !== null || !canStart()) return;
+    if (event.button !== 0 || pointer !== null || !canStart(event)) return;
     pointer = event.pointerId;
     // Safari can refuse explicit capture during a pointer transition; a release
     // outside the control must still clear the action in that case.
