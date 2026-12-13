@@ -1216,7 +1216,7 @@ let lastPromptKey = '';
 
 function emitPrompt(detail) {
   const bound = detail && keyHint(detail.key, language);
-  const key = detail ? bound + ':' + detail.action : '';
+  const key = detail ? (detail.kind ?? '') + ':' + bound + ':' + detail.action : '';
   if (key === lastPromptKey) return;
   lastPromptKey = key;
   if (detail) detail = {...detail, key: bound};
@@ -1225,6 +1225,7 @@ function emitPrompt(detail) {
   if (!hint) return;
   hint.hidden = !detail;
   if (!detail) return;
+  hint.dataset.kind = detail.kind ?? 'activity';
   $('interact-key').textContent = detail.key || '';
   $('interact-text').textContent = detail.action || '';
 }
@@ -1318,89 +1319,94 @@ function nextBottle() {
 function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion || networkStopped() || (touch && huntTools())) return null;
-  if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
-  if (sandbox?.heldInfo()?.heavy) {
+  if (cover) return {kind:'cover', key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
+  const info = sandbox?.heldInfo();
+  if (info?.heavy) {
     const contact = sandbox.gripContact();
-    if (contact?.jammed) return {key:'', action:say('Упёрлось · отступи или смени угол', 'Blocked · back up or change angle')};
-    if (contact?.helper) return {key:'', action:say('Помогаешь · двигайтесь вместе', 'Helping · move together')};
-    if (contact?.crew > 1) return {key:touch ? '' : 'R', action:say('Вам помогают · поворот за тобой', 'Team grip · you steer')};
+    if (contact?.jammed) return {kind:'blocked', key:'', action:say('Упёрлось · отступи или смени угол', 'Blocked · back up or change angle')};
+    if (contact?.helper) return {kind:'furniture', key:'', action:say('Помогаешь · двигайтесь вместе', 'Helping · move together')};
+    if (contact?.crew > 1) return {kind:'furniture', key:touch ? '' : 'R', action:say('Вместе · поворот за тобой', 'Team grip · you steer')};
     const back = bindingLabel('back', language), forward = bindingLabel('forward', language);
     const lateral = bindingLabel('left', language) + '/' + bindingLabel('right', language);
     const turn = bindingLabel('rotate', language);
-    return {key:'', action:touch
+    return {kind:'furniture', key:'', action:touch
       ? say('Стик: назад — тяни, вперёд — толкай, вбок — сдвигай', 'Stick: pull back, push forward, slide sideways')
       : say(`${back} — тяни · ${forward} — толкай · ${lateral} — вбок · ${turn} — поверни`, `${back} pull · ${forward} push · ${lateral} slide · ${turn} turn`)};
   }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
-  if (sandbox?.canCatch()) return {key:touch ? '' : say('ЛКМ', 'LMB'),
+  if (sandbox?.canCatch()) return {kind:'activity', key:touch ? '' : say('ЛКМ', 'LMB'),
     action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
-  if (shoveTarget) return {key:touch ? '' : 'G', action:say('Толкнуть соперника', 'Shove opponent')};
+  if (shoveTarget) return {kind:'shove', key:touch ? '' : 'G', action:say('Толкнуть соперника', 'Shove opponent')};
   const spot = coverAhead();
-  if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
-  if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
-  if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
-  if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
-  const hinge = !huntTools() && doorAhead();
+  if (spot && multiplayer?.game?.role === 'seeker') return {kind:'cover', key: 'E', action: say('Проверить укрытие', 'Search cover')};
+  if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {kind:'busy', key: '', action: say('Укрытие занято', 'Cover occupied')};
+  if (spot?.type === 'desk') return {kind:'cover', key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
+  if (spot) return {kind:'cover', key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
+  // On a touchscreen Use first drops the held object. Do not promise
+  // a door toggle when aiming through the prop would actually release it.
+  const hinge = !huntTools() && !(touch && info) && doorAhead();
   if (hinge) {
     const open = doorSwings.moving.get(hinge)?.target ?? (hinge.rotation.y !== 0);
-    return {key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
+    return {kind:'door', key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
   }
-  const primary = touch ? 'E' : say('ЛКМ', 'LMB');
-  const info = sandbox?.heldInfo();
+  const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
     if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
       const guide = chaosObjective(info);
       if (guide) return guide;
     }
     if (info.name === 'ball') {
-      if (info.charging) return {key:'',action:say('Отпусти, когда дуга пройдёт через кольцо','Release when the arc passes through the rim')};
+      if (info.charging) return {kind:'activity', key:'',action:say('Отпусти, когда дуга пройдёт через кольцо','Release when the arc passes through the rim')};
       const guide = courtPrompt(true);
-      return {key:primary,action:(guide ? guide.action + ' · ' : '') + say('Удерживай для броска по дуге','Hold to line up a shot')};
+      return {kind:'activity', key:primary,action:(guide ? guide.action + ' · ' : '') + say('Удерживай для броска по дуге','Hold to line up a shot')};
     }
-    if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
-    if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
-    if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
-    if (tennisVolley && info.name === 'tennis') return {key:touch ? '' : primary, action:info.charging
+    if (info.furniture && !info.charging && !touch) return {kind:'item', key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
+    if (sandbox.canDraw()) return {kind:'activity', key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
+    if (sandbox.canErase()) return {kind:'activity', key: primary, action: say('Стереть мел', 'Erase chalk')};
+    if (tennisVolley && info.name === 'tennis') return {kind:'activity', key:primary, action:info.charging
       ? say('Отпусти и нажми ещё раз, чтобы поймать', 'Release and press again to catch')
       : say('Встань в двух шагах от стены и брось сильно', 'Stand two steps from a wall and throw hard')};
-    if (info.bottleFlip) return {key: touch ? '' : primary, action: info.charging
+    if (info.bottleFlip) return {kind:'activity', key: primary, action: info.charging
       ? say('Отпусти в отмеченной зоне', 'Release in the marked range')
-      : say('Подбрось на треть силы · найди ровную площадку', 'Use one-third power · aim for flat ground')};
-    return {key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : say('Клик — отпустить, удержание — бросить', 'Click to drop, hold to throw')};
+      : say('Ровный пол · отпусти в отмеченной зоне', 'Aim for flat ground · release in the marked zone')};
+    return {kind:'item', key: primary, action: info.charging ? say('Отпусти для броска', 'Release to throw') : touch
+      ? say('Удерживай «Бросок» и отпусти', 'Hold Throw, then release')
+      : say('Клик — отпустить · удерживай для броска', 'Click to drop · hold to throw')};
   }
   const aimed = sandbox?.aim();
   if (aimed) {
-    if (aimed.heavy && (!grounded || flying)) return {key:'',action:say('Встань на пол, чтобы двигать мебель', 'Stand on the floor to move furniture')};
+    if (aimed.heavy && (!grounded || flying)) return {kind:'blocked', key:'',action:say('Встань на пол, чтобы двигать мебель', 'Stand on the floor to move furniture')};
     const access = gripAccess(aimed, multiplayer?.game, multiplayer?.self);
-    if (access === 'busy') return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
-    if (access === 'help') return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
+    if (access === 'busy') return {kind:'busy', key:'', action:say('Предмет занят', 'Item in use')};
+    if (access === 'help') return {kind:'furniture', key: primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
     return aimed.heavy
-      ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
-      : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
+      ? {kind:'furniture', key: primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
+      : {kind:'item', key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
   const court = courtPrompt(false);
   if (court) return court;
-  if (nextBottle()) return {key:touch ? '' : primary, action:say('Взять ещё бутылку · смени место броска', 'Take another bottle · try a clear spot')};
+  if (nextBottle()) return {kind:'activity', key:primary, action:say('Взять ещё бутылку · смени место броска', 'Take another bottle · try a clear spot')};
   if (multiplayer?.game?.seekKnockSeconds) return {key:'',action:gameCopy[language].seekCountdown.replace('{n}',multiplayer.game.seekKnockSeconds)};
   if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
-  const guide = chaosObjective(null);
-  if (guide) return guide;
-  return touch || !sandbox || huntTools() || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
+  // Inventory discovery belongs to the first-run guide, not the idle sightline.
+  return chaosObjective(null);
 }
 
 function updatePropReadout() {
   const info = sandbox?.heldInfo();
   const chip = $('held-prop'), meter = $('throw-meter');
-  if (!info) {
-    chip.hidden = true;
-    meter.hidden = true;
-    return;
+  // This is on the render path. Keep static text (including the live
+  // <output>) untouched while a prop stays in hand.
+  if (chip.hidden !== !info) chip.hidden = !info;
+  const charging = Boolean(info?.charging && !wheel.open && !cover);
+  if (meter.hidden !== !charging) meter.hidden = !charging;
+  if (!info) return;
+  const label = propLabel(info.name);
+  if (chip.textContent !== label) chip.textContent = label;
+  if (charging) {
+    meter.value = info.charge || 0;
+    meter.classList.toggle('flip-range', Boolean(info.bottleFlip));
   }
-  chip.hidden = false;
-  chip.textContent = propLabel(info.name);
-  meter.hidden = !info.charging || wheel.open || Boolean(cover);
-  meter.value = info.charge || 0;
-  meter.classList.toggle('flip-range', Boolean(info.bottleFlip));
 }
 
 function coverAhead() {
@@ -1511,7 +1517,7 @@ function leaveCover() {
   const exit = clearCoverExit(cover, hit);
   if (!exit) {
     nextPromptCheck = performance.now() + 900;
-    emitPrompt({key: 'E', action: say('Выход перекрыт', 'Exit blocked')});
+    emitPrompt({kind:'blocked', key: '', action: say('Выход перекрыт', 'Exit blocked')});
     return;
   }
   hunt?.leaveCover(cover);
@@ -1541,7 +1547,7 @@ function advanceCover(dt) {
       else { sendCoverExit(cover, motion.outside); clearCover(); }
       look();
       nextPromptCheck = performance.now() + 900;
-      emitPrompt({key: 'E', action: say('Проход перекрыт', 'Passage blocked')});
+      emitPrompt({kind:'blocked', key: '', action: say('Проход перекрыт', 'Passage blocked')});
       return;
     }
   }
