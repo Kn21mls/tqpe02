@@ -6,6 +6,7 @@ import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
+import {createObstacleTrial, findObstacleCourse, createObstacleProbe, readObstacleBest} from './obstacle-course.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
@@ -2060,6 +2061,8 @@ function syncPlayer(dt = 0){
   if (player.setFurnitureGrip?.(gripFurniture() ? sandbox?.gripContact?.() ?? null : null, dt)) dirty = true;
 }
 function spawn(){
+  obstacleChallenge?.cancel();
+  showObstacleChallenge();
   strideCamera.reset();
   endFurnitureGrip();
   if (ragdollActive()) sandbox.endRagdoll();
@@ -2139,19 +2142,26 @@ function activityControls(id, current, render, after) {
       const challenge = current();
       if (!active || !challenge) return;
       if (method === 'start') {
-        if (cover || ragdollActive()) return;
+        if (cover || coverMotion || ragdollActive()) return;
+        if (id === 'obstacle' && !challenge.start()) {
+          render();
+          // The status is in the game HUD, so do not leave it under the modal.
+          if ($('panel').open) $('panel').close();
+          resume(false);
+          return;
+        }
         const item = id === 'bottle' ? 'bottle' : id === 'tennis-volley' ? 'tennis' : null;
         if (item && !sandbox?.equip(item)) return;
         solo?.cancelEmote();
         // Keep one goal and its own clock visible. Old physical throws
         // finish normally, but cannot count towards a new series.
         for (const [other, refresh] of [[tennisVolley, showTennisVolley], [hoopChallenge, showHoopChallenge],
-          [bottleChallenge, showBottleChallenge]]) {
+          [bottleChallenge, showBottleChallenge], [obstacleChallenge, showObstacleChallenge]]) {
           if (other && other !== challenge) { other.cancel(); refresh(); }
         }
       }
       if (method === 'start' && id === 'hoop') challenge.prepare();
-      else challenge[method]();
+      else if (id !== 'obstacle' || method !== 'start') challenge[method]();
       render();
       if ($('panel').open) $('panel').close();
       resume(false);
@@ -2168,6 +2178,137 @@ const {output: bottleChallengeOutput, menus: bottleChallengeMenus} =
   activityControls('bottle', () => bottleChallenge, showBottleChallenge, hoopChallengeOutput);
 const {output: tennisVolleyOutput, menus: tennisVolleyMenus} =
   activityControls('tennis-volley', () => tennisVolley, showTennisVolley, bottleChallengeOutput);
+const {output: obstacleOutput, menus: obstacleMenus} =
+  activityControls('obstacle', () => obstacleChallenge, showObstacleChallenge, tennisVolleyOutput);
+obstacleOutput.setAttribute('aria-live', 'polite');
+const obstacleGuide = document.createElement('span');
+obstacleGuide.id = 'obstacle-guide';
+obstacleGuide.className = 'chip';
+obstacleGuide.hidden = true;
+obstacleGuide.setAttribute('aria-hidden', 'true');
+obstacleOutput.after(obstacleGuide);
+const obstacleProbe = createObstacleProbe(hit, {bodyRadius, standingEye});
+const obstacleFoot = [0, 0, 0];
+let obstacleChallenge = null, obstacleGuideAfter = 0;
+
+function createFreePlayObstacle() {
+  let pending = null, trial = null, marker = null, state = null;
+  function removeMarker() {
+    if (!marker) return;
+    scene.remove(marker);
+    marker.geometry.dispose();
+    marker.material.dispose();
+    marker = null;
+    dirty = true;
+  }
+  function showGate(gate) {
+    removeMarker();
+    marker = new T.Mesh(new T.RingGeometry(.36, .53, 24), new T.MeshBasicMaterial({
+      color: gate.jump ? 0xffb863 : 0xd5eee4, side: T.DoubleSide,
+    }));
+    marker.name = 'nis-obstacle-gate';
+    marker.rotation.x = -Math.PI / 2;
+    marker.position.fromArray(gate.position);
+    marker.position.y += gate.jump ? .32 : .026;
+    scene.add(marker);
+    dirty = true;
+  }
+  return {
+    state: () => state,
+    target: () => marker?.position,
+    start() {
+      if (!grounded || flying || perfRouteRun) {
+        if (!pending && trial?.state.phase !== 'running') state = {phase: 'unavailable'};
+        return false;
+      }
+      const start = [camera.position.x, camera.position.y - eye, camera.position.z];
+      const gates = findObstacleCourse(start, yaw, obstacleProbe.floor, obstacleProbe.pathClear);
+      if (!gates) {
+        if (!pending && trial?.state.phase !== 'running') state = {phase: 'no-route'};
+        return false;
+      }
+      pending = {start, gates};
+      trial = null;
+      state = {phase: 'ready', best: readObstacleBest(map.version, gates, start)};
+      showGate(gates[0]);
+      return true;
+    },
+    cancel() {
+      pending = trial = state = null;
+      removeMarker();
+    },
+    invalidate() {
+      if (!pending && !trial) return false;
+      if (trial && trial.state.phase !== 'running') return false;
+      this.cancel();
+      state = {phase: 'cancelled'};
+      return true;
+    },
+    tick(time) {
+      if (!pending && trial?.state.phase !== 'running') return false;
+      if (flying || cover || coverMotion || ragdollActive() || perfRouteRun || document.hidden) return this.invalidate();
+      obstacleFoot[0] = camera.position.x;
+      obstacleFoot[1] = camera.position.y - eye;
+      obstacleFoot[2] = camera.position.z;
+      if (pending) {
+        const {start, gates} = pending;
+        if (Math.hypot(obstacleFoot[0] - start[0], obstacleFoot[2] - start[2]) < .12) return false;
+        trial = createObstacleTrial(gates, map.version, time, undefined, start);
+        pending = null;
+        state = trial.state;
+        return true;
+      }
+      if (!trial.update(time, obstacleFoot, {grounded, valid: true})) return false;
+      state = trial.state;
+      if (state.phase === 'running') showGate(trial.gates[state.next]);
+      else removeMarker();
+      return true;
+    },
+  };
+}
+
+function showObstacleChallenge() {
+  const status = obstacleChallenge?.state();
+  const attempting = status?.phase === 'ready' || status?.phase === 'running';
+  for (const {action, cancel} of obstacleMenus) {
+    action.hidden = !obstacleChallenge;
+    cancel.hidden = !attempting;
+    action.textContent = attempting ? say('Начать полосу заново', 'Restart obstacle course') :
+      say('Полоса препятствий', 'Obstacle course');
+    cancel.textContent = say('Завершить попытку', 'End obstacle attempt');
+  }
+  obstacleOutput.hidden = !status;
+  let label = '';
+  const time = value => (value / 1000).toLocaleString(language === 'en' ? 'en' : 'ru', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }) + say(' с', 's');
+  if (status?.phase === 'ready') {
+    label = say('Полоса · таймер запустится, когда пойдёшь', 'Course · starts when you move');
+    if (status.best != null) label += say(' · рекорд ', ' · best ') + time(status.best);
+  }
+  if (status?.phase === 'unavailable') label = say('Полоса · встань на пол', 'Course · stand on solid ground');
+  if (status?.phase === 'no-route') label = say('Полоса · найди свободное место с ровным полом', 'Course · find open space with a level floor');
+  if (status?.phase === 'running') label = say('Метка ', 'Gate ') + (status.next + 1) + '/' + status.total +
+    (status.next === 1 ? say(' · перепрыгни метку', ' · jump through the marker') : '');
+  if (status?.phase === 'cancelled') label = say('Полоса · попытка прервана', 'Course · attempt ended');
+  if (status?.phase === 'finished') {
+    label = say('Полоса: ', 'Course: ') + time(status.elapsed) + say(' · рекорд ', ' · best ') + time(status.best);
+  }
+  obstacleOutput.textContent = label;
+  updateObstacleGuide(performance.now(), true);
+}
+
+function updateObstacleGuide(time, force = false) {
+  if (!force && time < obstacleGuideAfter) return;
+  const target = obstacleChallenge?.target();
+  obstacleGuide.hidden = !target;
+  if (!target) return;
+  obstacleGuideAfter = time + 160;
+  const {arrow, metres} = chaosBearing(camera.position, yaw, target.x, target.z);
+  const label = arrow ? arrow + ' ' + metres + ' ' + gameCopy[language].unit : '◎';
+  if (obstacleGuide.textContent !== label) obstacleGuide.textContent = label;
+}
+
 function showTennisVolley() {
   const status = tennisVolley?.state();
   const running = status?.phase === 'running';
@@ -2215,6 +2356,7 @@ function syncTennisClock() {
 function syncActivityClocks() {
   syncTennisClock();
   if (hoopChallenge?.setActive(!paused && !document.hidden)) showHoopChallenge();
+  if (document.hidden && obstacleChallenge?.invalidate()) showObstacleChallenge();
 }
 function showHoopChallenge() {
   const status = hoopChallenge?.state();
@@ -2246,7 +2388,10 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
-  if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
+  if (hoopChallenge || tennisVolley || obstacleChallenge) document.removeEventListener('visibilitychange', syncActivityClocks);
+  obstacleChallenge?.cancel();
+  obstacleChallenge = null;
+  showObstacleChallenge();
   hoopChallenge = bottleChallenge = tennisVolley = null;
   showTennisVolley();
   showHoopChallenge();
@@ -2475,6 +2620,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (binPrecision && sandbox?.hasBin) showScore();
   if (options.mode === 'solo' && sandbox) {
     bottleChallenge = createBottleChallenge();
+    obstacleChallenge = createFreePlayObstacle();
+    document.addEventListener('visibilitychange', syncActivityClocks);
+    showObstacleChallenge();
     showBottleChallenge();
   }
   if (options.mode === 'solo' && sandbox?.hasHoop) {
@@ -3171,6 +3319,8 @@ function frame(time) {
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
+    if (obstacleChallenge?.tick(time)) showObstacleChallenge();
+    else if (obstacleChallenge?.target()) updateObstacleGuide(time);
     if (prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
