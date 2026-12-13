@@ -417,3 +417,35 @@ test('the solo monitor scans the sound source and does not track movement behind
   assert.deepEqual(root.position.toArray(),[0,0,0]);
   hunt.dispose();
 });
+
+test('a heard closing door gets one delayed inspection from reach, never through another barrier', () => {
+  const start = {position:new Vector3(), links:[]};
+  const arena = {first:start, hunterStart:start, taskNodes:[start], nearestNode:()=>start, route:()=>[]};
+  const hinge = new Group(), leaf = new Mesh(new BoxGeometry(1,2,.04),new MeshBasicMaterial());
+  hinge.add(leaf);
+  leaf.geometry.computeBoundingBox();
+  hinge.userData.leafBounds = leaf.geometry.boundingBox;
+  hinge.position.set(0,1,-1.2);
+  let barrier = false, attempts = 0;
+  const wall = new Group();
+  const hunt = createHuntSession({scene:new Scene(),arena,headStart:0,
+    hit:()=>({object:barrier ? wall : leaf}), openDoor:h=>{assert.equal(h,hinge);attempts++;},
+    monitor:{root:new Group(), walk(){},dispose(){}}});
+  const tick = frames => {
+    for (let i=0;i<frames;i++) hunt.update(.05,.05,new Vector3(3,1.62,1),1.62,0,0,true);
+  };
+  tick(1);
+  hunt.doorSound(hinge,hinge.position,true);
+  tick(12);
+  assert.equal(attempts,0);
+  tick(52);
+  assert.equal(attempts,1,'a barricade cannot be spammed');
+  barrier = true;
+  hunt.doorSound(hinge,hinge.position,true);
+  tick(120);
+  barrier = false;
+  tick(20);
+  assert.equal(attempts,1,'an expired cue cannot reveal the door');
+  hunt.dispose();
+  leaf.geometry.dispose();leaf.material.dispose();
+});

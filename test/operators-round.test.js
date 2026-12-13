@@ -248,3 +248,68 @@ test('shots are counted while filming but only sealed clips expose categories', 
   assert.equal(take.events,undefined);
   assert.equal(take.frames,undefined);
 });
+
+test('a continuous shot reveals one pupil only on tape, with a shared rewindable highlight', () => {
+  let clear = true;
+  const round = createOperatorsRound(['a','b'],start,{
+    visible:()=>clear, findWitness:()=>[1,0,-6],
+  });
+  const shoot = ms => {
+    const at = start+ms;
+    round.pose('a',camera,at);
+    round.pose('b',friend,at);
+    round.tick(at);
+  };
+  shoot(0);
+  assert.ok(round.command('a','record',start));
+  for (let i=125;i<=6500;i+=125) {
+    clear = i !== 2000;
+    shoot(i);
+  }
+  const live = round.snapshot('a');
+  assert.equal(live.framed,1);
+  assert.equal(live.locked,true);
+  assert.equal(JSON.stringify(live).includes('witness'),false);
+  assert.equal(round.command('a','highlight',start+6500,1),false);
+  round.finish(start+6600);
+  const clip = round.clip('b',1);
+  assert.equal(clip.events.length,1);
+  const peak = clip.events[0].at;
+  assert.equal(peak,5125,'losing line of sight restarts continuous framing');
+  assert.equal(sampleOperatorsClip(clip,peak-1).witness,undefined);
+  assert.deepEqual(sampleOperatorsClip(clip,peak).witness.slice(0,3),[1,0,-6]);
+  assert.ok(round.command('b','highlight',start+6700,1));
+  assert.equal(round.snapshot('a').view.offset,peak-1250);
+  const restored = createOperatorsRound(['a','b'],start,{archive:round.checkpoint()});
+  assert.deepEqual(restored.snapshot('b').view,round.snapshot('a').view);
+  assert.ok(restored.command('a','play',start+6800,1));
+  assert.equal(restored.snapshot('b').view.offset,undefined);
+});
+
+test('duet requires two credited reverse angles and cuts on the shared clock after restore', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  const pose = t => {r.pose('a',camera,t);r.pose('b',[0,1.6,-2,Math.PI,0],t);r.tick(t);};
+  const take = (who,t,point) => {
+    pose(t);
+    assert.ok(r.command(who,'record',t));
+    assert.ok(r.signal('stunt', point, t+10));
+    for(let dt=125;dt<=750;dt+=125) pose(t+dt);
+    assert.ok(r.command(who,'stop',t+760));
+  };
+  take('a',start,[0,1,-2]);
+  assert.equal(r.snapshot('a').duet,undefined);
+  assert.ok(r.command('a','offer',start+770,'b'));
+  assert.ok(r.command('b','accept',start+790));
+  take('b',start+3000,[0,1,0]);
+  r.finish(start+4000);
+  assert.ok(r.snapshot('a').duet);
+  assert.ok(r.command('b','duet',start+4200));
+  const restored = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
+  restored.tick(start+5899);
+  assert.equal(restored.snapshot('b').view.clip,1);
+  restored.tick(start+6030);
+  assert.deepEqual(restored.snapshot('b').view,{clip:2,at:5900,offset:0,by:'b',cut:2});
+  assert.ok(restored.command('a','play',start+6200,1));
+  restored.tick(start+12000);
+  assert.equal(restored.snapshot('b').view.clip,1);
+});

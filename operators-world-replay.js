@@ -1,7 +1,8 @@
 import {Group, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry} from 'three';
 import {createStudentActor} from './student-model.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
-import {emoteDuration} from './student.js';
+import {createUnknownStudent} from './unknown-student.js';
+import {createStudentModels, emoteDuration} from './student.js';
 
 // Clip review reuses the school scene. This isolated layer must not change
 // live player pose, collision, door state, media permissions or map assets.
@@ -19,7 +20,12 @@ export function createOperatorsWorldReplay(scene, studentModel) {
   scene.add(markers);
   let pose, openDoors, clip, previousAt;
   const models = new Map();
+  let witness, silhouette, fallback;
   function clearModels() {
+    silhouette?.dispose();
+    witness?.dispose?.();
+    fallback?.dispose();
+    silhouette = witness = fallback = null;
     for (const actor of models.values()) { markers.remove(actor.root); actor.dispose(); }
     models.clear();
   }
@@ -65,8 +71,20 @@ export function createOperatorsWorldReplay(scene, studentModel) {
         }
         else actor.update(dt,{speed:motion.speed,crouched:Boolean(motion.flags & poseCrouched),air:Boolean(motion.flags & poseAirborne)});
       }
+      if (frame.witness && !witness) {
+        witness = studentModel ? createStudentActor(studentModel) : (fallback = createStudentModels()).create();
+        if (studentModel) witness.update(.47, {speed:0});
+        silhouette = createUnknownStudent(markers, witness, () => null);
+      }
+      if (witness) {
+        witness.root.visible = !!frame.witness;
+        if (frame.witness) {
+          witness.root.position.fromArray(frame.witness);
+          witness.root.rotation.y = frame.witness[3];
+        }
+      }
       const latest = frame.events.at(-1);
-      event.visible = !studentModel && !!latest && frame.at - latest.at <= 750;
+      event.visible = !studentModel && !latest?.witness && !!latest && frame.at - latest.at <= 750;
       if (event.visible) event.position.fromArray(latest.position);
     },
     view(live) {

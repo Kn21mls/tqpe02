@@ -53,3 +53,10 @@ test('private Operators beta needs an explicit reply from the configured Worker,
     socketURL:'ws://127.0.0.1:4691/api/lan/socket'}, loopback);
   assert.deepEqual(lan.modes, ['operators']);
 });
+
+test('a static local preview does not probe a production-only cross-origin service', async () => {
+  const config = readRoomService({...online,listingURL:'/rooms'},loopback);
+  let sent = false;
+  assert.equal(await supportsOperators(config,()=>{sent=true;}),false);
+  assert.equal(sent,false);
+});

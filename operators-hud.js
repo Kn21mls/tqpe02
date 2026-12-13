@@ -65,14 +65,14 @@ export function createOperatorsHud(parent, command, onFrame) {
   function draw(stamp) {
     animation = 0;
     if (root.hidden || !currentClip || !state?.view) return;
-    const frame = sampleOperatorsClip(currentClip, state.now + stamp - clock - state.view.at);
+    const frame = sampleOperatorsClip(currentClip, state.now + stamp - clock - state.view.at + (state.view.offset ?? 0));
     if (!frame || state.view.clip !== currentClip.id) return;
     onFrame?.(frame);
     progress.hidden = false;
     progress.max = currentClip.duration;
     progress.value = frame.at;
     root.classList.toggle('playing', frame.at < currentClip.duration);
-    const text = 'VHS ' + currentClip.id + ' · ' + (frame.at / 1000).toFixed(1) + ' s · ' +
+    const text = (state.view.cut ? say('Дуэт ', 'Duet ') + state.view.cut + '/2 · ' : '') + 'VHS ' + currentClip.id + ' · ' + (frame.at / 1000).toFixed(1) + ' s · ' +
       (currentClip.duration / 1000).toFixed(1) + ' s  ' +
       frame.events.filter(event => frame.at - event.at < 1200).map(event => category(event.kind)).join(' · ');
     if (playback.textContent !== text) playback.textContent = text;
@@ -119,7 +119,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         tapeTime(state.deadline - state.now) + ' · ' + take + '/' + operatorsRules.maxClips;
       if (timecode.textContent !== timer) timecode.textContent = timer;
       const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state.phase, take, state.holder, state.recording?.owner, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
+        state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
       if (key !== nextKey) {
         key = nextKey;
         actions.replaceChildren();
@@ -135,6 +135,9 @@ export function createOperatorsHud(parent, command, onFrame) {
           : tapeFull ? say('Кассета заполнена', 'Tape full')
           : state.handoff ? (hold ? say('Ждём ответ · ', 'Waiting for ') + name(state.handoff.to)
             : say('Вам передают камеру', 'Camera offered to you'))
+          : hold && state.recording ? (!state.framed ? say('Найди напарника в кадре','Frame a teammate') :
+            state.locked ? say('Фокус пойман · сними трюк','Locked · capture a stunt') :
+              say('Удерживай напарника в кадре 3 с','Keep a teammate in frame for 3s'))
           : hold ? say('H · передать ближайшему в 2,5 м', 'H · pass to nearest within 2.5 m')
             : say('В кадре · прыгни или покажи эмоцию ', 'In frame · jump or emote ') + keyHint('B', labels);
         hint.hidden = !hint.textContent;
@@ -152,7 +155,9 @@ export function createOperatorsHud(parent, command, onFrame) {
         }
         target.hidden = review || !state?.target;
         if (state?.target) {
-          target.textContent = say('Цель · ', 'Target · ') + state.target.amount + say(' усл. просмотров', ' simulated views');
+          target.textContent = say('Цель · ', 'Target · ') + state.target.amount + say(' усл. просмотров', ' simulated views') +
+            (state.duet ? say(' · ✓ Дуэт',' · ✓ Duet') : take && !tapeFull && !state.recording ?
+              say(' · Дуэт: снимите трюки друг друга, передав камеру',' · Duet: swap cameras and film each other’s stunts') : '');
         }
         result.hidden = !state?.result;
         if (state?.result) {
@@ -165,6 +170,13 @@ export function createOperatorsHud(parent, command, onFrame) {
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {
           button(actions,'rematch-button',state.result?.targetReached === false
             ? say('Повторить попытку','Retry target') : say('Новый раунд','Rematch'),()=>fire('rematch'));
+        }
+        if (review && state.duet) {
+          button(actions, 'duet', say('▶ Дуэт · два ракурса','▶ Duet · reverse shot'), () => fire('duet'));
+        }
+        if (review && state.result?.score > 0) {
+          button(actions, 'highlight', say('▶ Лучший момент', '▶ Highlight'),
+            () => fire('highlight', {clip:state.result.bestClip}));
         }
         for (const clip of state?.clips ?? []) {
           const best = state.result?.bestClip === clip.id && clip.score > 0;

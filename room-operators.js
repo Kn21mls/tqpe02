@@ -10,6 +10,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
   const rounds = new WeakMap();
   const pullAfter = new WeakMap();
   const make = (room, team, at, archive) => createOperatorsRound(team, at, {
+    findWitness: school?.findWitness && ((camera, subject) => school.findWitness(room, camera, subject)),
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
   });
   const refresh = (room, at) => {
@@ -107,10 +108,11 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       }
       const action = typeof message.type === 'string' && message.type.startsWith('operators-')
         ? message.type.slice('operators-'.length) : null;
-      const accepted = !!action && round.command(player.id, action, at, action === 'play' ? message.clip : message.target);
+      const playback = action === 'play' || action === 'highlight' || action === 'duet';
+      const accepted = !!action && round.command(player.id, action, at, playback ? message.clip : message.target);
       // A final room normally ticks at 2 Hz. Send the playback anchor at the next tick
       // so that even a short take starts at the same moment for both viewers.
-      if (accepted && action === 'play') room.nextLobbySnapshot = 0;
+      if (accepted && playback) room.nextLobbySnapshot = 0;
       return accepted;
     },
     tick: refresh,

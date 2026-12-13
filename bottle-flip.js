@@ -5,7 +5,7 @@ export function bottleFlipLaunch(direction, charge) {
   const x = length > .0001 ? direction.x / length : 0;
   const z = length > .0001 ? direction.z / length : -1;
   const travel = .8 + 1.3 * power;
-  const spin = 51 + 18 * power;
+  const spin = 47.4 + 30 * power;
   return {
     linear: {x: x * travel, y: 1.25 + 1.85 * power, z: z * travel},
     angular: {x: z * spin, y: 0, z: -x * spin},

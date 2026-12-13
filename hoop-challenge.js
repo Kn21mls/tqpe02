@@ -39,6 +39,7 @@ export function createHoopChallenge(storage = () => globalThis.localStorage, now
 
   return {
     state,
+    prepare() { phase = 'ready'; hits = 0; elapsed = 0; sampledAt = null; },
     start() { phase = 'running'; hits = 0; elapsed = 0; sampledAt = null; tick(); },
     cancel() { phase = 'idle'; hits = 0; elapsed = 0; sampledAt = null; },
     // Flush the currently active interval before pause/hide; a return starts

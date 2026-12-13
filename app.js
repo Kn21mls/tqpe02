@@ -499,6 +499,7 @@ function lidPrompt(copy) {
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
 function lanPrompt(snapshot, game, role, copy) {
+  if (snapshot.mode === 'seek' && game.seekKnockSeconds) return {key:'',action:copy.seekCountdown.replace('{n}',game.seekKnockSeconds)};
   if (snapshot.mode === 'seek') return game.seekDecoy ? {key: keyHint('V', gameLanguage), action: copy.seekDecoy} : null;
   if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: 'E', action: copy.chaosUse} : null;
   if (game.phase !== 'round') return null;

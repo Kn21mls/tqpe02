@@ -39,6 +39,26 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];
     },
     school: {
+      findWitness(room, camera, subject) {
+        const dx = subject[0]-camera[0], dz = subject[2]-camera[2], distance = Math.hypot(dx,dz);
+        if (distance < .65) return;
+        const x = dx/distance, z = dz/distance;
+        // Leave a clear silhouette beside the subject, never inside a desk,
+        // a closed door, under the floor or on another storey.
+        for (const behind of [4.8, 3.3, 2.1]) for (const side of [1.25,-1.25,.86,-.86]) {
+          const px = subject[0]+behind*x-side*z, pz = subject[2]+behind*z+side*x;
+          const floor = floorAt([px, subject[1] - .85, pz]);
+          if (!floor || Math.abs(subject[1]-floor.y-1.3) > .57 || !arena.contains(px,pz,floor.y)) continue;
+          const y = floor.y;
+          if ([...room.players.values()].some(p=>p.pose && Math.hypot(p.pose[0]-px,p.pose[2]-pz)<.95)) continue;
+          if (!school.visible(room.game, origin.fromArray(camera), target.set(px,y+1.5,pz)) ||
+              !school.visible(room.game, origin.fromArray(camera), target.set(px,y+.56,pz))) continue;
+          if (!school.visible(room.game,origin.set(px,y+.06,pz),target.set(px,y+1.78,pz))) continue;
+          if (![[.34,0],[-.34,0],[0,.34],[0,-.34]].every(([a,b]) =>
+            school.visible(room.game,origin.set(px,y+.82,pz),target.set(px+a,y+.82,pz+b)))) continue;
+          return [px,y,pz];
+        }
+      },
       acceptPose(room, player, pose, at, {pitch}) {
         if (pitch === undefined || Math.abs(pose[3]) > 3.142 || !['wait', 'filming'].includes(room.game.phase)) return false;
         const floor = floorAt(pose);
@@ -86,7 +106,9 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         if (!floor || Math.abs(player.pose[1] - floor.y) > .10) return null;
         player.nextOperatorsEmote = at + 4000;
         return {
-          position:[player.pose[0], player.pose[1] + .88, player.pose[2]],
+          // The hands and torso are the subject. At handoff distance the
+          // waist can be just outside the cone even with a centred face.
+          position:[player.pose[0], player.pose[1] + 1.2, player.pose[2]],
           animation:{id:player.id, emote:message.emote},
         };
       },

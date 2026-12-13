@@ -148,3 +148,15 @@ test('ordinary sandbox hoop points enter a challenge, and modes without a hoop c
     sandbox.dispose(); floor.geometry.dispose(); floor.material.dispose();
   }
 });
+
+test('finding a ball costs no play time and a loose ball cannot start a round', () => {
+  const run = timed(localStore);
+  run.prepare();
+  run.elapse(85000);
+  assert.equal(run.state().phase, 'ready');
+  assert.equal(run.score(), false);
+  run.start();
+  run.elapse(1000);
+  assert.equal(run.state().remainingSeconds, 59);
+  assert.equal(run.state().hits, 0);
+});

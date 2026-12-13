@@ -38,6 +38,8 @@ export function readRoomService(data, pageOrigin) {
 export async function supportsOperators(service, request = fetch) {
   if (service?.kind !== 'online' || !service.listingURL) return false;
   const url = new URL(service.listingURL);
+  // Static loopback previews are not an allowed production origin.
+  if (service.base && loopback(new URL(service.base).hostname) && !loopback(url.hostname)) return false;
   url.searchParams.set('mode', 'operators');
   url.searchParams.set('capabilities', '1');
   const controller = new AbortController();
