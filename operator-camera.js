@@ -13,14 +13,14 @@ export function createOperatorCamera(scene, playSound) {
   lamp.position.set(-.2, .4, .5);
   overlay.add(sky, lamp);
   const wristA = new T.Vector3(), wristB = new T.Vector3();
-  let finder, local, remote, step = 0, lift = 0, remoteStep = 0, remoteLift = 0;
+  let finder, local, remote, step = 0, lift = 0, remoteStep = 0, remoteLift = 0, offer = 0, remoteOffer = 0;
   let elapsedSinceTap = Infinity, previousHolder, previousRecording = false, time = 0;
   let rendered = 0, remoteVisible = false, state, close = false;
   function hide() {
     if (remote) remote.root.visible = false;
     if (local) local.root.visible = false;
     remoteVisible = false;
-    step = lift = remoteStep = remoteLift = 0;
+    step = lift = remoteStep = remoteLift = offer = remoteOffer = 0;
     elapsedSinceTap = Infinity;
     previousHolder = state = undefined;
     previousRecording = false;
@@ -39,9 +39,12 @@ export function createOperatorCamera(scene, playSound) {
       const visible = mode !== 'stowed';
       const raised = mode === 'raised';
       const recording = Boolean(state.recording);
+      // Keep the handset with the current owner until the authoritative accept.
+      // Lower/extend it on offer; refusal or timeout eases back to the same framing.
+      const presenting = Boolean(state.passing) && !recording;
       const amount = progress(dt, reduced);
       if (previousHolder !== holder) {
-        remoteStep = remoteLift = 0;
+        remoteStep = remoteLift = offer = remoteOffer = 0;
         if (!isLocal) step = lift = 0;
         if (own && previousHolder != null) playSound('click');
       }
@@ -54,20 +57,21 @@ export function createOperatorCamera(scene, playSound) {
       elapsedSinceTap += dt;
       const tap = reduced ? 0 : Math.max(0, 1 - elapsedSinceTap / .24);
       step = T.MathUtils.lerp(step, own && visible ? 1 : 0, amount);
-      lift = T.MathUtils.lerp(lift, raised ? 1 : 0, amount);
+      lift = T.MathUtils.lerp(lift, raised && !presenting ? 1 : 0, amount);
+      offer = T.MathUtils.lerp(offer, presenting ? 1 : 0, amount);
       if (step > .015 && own) {
         if (!local) {
           finder = createFinder();
           local = createPhoneModel(finder.panel);
           overlay.add(local.root);
         }
-        close = raised || lift > .5;
+        close = raised && !presenting || lift > .5;
         local.root.visible = true;
         // Position follows the player, but not camera-roll comfort effects.
         // Keep the centre clear at rest; raise a physical screen, not a camera cut.
         const bob = reduced ? 0 : Math.min(1, moving || 0) * .004 * Math.sin(time / 123);
-        local.root.position.set(.024 * (1 - lift), -.014 - .112*(1 - lift) - (1 - step)*.12 + bob, -.245 - .054*(1 - lift));
-        local.root.rotation.set(-.035 - .26*(1 - lift), -.17*(1 - lift), -.055*(1 - lift));
+        local.root.position.set(.024 * (1 - lift), -.014 - .112*(1 - lift) - (1 - step)*.12 + bob, -.245 - .054*(1 - lift) - .036*offer);
+        local.root.rotation.set(-.035 - .26*(1 - lift), -.17*(1 - lift), -.055*(1 - lift) + .08*offer);
         local.pose(tap, recording);
       } else if (local?.root.visible) {
         local.root.visible = false;
@@ -81,14 +85,15 @@ export function createOperatorCamera(scene, playSound) {
         }
         const body = peer.root;
         remoteStep = T.MathUtils.lerp(remoteStep, visible ? 1 : 0, amount);
-        remoteLift = T.MathUtils.lerp(remoteLift, raised ? 1 : 0, amount);
-        const reach = .29 + .038*remoteLift;
+        remoteLift = T.MathUtils.lerp(remoteLift, raised && !presenting ? 1 : 0, amount);
+        remoteOffer = T.MathUtils.lerp(remoteOffer, presenting ? 1 : 0, amount);
+        const reach = .29 + .038*remoteLift + .045*remoteOffer;
         remote.root.position.copy(body.position);
         remote.root.position.x -= Math.sin(body.rotation.y)*reach;
         remote.root.position.z -= Math.cos(body.rotation.y)*reach;
         remote.root.position.y += (peer.crouched ? .93 : 1.29) + .13 * remoteLift
-          - .21*(1-remoteStep) + Math.sin(gaze)*.12*remoteLift;
-        remote.root.rotation.set(gaze * remoteLift - .27*(1-remoteLift), body.rotation.y, 0, 'YXZ');
+          - .21*(1-remoteStep) - .027*remoteOffer + Math.sin(gaze)*.12*remoteLift;
+        remote.root.rotation.set(gaze * remoteLift - .27*(1-remoteLift), body.rotation.y, .08*remoteOffer, 'YXZ');
         remote.root.visible = remoteVisible = remoteStep > .025;
         remote.pose(tap, recording);
         if (remoteVisible) {
@@ -98,7 +103,7 @@ export function createOperatorCamera(scene, playSound) {
             remote.root.localToWorld(wristB.set(-deviceWrist[0], deviceWrist[1], deviceWrist[2])));
         }
       } else {
-        remoteStep = 0;
+        remoteStep = remoteLift = remoteOffer = 0;
         remoteVisible = false;
         if (remote) remote.root.visible = false;
       }

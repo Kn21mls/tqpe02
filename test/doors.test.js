@@ -118,3 +118,19 @@ test('door movement emits once per actual swing and not for blocked or snap-only
   doors.update(.55, true, null, report);
   assert.deepEqual(heard, [hinge, hinge]);
 });
+
+test('movement reports the intended direction even when reversing near the latch or snapping with reduced motion', () => {
+  const hinge = new Group(), doors = new DoorSwings(), edges = [];
+  const report = (door, open) => edges.push([door, open]);
+  doors.toggle(hinge);
+  doors.update(.035, false, null, report);
+  assert.ok(hinge.rotation.y > 0 && hinge.rotation.y < .2);
+  doors.toggle(hinge);
+  doors.update(.01, false, null, report);
+  doors.update(.55, false, null, report);
+  assert.deepEqual(edges, [[hinge, true], [hinge, false]]);
+  doors.setOpen(hinge, true, true);
+  doors.toggle(hinge);
+  doors.update(0, true, null, report);
+  assert.deepEqual(edges, [[hinge, true], [hinge, false], [hinge, false]]);
+});

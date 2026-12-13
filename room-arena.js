@@ -3,6 +3,7 @@ import {createSchoolInteractions} from './room-school.js';
 import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
+import {createRagdollClearance} from './ragdoll-clearance.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
@@ -57,6 +58,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   }
   const stations = arena.taskNodes.map(node => node.position.clone().add(new Vector3(0, panelHeight, 0)));
 
+  const standClear = createRagdollClearance((a, b, game) => school.bodyMotionClear(game, a, b));
   const carryFrom = new Vector3(), carryTo = new Vector3(), carryGround = new Vector3();
   const carryOffsets = [[0, 0], [.23, 0], [-.23, 0], [0, .23], [0, -.23]];
   function clearCarryPath(game, a, b, dx, dz, height, swept = false) {
@@ -292,8 +294,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (Math.hypot(x - fall.feet[0], z - fall.feet[2]) > 3.5) return false;
     const floor = hit(floorProbe.set(x, y + .3, z), down, 1.1);
     if (!floor || Math.abs(floor.point.y - y) > .35 || !arena.contains(x, z, floor.point.y)) return false;
-    // The capsule may not stand inside a table, ceiling or open door leaf.
-    if (hit(floorProbe.set(x, floor.point.y + .05, z), up, 1.7)) return false;
+    // A clear centre alone does not protect the shoulders beside a table or door.
+    if (!standClear(x, floor.point.y, z, game)) return false;
     from.fromArray(fall.feet).y += 1.2;
     to.set(x, floor.point.y + 1.2, z);
     if (!school.visible(game, from, to)) return false;

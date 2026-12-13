@@ -16,6 +16,7 @@ import {createBinPrecisionShot} from './bin-precision.js';
 import {crossedBasket} from './basket-scoring.js';
 import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal, requestTurn, stepTurn} from './grip-link.js';
 import {createGripSurfaceProbe} from './grip-surface.js';
+import {createRagdollClearance} from './ragdoll-clearance.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -1615,6 +1616,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return true;
   }
 
+  // Retain the client's original 1.8 m ray from 5 cm above the floor.
+  const standClear = createRagdollClearance((from, to) =>
+    !hit(from, up, to.y - from.y) && !hit(to, down, to.y - from.y), 1.85);
+
   // Where to stand: under the pelvis if there is room, otherwise the nearest clear spot.
   function standingSpot() {
     const pelvis = ragdoll.segments.get('pelvis').body.translation();
@@ -1636,18 +1641,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           if (drop && (x - drop.x) ** 2 + (z - drop.z) ** 2 > radiusSq) continue;
           const ground = hit(target.set(x, center.y + .5, z), down, 3);
           if (!ground || ground.point.y > center.y + .4 || (drop && Math.abs(ground.point.y - drop.y) > .4)) continue;
-          const ceiling = hit(target.set(x, ground.point.y + .05, z), up, 1.8);
-          if (ceiling) continue;
+          if (!standClear(x, ground.point.y, z)) continue;
           return {x, y: ground.point.y, z, yaw};
         }
       }
     }
-    return {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw};
+    return standClear(ragdoll.feet.x, ragdoll.feet.y, ragdoll.feet.z)
+      ? {x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw} : null;
   }
 
   function endRagdoll(acceptedSpot) {
     if (!ragdoll) return null;
-    const spot = acceptedSpot ?? standingSpot();
+    const spot = acceptedSpot ?? standingSpot() ?? {
+      x: ragdoll.feet.x, y: ragdoll.feet.y, z: ragdoll.feet.z, yaw: ragdoll.yaw,
+    };
     for (const {body, mesh} of ragdoll.segments.values()) {
       scene.remove(mesh);
       mesh.geometry.dispose();

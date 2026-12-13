@@ -86,14 +86,23 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
   assert.equal(review.game.operators.clips[1].owner, wb.id);
   assert.ok(review.players.every(player => player.pose === null));
   assert.ok(review.game.operators.clips.every(clip => clip.frames === undefined));
+  const requestedAt = time - 10_000;
   await b.send({type:'operators-play', clip:1});
   time += 600;
   hub.tick();
   const hasPlay = m => m.game?.operators?.view?.clip === 1;
-  assert.deepEqual((await a.wait(hasPlay)).game.operators.view, (await b.wait(hasPlay)).game.operators.view);
+  const viewA = (await a.wait(hasPlay)).game.operators;
+  const viewB = (await b.wait(hasPlay)).game.operators;
+  assert.deepEqual(viewA.view, viewB.view);
+  assert.equal(viewA.view.at, requestedAt + operatorsRules.reviewLeadMs);
+  assert.equal(viewA.view.delay, undefined, 'a #179 client sees the same effective start without a new field');
+  assert.ok(viewA.view.at > viewA.now,
+    'both clients can fetch the short take before the scheduled start');
   await a.send({type:'operators-clip', clip:1});
   const delivered = await a.wait(m => m.action === 'operators-clip');
   assert.equal(sampleOperatorsClip(delivered.clip, 125).camera[0], .5);
+  assert.equal(sampleOperatorsClip(delivered.clip, viewA.now - viewA.view.at).at, 0,
+    'legacy #179 sampling holds the first frame instead of missing the beginning');
   assert.equal(b.messages.some(m => m.action === 'operators-clip'), false);
   assert.equal(extra.messages.some(m => m.action === 'operators-clip'), false);
   await b.send({type:'operators-rematch',round:1});

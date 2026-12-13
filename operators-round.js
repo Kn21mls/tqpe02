@@ -3,7 +3,7 @@ import {phone, lensContains} from './operator-device.js';
 // and gameplay signals; this module never reads a screen, microphone or device.
 export const operatorsRules = Object.freeze({
   version: 1, minPlayers: 2, maxPlayers: 4, roundMs: 180_000, clipMs: phone.clipMs,
-  sampleMs: 125, maxClips: phone.maxClips, handoffMetres: 2.5, signalRange: 18,
+  sampleMs: 125, reviewLeadMs: 900, maxClips: phone.maxClips, handoffMetres: 2.5, signalRange: 18,
 });
 // Fixed at admission; reconnects do not make a sealed target easier or harder.
 const viewTargets = Object.freeze({2:160, 3:320, 4:500});
@@ -45,6 +45,8 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           !Array.isArray(clip.events) || clip.events.length > 16 || (clip.doorTrack?.length ?? 0) > maxDoorChanges + 1) ||
         (archive.view && (archive.phase !== 'review' || !archive.clips.some(clip => clip.id === archive.view.clip) ||
           !Number.isFinite(archive.view.at) || archive.view.at < 0 || archive.view.at > relative(archive.time) ||
+          (archive.view.delay != null && (!Number.isInteger(archive.view.delay) || archive.view.delay < 0 ||
+            archive.view.delay > operatorsRules.reviewLeadMs)) ||
           (archive.view.offset != null && (!Number.isFinite(archive.view.offset) || archive.view.offset < 0 ||
             archive.view.offset > archive.clips.find(clip => clip.id === archive.view.clip).duration)) ||
           !team.includes(archive.view.by)))) throw new TypeError('Invalid Operators archive');
@@ -117,8 +119,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     if (view?.cut === 1) {
       const shots = reverseShots();
       const span = shots && Math.min(4500, Math.max(1700, shots[0].duration-view.offset));
-      if (shots && relative(time) >= view.at+span) {
-        view = {clip:shots[1].id, offset:peakOffset(shots[1]), at:view.at+span, by:view.by, cut:2};
+      const cutAt = view.at + (view.delay ?? 0) + span;
+      if (shots && relative(time) >= cutAt) {
+        view = {clip:shots[1].id, offset:peakOffset(shots[1]), at:cutAt, by:view.by, cut:2};
       }
     }
     if (handoff && time > handoff.expires) handoff = null;
@@ -257,17 +260,17 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         if (type === 'duet') {
           const shots = reverseShots();
           if (!shots) return false;
-          view = {clip:shots[0].id, offset:peakOffset(shots[0]), at:relative(time), by:id, cut:1};
+          view = {clip:shots[0].id, offset:peakOffset(shots[0]), at:relative(time), delay:operatorsRules.reviewLeadMs, by:id, cut:1};
           return true;
         }
         if (type === 'highlight') {
           const offset = peakOffset(clips.find(c => c.id === argument));
           if (offset == null) return false;
-          view = {clip:argument, at:relative(time), by:id, offset};
+          view = {clip:argument, at:relative(time), delay:operatorsRules.reviewLeadMs, by:id, offset};
           return true;
         }
         if (type === 'play' && clips.some(clip => clip.id === argument)) {
-          view = {clip: argument, at: relative(time), by: id};
+          view = {clip: argument, at: relative(time), delay:operatorsRules.reviewLeadMs, by: id};
           return true;
         }
         return false;
@@ -344,6 +347,9 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     },
     snapshot(id) {
       if (!team.includes(id)) return null;
+      // Wire at means start time for old and new viewers. Checkpoints retain
+      // the earlier action time so an older Worker can still restore them.
+      const {delay = 0, ...playing} = view ?? {};
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
         device: holder ? device : 'stowed', passing: !!handoff,
@@ -357,7 +363,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
         clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary,
           kinds:[...new Set(events.map(event => event.kind))], reviewers:opened.get(summary.id)?.size ?? 0})) : [],
-        view,
+        view: view ? {...playing, at:playing.at + delay} : null,
         ...(phase === 'review' && {result:teamResult()}),
       });
     },

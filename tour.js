@@ -1082,7 +1082,6 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   const hinge = doorAhead();
   if (!hinge) return;
   if (multiplayer?.mode === 'free') {
-    playDoor(true, 0);
     multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
   } else {
     const direction = doorDirectionFrom(hinge,camera.position);
@@ -1092,7 +1091,6 @@ export function useDoor(touchInteraction = false, itemPress = null) {
       multiplayer.command('door', {key: multiplayer.doorIds.get(hinge), side: direction < 0 ? -1 : 1, round: multiplayer.game.round});
     } else {
       doorSwings.toggle(hinge, direction);
-      playWorldDoor(hinge, Math.abs(hinge.rotation.y) < 0.2);
     }
   }
 }
@@ -1158,15 +1156,12 @@ function openHuntDoor(hinge, position) {
   doorSwings.setOpen(hinge,true,false,doorDirectionFrom(hinge,position));
 }
 
-function hearMovedDoor(hinge) {
-  if (monitorSwings.delete(hinge)) {
-    playWorldDoor(hinge,true);
-    return;
-  }
+function hearMovedDoor(hinge, open) {
+  if (!active) return;
+  playWorldDoor(hinge, open);
+  if (monitorSwings.delete(hinge)) return;
   const bounds = hinge.userData.leafBounds;
-  if (!bounds) return;
-  const closing = (doorSwings.moving.get(hinge)?.target ?? Number(hinge.rotation.y !== 0)) === 0;
-  hunt?.doorSound(hinge,hinge.localToWorld(bounds.getCenter(soundPoint)),closing);
+  if (hunt && bounds) hunt.doorSound(hinge, hinge.localToWorld(bounds.getCenter(soundPoint)), !open);
 }
 
 function playWorldDoor(hinge, open) {
@@ -1407,7 +1402,6 @@ function syncSchoolInteractions(game, serverTime, now, ownPose) {
       const hinge = multiplayer.doorKeys.get(key);
       if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
       doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
-      if (!first) playWorldDoor(hinge, next.has(key));
     }
     multiplayer.openDoors = new Set(next.keys());
     multiplayer.schoolRevision = game.schoolRevision;
@@ -1625,8 +1619,9 @@ function getUp() {
     return;
   }
   if (multiplayer?.game?.myFall !== undefined && multiplayer.selfFallRecovery?.request(performance.now(), sandbox?.ragdollStandingSpot(), multiplayer.command)) return;
-  const spot = sandbox?.endRagdoll();
+  const spot = sandbox?.ragdollStandingSpot();
   if (!spot) return;
+  sandbox.endRagdoll(spot);
   announceStand(spot);
   applyGetUp(spot);
 }
@@ -3152,7 +3147,7 @@ function frame(time) {
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
   if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed,
-    hunt ? hearMovedDoor : undefined)) dirty = true;
+    hearMovedDoor)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
   if (hunt?.capturing) {
