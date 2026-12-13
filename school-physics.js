@@ -1554,7 +1554,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       body.setAngvel({x: (Math.random() - .5) * 3, y: (Math.random() - .5) * 2, z: (Math.random() - .5) * 3}, true);
     }
     player.setEnabled(false);
-    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, startedAt: performance.now(), quaternion: new Quaternion(), ready: false};
+    ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, startedAt: clock(), quaternion: new Quaternion(), ready: false};
     return true;
   }
 
@@ -1594,8 +1594,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
     }
     ragdoll.calm = fastest < .45 ? ragdoll.calm + dt : 0;
-    // Settled, or long enough: by simulated time, or by the clock so a slow device is not stuck on the floor.
-    ragdoll.ready = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2 || performance.now() - ragdoll.startedAt > 4500);
+    // A slow renderer can be several real seconds into the fall with little
+    // simulated time left. Allow recovery after the watchdog and a few
+    // physics steps, without changing clearance or room stand validation.
+    const settled = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2);
+    const watchdog = ragdoll.time >= .10 && clock() - ragdoll.startedAt >= 4500;
+    ragdoll.ready = settled || watchdog;
     dirty = true;
   }
 

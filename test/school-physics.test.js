@@ -644,6 +644,25 @@ test('adjacent ragdoll segments do not collide through their spherical joints', 
   }
 });
 
+test('a slow browser can recover after the real-time ragdoll watchdog', async () => {
+  await preparePhysics();
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  let time = 100;
+  const sandbox = createSchoolPhysics({
+    scene, camera, meshes: [], doors: new Map(), hit() { return null; }, clock: () => time,
+  });
+  try {
+    assert.equal(sandbox.startRagdoll({feet: new Vector3()}), true);
+    for (let tick = 0; tick < 5; tick++) sandbox.update(.02, 1.62);
+    assert.equal(sandbox.ragdollReady(), false, 'a freshly started fall must not snap upright');
+    time += 4_501;
+    sandbox.update(.02, 1.62);
+    assert.equal(sandbox.ragdollReady(), true, 'elapsed real time is sufficient after a few actual physics steps');
+  } finally {
+    sandbox.dispose();
+  }
+});
+
 for (const seed of [null, 67, 85, 131, 219]) test('a jointed ragdoll falls, follows the head and recovers near the drop: ' + (seed ?? 'random'), async (t) => {
   if (seed) {
     let value = Math.imul(seed, 25795667) >>> 0;
