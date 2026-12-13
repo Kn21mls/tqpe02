@@ -2886,7 +2886,7 @@ const itemUseHold = bindPointerHold(touchItem, {
   }
 });
 function showItems(touchInput) {
-  if (!active || paused || cover || !sandbox) return;
+  if (!active || paused || cover || !sandbox || networkStopped() || huntTools() || captureView || repairPanel.open) return;
   cancelItemAction();
   keys.clear();
   keyboardUseHeld = useHeld = false;

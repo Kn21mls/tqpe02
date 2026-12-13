@@ -67,6 +67,7 @@ test('mobile uses three independent fingers for actual movement, view and throw,
   await expect(use).toBeVisible();
   const [m,a] = await Promise.all([move.boundingBox(),use.boundingBox()]);
   const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
   const t = (type,touchPoints=[]) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
   const p = {id:1,x:m.x+m.width*.5,y:m.y+m.height*.18};
   const swipe = {id:2,x:240,y:355};
