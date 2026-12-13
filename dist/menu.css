@@ -371,6 +371,15 @@ html[data-v=b] .dossier h2{overflow-wrap:anywhere;font-size:clamp(30px,min(4vw,7
 html[data-v=b] #solo-intro{font-size:clamp(15px,1.2vw,20px);line-height:1.42;color:var(--paper)}
 html[data-v=b] .dossier .spec li{border-color:#dfebd247;line-height:1.18}
 html[data-v=b] .dossier-row .go{min-height:48px;letter-spacing:.075em}
+/* Hunt offers two real entry points. Keep them paired at every width rather
+   than letting the last action wrap diagonally below the guest label. */
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])){
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch}
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])) .profile{grid-column:1/-1}
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])) .go{
+  width:100%;min-width:0;gap:6px;padding:7px 6px;letter-spacing:.03em;line-height:1.13;font-size:clamp(13px,1.55vw,18px);overflow-wrap:anywhere}
+html[data-v=b] .dossier-row:has(#start-solo:not([hidden])) #start-room{color:var(--lamp);background:#0a1010ce;border:1px solid var(--lamp)}
+html[data-v=b] .dossier-row:has(#start-solo:not([hidden])) #start-room:is(:hover,:focus-visible){background:#29322c}
 html[data-v=b]:not(.fx-off,.fx-lite) .stage:not([data-screen=title]) .bg{transition-duration:.52s}
 
 @media(max-height:730px){
@@ -423,7 +432,8 @@ html[data-v=b]:not(.fx-off,.fx-lite) .stage:not([data-screen=title]) .bg{transit
   html[data-v=b] .menu-list{grid-area:1/2/3/3}
   html[data-v=b] .menu-foot{align-self:start;justify-content:center}
   html[data-v=b] .menu-foot :is(select,.hum){font-size:11px}
-  html[data-v=b] #screen-play{grid-template-columns:44% minmax(0,1fr);gap:6px 18px}
+  html[data-v=b] #screen-play{grid-template-columns:44% minmax(0,1fr);gap:6px 18px;
+    background:linear-gradient(90deg,#080f1000 24%,#080f10a8 46%,#080f10c7)}
   html[data-v=b] #screen-play .screen-note{display:none}
   html[data-v=b] .cams{gap:2px}
   html[data-v=b] .cam{min-height:44px;grid-template-columns:64px minmax(0,1fr);padding-block:3px;row-gap:1px}
