@@ -66,7 +66,18 @@ test('the authored student rig anchors to accepted replay feet, not the lens mar
   let skinned = 0;
   actor.traverse(node=>{ if(node.isSkinnedMesh) skinned++; });
   assert.ok(skinned>0);
-  replay.setFrame({...base, at:120, actors:[]});
+  const clap = {at:20, kind:'comedy', position:[.1,1,-2], animation:{id:'ab',emote:'clap'}};
+  const pose = at => {
+    replay.setFrame({...base, at, events:[clap], actors:[['ab',[.1,1.62,-2,.45,0],{feet:0,flags:0,speed:0}]]});
+    const rotations = [];
+    actor.traverse(node => { if (node.isBone) rotations.push(node.quaternion.clone()); });
+    return rotations;
+  };
+  pose(50);
+  const before = pose(395), after = pose(645);
+  assert.ok(before.some((rotation,i) => rotation.angleTo(after[i]) > .08), 'the emote actually moves the rig');
+  assert.equal(layer.children[3].visible,false,'no diagnostic sphere over the actor');
+  replay.setFrame({...base, at:700, actors:[]});
   assert.equal(actor.visible,false,'actors omitted from the recorded view remain absent');
   replay.setFrame({...base, clipId:2, actors:[]});
   assert.equal(layer.children.includes(actor),false,'clip switch discards old rig');

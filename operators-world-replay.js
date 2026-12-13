@@ -57,11 +57,16 @@ export function createOperatorsWorldReplay(scene, studentModel) {
         actor.root.visible = true;
         const captured = frame.events.findLast(event => event.animation?.id === id &&
           frame.at - event.at < emoteDuration * 1000);
-        if (captured && !(motion.flags & poseAirborne)) actor.emote(captured.animation.emote, (frame.at - captured.at) / 1000);
+        if (captured && !(motion.flags & poseAirborne)) {
+          // Advance clip weights as well as seeking the action. Seeking alone
+          // leaves a freshly faded-in action at zero weight for the entire take.
+          actor.update(dt, {emote:captured.animation.emote});
+          actor.emote(captured.animation.emote, (frame.at - captured.at) / 1000);
+        }
         else actor.update(dt,{speed:motion.speed,crouched:Boolean(motion.flags & poseCrouched),air:Boolean(motion.flags & poseAirborne)});
       }
       const latest = frame.events.at(-1);
-      event.visible = !!latest && frame.at - latest.at <= 750;
+      event.visible = !studentModel && !!latest && frame.at - latest.at <= 750;
       if (event.visible) event.position.fromArray(latest.position);
     },
     view(live) {

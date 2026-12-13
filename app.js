@@ -198,6 +198,10 @@ async function startRoom(code) {
     roomCode = invite;
     inviteUrl = link;
     roomMax = capacity;
+    // A valid welcome from the configured authority can beat the menu probe.
+    if (link && code && mode === 'operators' && !roomService.modes.includes(mode)) {
+      roomService = {...roomService, modes:[...roomService.modes, mode]};
+    }
     if (link && !roomModeAvailable(mode, roomService?.modes)) {
       closeRoom();
       roomStatus = 'room-mode';

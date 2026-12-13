@@ -162,6 +162,9 @@ export function remoteSnapshot(snapshot, self) {
   }
   const old = multiplayer.game;
   multiplayer.game = game;
+  if (reviewingOperators() && old?.phase !== 'final' && document.pointerLockElement) {
+    document.exitPointerLock();
+  }
   if (multiplayer.mode === 'hunt') {
     setMonitorView(game.role === 'monitor');
     if (monitorView && game.attackAt != null && game.attackAt !== monitorView.attackAt) {
@@ -1247,7 +1250,7 @@ function interactPrompt(shoveTarget) {
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
-  return touch || !sandbox ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
+  return touch || !sandbox || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 
 function updatePropReadout() {
@@ -2472,15 +2475,18 @@ $('reset').onclick = () => {
 };
 // Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
 // (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
+function reviewingOperators() {
+  return multiplayer?.mode === 'operators' && multiplayer.game?.phase === 'final';
+}
 function lock(){
-  if(touch||document.pointerLockElement)return;
+  if(touch||document.pointerLockElement||reviewingOperators())return;
   const el=renderer.domElement;
   try{
     const request=el.requestPointerLock?.({unadjustedMovement:true});
     request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!reviewingOperators())pause();});
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
