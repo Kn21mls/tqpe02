@@ -3324,7 +3324,7 @@ function frame(time) {
         const target = aimedShove();
         showTouchControl(shoveTouch, touch && target, say('Толкнуть игрока', 'Shove player'));
         emitPrompt(interactPrompt(carryTarget() ? null : target));
-        if (gameGuide) {
+        if (gameGuide?.showingTips && (soloGuide() || multiplayer?.mode === 'operators')) {
           const phone = multiplayer?.game?.operators;
           const holdingPhone = phone?.phase === 'filming' && phone.holder === multiplayer.self;
           if (holdingPhone && phone.recording?.owner === multiplayer.self) gameGuide.observe('camera');

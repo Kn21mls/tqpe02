@@ -53,7 +53,7 @@ function texts(id, touch, lang) {
   const lines = {
     move: touch ? ['Левым стиком можно идти.', 'Use the left stick to walk.']
       : [`${movement} или стрелки — ходьба.`, `${movement} or arrows to move.`],
-    look: touch ? ['Правый стик или свайп по сцене — осмотреться.', 'Use the right stick or swipe the scene to look around.']
+    look: touch ? ['Проведи пальцем по сцене, чтобы осмотреться.', 'Swipe the scene to look around.']
       : ['Кликни по сцене и двигай мышью, чтобы осмотреться.', 'Click the scene and move the mouse to look around.'],
     door: touch ? ['Направь взгляд на дверь и коснись кнопки «Дверь».', 'Face the door and tap the Door button.']
       : [`Смотри на дверь и нажми ${use}.`, `Face the door and press ${use}.`],
@@ -160,6 +160,7 @@ export function mountGameGuide(root, options) {
       startAt = null;
       hide();
     },
+    get showingTips() { return active && progress.enabled && progress.doneCount < lessons.length; },
     wants(id) { return active && progress.wants(id); },
     observe(id) {
       if (!active || !progress.observe(id)) return;
