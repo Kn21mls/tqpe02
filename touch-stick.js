@@ -1,19 +1,59 @@
-// A thumb stick on screen: it reports a vector in -1..1 while a finger holds it, and nothing
-// otherwise. The look stick turns that deflection into a steady turning speed.
-export function createStick(element, {canStart = () => true, onChange = () => {}} = {}) {
-  const value = {x: 0, y: 0};
+// Bind each control to its own finger. A second finger cannot replace it, and a
+// normal release, cancellation or lost capture can never leave it pressed.
+export function bindPointerHold(element, {canStart = () => true, onStart, onMove, onEnd} = {}) {
   let pointer = null;
-  const knob = element.firstElementChild;
-  function reset() {
+  const view = element.ownerDocument?.defaultView;
+  const releaseOutside = event => {
+    if (event.pointerId === pointer) reset(event);
+  };
+  const moveOutside = event => {
+    if (event.pointerId === pointer && !element.contains(event.target)) onMove?.(event);
+  };
+  function reset(event) {
+    if (pointer === null) return;
+    const previous = pointer;
     pointer = null;
+    view?.removeEventListener('pointerup', releaseOutside);
+    view?.removeEventListener('pointercancel', releaseOutside);
+    view?.removeEventListener('pointermove', moveOutside);
+    if (element.hasPointerCapture?.(previous)) {
+      try { element.releasePointerCapture(previous); } catch {}
+    }
+    onEnd?.(event);
+  }
+  element.onpointerdown = event => {
+    if (event.button !== 0 || pointer !== null || !canStart()) return;
+    pointer = event.pointerId;
+    // Safari can refuse explicit capture during a pointer transition; a release
+    // outside the control must still clear the action in that case.
+    try { element.setPointerCapture(event.pointerId); } catch {}
+    if (!element.hasPointerCapture?.(pointer)) {
+      view?.addEventListener('pointerup', releaseOutside);
+      view?.addEventListener('pointercancel', releaseOutside);
+      if (onMove) view?.addEventListener('pointermove', moveOutside);
+    }
+    onStart?.(event);
+  };
+  element.onpointermove = event => {
+    if (event.pointerId === pointer) onMove?.(event);
+  };
+  element.onpointerup = element.onpointercancel = element.onlostpointercapture = releaseOutside;
+  return {reset, get active() { return pointer !== null; }};
+}
+
+// A thumb stick on screen reports a vector in -1..1 while a finger holds it.
+export function createStick(element, {canStart, onChange = () => {}} = {}) {
+  const value = {x: 0, y: 0};
+  const knob = element.firstElementChild;
+  function center() {
     value.x = value.y = 0;
     if (knob) knob.style.transform = '';
     onChange(value);
   }
   function move(event) {
-    if (event.pointerId !== pointer) return;
     const {left, top, width, height} = element.getBoundingClientRect();
     const radius = width * .36;
+    if (!(radius > 0)) return;
     let x = (event.clientX - left - width / 2) / radius, y = (event.clientY - top - height / 2) / radius;
     const length = Math.hypot(x, y);
     if (length > 1) { x /= length; y /= length; }
@@ -21,17 +61,8 @@ export function createStick(element, {canStart = () => true, onChange = () => {}
     if (knob) knob.style.transform = `translate(${x * radius}px,${y * radius}px)`;
     onChange(value);
   }
-  element.onpointerdown = event => {
-    if (pointer !== null || !canStart()) return;
-    try { element.setPointerCapture(event.pointerId); } catch {}   // a pointer that cannot be captured still steers
-    pointer = event.pointerId;
-    move(event);
-  };
-  element.onpointermove = move;
-  element.onpointerup = element.onpointercancel = element.onlostpointercapture = event => {
-    if (event.pointerId === pointer) reset();
-  };
-  return {value, reset, get active() { return pointer !== null; }};
+  const hold = bindPointerHold(element, {canStart, onStart: move, onMove: move, onEnd: center});
+  return {value, reset: hold.reset, get active() { return hold.active; }};
 }
 
 // Pixel-equivalents of mouse movement for one frame: a small dead zone, a curve that keeps small

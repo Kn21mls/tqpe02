@@ -49,7 +49,7 @@ import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
 import {cameraStagger, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
-import {createStick, lookDelta} from './touch-stick.js';
+import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
@@ -517,36 +517,27 @@ ray.firstHitOnly=true;
 const nearestMeshHit = createNearestHit(ray, meshes);
 const touch=matchMedia('(pointer:coarse)').matches;
 const stick = new T.Vector2();
-const joystick = $('joystick');
-let stickPointer = null;
 let touchCrouch = false;
 let nextDoorCheck = 0, nextPromptCheck = 0;
 
-function resetStick() {
-  stickPointer = null;
-  stick.set(0, 0);
-  joystick.firstElementChild.style.transform = '';
-}
-function moveStick(event) {
-  if (event.pointerId !== stickPointer) return;
-  const {left, top, width, height} = joystick.getBoundingClientRect();
-  const radius = width * .36;
-  stick.set((event.clientX - left - width / 2) / radius, (event.clientY - top - height / 2) / radius);
-  if (stick.lengthSq() > 1) stick.normalize();
-  joystick.firstElementChild.style.transform = 'translate(' + stick.x * radius + 'px,' + stick.y * radius + 'px)';
-}
-joystick.onpointerdown = event => {
-  if (!active || paused || stickPointer !== null) return;
-  joystick.setPointerCapture(event.pointerId);
-  stickPointer = event.pointerId;
-  moveStick(event);
-};
-joystick.onpointermove = moveStick;
-joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture = event => {
-  if (event.pointerId === stickPointer) resetStick();
-};
+const canStartTouch = () => active && !paused && !wheel.open && !captureView && !networkStopped();
+const moveStick = createStick($('joystick'), {canStart: canStartTouch, onChange: ({x, y}) => stick.set(x, y)});
 // The right thumb stick turns the view at a steady speed; a swipe on the scene still works too.
-const lookStick = createStick($('look-stick'), {canStart: () => active && !paused});
+const lookStick = createStick($('look-stick'), {canStart: () => canStartTouch() && !drag});
+function resetTouch() {
+  moveStick.reset();
+  lookStick.reset();
+  useDoorHold.reset();
+  for (const hold of padMovementHolds) hold.reset();
+  if (drag) {
+    const {id} = drag;
+    drag = null;
+    const viewport = $('viewport');
+    if (viewport.hasPointerCapture(id)) {
+      try { viewport.releasePointerCapture(id); } catch {}
+    }
+  }
+}
 $('touch-crouch').onclick = () => {
   if (!active || paused || !usesStamina() || hunt?.finished) return;
   touchCrouch = !touchCrouch;
@@ -979,7 +970,7 @@ function startRepair(task, round = null) {
   $('repair-close').textContent = english ? 'Close' : 'Закрыть';
   keys.clear();
   velocity.set(0, 0);
-  resetStick();lookStick.reset();
+  resetTouch();
   panel.showModal();
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -1790,6 +1781,7 @@ function advanceNetworkCapture(time) {
 function showCapture(monitor, shot) {
   if (!captureView) {
     keys.clear();
+    resetTouch();
     velocity.set(0, 0);
     cancelItemAction();
     wheel.close();
@@ -2104,7 +2096,7 @@ function resetSchoolLobby() {
   stopLocalMode(true);
   closeRoundDoors();
   keys.clear();
-  resetStick();lookStick.reset();
+  resetTouch();
   useHeld = false;
   stamina = 100;
   exhausted = false;
@@ -2566,11 +2558,10 @@ export function leave() {
   stopMultiplayer();
   $('padFly').hidden = false;
   keys.clear();
-  drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   renderer?.setAnimationLoop(null);
   $('pad').hidden = true;
-  resetStick();lookStick.reset();
+  resetTouch();
   setFlying(false);
 }
 export function pause() {
@@ -2587,11 +2578,10 @@ export function pause() {
   keys.clear();
   velocity.set(0, 0);
   jumpBuffer = 0;
-  resetStick();lookStick.reset();
+  resetTouch();
   wheel.close();
   cancelItemAction();
   useHeld = false;
-  drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (usesStamina() || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
@@ -2654,9 +2644,9 @@ $('viewport').onpointerdown = event => {
     }
     if (document.pointerLockElement) return;
   }
-  if (drag || event.button !== 0) return;
+  if (drag || (event.pointerType === 'touch' && lookStick.active) || event.button !== 0) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
-  event.target.setPointerCapture(event.pointerId);
+  try { event.currentTarget.setPointerCapture(event.pointerId); } catch {} // the window still clears the drag on release
   if (prefs['school-audio']) unlockSchoolAudio();
   if (event.pointerType !== 'touch') lock();
 };
@@ -2686,7 +2676,7 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
-let itemAction = null, interactionPointer = null, furnitureAudioId = null;
+let itemAction = null, furnitureAudioId = null;
 const moveInput = {forward: 0, strafe: 0};
 const gripFrame = {dx: 0, dz: 0, active: false, yaw: 0};
 function gripFurniture() {
@@ -2775,8 +2765,12 @@ function advanceItemAction(time) {
   if (sandbox?.charge(itemAction.at)) itemAction.charging = true;
 }
 
-window.addEventListener('pointerup', event => finishItemAction(event));
-window.addEventListener('pointercancel', event => finishItemAction(event, true));
+for (const type of ['pointerup', 'pointercancel']) {
+  window.addEventListener(type, event => {
+    if (drag?.id === event.pointerId) drag = null;
+    finishItemAction(event, type === 'pointercancel');
+  });
+}
 $('viewport').oncontextmenu = event => { if (sandbox && active && !paused) event.preventDefault(); };
 $('item-use').onpointerdown = event => {
   if (gripFurniture()) {
@@ -2785,7 +2779,9 @@ $('item-use').onpointerdown = event => {
     return;
   }
   startItemAction(event);
-  if (itemAction) event.currentTarget.setPointerCapture(event.pointerId);
+  if (itemAction?.pointer === event.pointerId) {
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {} // global release still completes this action
+  }
 };
 $('item-use').onlostpointercapture = event => finishItemAction(event, true);
 function showItems(touchInput) {
@@ -2794,29 +2790,32 @@ function showItems(touchInput) {
   keys.clear();
   useHeld = false;
   velocity.set(0, 0);
-  resetStick();lookStick.reset();
+  resetTouch();
   emitPrompt(null);
   wheel.show(language === 'en' ? 'en' : 'ru', touchInput);
 }
 $('item-select').onclick = () => showItems(true);
-$('use-door').onpointerdown = event => {
-  if (!active || paused) return;
-  interactionPointer = event.pointerId;
-  event.currentTarget.setPointerCapture(event.pointerId);
-  useHeld = true;
-  useDoor(true, event);
-};
-$('use-door').onpointerup = $('use-door').onpointercancel = $('use-door').onlostpointercapture = event => {
-  if (event.pointerId !== interactionPointer) return;
-  if (itemAction?.kind === 'furniture') finishItemAction(event, event.type !== 'pointerup');
-  interactionPointer = null;
-  useHeld = false;
-};
+const useDoorHold = bindPointerHold($('use-door'), {
+  canStart: canStartTouch,
+  onStart(event) {
+    useHeld = true;
+    useDoor(true, event);
+  },
+  onEnd(event) {
+    if (itemAction?.kind === 'furniture') {
+      if (event) finishItemAction(event, event.type !== 'pointerup');
+      else endFurnitureGrip();
+    }
+    useHeld = false;
+  }
+});
 $('use-door').onclick = event => { if (!event.detail) useDoor(true); };
 
-function pressMovement(key) {
-  if (key === 'Space' && !keys.has(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
-  keys.add(key);
+const padKeys = new Set();
+const movementHeld = key => keys.has(key) || padKeys.has(key);
+function pressMovement(key, held = keys) {
+  if (key === 'Space' && !movementHeld(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
+  held.add(key);
 }
 window.addEventListener('keydown', event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || $('panel').open || $('repair-panel').open || event.target instanceof HTMLSelectElement) return;
@@ -2875,15 +2874,11 @@ $('padFly').onpointerdown = event => {
   event.preventDefault();
   if (active && !paused && !usesStamina() && !multiplayer) setFlying(!flying);
 };
-for (const button of document.querySelectorAll('#pad [data-key]')) {
-  button.onpointerdown = event => {
+const padMovementHolds = [...document.querySelectorAll('#pad [data-key]')].map(button =>
+  bindPointerHold(button, {canStart: canStartTouch, onStart(event) {
     event.preventDefault();
-    if (!active || paused) return;
-    button.setPointerCapture(event.pointerId);
-    pressMovement(button.dataset.key);
-  };
-  button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => keys.delete(button.dataset.key);
-}
+    pressMovement(button.dataset.key, padKeys);
+  }, onEnd: () => padKeys.delete(button.dataset.key)}));
 const movementNormal = new T.Matrix3();
 const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
@@ -2997,7 +2992,7 @@ function headClearance(rise, dx = 0, dz = 0) {
 function vertical(dt,sprint){
   const p=camera.position;
   if(flying){
-    const v=Number(keys.has('Space'))-Number(keys.has('KeyC'));if(!v)return;
+    const v=Number(movementHeld('Space'))-Number(movementHeld('KeyC'));if(!v)return;
     p.y+=v*(sprint?10:2.8)*dt;dirty=true;
     return;
   }
@@ -3033,7 +3028,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   }
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const wantsCrouch = usesStamina() && !monitorView && (touchCrouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const wantsCrouch = usesStamina() && !monitorView && (touchCrouch || movementHeld('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (usesStamina()) {
     const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
@@ -3195,7 +3190,7 @@ function frame(time) {
       lastHead.copy(camera.position);
       camera.updateMatrixWorld();
       dirty = true;
-      if (sandbox.ragdollReady() && (keys.has('Space') || keys.has('KeyW') || keys.has('KeyS') || keys.has('KeyA') || keys.has('KeyD') || stick.lengthSq() > .04)) getUp();
+      if (sandbox.ragdollReady() && (movementHeld('Space') || keys.has('KeyW') || keys.has('KeyS') || keys.has('KeyA') || keys.has('KeyD') || stick.lengthSq() > .04)) getUp();
     }
     if (sandbox || networkSchool()) {
       updatePropReadout();
