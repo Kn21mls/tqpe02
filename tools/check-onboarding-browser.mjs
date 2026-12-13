@@ -114,8 +114,8 @@ try {
   await start.click();
   await expect(host.locator('#school-room')).toHaveAttribute('data-phase', 'round', {timeout: 45_000});
   await expect(guest.locator('#school-room')).toHaveAttribute('data-phase', 'round', {timeout: 45_000});
-  await expect(host.locator('#operators-hud')).toBeVisible();
-  await expect(guest.locator('#operators-hud')).toBeVisible();
+  await Promise.all([host, guest].map(player =>
+    expect(player.locator('#tour.live-view #operators-hud')).toBeVisible({timeout: 60_000})));
   console.log('Real LAN: desktop and touch-emulated clients copied the code, joined from the menu and started Operators in RU/EN.');
   assert.deepEqual(errors, []);
 } finally {

@@ -179,8 +179,8 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
   stage.dataset.screen = next;
   frameForScreen();
   if (previous !== 'title' && next === 'title' && effectsOn()) {
-    $('menu').animate([{opacity:.1,transform:'scale(.966)'},{opacity:1,transform:'none'}],
-      {duration:390,easing:'cubic-bezier(.16,.8,.28,1)'});
+    $('menu').animate([{opacity:.4},{opacity:1}],
+      {duration:200,easing:'ease-out'});
   }
   for (const item of document.querySelectorAll('.m-item')) {
     const current = item.dataset.go === next && (next !== 'room' || item.dataset.tab === roomTab);
