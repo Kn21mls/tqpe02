@@ -1133,6 +1133,8 @@ test('Seek hider can arm one delayed anonymous knock at a nearby map node', () =
   assert.equal(events(seeker).length, 0);
   assert.equal(hider.snapshot.game.seekDecoy, false);
   assert.equal(seeker.snapshot.game.seekDecoys, undefined);
+  assert.equal(hider.snapshot.game.seekKnockSeconds,1);
+  assert.equal(seeker.snapshot.game.seekKnockSeconds,undefined);
   ctx.tick(20);
   assert.equal(events(seeker).length, 1);
   assert.equal(events(hider).length, 0);

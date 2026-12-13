@@ -17,7 +17,7 @@ export const gameCopy = {
     chaosIntro: 'Набери больше очков за минуту. Активируй щитки с командой. В эстафете следуй стрелке, а в доставке отпусти ящик своего цвета у нужного щитка.',
     chaosRelayTarget: 'Эстафета · щиток {n}',
     chaosDeliveryTarget: 'Доставь ящик своего цвета к щитку {n}',
-    seekDecoy: 'Ложный стук (один за раунд)',
+    seekDecoy: 'Ложный стук по направлению взгляда · 1 за раунд', seekCountdown:'Стук через {n} с · смени укрытие',
     seekInspectFound: 'Игрок найден', seekInspectEmpty: 'Здесь никого',
     chaosTeams: {blue: 'Синие', red: 'Красные'},
     lanResultReasons: {
@@ -120,7 +120,7 @@ export const gameCopy = {
     chaosIntro: 'Outscore the other team in one minute. Activate panels together. Follow the arrow in Relay, or drop your team’s crate at the marked panel in Delivery.',
     chaosRelayTarget: 'Relay · panel {n}',
     chaosDeliveryTarget: 'Drop your team crate by panel {n}',
-    seekDecoy: 'Decoy knock (once per round)',
+    seekDecoy: 'Aim a decoy knock · once per round', seekCountdown:'Knock in {n}s · move away',
     seekInspectFound: 'Player found', seekInspectEmpty: 'Nobody here',
     chaosTeams: {blue: 'Blue', red: 'Red'},
     lanResultReasons: {

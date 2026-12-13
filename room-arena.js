@@ -354,15 +354,20 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Use a nearby map position that can plausibly be reached with a short
     // toss, not a hidden player's current or future position.
     const [x, y, z, yaw] = player.pose;
-    let source = null, bestDistance = 0;
+    let source = null, bestScore = -Infinity;
+    const forwardX = -Math.sin(yaw), forwardZ = -Math.cos(yaw);
     for (const {position} of arena.nodes) {
       const dx = position.x - x, dz = position.z - z;
       const distance = dx * dx + dz * dz;
-      if (distance < 2.5 ** 2 || distance > 5.5 ** 2 || distance <= bestDistance ||
-          Math.abs(position.y - y) > .35 || -Math.sin(yaw) * dx - Math.cos(yaw) * dz < Math.sqrt(distance) * .65) continue;
+      if (distance < 2.5 ** 2 || distance > 5.5 ** 2 || Math.abs(position.y - y) > .35) continue;
+      const reach = Math.sqrt(distance);
+      const alignment = (forwardX * dx + forwardZ * dz) / reach;
+      // Prefer the aimed corridor over a further point off to one side.
+      const score = alignment * 22 + reach;
+      if (alignment < .65 || score <= bestScore) continue;
       if (!school.visible(game, from, to.set(position.x, position.y + .8, position.z))) continue;
       source = [position.x, position.y + seekDecoyHeight, position.z];
-      bestDistance = distance;
+      bestScore = score;
     }
     if (!source) return false;
     player.seekDecoyRound = game.round;
@@ -904,6 +909,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (duel) extra.rps = duel;
       }
       if (isSeek && game.seekTools && record?.role === 'hider' && game.phase === 'round' && game.ready.has(self.id)) {
+        const armed = game.seekDecoys?.get(self.id);
+        if (armed && armed.at > time) extra.seekKnockSeconds = Math.ceil((armed.at - time)/1000);
         extra.seekDecoy = self.seekDecoyRound !== game.round && !game.caught.has(self.id) &&
           !ownFall && !school.ownCover(game, self.id) && time < game.until - 3200;
       }

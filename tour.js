@@ -920,6 +920,7 @@ export function huntAbility() {
   const game = multiplayer?.game;
   if (multiplayer?.mode === 'seek') {
     if (!active || paused || !game?.seekDecoy) return false;
+    updateMultiplayer(performance.now(), 0, true);
     multiplayer.command('seek-decoy', {round: game.round});
     return true;
   }
@@ -1227,7 +1228,22 @@ function massLabel(mass) {
 function chaosObjective(held) {
   const game = multiplayer?.game;
   if (multiplayer?.mode !== 'chaos' || game?.phase !== 'round') return null;
-  const index = game.chaosDelivery ?? game.chaosCheckpoint;
+  let index = game.chaosDelivery ?? game.chaosCheckpoint;
+  // Classic: prefer an available panel in the direction the player faces.
+  // Use only panels already public to the team. Exclude recharging panels.
+  if (index == null && !held && game.panels && game.done) {
+    let best = Infinity;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    for (let i=0; i<game.panels; i++) {
+      const point = multiplayer.panels?.stations[i]?.box.position;
+      if (!point || game.done.includes(i)) continue;
+      const dx = point.x-camera.position.x, dz = point.z-camera.position.z;
+      const cost = camera.position.distanceTo(point) - .48*(dx*fx+dz*fz);
+      if (cost < best) { best = cost; index = i; }
+    }
+    if (index == null && game.done.length === game.panels)
+      return {key:'',action:say('Щитки перезаряжаются','Panels recharging')};
+  }
   const target = multiplayer.panels?.stations[index]?.box.position;
   if (!target) return null;
   let {x,z} = target;
@@ -1334,6 +1350,7 @@ function interactPrompt(shoveTarget) {
   const court = courtPrompt(false);
   if (court) return court;
   if (nextBottle()) return {key:touch ? '' : primary, action:say('Взять ещё бутылку · смени место броска', 'Take another bottle · try a clear spot')};
+  if (multiplayer?.game?.seekKnockSeconds) return {key:'',action:gameCopy[language].seekCountdown.replace('{n}',multiplayer.game.seekKnockSeconds)};
   if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
   const guide = chaosObjective(null);
   if (guide) return guide;
