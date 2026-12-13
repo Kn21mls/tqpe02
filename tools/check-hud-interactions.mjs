@@ -8,7 +8,19 @@ import {chromium} from '@playwright/test';
 const bundle = await build({
   stdin: {resolveDir:process.cwd(), contents:`
     import {createOperatorsHud} from './operators-hud.js';
+    import {createHud} from './hud.js';
     import {setBinding} from './key-bindings.js';
+    window.startMatch = function() {
+      setBinding('use','KeyU');
+      setBinding('items','KeyZ');
+      document.getElementById('school-room').hidden = true;
+      window.match = createHud(document.getElementById('tour'), {language:'en'});
+      match.setMode({mode:'hunt',role:'spectator'});
+      window.watch = cooldown => match.setSpectating('Camera 02',{cooldown,
+        next:()=>commands.push(['next']),mark:()=>commands.push(['mark']),
+        nextLabel:'Camera',markLabel:'Reveal',unit:'s'});
+      watch(3);
+    };
     window.startStrip = function() {
       setBinding('seek-decoy', 'KeyT');
       setBinding('fly', 'KeyP');
@@ -65,7 +77,34 @@ try {
   await page.setViewportSize({width:320,height:480});
   assert.ok(await take.evaluate(el => el.scrollWidth <= el.clientWidth));
   if (process.env.NIS_HUD_SHOT) await page.screenshot({path:process.env.NIS_HUD_SHOT});
+  await page.evaluate(() => startMatch());
+  const cameras = page.locator('.hud-camera');
+  assert.equal(await cameras.first().textContent(), 'U · Camera');
+  assert.ok(await cameras.last().isDisabled());
+  await cameras.first().click();
+  await page.evaluate(() => watch(0));
+  assert.equal(await cameras.last().textContent(), 'Z · Reveal');
+  await cameras.last().click();
+  assert.deepEqual(await page.evaluate(() => commands.slice(-2)), [['next'],['mark']]);
+  await page.evaluate(() => {
+    match.setSpectating('Guest');
+    match.setTasks([{done:true,label:'1'}, {done:false,label:'2'}, {done:false,label:'3'}], 2);
+    match.showRole('monitor');
+  });
+  assert.ok(await cameras.first().isHidden());
+  assert.match(await page.locator('.hud-badge-body p').textContent(), /Z to dash.*hold U/);
+  assert.equal(await page.locator('.hud-quota').getAttribute('max'), '2');
+  await page.evaluate(() => match.showResults({title:'The required panels are repaired — the lights are on',
+    rows:[{name:'Panels', score:'2/2'}], rematch:{owner:false,canRematch:false,reason:'Host starts the next round'}}));
+  assert.ok(await page.locator('.hud-results-actions .btn').isHidden());
+  assert.equal(await page.locator('.hud-results-note').textContent(), 'Host starts the next round');
+  await page.locator('.hud-results-actions .ghost').focus();
+  await page.evaluate(() => match.showResults({title:'Lights on', rematch:{owner:true,canRematch:true}}));
+  assert.ok(await page.locator('.hud-results-actions .ghost').evaluate(el => el === document.activeElement));
+  assert.ok(await page.locator('.hud-results-actions .btn').isEnabled());
+  await page.evaluate(() => match.destroy());
   assert.deepEqual(errors, []);
+  console.log('Hunt: role bindings, camera tools and cooldown, quota, host switch and rematch reason passed');
   console.log('Operators: key remap, framed/locked focus, pointer hold, review, shared take, 320px layout passed');
 } finally {
   await browser.close();

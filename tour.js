@@ -920,6 +920,13 @@ export function holdUse(on) {
   useHeld = on;
 }
 
+// In a modern network Hunt the physics sandbox also exists. The role action
+// has priority over its item wheel, just as it does in a legacy room.
+function huntTools() {
+  return multiplayer?.mode === 'hunt' && multiplayer.game?.phase === 'round' &&
+    (multiplayer.caught || multiplayer.game.role === 'monitor');
+}
+
 // Q: «Рывок» for the Hall Monitor; for a caught student, light the monitor up for the living (D-003).
 export function huntAbility() {
   const game = multiplayer?.game;
@@ -1187,10 +1194,11 @@ export function playEmote() {
 let lastPromptKey = '';
 
 function emitPrompt(detail) {
-  const key = detail ? `${detail.key}:${detail.action}` : '';
+  const bound = detail && keyHint(detail.key, language);
+  const key = detail ? bound + ':' + detail.action : '';
   if (key === lastPromptKey) return;
   lastPromptKey = key;
-  if (detail) detail = {...detail, key: keyHint(detail.key, language)};
+  if (detail) detail = {...detail, key: bound};
   window.dispatchEvent(new CustomEvent('nis:interactAvailable', {detail}));
   const hint = $('interact-hint');
   if (!hint) return;
@@ -1288,7 +1296,7 @@ function nextBottle() {
 
 function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
-  if (wheel.open || coverMotion) return null;
+  if (wheel.open || coverMotion || networkStopped() || (touch && huntTools())) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
   if (sandbox?.heldInfo()?.heavy) {
     const contact = sandbox.gripContact();
@@ -1296,25 +1304,26 @@ function interactPrompt(shoveTarget) {
     if (contact?.helper) return {key:'', action:say('Помогаешь · двигайтесь вместе', 'Helping · move together')};
     if (contact?.crew > 1) return {key:touch ? '' : 'R', action:say('Вам помогают · поворот за тобой', 'Team grip · you steer')};
     const back = bindingLabel('back', language), forward = bindingLabel('forward', language);
+    const lateral = bindingLabel('left', language) + '/' + bindingLabel('right', language);
     const turn = bindingLabel('rotate', language);
     return {key:'', action:touch
-      ? say('Стик назад — тяни, вперёд — толкай', 'Stick back to pull, forward to push')
-      : say(`${back} — тяни · ${forward} — толкай · ${turn} — поверни`, `${back} pull · ${forward} push · ${turn} turn`)};
+      ? say('Стик: назад — тяни, вперёд — толкай, вбок — сдвигай', 'Stick: pull back, push forward, slide sideways')
+      : say(`${back} — тяни · ${forward} — толкай · ${lateral} — вбок · ${turn} — поверни`, `${back} pull · ${forward} push · ${lateral} slide · ${turn} turn`)};
   }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   if (sandbox?.canCatch()) return {key:touch ? '' : say('ЛКМ', 'LMB'),
     action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
+  if (shoveTarget) return {key:touch ? '' : 'G', action:say('Толкнуть соперника', 'Shove opponent')};
   const spot = coverAhead();
   if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
-  const hinge = doorAhead();
+  const hinge = !huntTools() && doorAhead();
   if (hinge) {
     const open = doorSwings.moving.get(hinge)?.target ?? (hinge.rotation.y !== 0);
     return {key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
   }
-  if (shoveTarget && !touch) return {key: 'G', action: say('Толкнуть игрока', 'Shove player')};
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
   if (info) {
@@ -1340,6 +1349,7 @@ function interactPrompt(shoveTarget) {
   }
   const aimed = sandbox?.aim();
   if (aimed) {
+    if (aimed.heavy && (!grounded || flying)) return {key:'',action:say('Встань на пол, чтобы двигать мебель', 'Stand on the floor to move furniture')};
     const access = gripAccess(aimed, multiplayer?.game, multiplayer?.self);
     if (access === 'busy') return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
     if (access === 'help') return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
@@ -1354,7 +1364,7 @@ function interactPrompt(shoveTarget) {
   if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
   const guide = chaosObjective(null);
   if (guide) return guide;
-  return touch || !sandbox || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
+  return touch || !sandbox || huntTools() || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 
 function updatePropReadout() {
@@ -2843,8 +2853,8 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'KeyQ') {
     event.preventDefault();
-    if (sandbox) showItems(false);
-    else huntAbility();
+    if (huntTools() || !sandbox) huntAbility();
+    else if (!networkStopped()) showItems(false);
   }
   if (key === 'KeyV' && multiplayer?.mode === 'seek' && huntAbility()) event.preventDefault();
   if (key === 'KeyG') {
@@ -3204,7 +3214,7 @@ function frame(time) {
       }
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
-        $('item-select').hidden = Boolean(cover);
+        $('item-select').hidden = Boolean(cover || huntTools() || networkStopped());
         const catching = sandbox.canCatch();
         const refill = !held && nextBottle();
         $('item-use').hidden = Boolean(cover || (!held && !catching && !refill) || (held?.heavy && sandbox.gripContact()?.helper));

@@ -551,7 +551,14 @@ function updateLanHud(snapshot, self) {
     const view = tour?.spectatingView() ?? '';
     const name = view.startsWith('cam:') ? copy.huntCamera.replace('{n}', Number(view.slice(4)) + 1)
       : snapshot.players.find(peer => peer.id === view)?.name || copy.guest;
-    if (name !== previousLanHud.spectating) huntHud.setSpectating(name);
+    if (changedRound || name !== previousLanHud.spectating || prompt !== previousLanHud.prompt || game.phase !== previousLanHud.phase) {
+      // Caught players have no movement pad. Keep their two actual camera
+      // actions reachable without exposing any new player data or movement.
+      huntHud.setSpectating(game.phase === 'round' ? name : '', snapshot.mode === 'hunt' ? {
+        next: () => tour?.useDoor(), mark: () => tour?.huntAbility(), cooldown: game.mark,
+        nextLabel: copy.huntUseCaught, markLabel: copy.huntAbilityCaught, unit: copy.huntSeconds,
+      } : null);
+    }
     previousLanHud.spectating = name;
   } else if (previousLanHud.spectating) {
     huntHud.setSpectating('');
@@ -562,14 +569,8 @@ function updateLanHud(snapshot, self) {
   if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch || game.resultReason !== previousLanHud.resultReason)) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
-    huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows});
-    const again = huntHud.element.querySelector('.hud-results-actions button');
-    if (again) {
-      again.hidden = !owner;
-      again.disabled = !canRematch;
-      if (!owner) huntHud.toast(copy.lanRematch);
-      else if (!canRematch) huntHud.toast(copy.lanMinimum);
-    }
+    huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows,
+      rematch: {owner, canRematch, reason: !owner ? copy.lanRematch : !canRematch ? copy.lanMinimum : ''}});
   } else if (previousLanHud.phase === 'final' && game.phase !== 'final') {
     huntHud.showResults();
   }
@@ -581,19 +582,23 @@ const taskName = (copy, index) => copy.huntTask.replace('{n}', index + 1);
 // Opening a panel lid: hold E, the prompt counts down.
 function lidPrompt(copy) {
   const action = tour?.huntAction();
-  return action?.kind === 'lid' ? {key: 'E', action: copy.huntLid + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds} : null;
+  return action?.kind === 'lid' ? {key: keyHint('E', gameLanguage), action: copy.huntLid + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds} : null;
 }
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
 function lanPrompt(snapshot, game, role, copy) {
   if (snapshot.mode === 'seek' && game.seekKnockSeconds) return {key:'',action:copy.seekCountdown.replace('{n}',game.seekKnockSeconds)};
   if (snapshot.mode === 'seek') return game.seekDecoy ? {key: keyHint('V', gameLanguage), action: copy.seekDecoy} : null;
-  if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: 'E', action: copy.chaosUse} : null;
+  if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: keyHint('E', gameLanguage), action: copy.chaosUse} : null;
   if (game.phase !== 'round') return null;
+  const use = keyHint('E', gameLanguage), ability = keyHint('Q', gameLanguage);
   const wait = seconds => seconds ? ' ' + seconds + ' ' + copy.huntSeconds : '';
-  if (role === 'spectator') return {key: 'E · Q', action: copy.huntNextView + ' · ' + copy.huntMark + wait(game.mark)};
-  if (role === 'monitor') return {key: 'Q · E', action: copy.huntRush + wait(game.rush) + ' · ' + copy.huntListen + wait(game.listen)};
-  return lidPrompt(copy) ?? (tour?.networkPanel() >= 0 ? {key: 'E', action: copy.huntUse} : null);
+  if (role === 'spectator') return {key: use + ' · ' + ability, action: copy.huntNextView + ' · ' + copy.huntMark + wait(game.mark)};
+  if (role === 'monitor') return {key: ability + ' · ' + use, action: copy.huntRush + wait(game.rush) + ' · ' + copy.huntListen + wait(game.listen)};
+  const panel = tour?.networkPanel() ?? -1;
+  if (panel < 0) return null;
+  return lidPrompt(copy) ?? {key: use, action: game.openLids?.includes(panel)
+    ? copy.huntUseShort + ' ' + (panel + 1) : copy.huntUse};
 }
 
 function showHuntStatus(state) {
@@ -603,7 +608,7 @@ function showHuntStatus(state) {
   huntHud.setTasks(state.stations.map(({index, distance, arrow, done}) => ({
     done, label: done ? taskName(copy, index) : taskName(copy, index) + ' · ' + (arrow ? arrow + ' ' : '') + distance + ' ' + copy.unit
   })), state.quota);
-  huntHud.setPrompt(lidPrompt(copy) ?? (state.nearTask >= 0 ? {key: 'E', action: copy.huntUse} : null));
+  huntHud.setPrompt(lidPrompt(copy) ?? (state.nearTask >= 0 ? {key: keyHint('E', gameLanguage), action: copy.huntUse} : null));
   if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
   huntChasing = state.chasing;
   if (state.result) {
