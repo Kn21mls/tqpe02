@@ -1,6 +1,7 @@
 // HUD for every game mode. Styles: dist/hud.css. Contract: docs/DESIGN.md.
 // Game code either calls the returned API or dispatches `nis:*` CustomEvents on window;
 // the HUD keeps no game state of its own beyond what it was last told.
+import {keyHint} from './key-bindings.js';
 import {hudCopy} from './hud-copy.js';
 
 const EVENTS = ['modeChanged', 'interactAvailable', 'staminaChanged', 'proximityCount', 'anomalyCue',
@@ -17,6 +18,7 @@ const pad = n => String(n).padStart(2, '0');
 const clock = seconds => `${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))}`;
 
 export function createHud(root, {language = 'ru', onChat, onSpectate, onResults, roomSummary} = {}) {
+  const touch = matchMedia('(pointer:coarse)').matches;
   let text = hudCopy[language === 'en' ? 'en' : 'ru'];
   const hud = el('div', 'hud');
   hud.dataset.mode = 'free';
@@ -40,7 +42,8 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
   const tasksCount = el('b');
   const taskList = el('ol');
   tasksTitle.append(el('span'), tasksCount);
-  tasks.append(tasksTitle, taskList);
+  const quota = el('progress', 'hud-quota');
+  tasks.append(tasksTitle, quota, taskList);
 
   const near = el('div', 'hud-near');
   const nearCount = el('b', '', '0');
@@ -65,7 +68,11 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
   prev.type = next.type = 'button';
   prev.onclick = () => onSpectate?.(-1);
   next.onclick = () => onSpectate?.(1);
-  spectate.append(prev, spectateLabel, spectateName, next);
+  const camera = el('button', 'hud-camera'), mark = el('button', 'hud-camera');
+  camera.type = mark.type = 'button';
+  camera.hidden = mark.hidden = true;
+  prev.hidden = next.hidden = !onSpectate;
+  spectate.append(prev, spectateLabel, spectateName, next, camera, mark);
 
   const voice = el('div', 'hud-voice');
   const mic = el('span', 'hud-chip hud-mic');
@@ -110,10 +117,12 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
   const api = {
     element: hud,
     setLanguage(lang) {
+      language = lang;
       text = hudCopy[lang === 'en' ? 'en' : 'ru'];
       staminaLabel.textContent = text.stamina;
       nearLabel.textContent = text.nearby;
       tasksTitle.firstChild.textContent = text.tasks;
+      quota.setAttribute('aria-label', text.tasks);
       blueName.textContent = text.teams.blue;
       redName.textContent = text.teams.red;
       spectateLabel.textContent = text.spectating;
@@ -153,8 +162,21 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
     },
     // needed: how many must be done (the Hunt quota can be one less than the list).
     setTasks(items = [], needed = items.length) {
-      tasksCount.textContent = `${items.filter(item => item.done).length}/${needed}`;
-      taskList.replaceChildren(...items.map(item => el('li', item.done ? 'done' : '', item.label)));
+      const completed = items.filter(item => item.done).length;
+      const count = completed + '/' + needed;
+      if (tasksCount.textContent !== count) {
+        tasksCount.textContent = count;
+        quota.max = Math.max(1, needed);
+        quota.value = completed;
+      }
+      // The distances can change every step. Don't tear down all rows on a tick.
+      while (taskList.children.length > items.length) taskList.lastElementChild.remove();
+      items.forEach((item, index) => {
+        const row = taskList.children[index] ?? el('li');
+        if (row.textContent !== item.label) row.textContent = item.label;
+        row.classList.toggle('done', !!item.done);
+        if (!row.parentElement) taskList.append(row);
+      });
       show(tasks, items.length);
     },
     // Seekers get one number only: no direction, no names.
@@ -177,8 +199,17 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       promptText.textContent = detail?.action || '';
       show(prompt, detail?.action);
     },
-    setSpectating(name) {
+    setSpectating(name, tools) {
       spectateName.textContent = name || '';
+      camera.hidden = mark.hidden = !name || !tools;
+      if (name && tools) {
+        const prefix = key => touch ? '' : keyHint(key, language) + ' · ';
+        camera.textContent = prefix('E') + tools.nextLabel;
+        mark.textContent = prefix('Q') + tools.markLabel + (tools.cooldown ? ' ' + tools.cooldown + ' ' + tools.unit : '');
+        mark.disabled = tools.cooldown !== 0;
+        camera.onclick = tools.next;
+        mark.onclick = tools.mark;
+      } else camera.onclick = mark.onclick = null;
       show(spectate, name);
     },
     showRole(who, name = '') {
@@ -187,7 +218,9 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       const head = el('p', 'hud-badge-head', text.badge);
       const photo = el('span', 'hud-badge-photo');
       const body = el('div', 'hud-badge-body');
-      body.append(el('b', '', text.roles[who] || who), el('span', '', name), el('p', '', text.roleHints[who] || ''));
+      const hint = (touch && text.roleTouch[who]) || (text.roleHints[who] || '')
+        .replace('{use}', keyHint('E', language)).replace('{ability}', keyHint('Q', language));
+      body.append(el('b', '', text.roles[who] || who), el('span', '', name), el('p', '', hint));
       card.append(head, photo, body);
       role.append(card);
       show(role, true);
@@ -224,6 +257,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       show(chat, true);
     },
     showResults(detail) {
+      const previousAction = results.contains(document.activeElement) && document.activeElement;
       results.replaceChildren();
       if (!detail) return show(results, false);
       const panel = el('div', 'hud-results-panel');
@@ -241,9 +275,25 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       lobby.onclick = () => onResults?.('lobby');
       const actions = el('div', 'hud-results-actions');
       actions.append(again, lobby);
-      panel.append(rows, actions);
+      panel.append(rows);
+      if (detail.rematch) {
+        again.hidden = !detail.rematch.owner;
+        again.disabled = !detail.rematch.canRematch;
+        if (detail.rematch.reason) {
+          const reason = el('p', 'hud-results-note', detail.rematch.reason);
+          reason.setAttribute('role', 'status');
+          panel.append(reason);
+        }
+      }
+      panel.append(actions);
       results.append(panel);
       show(results, true);
+      // If the host changes while someone is using the scorecard, retain a
+      // reachable button. Never steal focus from an open dialog or chat.
+      if (previousAction) {
+        (previousAction.classList.contains('btn') && !again.disabled && !again.hidden ? again : lobby)
+          .focus({preventScroll:true});
+      }
     },
     // A short tape glitch on the OSD. Skipped with reduced motion or the effects switch off.
     cue() {
@@ -264,7 +314,9 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
 
   const listeners = {
     modeChanged: ({detail}) => api.setMode(detail),
-    interactAvailable: ({detail}) => api.setPrompt(detail),
+    // A live tour has its own contextual prompt. Its disappearing act must not
+    // clear a concurrent mode hint (panel lid, dash, listen, or decoy).
+    interactAvailable: root.querySelector('#interact-hint') ? () => {} : ({detail}) => api.setPrompt(detail),
     staminaChanged: ({detail}) => api.setStamina(detail?.value ?? 1),
     proximityCount: ({detail}) => api.setNearby(detail?.count),
     anomalyCue: () => api.cue(),

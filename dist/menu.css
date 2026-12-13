@@ -38,7 +38,7 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .stage-track{position:absolute;left:0;right:0;top:-12%;height:11%;z-index:1;pointer-events:none;opacity:0;
   background:repeating-linear-gradient(0deg,rgba(255,255,255,.09) 0 1px,#0000 1px 3px);mix-blend-mode:screen}
 .stage.is-switching .stage-track{animation:track 320ms linear}
-@keyframes track{0%{opacity:.9;top:-12%}100%{opacity:0;top:104%}}
+@keyframes track{from{opacity:.6;transform:translateY(0)}to{opacity:0;transform:translateY(1060%)}}
 .stage.has-glitch .stage-bg{transform:translate3d(.6%,0,0);filter:contrast(1.3) brightness(.8)}
 .stage.has-glitch .cam-ch{opacity:.15}
 
@@ -115,7 +115,6 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .stage[data-dev-sel] :is(#start-room,#start-solo),.stage[data-dev-sel] .mode-meta .ready{display:none}
 
 /* play: channels */
-#screen-play{padding-bottom:0}
 .cams{list-style:none;margin:0;padding:2px 2px 6px;flex:1 1 auto;min-height:150px;overflow:auto;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));align-content:start}
 .cam{position:relative;display:block;width:100%;aspect-ratio:16/10;padding:0;overflow:hidden;background:#000;border:1px solid var(--line-2);text-align:left;color:var(--paper);
   transition:border-color 140ms ease,transform 200ms var(--ease-out)}
@@ -234,50 +233,6 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .brand-mark{filter:grayscale(1) brightness(1.6)}
 
 /* ================================================================ chosen design: «Бодикам» (scoped by html[data-v=b]) */
-/* The existing centered bodycam layout, graded like a working school at dusk.
-   Keep the picture readable at the edges; put contrast immediately behind UI text. */
-html[data-v=b]{--lamp:#f3ebd4;--lamp-2:#c8bca2;--lamp-bright:#fff8e6;--lamp-glow:rgba(240,226,189,.22);--paper:#f2eee4;--paper-2:#d9d3c6;--paper-3:#b9b4a7}
-html[data-v=b] .bg img{filter:brightness(1.56) contrast(.98) saturate(.87)}
-html[data-v=b] .stage::before,html[data-v=b] .stage::after{content:"";position:absolute;left:0;right:0;height:9vh;background:#080807;z-index:2}
-html[data-v=b] .stage::before{top:0;background:linear-gradient(#080807 0%,rgba(8,8,7,.8) 56%,rgba(8,8,7,.15) 100%)}
-html[data-v=b] .stage::after{bottom:0;background:linear-gradient(0deg,#080807 0%,rgba(8,8,7,.8) 56%,rgba(8,8,7,.15) 100%)}
-html[data-v=b] .stage-shade{background:radial-gradient(ellipse at 50% 48%,rgba(13,12,10,.28) 0%,rgba(13,12,10,.09) 43%,rgba(13,12,10,.27) 100%)}
-html[data-v=b] .menu{width:100%;align-items:center;text-align:center;padding-top:calc(9vh + 16px);padding-bottom:calc(9vh + 16px)}
-html[data-v=b] .menu-head{justify-items:center;text-shadow:0 2px 5px #0b0a08}
-html[data-v=b] .logo{align-items:center}
-html[data-v=b] .logo-nis{font-size:clamp(60px,min(11vw,16vh),130px);text-shadow:-1px 0 rgba(255,94,76,.26),1px 0 rgba(141,184,204,.23),0 3px 9px #0b0a08}
-html[data-v=b] .logo-nis::after{display:none}
-html[data-v=b] .logo-files{margin-top:.3em}
-html[data-v=b] .menu-list{width:min(420px,100%);border:1px solid rgba(234,224,200,.36);background:rgba(19,17,13,.76)}
-html[data-v=b] .m-item{justify-content:center;font:500 clamp(15px,2.3vh,19px)/1 var(--f-mono);letter-spacing:.2em;padding:12px 10px;border-bottom:1px dashed rgba(234,224,200,.22)}
-html[data-v=b] .m-item:last-child{border-bottom:0}
-html[data-v=b] .m-item .n{display:none}
-html[data-v=b] .m-item:hover,html[data-v=b] .m-item:focus-visible,html[data-v=b] .m-item[aria-current]{padding-left:10px;background:var(--lamp);color:#1c1914}
-html[data-v=b] .m-item::before,html[data-v=b] .m-item::after{display:none}
-html[data-v=b] .menu-foot{justify-content:center}
-html[data-v=b] .cam-osd{inset:calc(9vh + 8px) 16px}
-html[data-v=b] .stage:not([data-screen=title]) .menu{opacity:.25}
-html[data-v=b] .screen{left:0;top:9vh;bottom:9vh;background:rgba(23,21,17,.86);border-left:0;border-top:1px solid rgba(234,224,200,.24);border-bottom:1px solid rgba(234,224,200,.24)}
-html[data-v=b] .screen-title{font-family:var(--f-mono);font-weight:500;letter-spacing:.14em;font-size:clamp(22px,3.6vh,32px)}
-html[data-v=b] .cam::before{opacity:.16}
-html[data-v=b] .cam::after{background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,#0000 1px 3px),linear-gradient(0deg,rgba(12,11,9,.90),rgba(12,11,9,.15) 52%,#0000 70%)}
-html[data-v=b] .cam img{filter:brightness(1.42) contrast(.98) saturate(.82)}
-html[data-v=b] .cam:is(:hover,:focus-visible) img{filter:brightness(1.56) contrast(1.02) saturate(.9)}
-html[data-v=b] .cam.is-locked img{filter:brightness(1.04) saturate(.52)}
-html[data-v=b] .dossier{background:rgba(25,23,19,.96)}
-@media(max-width:640px){
-  html[data-v=b] .stage-shade{background:linear-gradient(0deg,rgba(13,12,10,.38),rgba(13,12,10,.13) 55%,rgba(13,12,10,.19))}
-  /* Long Russian names and two-line network status need independent space. */
-  html[data-v=b] .cam{min-height:116px}
-  html[data-v=b] .cam-name{bottom:34px;font-size:clamp(14px,4.25vw,18px)}
-}
-
-/* Match the existing loading still to the menu without touching the live render. */
-html[data-v=b] #tour:not(.live-view) .tape-preview img{opacity:.86;filter:brightness(1.27) contrast(.98) saturate(.8)}
-html[data-v=b] #tour:not(.live-view) .tape-preview::before{
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,.13) 0 1px,transparent 1px 4px),radial-gradient(ellipse,rgba(12,11,9,.35) 22%,rgba(12,11,9,.09) 62%,rgba(12,11,9,.43) 100%);
-}
-
 /* Keep the full ten-character code clear of the translated copy action on phones. */
 @media (max-width:640px){
   #room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr)}
@@ -287,109 +242,285 @@ html[data-v=b] #tour:not(.live-view) .tape-preview::before{
   #screen-room .tab{flex:1 1 0;min-width:0;margin-right:0;padding-inline:0;font-size:15px;letter-spacing:.08em;overflow-wrap:anywhere}
 }
 
-/* Camera changes retain the same school photos and the centred tape title. */
+/* Keep the school's vanishing point clear. The shelf sits in front of the left
+   lockers, not on the centre of the camera feed. No separate image assets. */
+html[data-v=b]{--lamp:#f3ebd4;--lamp-2:#c8bca2;--lamp-bright:#fff8e6;--lamp-glow:rgba(240,226,189,.22);
+  --paper:#f2eee4;--paper-2:#d9d3c6;--paper-3:#b9b4a7}
+html[data-v=b] .stage{
+  --gutter:clamp(20px,6.3vw,120px);
+  --frame:clamp(12px,2.5vw,42px);
+  --top:max(var(--frame),env(safe-area-inset-top));
+  --bottom:max(var(--frame),env(safe-area-inset-bottom));
+  --left:max(var(--gutter),env(safe-area-inset-left));
+  --right:max(var(--gutter),env(safe-area-inset-right));
+  min-height:0;overflow:clip;
+}
+html[data-v=b] .stage button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html[data-v=b] .stage .cam[aria-disabled=true]{cursor:help}
+html[data-v=b] .stage .chip-mode:is([data-availability=legacy],[data-availability=missing],[data-availability=unreachable]){
+  border-style:dashed;color:var(--lamp-2)}
+html[data-v=b] #room-code{font-size:clamp(20px,6vw,26px);letter-spacing:.23em}
+html[data-v=b] #room-code[aria-invalid=true]{border-color:var(--exit-2)}
+@media(max-width:760px){
+  /* .code-row stacks here: the desktop 220px flex basis becomes a height. */
+  html[data-v=b] #room-code{flex:0 0 auto;min-height:48px;max-width:100%}
+  html[data-v=b] #screen-room .mode-chips{display:grid;grid-template-columns:1fr 1fr}
+  html[data-v=b] #screen-room :is(.chip-mode,.tab){min-height:44px;letter-spacing:.04em;font-size:14px;line-height:1.13;overflow-wrap:anywhere}
+  html[data-v=b] #screen-room .chip-mode{padding:6px}
+  html[data-v=b] #screen-room .go{letter-spacing:.06em;overflow-wrap:anywhere}
+}
+@media(min-width:761px){
+  /* Space for REC + hh:mm:ss even when the narrow display face is offline. */
+  html[data-v=b] .tourbar{right:max(260px,calc(env(safe-area-inset-right) + 240px))}
+}
 html[data-v=b] .stage-bg{--zoom:1;--aim:0%;animation:none}
+html[data-v=b] .bg img{filter:brightness(1.55) contrast(.99) saturate(.81) sepia(.12)}
+html[data-v=b] .bg:not(.is-on) img{animation-play-state:paused}
+html[data-v=b] .stage-shade{background:
+  linear-gradient(90deg,#090e0eef 0%,#0d1111b5 24%,#12161122 54%,#0a100f14 80%,#10161238),
+  linear-gradient(0deg,#080c0cf2,#080c0c00 23% 82%,#080c0cbc)}
+html[data-v=b] .cam-osd{inset:var(--top) max(var(--frame),env(safe-area-inset-right)) var(--bottom) max(var(--frame),env(safe-area-inset-left));
+  font-size:clamp(16px,1.55vw,24px)}
+html[data-v=b] .cam-keys{color:var(--paper-2);font-size:clamp(10px,.85vw,13px);line-height:1.3}
+html[data-v=b] .stage:not([data-screen=title]) .cam-osd{visibility:hidden}
 html[data-v=b] .stage:not([data-screen=title]) .menu{opacity:0;pointer-events:none}
-html[data-v=b] .menu{justify-content:safe center;gap:clamp(16px,3.45vh,42px)}
-html[data-v=b] .menu-head{gap:clamp(6px,1.2vh,16px)}
-html[data-v=b] .logo-files{letter-spacing:.61em;padding-left:.61em;color:var(--lamp)}
-html[data-v=b] .menu-list{position:relative;width:min(398px,100%);background:rgba(10,12,12,.78);border:0;outline:1px solid #e7e4cf40}
-html[data-v=b] .menu-list::before,html[data-v=b] .menu-list::after{content:'';position:absolute;inset:-4px;pointer-events:none;z-index:2;
-  background:linear-gradient(currentColor,currentColor) left top/16px 1px no-repeat,linear-gradient(currentColor,currentColor) left top/1px 10px no-repeat,
-    linear-gradient(currentColor,currentColor) right top/16px 1px no-repeat,linear-gradient(currentColor,currentColor) right top/1px 10px no-repeat;color:#e5e4cdbf}
-html[data-v=b] .menu-list::after{transform:rotate(180deg)}
-html[data-v=b] .m-item{color:#f1ecdb;display:grid;grid-template-columns:2em 1fr 2em;text-align:center;align-items:center;gap:4px;letter-spacing:.14em;border-color:#e8e1c51c}
-html[data-v=b] .m-item .n{display:block;color:#c4c4b7;font-size:11px}
-html[data-v=b] .m-item::after{display:block;position:static;translate:0;justify-self:center;color:inherit;font-size:11px}
-html[data-v=b] .m-item:is(:hover,:focus-visible) .n{color:inherit}
-html[data-v=b] .screen{background:linear-gradient(90deg,rgba(8,12,13,.94),rgba(11,13,13,.64) 56%,rgba(10,14,14,.38));transform:none;transition:none}
-html[data-v=b] .screen-title{line-height:1.12;text-shadow:0 1px 5px #000}
-html[data-v=b] .dossier{background:linear-gradient(90deg,#0a0e10fa,#0a0d10de 50%,#0a0d106b);border-color:#e5e1ca50}
-html[data-v=b] .cam.is-active{border-color:#f9edcd;box-shadow:0 0 0 1px #fff4da}
-html[data-v=b] .cam.is-active img{filter:brightness(1.62) saturate(.94);transform:scale(1.13)}
-html[data-v=b] .cam:not(.is-active) img{filter:brightness(1.14) saturate(.7)}
-html[data-v=b] .cam:is(:hover,:focus-visible) img{filter:brightness(1.52) saturate(.92)}
-.stage .sound-credit{font:12px/1.55 var(--f-mono);max-width:56ch;color:var(--paper-2)}
-html[data-v=b] .stage:not([data-screen=title]) .bg{transition-duration:.72s}
-@media(min-width:1130px){
-  .cams{grid-template-columns:repeat(5,minmax(0,1fr))}
+html[data-v=b] .menu{
+  width:100%;align-items:flex-start;justify-content:safe center;gap:clamp(16px,3.4vh,42px);
+  padding:calc(var(--top) + 42px) var(--right) calc(var(--bottom) + 42px) var(--left);
 }
-@media(max-width:1000px){
-  html[data-v=b] .screen{background:rgba(7,11,12,.79)}
-  html[data-v=b] .dossier{background:rgba(7,11,12,.96)}
+html[data-v=b] .menu-head{grid-template-columns:auto 1fr;align-items:center;gap:clamp(7px,1.2vh,14px) 12px;text-shadow:0 2px 5px #0b0a08}
+html[data-v=b] .logo-mark{width:clamp(25px,4vh,38px)}
+html[data-v=b] .tagline{display:block;grid-area:1/2;margin:0;color:var(--paper-2);font-size:clamp(11px,1vw,15px)}
+html[data-v=b] .logo{grid-column:1/-1;flex-direction:row;align-items:baseline;gap:.13em;line-height:.9;
+  font-size:clamp(59px,min(10vw,14vh),148px);color:var(--lamp)}
+html[data-v=b] .logo-nis{font-size:1em;letter-spacing:-.035em;text-shadow:-1px 0 #ff5e4c57,1px 0 #8db8cc61,0 3px 9px #0b0a08}
+html[data-v=b] .logo-nis::after{display:none}
+html[data-v=b] .logo-files{padding:0;margin:0;font-size:.38em;letter-spacing:.28em;color:inherit}
+html[data-v=b] .menu-list{width:min(100%,clamp(328px,32vw,440px));border-top:1px solid #d6ddba55;background:#0c101044}
+html[data-v=b] .m-item{
+  --accent:var(--paper);padding:10px 14px;min-height:clamp(44px,6vh,62px);align-items:center;
+  gap:clamp(10px,1.25vw,22px);border-bottom:1px solid #dedeca33;
+  color:var(--accent);font:500 clamp(15px,1.24vw,19px)/1.24 var(--f-mono);letter-spacing:.11em;
+  transition:background-color 120ms ease,color 120ms ease;
 }
-@media(max-width:640px){
-  html[data-v=b] .m-item{font-size:14px;letter-spacing:.08em;min-height:44px}
+html[data-v=b] .m-item .n{min-width:0;font-size:12px;letter-spacing:.04em;color:inherit;opacity:.73}
+html[data-v=b] .m-item::before{width:3px;transform-origin:bottom}
+html[data-v=b] .m-item::after{position:static;translate:none;margin-left:auto;color:inherit;font-size:12px}
+html[data-v=b] .m-item:first-child{--accent:var(--ink);background:var(--lamp);border-color:transparent}
+html[data-v=b] .m-item:first-child::after{opacity:1;transform:none}
+html[data-v=b] .m-item:is(:hover,:focus-visible){background:#eae7d42b;--accent:var(--lamp-bright)}
+html[data-v=b] .m-item:first-child:is(:hover,:focus-visible){--accent:var(--ink);background:var(--lamp-bright)}
+html[data-v=b] .m-item:focus-visible{outline:2px solid var(--lamp-bright);outline-offset:2px}
+html[data-v=b] .m-item:active{background:var(--lamp-2);color:var(--ink)}
+html[data-v=b] .menu-foot{display:flex;gap:8px}
+html[data-v=b] .menu-foot :is(select,.hum){min-height:40px;border-color:#d4dac047;background-color:#0e1515aa;color:var(--paper)}
+html[data-v=b] .menu-foot :is(select,.hum):is(:hover,:focus-visible){border-color:var(--lamp)}
+@media(pointer:coarse){html[data-v=b] .menu-foot :is(select,.hum){min-height:44px}}
+
+/* The selector is one channel guide, not a second map or an independent
+   scroller. The existing mode feed is the expanded image for the dossier. */
+html[data-v=b] .screen{
+  left:0;border:none;transform:none;transition:none;
+  padding:var(--top) var(--right) var(--bottom) var(--left);
+  background:linear-gradient(90deg,#090e0ee8,#0b0f0fb8 49%,#0a0e0e36);
+}
+html[data-v=b] .screen-head{gap:6px}
+html[data-v=b] .screen-title{line-height:1.09;font-size:clamp(28px,4.6vh,50px);text-shadow:0 1px 4px #070b0b}
+html[data-v=b] .back{min-height:40px;color:var(--paper);padding-right:10px}
+html[data-v=b] .back span:first-child{font-size:18px}
+html[data-v=b] .screen .go:enabled:not([data-locked]):is(:hover,:focus-visible){background:var(--lamp-bright)}
+html[data-v=b] .stage .sound-credit{font:12px/1.55 var(--f-mono);max-width:56ch;color:var(--paper-2)}
+html[data-v=b] #screen-play{
+  display:grid;grid-template-columns:minmax(320px,38%) minmax(0,1fr);grid-template-rows:auto minmax(min-content,1fr);
+  gap:clamp(12px,2.5vh,28px) clamp(30px,7vw,124px);align-content:start;
+  background:linear-gradient(0deg,#090e0ef2,#090f10bb 21%,#090e0e08 65%);
+}
+html[data-v=b] #screen-play .screen-head{grid-column:1/-1}
+html[data-v=b] .cams{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(7,minmax(min-content,1fr));
+  min-height:min-content;max-height:680px;gap:4px;overflow:visible;padding:2px;
+}
+html[data-v=b] .cam{
+  display:grid;grid-template-columns:clamp(74px,8.6vw,122px) minmax(0,1fr);grid-template-rows:auto auto;align-content:center;
+  row-gap:4px;column-gap:clamp(12px,1.3vw,22px);height:100%;min-height:54px;aspect-ratio:auto;
+  padding:5px 8px 5px 0;align-items:end;border:1px solid #d9dbc733;color:var(--paper);background:#0b1112cb;
+}
+html[data-v=b] .cam>span{position:relative;inset:auto;overflow-wrap:anywhere}
+html[data-v=b] .cam img{position:absolute;width:100%;height:100%;transform:none;filter:brightness(1.1) saturate(.72)}
+html[data-v=b] .cam::before{background:var(--tint);opacity:.19}
+html[data-v=b] .cam::after{background:linear-gradient(90deg,#0c101122,#0b1011aa 21%,#0b1011f7 52%,#0e1414e8)}
+html[data-v=b] .cam-ch-no{grid-row:1/3;align-self:center;justify-self:center;font-size:clamp(16px,1.4vw,23px);white-space:nowrap;text-shadow:0 1px 3px #050909}
+html[data-v=b] .cam-name{align-self:end;line-height:1.08;font-size:clamp(15px,1.42vw,23px);letter-spacing:.025em;text-wrap:balance}
+html[data-v=b] .cam-state{align-self:start;letter-spacing:.035em;font-size:clamp(10px,.87vw,13px)}
+html[data-v=b] .cam:is(:hover,:focus-visible){border-color:var(--paper-2)}
+html[data-v=b] .cam:is(:hover,:focus-visible) img{filter:brightness(1.44) saturate(.9)}
+html[data-v=b] .cam.is-active{border:1px solid var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
+html[data-v=b] .cam.is-active img{filter:brightness(1.74) saturate(.97)}
+html[data-v=b] .cam.is-active::after{background:linear-gradient(90deg,#141b1600,#181e1acc 28%,#262c27f7 84%,#262c27e8);border-right:5px solid var(--lamp)}
+html[data-v=b] .cam.is-locked:not(.is-active) img{filter:brightness(.85) saturate(.36)}
+html[data-v=b] .cam.is-locked:not(.is-active) .cam-name{color:var(--paper-2)}
+html[data-v=b] .cam.is-active .cam-ch-no::after{position:absolute;left:100%;top:0;font-size:10px;margin-left:4px;line-height:1.4}
+html[data-v=b] .cam-state[data-kind=off]{color:#e8cc95}
+html[data-v=b] .cam:focus-visible{outline-offset:0}
+html[data-v=b] .dossier{
+  position:static;align-self:end;gap:clamp(10px,1.7vh,20px);margin:0;background:none;padding:0;border:0;
+  text-shadow:0 1px 4px #050909;
+}
+html[data-v=b] .mode-meta{padding-bottom:12px;border-bottom:1px solid #e5e1ca70;color:var(--lamp)}
+html[data-v=b] .dossier h2{overflow-wrap:anywhere;font-size:clamp(30px,min(4vw,7vh),76px);line-height:1.02;letter-spacing:.02em;text-wrap:balance}
+html[data-v=b] #solo-intro{font-size:clamp(15px,1.2vw,20px);line-height:1.42;color:var(--paper)}
+html[data-v=b] .dossier .spec li{border-color:#dfebd247;line-height:1.18}
+html[data-v=b] .dossier-row .go{min-height:48px;letter-spacing:.075em}
+/* Hunt offers two real entry points. Keep them paired at every width rather
+   than letting the last action wrap diagonally below the guest label. */
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])){
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch}
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])) .profile{grid-column:1/-1}
+html[data-v=b] .dossier-row:has(#start-room:not([hidden]) + #start-solo:not([hidden])) .go{
+  width:100%;min-width:0;gap:6px;padding:7px 6px;letter-spacing:.03em;line-height:1.13;font-size:clamp(13px,1.55vw,18px);overflow-wrap:anywhere}
+html[data-v=b] .dossier-row:has(#start-solo:not([hidden])) #start-room{color:var(--lamp);background:#0a1010ce;border:1px solid var(--lamp)}
+html[data-v=b] .dossier-row:has(#start-solo:not([hidden])) #start-room:is(:hover,:focus-visible){background:#29322c}
+html[data-v=b]:not(.fx-off,.fx-lite) .stage:not([data-screen=title]) .bg{transition-duration:.52s}
+
+@media(max-height:730px){
+  html[data-v=b] .menu{gap:14px}
+  html[data-v=b] .stage{--frame:15px}
+  html[data-v=b] #screen-play{row-gap:10px}
+  html[data-v=b] #screen-play .screen-head{display:flex;align-items:center;gap:clamp(12px,2vw,32px);flex-wrap:wrap}
+  html[data-v=b] .screen-title{font-size:23px}
+  html[data-v=b] .dossier{gap:9px}
+}
+@media(max-width:740px){
+  html[data-v=b] .stage{--gutter:clamp(16px,5vw,36px)}
+  html[data-v=b] .menu{align-items:center}
+  html[data-v=b] .logo{font-size:clamp(58px,min(19vw,12vh),105px)}
+  html[data-v=b] .menu-head{justify-content:center;grid-template-columns:min-content 1fr}
+  html[data-v=b] .menu-list{width:min(100%,400px);background:#0b1012a3}
+  html[data-v=b] .m-item{min-height:clamp(44px,6.2vh,54px);font-size:14px;letter-spacing:.07em}
   html[data-v=b] .menu-foot{gap:6px}
-  html[data-v=b] .hum,html[data-v=b] .menu-foot .lang select{font-size:11px}
-  html[data-v=b] .screen{top:4vh;bottom:4vh;gap:12px;padding-top:18px}
-  html[data-v=b] .screen-head{gap:6px}
-  html[data-v=b] .dossier{gap:6px;padding-block:12px}
-  html[data-v=b] .dossier-row{gap:8px}
-  .cam-state{letter-spacing:.035em}
+  html[data-v=b] .menu-foot :is(select,.hum){font-size:11px;padding-inline-start:9px}
+  html[data-v=b] .screen{background:#080e0ed9}
+  html[data-v=b] .cam-keys,html[data-v=b] .cam-ch{display:none}
 }
-@media(max-height:670px){
-  html[data-v=b] .stage:not([data-screen=title]) .screen{top:0;bottom:0;padding-top:16px}
-  html[data-v=b] .menu{gap:15px;padding-block:32px}
-  html[data-v=b] .dossier{position:static}
-  .cams{flex-shrink:0}
+@media(max-width:740px) and (min-height:560px),(max-width:640px){
+  html[data-v=b] #screen-play{grid-template-columns:minmax(0,1fr);grid-template-rows:auto max-content auto;gap:12px;background:#080e0ea8}
+  html[data-v=b] #screen-play .screen-head{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 14px}
+  html[data-v=b] #screen-play .screen-note{grid-column:1/-1;font-size:13px;line-height:1.35}
+  html[data-v=b] .screen-title{font-size:clamp(20px,5.6vw,28px)}
+  html[data-v=b] .cam{min-height:clamp(46px,6.4vh,60px);grid-template-columns:60px minmax(0,1fr);row-gap:2px;padding-block:4px}
+  html[data-v=b] .cam-name{font-size:15px}
+  html[data-v=b] .cam-state{font-size:10px}
+  html[data-v=b] .cam-ch-no{font-size:13px}
+  html[data-v=b] .dossier{gap:7px}
+  html[data-v=b] .mode-meta{padding-block:4px 6px}
+  html[data-v=b] .dossier h2{font-size:25px}
+  html[data-v=b] #solo-intro{font-size:14px;line-height:1.35}
+  html[data-v=b] .dossier .spec li{font-size:10px;padding:6px}
+  html[data-v=b] .dossier-row{gap:6px}
+  html[data-v=b] .dossier-row .go{width:100%;font-size:17px}
 }
-@keyframes transport-open{from{opacity:.25;clip-path:inset(44% 0)}to{opacity:1;clip-path:inset(0)}}
-@keyframes lift-type{from{opacity:.12;transform:translateY(11px)}to{opacity:1;transform:none}}
-@keyframes title-focus{from{opacity:.42;transform:scale(1.09);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
-@keyframes catch-feed{from{opacity:.12;transform:translateY(7px) scale(.97)}to{opacity:1;transform:none}}
+@media(max-height:590px){
+  html[data-v=b] .menu{padding-block:var(--top) var(--bottom);gap:10px}
+  html[data-v=b] .cam-osd{display:none}
+  html[data-v=b] .logo{font-size:54px}
+}
+@media(max-height:559px) and (min-width:641px){
+  html[data-v=b] .stage{--gutter:24px;--frame:9px}
+  html[data-v=b] .menu{display:grid;grid-template-columns:minmax(0,1fr) minmax(288px,42%);grid-template-rows:auto auto;
+    align-content:safe center;justify-items:center;column-gap:20px}
+  html[data-v=b] .menu-head{align-self:end}
+  html[data-v=b] .menu-list{grid-area:1/2/3/3}
+  html[data-v=b] .menu-foot{align-self:start;justify-content:center}
+  html[data-v=b] .menu-foot :is(select,.hum){font-size:11px}
+  html[data-v=b] #screen-play{grid-template-columns:44% minmax(0,1fr);gap:6px 18px;
+    background:linear-gradient(90deg,#080f1000 24%,#080f10a8 46%,#080f10c7)}
+  html[data-v=b] #screen-play .screen-note{display:none}
+  html[data-v=b] .cams{gap:2px}
+  html[data-v=b] .cam{min-height:44px;grid-template-columns:64px minmax(0,1fr);padding-block:3px;row-gap:1px}
+  html[data-v=b] .cam-name{font-size:14px}
+  html[data-v=b] .cam-state{font-size:10px}
+  html[data-v=b] .cam-ch-no{font-size:13px}
+  html[data-v=b] .dossier{gap:7px}
+  html[data-v=b] .dossier h2{font-size:25px}
+  html[data-v=b] .dossier-row .go{min-height:44px;font-size:16px}
+  html[data-v=b] #solo-intro{font-size:14px;line-height:1.32}
+  html[data-v=b] .dossier .spec li{padding:5px;font-size:10px}
+}
+
+/* Keep the guide and primary action in view on short phones. Very small
+   screens, enlarged type or longer translations scroll as one page. */
+@media(max-width:640px) and (max-height:735px){
+  html[data-v=b] #screen-play{gap:7px}
+  html[data-v=b] .cams{gap:2px}
+  html[data-v=b] .cam{min-height:44px}
+  html[data-v=b] .dossier-row .go{width:auto;flex:1 1 auto;min-height:44px;padding:10px 12px;font-size:15px}
+  html[data-v=b] .profile{overflow-wrap:anywhere;max-width:100%;font-size:11px}
+}
+@media(max-width:370px){
+  html[data-v=b] .menu-foot :is(select,.hum){letter-spacing:0;font-size:10px}
+  html[data-v=b] .m-item{letter-spacing:.04em;padding-inline:10px;gap:8px}
+  html[data-v=b] .cam-name{font-size:14px}
+  html[data-v=b] .mode-meta{letter-spacing:.05em}
+}
+
+/* Carry the same exposure through the loading still. The segmented strip
+   renders the actual native progress value; no cosmetic progress or delay. */
+html[data-v=b] #tour:not(.live-view) .tape-preview img{opacity:.9;filter:brightness(1.32) saturate(.8) sepia(.12)}
+html[data-v=b] #tour:not(.live-view) .tape-preview::before{
+  background:radial-gradient(ellipse at center,#070b0cdc 5%,#0b0f10ad 30%,#0b101021 67%,#070b0c66)}
+html[data-v=b] #tour:not(.live-view) .tour-center{
+  gap:clamp(9px,1.8dvh,18px);padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+html[data-v=b] #tour:not(.live-view) .veil-osd{font-size:clamp(28px,5.5dvh,62px);line-height:1.1;letter-spacing:.16em}
+html[data-v=b] #tour:not(.live-view) .veil-play::before{border-width:.25em 0 .25em .42em;vertical-align:.04em}
+html[data-v=b] #tour:not(.live-view) #resume:disabled{
+  max-width:100%;min-width:0;padding:0;opacity:1;color:var(--paper);letter-spacing:.075em;font-size:clamp(13px,1.65vw,18px);overflow-wrap:anywhere}
+html[data-v=b] #tour:not(.live-view) #load-meter{
+  width:min(320px,100%);height:6px;flex-shrink:0;background:#dbe2cb29;
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 8px,transparent 8px 10px);
+  mask:repeating-linear-gradient(90deg,#000 0 8px,transparent 8px 10px)}
+html[data-v=b] #loading-plane{max-width:100%;border:1px solid #d1d5b560;background:#111716;padding:6px}
+html[data-v=b] #loading-plane:is(:hover,:focus-visible){border-color:var(--lamp)}
+html[data-v=b] #loading-tip{color:var(--paper);font-size:clamp(12px,1.2vw,15px);text-wrap:balance}
+@media(max-height:570px){
+  html[data-v=b] #tour:not(.live-view) .tour-center{padding:48px 18px 8px;gap:7px}
+  html[data-v=b] #tour:not(.live-view) .veil-osd{display:none}
+  html[data-v=b] #loading-plane{width:min(220px,62dvh);padding:3px}
+  html[data-v=b] #loading-tip{margin:0;max-width:min(72ch,100%);line-height:1.3}
+}
+
+/* Only decorative layers move. The hit targets are already in their final
+   positions when the next pointer, key or tap arrives. */
+@keyframes feed-open{from{opacity:.45}to{opacity:1}}
+@keyframes lift-type{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cue-title{from{opacity:.35;transform:translateX(-9px)}to{opacity:1;transform:none}}
+@keyframes cue-feed{from{opacity:.2;transform:scale(1.085)}to{opacity:1;transform:none}}
 @keyframes record-in{from{opacity:.16}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
   html[data-v=b]:not(.fx-off,.fx-lite) .stage-bg{
     transform:translate3d(calc(var(--pan-x,0px) + var(--aim)),var(--pan-y,0px),0) scale(var(--zoom));
-    transition:transform 860ms cubic-bezier(.18,.73,.19,1)}
-  html[data-v=b] .stage[data-screen=play] .stage-bg{--zoom:1.16;--aim:3%}
+    transition:transform 790ms cubic-bezier(.18,.73,.19,1)}
+  html[data-v=b] .stage[data-screen=play] .stage-bg{--zoom:1.21;--aim:8%}
   html[data-v=b] .stage[data-screen=room] .stage-bg{--zoom:1.12;--aim:-4%}
   html[data-v=b] .stage:is([data-screen=about],[data-screen=help]) .stage-bg{--zoom:1.08;--aim:2%}
-  html[data-v=b]:not(.fx-off,.fx-lite) .stage[data-screen=title] .menu-head{animation:title-focus 640ms var(--ease-out)}
-  html[data-v=b]:not(.fx-off,.fx-lite) .stage[data-screen=title] .menu-list{animation:lift-type 440ms var(--ease-out)}
-  html[data-v=b]:not(.fx-off,.fx-lite) .screen.is-in{animation:transport-open 295ms cubic-bezier(.18,.77,.3,1)}
-  html:not(.fx-off,.fx-lite) .screen.is-in :is(.screen-title,.pane,.dossier,.prose,.contact-links){animation:lift-type 440ms var(--ease-out)}
-  html:not(.fx-off,.fx-lite) .screen.is-in .cams li{animation:catch-feed 390ms var(--ease-out) backwards}
-  .cams li:nth-child(2){animation-delay:35ms!important}
-  .cams li:nth-child(3){animation-delay:70ms!important}
-  .cams li:nth-child(4){animation-delay:105ms!important}
-  .cams li:nth-child(5){animation-delay:140ms!important}
+  html[data-v=b]:not(.fx-off,.fx-lite) .stage[data-screen=title] .menu-head{animation:cue-title 390ms var(--ease-out)}
+  html[data-v=b]:not(.fx-off,.fx-lite) .stage[data-screen=title] .menu-list{animation:feed-open 240ms ease-out}
+  html[data-v=b]:not(.fx-off,.fx-lite) .screen.is-in{animation:feed-open 180ms ease-out}
+  html[data-v=b]:not(.fx-off,.fx-lite) .screen.is-in :is(.screen-title,.dossier .mode-meta,.prose){animation:lift-type 285ms var(--ease-out)}
+  html[data-v=b]:not(.fx-off,.fx-lite) .screen.is-in .cam.is-active img{animation:cue-feed 410ms var(--ease-out)}
+  html[data-v=b]:not(.fx-off,.fx-lite) .screen.is-in .pane{animation:feed-open 160ms ease-out}
+  html[data-v=b]:not(.fx-off,.fx-lite) .stage :is(.m-item [data-m],.back span:first-child,.cam-name),
+  html[data-v=b]:not(.fx-off,.fx-lite) .stage .go::before{transition:transform 150ms var(--ease-out)}
+  html[data-v=b]:not(.fx-off,.fx-lite) :is(.m-item,.cam):is(:hover,:focus-visible) :is([data-m],.cam-name){transform:translateX(3px)}
+  html[data-v=b]:not(.fx-off,.fx-lite) .back:is(:hover,:focus-visible) span:first-child{transform:translateX(-4px)}
+  html[data-v=b]:not(.fx-off,.fx-lite) .go:enabled:not([data-locked]):is(:hover,:focus-visible)::before{transform:translateX(3px)}
+  html[data-v=b]:not(.fx-off,.fx-lite) #tour:not(.live-view) .veil-osd{animation:cue-title 260ms var(--ease-out)}
   html:not(.fx-off,.fx-lite) #tour.live-view #viewport canvas{animation:record-in 380ms ease-out}
   html:not(.fx-off,.fx-lite) :is(.hud-results-panel,.tour-center .pause-menu,dialog[open]){animation:lift-type 230ms var(--ease-out)}
 }
+html[data-v=b].fx-off .stage *,html[data-v=b].fx-off .stage ::before,html[data-v=b].fx-off .stage ::after,
+html[data-v=b].fx-lite .stage-track,html[data-v=b]:is(.fx-off,.fx-lite) .tape-preview::after{
+  animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){
-  html[data-v=b] .stage *{animation:none!important;transition:none!important}
-}
-html[data-v=b] .stage:not([data-screen=title]) .cam-osd{visibility:hidden}
-@media(min-width:1350px){
-  .cams{grid-template-columns:repeat(7,minmax(0,1fr))}
-  html[data-v=b] .cam{aspect-ratio:1/1.16;max-height:30vh;min-height:154px}
-  html[data-v=b] .cam-name{font-size:clamp(18px,1.4vw,25px);bottom:38px}
-}
-@media(min-height:560px) and (max-height:670px){
-  html[data-v=b] .dossier{position:sticky}
-  html[data-v=b] .cams{flex-shrink:1}
-}
-@media(max-height:640px){
-  html[data-v=b] .menu-foot{display:flex}
-  html[data-v=b] .stage{min-height:0}
-  html[data-v=b] .menu{padding-block:16px}
-  html[data-v=b] .cam-clock{display:none}
-}
-@media(max-height:559px) and (min-width:660px){
-  html[data-v=b] .menu{display:grid;grid-template-columns:40% minmax(300px,398px);grid-template-rows:auto auto;align-content:center;column-gap:24px}
-  html[data-v=b] .menu-head{align-self:end}
-  html[data-v=b] .menu-list{grid-area:1 / 2 / 3 / 3}
-  html[data-v=b] .menu-foot{align-self:start}
-  html[data-v=b] .cam-osd{display:none}
-  html[data-v=b] .stage[data-screen=title] .menu::after{display:none}
-  html[data-v=b] .m-item{padding-block:10px}
-  html[data-v=b] #screen-play{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);gap:10px;padding-bottom:12px}
-  #screen-play .screen-head{grid-column:1 / 3;display:flex;align-items:center;gap:20px}
-  #screen-play .screen-note{display:none}
-  html[data-v=b] .dossier{margin:0;padding:12px;align-content:start;overflow:auto}
-  html[data-v=b] .cam{min-height:116px}
-  .cams{grid-template-columns:1fr 1fr}
-  .cam-name{font-size:16px;bottom:36px}
+  html[data-v=b] .stage *,html[data-v=b] .stage ::before,html[data-v=b] .stage ::after,
+  html[data-v=b] .tape-preview,html[data-v=b] #tour .tour-center *{animation:none!important;transition:none!important}
 }

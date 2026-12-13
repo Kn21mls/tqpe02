@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readRoomService, roomSocketURL, supportsOperators} from '../room-service.js';
+import {probeOperatorsCapability, readRoomCode, readRoomService, roomSocketURL, supportsOperators} from '../room-service.js';
 
 const modes = ['hunt', 'seek', 'chaos'];
 const loopback = 'http://127.0.0.1:4691';
@@ -59,4 +59,27 @@ test('a static local preview does not probe a production-only cross-origin servi
   let sent = false;
   assert.equal(await supportsOperators(config,()=>{sent=true;}),false);
   assert.equal(sent,false);
+});
+
+test('the Operators explanation distinguishes explicit legacy responses from connection failures', async () => {
+  const config = readRoomService({...online, listingURL:'/rooms'}, site);
+  assert.equal(await probeOperatorsCapability(config, () => Response.json({operators:1})), 'supported');
+  assert.equal(await probeOperatorsCapability(config, () => Response.json({rooms:[]})), 'legacy');
+  for (const request of [
+    () => Response.json({operators:true}),
+    () => Response.json({error:'offline'}, {status:503}),
+    () => new Response('not JSON'),
+    () => Promise.reject(new DOMException('Aborted', 'AbortError')),
+  ]) assert.equal(await probeOperatorsCapability(config, request), 'unreachable');
+  assert.equal(await probeOperatorsCapability(null, () => assert.fail('must not fetch')), 'unavailable');
+});
+
+test('invite paste extracts only a code and never changes the configured server', () => {
+  assert.equal(readRoomCode('  aabbccddee  '), code);
+  assert.equal(readRoomCode('https://play.example/?room=aabbccddee#play'), code);
+  assert.equal(readRoomCode('http://192.168.1.100:4691/?room=AABBCCDDEE'), code);
+  for (const invalid of ['AABBCCDDE', 'AABBCCDDEZ', 'https://play.example/?room=AABBCCDDEE0',
+    'javascript:alert(1)', 'https://play.example/', 'not a link', null]) {
+    assert.equal(readRoomCode(invalid), '');
+  }
 });

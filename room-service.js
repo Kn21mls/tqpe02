@@ -35,23 +35,42 @@ export function readRoomService(data, pageOrigin) {
 
 // Never infer a public Worker upgrade from the site build. Older services
 // return {rooms: []} for this query. Keep their existing modes playable.
-export async function supportsOperators(service, request = fetch) {
-  if (service?.kind !== 'online' || !service.listingURL) return false;
+export async function probeOperatorsCapability(service, request = fetch) {
+  if (service?.kind !== 'online' || !service.listingURL) return 'unavailable';
   const url = new URL(service.listingURL);
   // Static loopback previews are not an allowed production origin.
-  if (service.base && loopback(new URL(service.base).hostname) && !loopback(url.hostname)) return false;
+  if (service.base && loopback(new URL(service.base).hostname) && !loopback(url.hostname)) return 'unavailable';
   url.searchParams.set('mode', 'operators');
   url.searchParams.set('capabilities', '1');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const response = await request(url, {signal: controller.signal, cache: 'no-store', credentials: 'omit'});
-    return response.ok && (await response.json()).operators === 1;
+    if (!response.ok) return 'unreachable';
+    const reply = await response.json();
+    if (reply?.operators === 1) return 'supported';
+    return Array.isArray(reply?.rooms) ? 'legacy' : 'unreachable';
   } catch {
-    return false;
+    return 'unreachable';
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function supportsOperators(service, request = fetch) {
+  return await probeOperatorsCapability(service, request) === 'supported';
+}
+
+// Codes may be typed, copied as text, or pasted as an invite. An invite is
+// only a source of a code: its host never chooses the room service.
+export function readRoomCode(value) {
+  const input = String(value ?? '').trim();
+  let code = input;
+  if (/^https?:\/\//i.test(input)) {
+    try { code = new URL(input).searchParams.get('room') ?? ''; }
+    catch { return ''; }
+  }
+  return /^[a-f\d]{10}$/i.test(code) ? code.toUpperCase() : '';
 }
 
 export function roomSocketURL(service, code, options) {
