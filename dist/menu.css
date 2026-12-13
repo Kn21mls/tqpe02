@@ -127,20 +127,17 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .cam-name{left:10px;right:10px;bottom:25px;font:850 clamp(19px,2.1vw,25px)/.95 var(--f-sign);letter-spacing:.05em;text-transform:uppercase;text-shadow:0 1px 3px #000}
 .cam-state{left:10px;right:10px;bottom:8px;font:500 10.5px/1.2 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--paper-2)}
 .cam-state[data-kind=on]{color:#b9d9bd}
-.cam-state[data-kind=dev]{color:var(--amber)}
 .cam:hover,.cam:focus-visible{border-color:var(--paper-2)}
 .cam:hover img,.cam:focus-visible img{filter:grayscale(.15) contrast(1.1) brightness(.95);transform:scale(1.42)}
 .cam.is-active{border-color:var(--lamp);box-shadow:0 0 0 1px var(--lamp)}
 .cam.is-active .cam-ch-no::after{content:"●";color:var(--exit);margin-left:8px;font-size:14px;vertical-align:2px;animation:blink 1.2s steps(1) infinite}
 .cam.is-locked img{filter:grayscale(1) contrast(1.1) brightness(.5)}
-.cam.is-dev{border-style:dashed}
 .cam[aria-disabled=true]{cursor:default}
 .dossier{position:sticky;bottom:0;margin:0 calc(-1 * clamp(18px,3.4vw,56px));padding:16px clamp(18px,3.4vw,56px) clamp(16px,3vh,28px);background:rgba(6,9,10,.96);border-top:1px solid var(--line-2);display:grid;gap:8px}
 .mode-meta{display:flex;gap:16px;justify-content:space-between;margin:0;font:500 11px/1 var(--f-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--paper-3)}
 .mode-meta .ready{color:#b9d9bd}
 .dossier h2{margin:0;font:850 clamp(28px,4.4vh,40px)/.95 var(--f-sign);letter-spacing:.05em;text-transform:uppercase;color:var(--lamp)}
 #solo-intro{margin:0;color:var(--paper-2);font-size:15px;max-width:64ch}
-.dev-note{margin:0;font:500 12px/1.4 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--amber)}
 .dossier-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .profile{margin:0;font:500 12.5px/1.3 var(--f-mono);color:var(--paper-2)}
 .profile::before{display:none}

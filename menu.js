@@ -10,7 +10,6 @@ const $ = id => document.getElementById(id);
 const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const pad = n => String(n).padStart(2, '0');
-const unavailable = new Set(['survival', 'escape']);
 
 let stage, language = 'ru', screen = 'title', roomTab = 'create';
 let titleOpener, switchTimer;
@@ -41,13 +40,10 @@ function applyCopy() {
   renderModes();
   renderKeys();
   renderHum();
-  const sel = stage.dataset.devSel && document.querySelector(`.cam[data-dev="${stage.dataset.devSel}"]`);
-  if (sel) showDev(sel);
 }
 
 function modeStatus(button) {
-  const copy = menuCopy[language], mode = button.dataset.mode || button.dataset.dev;
-  if (unavailable.has(mode)) return copy.statusDev;
+  const copy = menuCopy[language], mode = button.dataset.mode;
   if (button.classList.contains('is-locked')) return lockedStatus(copy, button.dataset.availability);
   const definition = gameModes[mode];
   return definition?.solo && definition.multiplayer && button.dataset.availability === 'supported' ? copy.statusAvailable + ' · ' + copy.soloAndOnline
@@ -65,7 +61,7 @@ function renderModes() {
   for (const button of document.querySelectorAll('.cam')) {
     const state = button.querySelector('.cam-state');
     state.textContent = modeStatus(button);
-    state.dataset.kind = unavailable.has(button.dataset.mode || button.dataset.dev) ? 'dev' : button.classList.contains('is-locked') ? 'off' : 'on';
+    state.dataset.kind = button.classList.contains('is-locked') ? 'off' : 'on';
     if (!button.querySelector('img')) {
       const image = new Image();
       image.alt = '';
@@ -100,32 +96,6 @@ function renderModes() {
       }
     }
   }
-  const note = $('dev-note');
-  const gated = Boolean(stage.dataset.devSel || (mode && unavailable.has(mode)));
-  note.hidden = !gated;
-  note.textContent = menuCopy[language].devNote;
-}
-
-// A planned mode has no mode object in the game code, so its dossier is filled here.
-function showDev(cam) {
-  const copy = menuCopy[language];
-  stage.dataset.devSel = cam.dataset.dev;
-  for (const other of document.querySelectorAll('.cam')) {
-    other.classList.toggle('is-active', other === cam);
-    other.setAttribute('aria-pressed', String(other === cam));
-  }
-  const number = cam.querySelector('.cam-ch-no').textContent;
-  $('mode-title').textContent = cam.querySelector('.cam-name').textContent;
-  $('solo-intro').textContent = copy[cam.dataset.dev];
-  $('selected-mode-number').textContent = (language === 'en' ? 'Mode ' : 'Режим ') + number;
-  $('mode-player-count').textContent = copy.players + ': ' + copy.playersTbd;
-  $('selected-mode-time').textContent = copy.statusDev;
-  $('mode-opposition').hidden = true;
-  $('start-solo').hidden = true;
-  $('start-room').hidden = true;
-  document.querySelector('.mode-meta .ready').hidden = true;
-  $('dev-note').hidden = false;
-  $('dev-note').textContent = copy.devNote;
 }
 
 // ---------------------------------------------------------------- screens
@@ -174,7 +144,7 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
   if (next === 'room') {
     renderRoomTabs();
     const active = document.querySelector('.cam.is-active')?.dataset.mode;
-    if (!active || active === 'free' || stage.dataset.devSel) pickMode('hunt');
+    if (!active || active === 'free') pickMode('hunt');
   }
   stage.dataset.screen = next;
   frameForScreen();
@@ -207,7 +177,6 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
 function pickMode(mode) {
   const button = $('mode-' + mode);
   if (!button) return;
-  delete stage.dataset.devSel;
   button.click();
   renderModes();
 }
@@ -219,11 +188,6 @@ function back() {
 }
 
 function wireNavigation() {
-  // Clear the planned dossier before the real card's own handler writes
-  // its new title. A MutationObserver can run between separate listeners.
-  stage.addEventListener('click', event => {
-    if (event.target.closest('.cam[data-mode]')) delete stage.dataset.devSel;
-  }, {capture: true});
   stage.addEventListener('click', event => {
     const go = event.target.closest('[data-go]');
     if (go) {
@@ -240,12 +204,14 @@ function wireNavigation() {
     if (tabButton) return show('room', {tab: tabButton.dataset.tab, focusTab: true});
     const chip = event.target.closest('.chip-mode');
     if (chip) return pickMode(chip.dataset.proxy);
-    const dev = event.target.closest('.cam[data-dev]');
-    if (dev) return showDev(dev);
     // A real mode: app.js has already refreshed the dossier.
     if (event.target.closest('.cam[data-mode]')) renderModes();
   });
   $('about-controls').addEventListener('click', () => $('help').click());
+  stage.addEventListener('nis:room-retry', () => {
+    show('room', {tab: 'join', push: false});
+    $('room-code').focus({preventScroll:true});
+  });
   stage.addEventListener('nis:menu-return', () => {
     const restore = screen === 'room' ? $('room-tab-' + roomTab)
       : screen === 'play' ? stage.querySelector('.cam.is-active')
@@ -276,7 +242,7 @@ function wireNavigation() {
       : active?.closest('.cams') ? [...document.querySelectorAll('.cam')] : null;
     if (!group) return;
     event.preventDefault();
-    // CSS may make the channel bank 2, 4 or 7 columns. Use the
+    // The channel bank may wrap to several rows. Use the
     // actual first row, rather than jumping across unrelated columns.
     const top = group[0].parentElement.offsetTop;
     const firstNewRow = active.closest('.cams') ? group.findIndex(button => button.parentElement.offsetTop !== top) : 1;
@@ -314,12 +280,16 @@ function renderCamera() {
 }
 
 function tick() {
-  const now = new Date();
-  $('clock').textContent = time(now);
-  $('lobbyDate').textContent = stamp(now) + ' ' + time(now);
-  if (!$('tour').hidden) {
+  // Don't invalidate clocks hidden behind a live game. Only the foreground
+  // archive needs a time, including immediately after opening pause.
+  if (!stage.hidden) {
+    const now = new Date();
+    $('lobbyDate').textContent = stamp(now) + ' ' + time(now);
+  } else if ($('pause-view').open && $('tour').classList.contains('live-view')) {
+    const now = new Date();
     $('tourTime').textContent = time(now);
-    $('tourDate').textContent = stamp(now);
+    const date = stamp(now);
+    if ($('tourDate').textContent !== date) $('tourDate').textContent = date;
   }
 }
 
@@ -433,10 +403,6 @@ function setHum(wanted) {
 // ---------------------------------------------------------------- init
 export function initMenu() {
   stage = $('game-lobby');
-  for (const button of stage.querySelectorAll('.cam[data-dev]')) {
-    button.removeAttribute('aria-disabled');
-    button.setAttribute('aria-pressed', 'false');
-  }
   applyFx(['full', 'lite', 'off'].includes(stored('nisFx', 'full')) ? stored('nisFx', 'full') : 'full');
   $('fx-level').onchange = () => applyFx($('fx-level').value);
   $('hum-toggle').onclick = () => setHum(!humWanted);
@@ -449,11 +415,8 @@ export function initMenu() {
   stage.dataset.ready = '1';
   new MutationObserver(applyCopy).observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
   for (const button of document.querySelectorAll('.cam')) new MutationObserver(renderModes).observe(button, {attributes: true, attributeFilter: ['class', 'data-availability']});
-  new MutationObserver(() => {
-    const sel = stage.dataset.devSel && document.querySelector(`.cam[data-dev="${stage.dataset.devSel}"]`);
-    if (sel && $('mode-title').textContent !== sel.querySelector('.cam-name').textContent) showDev(sel);
-  }).observe($('mode-title'), {childList: true, characterData: true, subtree: true});
   tick();
+  new MutationObserver(tick).observe($('pause-view'), {attributes:true, attributeFilter:['open']});
   setInterval(tick, 1000);
   setInterval(cycleFrame, 19000);
   anomaly();
@@ -461,6 +424,6 @@ export function initMenu() {
   const unlock = () => { gestured = true; startHum(); };
   addEventListener('pointerdown', unlock, {once: true});
   addEventListener('keydown', unlock, {once: true});
-  new MutationObserver(() => stage.hidden ? stopHum() : startHum()).observe(stage, {attributes: true, attributeFilter: ['hidden']});
+  new MutationObserver(() => { tick(); stage.hidden ? stopHum() : startHum(); }).observe(stage, {attributes: true, attributeFilter: ['hidden']});
   document.addEventListener('visibilitychange', () => document.hidden ? stopHum() : startHum());
 }

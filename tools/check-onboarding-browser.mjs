@@ -57,10 +57,11 @@ try {
 
   await host.goto(site.href);
   await host.locator('#menu-play').click();
-  await host.locator('[data-dev=survival]').click();
-  await expect(host.locator('#dev-note')).toBeVisible();
-  await expect(host.locator('#start-solo')).toBeHidden();
-  await expect(host.locator('#start-room')).toBeHidden();
+  await expect(host.locator('#screen-play .cam')).toHaveCount(5);
+  await expect(host.locator('#screen-play')).not.toContainText(/Выживание|Побег из школы/);
+  await host.locator('#mode-free').focus();
+  await host.keyboard.press('ArrowLeft');
+  await expect(host.locator('#mode-operators')).toBeFocused();
   await host.locator('#mode-hunt').click();
   await expect(host.locator('#start-solo')).toBeVisible();
   await expect(host.locator('#start-room')).toBeVisible();
@@ -120,8 +121,11 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   for (const page of rooms) {
-    const exit = page.locator('#leave');
-    if (await exit.isVisible().catch(() => false)) await exit.click({timeout: 1500}).catch(() => {});
+    const pause = page.locator('#game-menu');
+    if (await pause.isVisible().catch(() => false)) {
+      await pause.click({timeout: 1500}).catch(() => {});
+      await page.locator('.pause-menu #leave').click({timeout: 1500}).catch(() => {});
+    }
   }
   await browser.close();
 }

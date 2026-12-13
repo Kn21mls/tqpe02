@@ -107,7 +107,8 @@ try {
     assert.ok(connections.length, 'Each player must open a real WebSocket connection');
     if (socketOrigin) assert.deepEqual([...new Set(connections)], [new URL(socketOrigin).origin]);
   }
-  await host.locator('#leave').click();
+  await host.locator('#game-menu').click();
+  await host.locator('.pause-menu #leave').click();
   await guest.locator('.hud-results.is-on').waitFor();
   assert.match(await guest.locator('.hud-results h2').textContent(), /interrupted/i);
   await guest.locator('.hud-results-actions .ghost').tap();

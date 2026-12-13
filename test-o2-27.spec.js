@@ -55,7 +55,8 @@ test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-
     await aim(false);
     await expect(label).toBeVisible();
 
-    await page.locator('#settings').click();
+    await page.locator('#game-menu').click();
+    await page.locator('[data-pause=settings]').click();
     await page.locator('#player-nameplates').uncheck();
     await expect(page.locator('.player-nameplates')).toBeHidden();
     expect(await page.evaluate(() => JSON.parse(localStorage.tapeSettings)['player-nameplates'])).toBe(false);
@@ -65,7 +66,7 @@ test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-
     await page.close();
     const reopened = await browserSession.newPage();
     await reopened.goto(new URL('/#play', origin).href, {waitUntil: 'domcontentloaded'});
-    await reopened.locator('#settings').click();
+    await reopened.locator('#menu-settings').click();
     await expect(reopened.locator('#player-nameplates')).not.toBeChecked();
   } finally {
     peer.terminate();
