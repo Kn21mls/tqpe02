@@ -1070,12 +1070,8 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     playDoor(true, 0);
     multiplayer.command('door', {key: multiplayer.doorIds.get(hinge)});
   } else {
-    const bounds = hinge.userData.leafBounds;
-    const local = hinge.worldToLocal(camera.position.clone());
-    const across = bounds?.getSize(new T.Vector3());
-    const centre = bounds?.getCenter(new T.Vector3());
-    const direction = across && across.z > across.x
-      ? -local.x * Math.sign(centre.z) : local.z * Math.sign(centre?.x ?? 1);
+    const direction = doorDirectionFrom(hinge,camera.position);
+    monitorSwings.delete(hinge);
     if (networkSchool()) {
       updateMultiplayer(performance.now(), 0, true);
       multiplayer.command('door', {key: multiplayer.doorIds.get(hinge), side: direction < 0 ? -1 : 1, round: multiplayer.game.round});
@@ -1131,8 +1127,31 @@ function playPanelSpark(point) {
   playSpark(schoolSoundAt(point, huntRules.sparkNoise));
 }
 
+const monitorSwings = new WeakSet();
+function doorDirectionFrom(hinge, position) {
+  const bounds = hinge.userData.leafBounds;
+  const local = hinge.worldToLocal(position.clone());
+  const across = bounds?.getSize(new T.Vector3());
+  const centre = bounds?.getCenter(new T.Vector3());
+  return across && across.z > across.x
+    ? -local.x * Math.sign(centre.z) : local.z * Math.sign(centre?.x ?? 1);
+}
+
+function openHuntDoor(hinge, position) {
+  if (doorSwings.moving.has(hinge)) return;
+  monitorSwings.add(hinge);
+  doorSwings.setOpen(hinge,true,false,doorDirectionFrom(hinge,position));
+}
+
 function hearMovedDoor(hinge) {
-  hunt?.noise(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95), huntRules.doorNoise);
+  if (monitorSwings.delete(hinge)) {
+    playWorldDoor(hinge,true);
+    return;
+  }
+  const bounds = hinge.userData.leafBounds;
+  if (!bounds) return;
+  const closing = (doorSwings.moving.get(hinge)?.target ?? Number(hinge.rotation.y !== 0)) === 0;
+  hunt?.doorSound(hinge,hinge.localToWorld(bounds.getCenter(soundPoint)),closing);
 }
 
 function playWorldDoor(hinge, open) {
@@ -1274,7 +1293,11 @@ function interactPrompt(shoveTarget) {
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
   if (spot?.type === 'desk') return {key: 'E', action: say('Спрятаться под партой', 'Hide under the desk')};
   if (spot) return {key: 'E', action: say(`Спрятаться в ${spot.type === 'cabinet' ? 'шкаф' : 'шкафчик'}`, `Hide in the ${spot.type === 'cabinet' ? 'cabinet' : 'locker'}`)};
-  if (doorAhead()) return {key: 'E', action: say('Открыть дверь', 'Open the door')};
+  const hinge = doorAhead();
+  if (hinge) {
+    const open = doorSwings.moving.get(hinge)?.target ?? (hinge.rotation.y !== 0);
+    return {key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
+  }
   if (shoveTarget && !touch) return {key: 'G', action: say('Толкнуть игрока', 'Shove player')};
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
@@ -2458,6 +2481,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         onStatus: options.onStatus,
         onCapture: shot => showCapture(monitor, shot),
         reducedCapture: () => prefs['reduced-capture'] || reducedMotion.matches,
+        openDoor: openHuntDoor,
         onStep: playBotStep,
         onSpark: playPanelSpark,
         headStart: huntRules.prepSeconds + (firstRound ? huntRules.firstRoundBonus : 0),

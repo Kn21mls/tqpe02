@@ -29,7 +29,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -53,7 +53,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
   let watchedCover, capture;
   let heading = 0, scanBearing = 0, scanTime = 0;
-  let stepDelay = 0;
+  let stepDelay = 0, heardDoor = null;
+  const latch = new Vector3();
   const pressure = [];
 
   function clearRay(from, to) {
@@ -119,6 +120,45 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     // A visible student can still trigger a chase immediately.
     stepDelay = footstep ? .38 : .95;
     setMode('check', arena.nearestNode(position));
+    return true;
+  }
+
+  // Only a real moving leaf leaves a clue. Re-check the latch from the
+  // monitor's side before using the same obstructible swing as the player.
+  function doorSound(hinge, centre, closing) {
+    if (heardDoor?.hinge === hinge) heardDoor = null;
+    const heard = noise(centre, huntRules.doorNoise);
+    if (!closing || !openDoor || round.state.phase !== 'round' || capture) return;
+    if (!heard && !(mode === 'chase' && monitor.root.position.distanceTo(centre) < 3.4)) return;
+    heardDoor = {hinge, left:5, wait:0};
+  }
+
+  function inspectDoor(dt) {
+    const clue = heardDoor;
+    if (!clue) return false;
+    if ((clue.left -= dt) <= 0 || mode === 'retreat' || watchedCover) {
+      heardDoor = null;
+      return false;
+    }
+    const {hinge} = clue;
+    if (Math.abs(hinge.rotation.y) > .08) return false;
+    hinge.localToWorld(hinge.userData.leafBounds.getCenter(latch));
+    origin.copy(monitor.root.position).y += 1.16;
+    const range = origin.distanceTo(latch);
+    if (range > 1.65 || (mode === 'chase' && visiblePlayer) || range < .05) return false;
+    ray.subVectors(latch,origin).normalize();
+    const front = hit(origin,ray,range+.12)?.object;
+    if (!front || (front !== hinge && !hinge.getObjectById(front.id))) return false;
+    const angle = Math.atan2(origin.x-latch.x,origin.z-latch.z);
+    monitor.walk(dt,0,angle,false);
+    heading = scanBearing = angle;
+    if ((clue.wait += dt) >= .72) {
+      heardDoor = null;
+      openDoor(hinge,monitor.root.position);
+      // Wait for the leaf. A barricade can still arrest its swing.
+      setMode('search', current);
+      searchProbeAt = .62;
+    }
     return true;
   }
 
@@ -382,7 +422,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     taskAt(position) {
       return round.state.phase === 'round' ? nearbyStation(position, round.state) : -1;
     },
-    noise,
+    noise, doorSound,
     panelLidNoise(position, task) {
       const state = round.state;
       if (!stations[task] || state.phase !== 'round' || task !== nearbyStation(position, state)) return false;
@@ -439,9 +479,10 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
         if (hidden || entering) visiblePlayer = false;
         think(clockDelta, player, distance, speed, hidden || entering);
+        if (inspectDoor(dt)) contact = 0;
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
-        if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
+        else if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
           destination = null;
           const step = Math.min(Math.max(0, distance - .55), dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);
