@@ -119,7 +119,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         tapeTime(state.deadline - state.now) + ' · ' + take + '/' + operatorsRules.maxClips;
       if (timecode.textContent !== timer) timecode.textContent = timer;
       const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
+        state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.device, state.passing, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
       if (key !== nextKey) {
         key = nextKey;
         actions.replaceChildren();
@@ -130,6 +130,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         const owner = hold ? say('Камера у вас', 'Your camera')
           : state.holder ? name(state.holder) : say('Камера свободна','Camera available');
         root.dataset.state = review ? 'review' : state.recording ? 'rec' : 'standby';
+        root.dataset.finder = !review && hold && (state.device === 'raised' || state.recording) ? 'raised' : '';
         title.textContent = review ? 'NIS TUBE  /  VHS' : (state.recording ? '● REC' : 'VHS') + ' · ' + owner;
         hint.textContent = review ? (!take ? say('Нет дублей. Снимай дольше 0,5 с.', 'No takes. Record for over 0.5 s.') : '')
           : tapeFull ? say('Кассета заполнена', 'Tape full')
@@ -145,6 +146,14 @@ export function createOperatorsHud(parent, command, onFrame) {
           if (!tapeFull && (hold || state.holder === null)) {
             const label = hold ? state.recording ? say('Стоп','Stop') : say('Запись','Record') : say('Взять','Claim');
             button(actions, 'record-button', label + ' (' + keyHint('V', labels) + ')', capture);
+          }
+          if (hold && !state.recording && !state.handoff && state.device) {
+            const raised = state.device === 'raised';
+            const stowed = state.device === 'stowed';
+            button(actions, 'raise-button', raised ? say('Опустить','Lower') : say('Поднять телефон','Raise phone'),
+              () => fire('device', {target: raised ? 'held' : 'raised'}));
+            if (!raised) button(actions, 'stow-button', stowed ? say('Достать','Take out') : say('Убрать','Stow'),
+              () => fire('device', {target: stowed ? 'held' : 'stowed'}));
           }
           if (hold && !tapeFull) for (const player of room.players.filter(p => p.id !== self)) {
             const who = name(player.id);

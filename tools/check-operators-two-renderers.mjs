@@ -13,6 +13,7 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const movie = process.env.NIS_OPERATORS_VIDEO;
+const phoneQa = process.env.NIS_OPERATORS_PHONE === '1';
 let recorded;
 const debug = [[],[]], welcomes = [[],[]], clips = [[],[]];
 const emoteRun = process.env.NIS_OPERATORS_EVENT === 'emote';
@@ -20,11 +21,15 @@ const rematchOnly = process.env.NIS_OPERATORS_REMATCH_ONLY === '1';
 const expected = emoteRun ? {score:12,kind:'comedy'} : {score:20,kind:'stunt'};
 try {
   const [a,b] = await Promise.all([0,1].map(async index => {
-    const viewport = movie ? {width:1120,height:680} : {width:480,height:340};
-    const page = await browser.newPage({viewport,deviceScaleFactor:1,
+    const viewport = phoneQa ? (index ? {width:540,height:360} : {width:800,height:450}) :
+      movie ? {width:1120,height:680} : {width:480,height:340};
+    const page = await browser.newPage({viewport,deviceScaleFactor:1, ...(phoneQa && index && {hasTouch:true}),
       ...(movie && !index && {recordVideo:{dir:movie, size:viewport}})});
     if (movie && !index) recorded = page;
     page.on('pageerror', error => errors.push(error.message));
+    if (phoneQa) page.on('console', message => {
+      if (/WebGLRenderer.*Shader Error|GL_INVALID_|INVALID_FRAMEBUFFER_OPERATION/.test(message.text())) errors.push(message.text());
+    });
     page.on('websocket', socket => {
       socket.on('framesent', ({payload}) => {
         const message = JSON.parse(payload);
@@ -70,7 +75,7 @@ try {
   await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisNetworkPose(),null,{timeout:30000})));
   await Promise.all([a,b].map(page => page.waitForFunction(() => window.nisSchoolRoom()?.operators?.phase === 'filming')));
   const bp = await pose(b);
-  if (movie) {
+  if (movie || phoneQa) {
     const host = await pose(a);
     await b.evaluate(other => {
       const {camera} = window.nisScene();
@@ -82,21 +87,47 @@ try {
     const lens = camera.position.toArray();
     window.nisFurnitureAim(lens, [other[0], other[1]+height, other[2]]);
   }, {other:bp,height:emoteRun ? 1.20 : .78});
+  const phone = page => page.evaluate(() => window.__nisDebug().operatorPhone);
+  const watchPhone = (page, mode, view) => page.waitForFunction(({mode, view}) => {
+    const state = window.__nisDebug?.()?.operatorPhone;
+    return state?.state === mode && state[view] === true;
+  }, {mode, view}, {polling:120});
   await aim();
+  if (phoneQa) {
+    await watchPhone(a, 'held', 'local');
+    await watchPhone(b, 'held', 'remote');
+    await a.locator('#operators-stow-button').click();
+    await a.waitForFunction(() => !window.__nisDebug?.()?.operatorPhone.local);
+    await b.waitForFunction(() => !window.__nisDebug?.()?.operatorPhone.remote);
+    const before = await phone(a);
+    await a.locator('#operators-raise-button').click();
+    await watchPhone(a, 'raised', 'local');
+    await watchPhone(b, 'raised', 'remote');
+    await a.waitForFunction(frames => window.__nisDebug().operatorPhone.finder >= frames + 2, before.finder);
+    assert.equal((await phone(a)).finderPath, 'direct-crop');
+    assert.equal((await phone(a)).fallbackFrames, 0, 'landscape Potato shares the primary school render');
+    if (process.env.NIS_OPERATOR_SCREENSHOT_DIR) {
+      await a.screenshot({path:process.env.NIS_OPERATOR_SCREENSHOT_DIR + '/phone-local.png'});
+      await b.screenshot({path:process.env.NIS_OPERATOR_SCREENSHOT_DIR + '/phone-remote.png'});
+    }
+  }
   if (movie) await a.waitForTimeout(800);
-  if (emoteRun) await a.keyboard.press('KeyV');
+  if (emoteRun && !phoneQa) await a.keyboard.press('KeyV');
   else await a.locator('#operators-record-button').click();
   await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording);
   if (rematchOnly) {
     await a.waitForFunction(() => window.nisSchoolRoom()?.operators?.recording?.elapsed >= 1800);
     await a.locator('#operators-record-button').click();
   } else {
-    await b.locator('#viewport canvas').click({position:{x:32,y:245}});
-    await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
+    if (!phoneQa) {
+      await b.locator('#viewport canvas').click({position:{x:32,y:245}});
+      await b.waitForFunction(() => document.pointerLockElement?.tagName === 'CANVAS');
+    }
     await aim();
     if (emoteRun) {
       await b.evaluate(() => { document.getElementById('emote-choice').value = 'clap'; });
-      await b.keyboard.press('KeyB');
+      if (phoneQa) await b.locator('#touch-emote').tap();
+      else await b.keyboard.press('KeyB');
     } else {
       await b.keyboard.press('Space');
       await b.waitForFunction(y => window.nisNetworkPose()?.[1] > y+.14, bp[1],{timeout:12000});
@@ -105,13 +136,18 @@ try {
     await a.waitForTimeout(movie ? 2400 : 850);
     const firstHolder = (await op(a)).holder;
     const consent = b.waitForFunction(() => window.nisSchoolRoom()?.operators?.handoff?.to, null,
-      {timeout:18000,polling:50}).then(()=>b.keyboard.press('KeyJ'));
-    if (emoteRun) await a.keyboard.press('KeyH');
+      {timeout:18000,polling:50}).then(()=>phoneQa ? b.locator('#operators-accept-button').tap() : b.keyboard.press('KeyJ'));
+    if (emoteRun && !phoneQa) await a.keyboard.press('KeyH');
     else await a.locator('[id^=operators-offer-]').first().click({timeout:12000});
     await consent;
+    if (phoneQa) {
+      await watchPhone(a, 'held', 'remote');
+      await watchPhone(b, 'held', 'local');
+      assert.equal((await phone(a)).local, false);
+    }
     await a.waitForFunction(holder => window.nisSchoolRoom()?.operators?.holder !== holder, firstHolder);
   }
-  if (emoteRun) await a.keyboard.press('KeyP');
+  if (emoteRun && !phoneQa) await a.keyboard.press('KeyP');
   else await a.locator('#operators-review-button').click();
   if (!rematchOnly) await b.waitForFunction(() => !document.pointerLockElement && document.getElementById('resume').hidden);
   if (movie) await a.waitForTimeout(1600);
@@ -119,6 +155,10 @@ try {
   for (const page of [a,b]) {
     await page.waitForFunction(() => window.__nisDebug?.()?.operatorsPlaybackFrames > 0);
     assert.match(await page.locator('#operators-hud output').textContent(), /^VHS 1/);
+    if (phoneQa) {
+      const state = await phone(page);
+      assert.equal(state.local || state.remote, false, 'phone leaves the live scene for shared tape playback');
+    }
   }
   assert.deepEqual((await op(a)).view,(await op(b)).view);
   if (movie) await a.waitForTimeout(clips[0][0].duration + 800);
@@ -164,6 +204,7 @@ try {
     console.log('PASS: ordinary host Rematch starts a new round for both rendered clients, old replay removed, reused clip ID safely records and renders distinct footage.');
   }
   assert.deepEqual(errors,[]);
+  if (phoneQa) console.log('PASS: phone stow/raise, live finder refresh, world model and device transfer, clean shared playback.');
   if (!rematchOnly) console.log('PASS: two rendered clients recorded '+expected.kind+' ('+expected.score+' points), consensual camera transfer, matching results/playback, ordinary socket reconnect.');
 } catch(error) {
   console.error('Browser page errors:', errors);

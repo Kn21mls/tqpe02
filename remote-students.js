@@ -181,6 +181,7 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null, gr
     },
     // Ids of the players the server says are holding a piece.
     setCarrying(ids, grips = new Set(), contacts = null) { carrying = ids; gripping = grips; gripContacts = contacts; },
+    operatorActor(id) { return students.get(id); },
     positionOf(id) { return students.get(id)?.root.position; },
     review() {
       return [...students].map(([id, actor]) => {
@@ -227,6 +228,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null, gr
           const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           const holdingPeer = Boolean(body & poseCarryingPeer);
+          actor.crouched = Boolean(body & poseCrouched);
+          actor.down = down;
           const yaw = root.rotation.y;
           actor.attention?.restore();
           actor.model.update(dt, {

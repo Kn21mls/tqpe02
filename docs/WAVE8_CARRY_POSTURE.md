@@ -14,3 +14,9 @@ Consent, partner identity and offer are not sent to bystanders in this bit.
 This is a presentation slice, not a new shoulder rig or a claim of perfectly
 aligned hands on the carried avatar. Validate LAN and real input separately
 from the authority and shipped student-rig tests.
+
+Post-Astra: the authority now sweeps every passenger body sample even on
+normal short player updates. A blocked passenger drops at its last verified
+anchor while the carrier can continue on their own clear path. This reuses
+the current door and map collision state and does not change carry consent,
+movement speed, snapshots, or fallback on older room servers.
