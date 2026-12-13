@@ -1,4 +1,3 @@
-import {grip2Requested} from './grip-preview.js';
 import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched, poseDown} from './room-snapshots.js';
 
 import {readRoomService, roomSocketURL} from './room-service.js';
@@ -51,7 +50,7 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, ...(grip2Requested() ? {grip2:true} : {})});
+      send({type: 'enter', version, code, ticket, ...options, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;
@@ -81,7 +80,6 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
           const invite = new URL('/', config.base);
           invite.searchParams.set('room', code);
           if (operators) invite.searchParams.set('operators', '1');
-          if (grip2Requested()) invite.searchParams.set('grip2', '1');
           onCode(code, invite.href, message.mode, message.max);
         }
         if (closed) return;

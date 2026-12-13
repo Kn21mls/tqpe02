@@ -1226,6 +1226,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       for (const id of grab.helpers.keys()) if (!active.has(id)) grab.helpers.delete(id);
     } else if (mine && item.owner) {
+      grab.crewCount = item.grips.length;
       // The local helper holds hands only. The owner owns all physical motion.
       grab.helper = true;
       grab.helperAck = true;

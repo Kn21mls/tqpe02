@@ -1,3 +1,4 @@
+import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
@@ -1205,7 +1206,8 @@ function interactPrompt(shoveTarget) {
   if (sandbox?.heldInfo()?.heavy) {
     const contact = sandbox.gripContact();
     if (contact?.jammed) return {key:'', action:say('Упёрлось · отступи или смени угол', 'Blocked · back up or change angle')};
-    if (contact?.helper) return {key:'', action:say('Вместе · двигайтесь в одну сторону', 'Team grip · move together')};
+    if (contact?.helper) return {key:'', action:say('Помогаешь · двигайтесь вместе', 'Helping · move together')};
+    if (contact?.crew > 1) return {key:touch ? '' : 'R', action:say('Вам помогают · поворот за тобой', 'Team grip · you steer')};
     const back = bindingLabel('back', language), forward = bindingLabel('forward', language);
     const turn = bindingLabel('rotate', language);
     return {key:'', action:touch
@@ -1233,8 +1235,9 @@ function interactPrompt(shoveTarget) {
   }
   const aimed = sandbox?.aim();
   if (aimed) {
-    if (aimed.remote && (!aimed.heavy || !multiplayer?.game?.grip2)) return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
-    if (aimed.remote) return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
+    const access = gripAccess(aimed, multiplayer?.game, multiplayer?.self);
+    if (access === 'busy') return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
+    if (access === 'help') return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
     return aimed.heavy
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
@@ -2559,7 +2562,9 @@ function cancelItemAction() {
 function startItemAction(event) {
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
-  if ((held?.heavy || (!held && sandbox.aim()?.heavy)) && (!grounded || flying)) return;
+  const aim = !held && sandbox.aim();
+  if ((held?.heavy || aim?.heavy) && (!grounded || flying)) return;
+  if (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy') return;
   const at = itemPointerTime(event.timeStamp, performance.now());
   let kind;
   if (!held) {
@@ -3062,7 +3067,9 @@ function frame(time) {
       const spot = coverAhead();
       $('use-door').hidden = !gripFurniture() && (Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot));
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
-        : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
+        : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'help' ? say('Помочь','Help')
+            : gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy' ? say('Занято','Busy')
+            : aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
           : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door');
     }
     if (solo) {
