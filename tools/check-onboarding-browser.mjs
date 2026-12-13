@@ -120,8 +120,11 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   for (const page of rooms) {
-    const exit = page.locator('#leave');
-    if (await exit.isVisible().catch(() => false)) await exit.click({timeout: 1500}).catch(() => {});
+    const pause = page.locator('#game-menu');
+    if (await pause.isVisible().catch(() => false)) {
+      await pause.click({timeout: 1500}).catch(() => {});
+      await page.locator('.pause-menu #leave').click({timeout: 1500}).catch(() => {});
+    }
   }
   await browser.close();
 }
