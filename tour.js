@@ -58,7 +58,7 @@ import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabVi
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
-import {keyHint, resolve as boundKey} from './key-bindings.js';
+import {bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1186,6 +1186,9 @@ function propLabel(material) {
   if (/chair/.test(material)) return say('стул', 'chair');
   if (/desk|table_white/.test(material)) return say('стол', 'desk');
   if (/leather_|sofa_/.test(material)) return say('диван', 'sofa');
+  if (/cabinet/.test(material)) return say('тумба', 'cabinet');
+  if (/bag_/.test(material)) return say('рюкзак', 'backpack');
+  if (/laptop/.test(material)) return say('ноутбук', 'laptop');
   if (/ball/.test(material)) return say('мяч', 'ball');
   return say('предмет', 'prop');
 }
@@ -1199,9 +1202,16 @@ function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
-  if (sandbox?.heldInfo()?.heavy) return {key: '', action: touch
-    ? say('Двигай мебель стиком · отпусти кнопку, чтобы закончить', 'Move the furniture with the stick · release the button to let go')
-    : say('WASD · двигай мебель, пока держишь ЛКМ', 'WASD · move the furniture while holding LMB')};
+  if (sandbox?.heldInfo()?.heavy) {
+    const contact = sandbox.gripContact();
+    if (contact?.jammed) return {key:'', action:say('Упёрлось · отступи или смени угол', 'Blocked · back up or change angle')};
+    if (contact?.helper) return {key:'', action:say('Вместе · двигайтесь в одну сторону', 'Team grip · move together')};
+    const back = bindingLabel('back', language), forward = bindingLabel('forward', language);
+    const turn = bindingLabel('rotate', language);
+    return {key:'', action:touch
+      ? say('Стик назад — тяни, вперёд — толкай', 'Stick back to pull, forward to push')
+      : say(`${back} — тяни · ${forward} — толкай · ${turn} — поверни`, `${back} pull · ${forward} push · ${turn} turn`)};
+  }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
   const spot = coverAhead();
   if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
@@ -1213,6 +1223,7 @@ function interactPrompt(shoveTarget) {
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
   if (info) {
+    if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
     if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
     if (info.bottleFlip) return {key: primary, action: info.charging
@@ -1222,6 +1233,8 @@ function interactPrompt(shoveTarget) {
   }
   const aimed = sandbox?.aim();
   if (aimed) {
+    if (aimed.remote && (!aimed.heavy || !multiplayer?.game?.grip2)) return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
+    if (aimed.remote) return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
     return aimed.heavy
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
@@ -2596,6 +2609,11 @@ window.addEventListener('pointerup', event => finishItemAction(event));
 window.addEventListener('pointercancel', event => finishItemAction(event, true));
 $('viewport').oncontextmenu = event => { if (sandbox && active && !paused) event.preventDefault(); };
 $('item-use').onpointerdown = event => {
+  if (gripFurniture()) {
+    event.preventDefault();
+    if (active && !paused && itemAction?.kind === 'furniture') sandbox.adjustHold({turn: Math.PI/4});
+    return;
+  }
   startItemAction(event);
   if (itemAction) event.currentTarget.setPointerCapture(event.pointerId);
 };
@@ -2665,7 +2683,7 @@ window.addEventListener('keydown', event => {
     else if (carryCommand('offer') || shovePlayer()) event.preventDefault();
   }
   if (key === 'KeyB' && !cover) playEmote();
-  if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
+  if (key === 'KeyR') sandbox?.adjustHold({turn: (event.shiftKey ? -1 : 1) * Math.PI / 4});
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
   if (key === 'KeyX' && sandbox) toggleFall();
 });
@@ -2679,7 +2697,8 @@ window.addEventListener('keyup', event => {
 // The wheel moves a carried piece nearer or further while it is held.
 window.addEventListener('wheel', event => {
   if (!active || paused || wheel.open || !sandbox) return;
-  if (sandbox.adjustHold({distance: -Math.sign(event.deltaY) * .15})) event.preventDefault();
+  const direction = Math.sign(event.deltaY);
+  if (sandbox.adjustHold(gripFurniture() ? {turn: -direction * Math.min(.22, Math.abs(event.deltaY)*.005)} : {distance: -direction * .15})) event.preventDefault();
 }, {passive: false});
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
@@ -3021,8 +3040,8 @@ function frame(time) {
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
-        $('item-use').hidden = Boolean(cover || !held || held.heavy);
-        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw')
+        $('item-use').hidden = Boolean(cover || !held || (held.heavy && sandbox.gripContact()?.helper));
+        $('item-use').textContent = held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
           : sandbox.canErase() ? say('Стереть', 'Erase')
           : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }

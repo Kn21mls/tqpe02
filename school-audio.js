@@ -226,7 +226,7 @@ export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
     if (!source) return;
     let buffer = (kind === 'impact' && foley?.('thump')) || furnitureSamples.get(kind);
     if (!buffer) {
-      const seconds = kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;
+      const seconds = kind === 'strain' ? .46 : kind === 'scrape' ? .23 : kind === 'start' ? .17 : .13;
       buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
       fillFurnitureSample(buffer.getChannelData(0), context.sampleRate, kind);
       furnitureSamples.set(kind, buffer);

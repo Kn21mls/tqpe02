@@ -91,6 +91,20 @@ for (const [axis, forward, strafe] of directions) {
     for (let n = 0; n < 35; n++) game.update(step, 1.62, {dx: 0, dz: 0, active: false});
     const before = body.position.clone();
     assert.ok(Math.hypot(before.x - initial.x, before.z - initial.z) < .015, 'idle grip does not propel this sofa');
+    if (axis === 'W') {
+      const initialYaw = body.quaternion.clone();
+      game.adjustHold({turn: Math.PI/4});
+      for (let n=0;n<90;n++) game.update(step,1.62,{dx:0,dz:0,active:false});
+      const angle = body.quaternion.angleTo(initialYaw);
+      console.log('40 kg sofa pivot:', angle, 'height change:', body.position.y-initial.y);
+      assert.ok(angle>.52 && angle<1.04, 'pivot against floor friction, in radians: '+angle);
+      assert.ok(Math.abs(body.position.y-initial.y)<.04);
+      assert.deepEqual(game.gripContact()?.local, initialContact.local);
+      game.adjustHold({turn: -Math.PI/4});
+      for (let n=0;n<90;n++) game.update(step,1.62,{dx:0,dz:0,active:false});
+      assert.ok(body.quaternion.angleTo(initialYaw)<.18,'can reverse pivot');
+      before.copy(body.position);
+    }
     const worldAxis = new Vector3(-Math.sin(yaw) * forward + Math.cos(yaw) * strafe, 0,
       -Math.cos(yaw) * forward - Math.sin(yaw) * strafe);
     for (let n = 0; n < 35; n++) {

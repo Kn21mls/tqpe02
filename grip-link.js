@@ -31,7 +31,17 @@ export function moveGripGoal(link, point, body, frame, dt) {
     return;
   }
   const rate = travelled > 0 ? Math.min(1, maximumWalk * dt / travelled) : 0;
-  const dx = rate ? raw * rate : 0, dz = rate ? side * rate : 0;
+  let dx = rate ? raw * rate : 0, dz = rate ? side * rate : 0;
+  // Close the arms gradually as the feet move. A distant grip should not
+  // leave the hands a metre behind the selected face for the entire pull.
+  // Never pull an object just by standing still or looking around.
+  const ax = body.x - point.x, az = body.z - point.z;
+  const length = Math.hypot(ax, az);
+  if (length > .72 && travelled > 0) {
+    const takeUp = Math.min(length - .72, Math.max(0, (ax*dx + az*dz) / length) * .48, .4 * dt);
+    dx += ax / length * takeUp;
+    dz += az / length * takeUp;
+  }
   let twistX = 0, twistZ = 0;
   if (travelled > .0005 && Number.isFinite(nextYaw) && Number.isFinite(priorYaw)) {
     const angle = nextYaw - priorYaw;
@@ -71,8 +81,51 @@ export function gripImpulse(link, point, velocity, dt, out) {
 }
 
 export function furnitureSurfaceFriction(material) {
-  if (/carpet|rubber|fabric/i.test(material)) return .94;
-  if (/wood|oak|parquet/i.test(material)) return .82;
+  if (material === '77 · Антрацитовый ворс' || material === 'V15 • спортивное покрытие' || /carpet|rubber|fabric/i.test(material)) return .94;
+  if (material === 'hall_maple' || /wood|oak|parquet/i.test(material)) return .82;
   if (/glass|polished|ceramic/i.test(material)) return .63;
   return .77;
+}
+
+// R and the wheel twist a load about the held point. Accumulate a small
+// angle, not an orientation setter. The solver still resolves every contact.
+export function requestTurn(prop, angle) {
+  if (!Number.isFinite(angle) || !angle) return false;
+  const prior = prop.turn;
+  prop.turn = {remaining: clamp((prior?.remaining ?? 0) + angle, -Math.PI / 2, Math.PI / 2),
+    previous: prop.body.rotation(), stalled: 0, age: 0, load: 0};
+  return true;
+}
+
+export function stepTurn(prop, dt, onFloor) {
+  const turn = prop.turn;
+  if (!turn) return;
+  const body = prop.body, q = body.rotation(), p = turn.previous;
+  // Twist component of q * inverse(p) about world up, including tilted chairs.
+  const y = q.y*p.w - q.w*p.y + q.x*p.z - q.z*p.x;
+  const w = q.w*p.w + q.x*p.x + q.y*p.y + q.z*p.z;
+  const moved = 2 * Math.atan2(y * Math.sign(w), Math.abs(w));
+  turn.previous = q;
+  turn.remaining -= moved;
+  turn.age += dt;
+  turn.stalled = Math.abs(moved) < .001 ? turn.stalled + dt : 0;
+  const inverse = body.effectiveWorldInvInertia().m22;
+  if (turn.stalled > .28 || turn.age > 1.8 || !(inverse > 0)) {
+    prop.turn = null;
+    return;
+  }
+  const speed = body.angvel().y;
+  const limit = onFloor ? 1.25 : 2.7;
+  const target = clamp(8 * turn.remaining, -limit, limit);
+  const error = target - speed;
+  const drive = error * (1 - Math.exp(-34 * dt)) / inverse;
+  // Integrate only while working against friction. Unwind on reversal.
+  // A wall cannot store extra torque after the motor stalls.
+  const torque = onFloor ? maximumEffort * .56 : 34;
+  if (onFloor) {
+    if (turn.load * target < 0) turn.load = 0;
+    turn.load = clamp(turn.load + error * dt * 460 / inverse, -torque, torque);
+  }
+  body.applyTorqueImpulse({x:0, y:clamp(drive + turn.load * dt, -torque*dt, torque*dt), z:0}, true);
+  if (Math.abs(turn.remaining) < .018 && Math.abs(speed) < .16) prop.turn = null;
 }

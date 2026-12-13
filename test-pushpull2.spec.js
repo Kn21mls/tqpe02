@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {openMenu} from './menu-helpers.js';
 
 const url = new URL('/?debug=1#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080');
 const staged = process.env.NIS_TEST_PUSH_PULL === '1' && ['localhost', '127.0.0.1'].includes(url.hostname);
@@ -20,6 +21,7 @@ async function enter(page, touch) {
   await page.goto(url.href);
   const map = await page.evaluate(() => fetch('/school-map.json').then(r => r.json()));
   expect(map.geometry.sha256, 'update staged pose when the authored map changes').toBe(mapHash);
+  await openMenu(page, 'menu-play');
   const button = page.locator('#start-solo');
   await (touch ? button.tap() : button.click());
   await page.waitForSelector('#tour.live-view');
@@ -43,7 +45,8 @@ async function enter(page, touch) {
     await page.evaluate(({start, aim}) => window.nisFurnitureAim(start, aim), {start, aim});
   }
   const body = () => page.evaluate(i => window.nisFurniture().entries[i].visual?.position.toArray() ?? null, index);
-  return {body, errors};
+  const angle = () => page.evaluate(i => window.nisFurniture().entries[i].visual.rotation.y, index);
+  return {body, angle, errors};
 }
 
 async function assertMotion(body, previous, unit) {
@@ -57,7 +60,7 @@ async function assertMotion(body, previous, unit) {
 test('Push & Pull 2.0 uses a surface grip and ordinary desktop controls on the authored sofa', async ({page}, testInfo) => {
   test.skip(!staged || testInfo.project.name !== 'chromium', 'opt-in real-map local browser test');
   test.setTimeout(220000);
-  const {body, errors} = await enter(page, false);
+  const {body, angle, errors} = await enter(page, false);
   try {
     await page.mouse.down();
     await expect(page.locator('#held-prop')).toBeVisible();
@@ -72,6 +75,14 @@ test('Push & Pull 2.0 uses a surface grip and ordinary desktop controls on the a
     await assertMotion(body, idle, away);
     await page.keyboard.up('KeyS');
     expect((await page.evaluate(() => window.nisGripContact?.()))?.local).toEqual(anchor.local);
+    const facing = await angle();
+    await page.keyboard.press('r');
+    await expect.poll(angle).toBeGreaterThan(facing + .36);
+    await page.waitForTimeout(900);
+    await page.keyboard.press('Shift+KeyR');
+    await expect.poll(angle).toBeLessThan(facing + .17);
+    await page.waitForTimeout(550);
+    expect((await page.evaluate(() => window.nisGripContact()))?.local).toEqual(anchor.local);
     const pulled = await body();
     await page.keyboard.down('KeyD');
     await assertMotion(body, pulled, right);
@@ -90,7 +101,7 @@ test('Push & Pull 2.0 uses a surface grip and ordinary desktop controls on the a
 test('Push & Pull 2.0 holds the contextual touch button while using the left stick', async ({page, context}, testInfo) => {
   test.skip(!staged || testInfo.project.name !== 'mobile-chrome', 'opt-in Chromium mobile emulation with genuine two-finger input');
   test.setTimeout(220000);
-  const {body, errors} = await enter(page, true);
+  const {body, angle, errors} = await enter(page, true);
   const grip = page.locator('#use-door'), stick = page.locator('#joystick');
   await expect(grip).toBeVisible();
   await expect(stick).toBeVisible();
@@ -105,6 +116,15 @@ test('Push & Pull 2.0 holds the contextual touch button while using the left sti
     const before = await body();
     await send('touchStart', hand, thumb);
     await assertMotion(body, before, away);
+    const turn = page.locator('#item-use');
+    await expect(turn).toHaveText('Повернуть');
+    const box = await turn.boundingBox();
+    const facing = await angle();
+    await send('touchMove', hand, {...thumb, y: s.y + s.height / 2});
+    await send('touchStart', hand, {...thumb, y: s.y + s.height / 2},
+      {id:3, x:box.x + box.width / 2, y:box.y + box.height / 2});
+    await expect.poll(angle).toBeGreaterThan(facing + .26);
+    await expect(grip).toBeVisible();
     await send('touchCancel');
     await expect(page.locator('#held-prop')).toBeHidden();
     expect(await page.evaluate(() => window.nisGripContact?.() ?? null)).toBeNull();
