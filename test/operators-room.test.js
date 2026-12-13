@@ -90,7 +90,12 @@ test('independent sockets record, hand off and fetch synchronized VHS playback w
   time += 600;
   hub.tick();
   const hasPlay = m => m.game?.operators?.view?.clip === 1;
-  assert.deepEqual((await a.wait(hasPlay)).game.operators.view, (await b.wait(hasPlay)).game.operators.view);
+  const viewA = (await a.wait(hasPlay)).game.operators;
+  const viewB = (await b.wait(hasPlay)).game.operators;
+  assert.deepEqual(viewA.view, viewB.view);
+  assert.equal(viewA.view.delay, operatorsRules.reviewLeadMs);
+  assert.ok(viewA.view.at + viewA.view.delay > viewA.now,
+    'both clients can fetch the short take before the scheduled start');
   await a.send({type:'operators-clip', clip:1});
   const delivered = await a.wait(m => m.action === 'operators-clip');
   assert.equal(sampleOperatorsClip(delivered.clip, 125).camera[0], .5);

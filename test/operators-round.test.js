@@ -305,11 +305,11 @@ test('duet requires two credited reverse angles and cuts on the shared clock aft
   assert.ok(r.snapshot('a').duet);
   assert.ok(r.command('b','duet',start+4200));
   const restored = createOperatorsRound(['a','b'],start,{archive:r.checkpoint()});
-  restored.tick(start+5899);
+  restored.tick(start+6799);
   assert.equal(restored.snapshot('b').view.clip,1);
-  restored.tick(start+6030);
-  assert.deepEqual(restored.snapshot('b').view,{clip:2,at:5900,offset:0,by:'b',cut:2});
-  assert.ok(restored.command('a','play',start+6200,1));
+  restored.tick(start+6800);
+  assert.deepEqual(restored.snapshot('b').view,{clip:2,at:6800,offset:0,by:'b',cut:2});
+  assert.ok(restored.command('a','play',start+6900,1));
   restored.tick(start+12000);
   assert.equal(restored.snapshot('b').view.clip,1);
 });

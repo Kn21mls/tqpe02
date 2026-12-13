@@ -1,6 +1,7 @@
 // Neutral match-only controls. No start-screen or lobby markup is owned here.
 import {operatorsRules, sampleOperatorsClip} from './operators-round.js';
 import {resolve, keyHint} from './key-bindings.js';
+import {createOperatorsReviewClock} from './operators-review-clock.js';
 
 function tapeTime(milliseconds) {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
@@ -30,7 +31,8 @@ export function createOperatorsHud(parent, command, onFrame) {
   progress.hidden = true;
   root.append(summary, target, actions, hint, result, clips, playback, progress);
   parent.append(root);
-  let room, own, labels = 'ru', state, key, currentClip, request, animation, clock;
+  let room, own, labels = 'ru', state, key, currentClip, request, animation;
+  const reviewClock = createOperatorsReviewClock();
   const say = (ru, en) => labels === 'en' ? en : ru;
   const category = kind => ({
     stunt:say('Прыжок','Jump'), comedy:say('Эмоция','Emote'), door:say('Дверь','Door'),
@@ -64,8 +66,16 @@ export function createOperatorsHud(parent, command, onFrame) {
   });
   function draw(stamp) {
     animation = 0;
-    if (root.hidden || !currentClip || !state?.view) return;
-    const frame = sampleOperatorsClip(currentClip, state.now + stamp - clock - state.view.at + (state.view.offset ?? 0));
+    if (root.hidden || !state?.view) return;
+    const position = reviewClock.position(stamp);
+    if (currentClip?.id !== state.view.clip || position === null) {
+      const text = currentClip?.id !== state.view.clip ? say('Загрузка записи…', 'Loading tape…')
+        : say('Синхронный просмотр через ', 'Shared playback in ') + Math.max(1, Math.ceil(-reviewClock.elapsed(stamp) / 1000)) + ' s';
+      if (playback.textContent !== text) playback.textContent = text;
+      if (currentClip?.id === state.view.clip) animation = requestAnimationFrame(draw);
+      return;
+    }
+    const frame = sampleOperatorsClip(currentClip, position);
     if (!frame || state.view.clip !== currentClip.id) return;
     onFrame?.(frame);
     progress.hidden = false;
@@ -90,6 +100,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         root.classList.remove('playing');
         progress.hidden = true;
         room = own = state = key = currentClip = request = null;
+        reviewClock.clear();
         playback.textContent = '';
         result.hidden = true;
         target.hidden = true;
@@ -101,6 +112,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         root.classList.remove('playing');
         onFrame?.(null);
         currentClip = request = null;
+        reviewClock.clear();
         playback.textContent = '';
         result.hidden = true;
         if (animation) cancelAnimationFrame(animation);
@@ -110,7 +122,8 @@ export function createOperatorsHud(parent, command, onFrame) {
       own = self;
       labels = language;
       state = room.game?.operators;
-      clock = performance.now();
+      const clock = performance.now();
+      const newPlayback = reviewClock.observe(state.view, state.now, clock);
       const review = state.phase === 'review';
       const take = state.takeCount ?? 0;
       const tapeFull = take >= operatorsRules.maxClips;
@@ -198,17 +211,18 @@ export function createOperatorsHud(parent, command, onFrame) {
         }
       }
       const id = state?.view?.clip;
-      if (id && currentClip?.id !== id && request?.id !== id) {
+      if (id && newPlayback) {
         onFrame?.(null);
         progress.hidden = true;
-        playback.textContent = '';
+        root.classList.remove('playing');
+        if (animation) cancelAnimationFrame(animation);
+        animation = requestAnimationFrame(draw);
       }
       if (id && currentClip?.id !== id && (id !== request?.id || clock - request.at > 1250)) {
         request = {id, at:clock};
         fire('clip', {clip:id});
       }
-      if (id && currentClip?.id === id && !animation && (progress.hidden ||
-          progress.value < currentClip.duration || state.now - state.view.at < currentClip.duration)) {
+      if (id && currentClip?.id === id && !animation && (progress.hidden || progress.value < currentClip.duration)) {
         animation = requestAnimationFrame(draw);
       }
     },
