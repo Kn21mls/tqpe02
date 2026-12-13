@@ -2116,6 +2116,30 @@ function resetSchoolLobby() {
 }
 
 
+// Both pause and in-game menus own a view of the same three optional drills.
+// Expose only controllers present for this mode and the current school map.
+function practiceRack(menu) {
+  let rack = menu.querySelector('.practice-rack');
+  if (!rack) {
+    rack = document.createElement('section');
+    rack.className = 'practice-rack';
+    const title = document.createElement('h3');
+    const note = document.createElement('p');
+    note.setAttribute('role', 'status');
+    rack.append(title, note);
+    menu.append(rack);
+  }
+  return rack;
+}
+function practiceLabel(action, label, guide, running) {
+  const heading = action.parentElement.querySelector('h3');
+  const title = say('Испытания', 'Challenges');
+  if (heading.textContent !== title) heading.textContent = title;
+  action.classList.toggle('in-progress', running);
+  if (action.firstElementChild.textContent !== label) action.firstElementChild.textContent = label;
+  if (action.lastElementChild.textContent !== guide) action.lastElementChild.textContent = guide;
+}
+
 function activityControls(id, current, render, after) {
   const output = document.createElement('output');
   output.id = id + '-challenge-status';
@@ -2131,14 +2155,25 @@ function activityControls(id, current, render, after) {
     action.dataset.activity = id;
     cancel.dataset.activity = 'cancel-' + id;
     action.hidden = cancel.hidden = true;
-    menu.append(action, cancel);
+    const rack = practiceRack(menu);
+    const notice = rack.querySelector('p');
+    action.append(document.createElement('span'), document.createElement('small'));
+    rack.append(action, cancel);
     function activate(method) {
       const challenge = current();
       if (!active || !challenge) return;
+      notice.textContent = '';
       if (method === 'start') {
-        if (cover || ragdollActive()) return;
+        if (cover || coverMotion || ragdollActive()) {
+          notice.textContent = cover || coverMotion ? say('Сначала выйди из укрытия.', 'Leave cover first.')
+            : say('Сначала встань на ноги.', 'Get back on your feet first.');
+          return;
+        }
         const item = id === 'bottle' ? 'bottle' : id === 'tennis-volley' ? 'tennis' : null;
-        if (item && !sandbox?.equip(item)) return;
+        if (item && !sandbox?.equip(item)) {
+          notice.textContent = say('Дождись конца броска и повтори.', 'Finish your throw, then try again.');
+          return;
+        }
         solo?.cancelEmote();
         // Keep one goal and its own clock visible. Old physical throws
         // finish normally, but cannot count towards a new series.
@@ -2171,8 +2206,9 @@ function showTennisVolley() {
   for (const {action, cancel} of tennisVolleyMenus) {
     action.hidden = !status;
     cancel.hidden = !running;
-    action.textContent = running ? say('Начать серию заново', 'Restart clean catches')
-      : say('Теннис: три ловли до отскока от пола', 'Wall tennis: three clean catches');
+    practiceLabel(action, running ? say('Теннис: начать заново', 'Wall tennis: restart')
+      : say('Теннис о стену · 3 ловли', 'Wall tennis · 3 catches'),
+      say('В двух шагах от стены. Лови мяч до касания пола.', 'Stand two steps from a wall. Catch it before it bounces.'), running);
     cancel.textContent = say('Отменить серию тенниса', 'Cancel tennis drill');
   }
   tennisVolleyOutput.hidden = !status || status.phase === 'idle';
@@ -2192,8 +2228,9 @@ function showBottleChallenge(result) {
   for (const {action, cancel} of bottleChallengeMenus) {
     action.hidden = !status;
     cancel.hidden = !running;
-    action.textContent = running ? say('Начать подбросы заново', 'Restart bottle challenge')
-      : say(`Подбросы бутылки: ${bottlePracticeGoal} из ${bottlePracticeLimit}`, `Bottle flips: ${bottlePracticeGoal} of ${bottlePracticeLimit}`);
+    practiceLabel(action, running ? say('Подбросы бутылки: заново', 'Bottle flips: restart')
+      : say(`Подбросы бутылки: ${bottlePracticeGoal} из ${bottlePracticeLimit}`, `Bottle flips: ${bottlePracticeGoal} of ${bottlePracticeLimit}`),
+      say('Найди ровный пол. Отпусти на отметке шкалы.', 'Find level ground. Release in the marked zone.'), running);
     cancel.textContent = say('Отменить подбросы', 'Cancel bottle challenge');
   }
   bottleChallengeOutput.hidden = !status || status.phase === 'idle';
@@ -2220,8 +2257,9 @@ function showHoopChallenge() {
   for (const {action, cancel} of hoopChallengeMenus) {
     action.hidden = !status;
     cancel.hidden = !running && !ready;
-    action.textContent = running ? say('Начать баскетбол заново', 'Restart hoop challenge')
-      : say(`Баскетбол: ${hoopChallengeTarget} за ${hoopChallengeSeconds} с`, `Hoop challenge: ${hoopChallengeTarget} in ${hoopChallengeSeconds}s`);
+    practiceLabel(action, running || ready ? say('Баскетбол: начать заново', 'Hoop challenge: restart')
+      : say(`Баскетбол: ${hoopChallengeTarget} за ${hoopChallengeSeconds} с`, `Hoop challenge: ${hoopChallengeTarget} in ${hoopChallengeSeconds}s`),
+      say('В спортзале. Время пойдёт с первого броска.', 'In the gym. The clock starts on your first shot.'), running || ready);
     cancel.textContent = say('Завершить попытку', 'End attempt');
   }
   hoopChallengeOutput.hidden = !status || status.phase === 'idle';
@@ -2595,6 +2633,7 @@ export function pause() {
   if (document.pointerLockElement) document.exitPointerLock();
   $('resume').textContent = (usesStamina() || multiplayer) ? (language === 'en' ? 'Resume game' : 'Продолжить игру') : 'Продолжить прогулку';
   $('resume').hidden = false;
+  for (const note of document.querySelectorAll('.practice-rack p')) note.textContent = '';
 }
 export function resume(capture = true) {
   if (hunt?.finished) return;
@@ -2802,7 +2841,7 @@ function showItems(touchInput) {
   velocity.set(0, 0);
   resetTouch();
   emitPrompt(null);
-  wheel.show(language === 'en' ? 'en' : 'ru', touchInput);
+  wheel.show(language === 'en' ? 'en' : 'ru', touchInput, Boolean(tennisVolley));
 }
 $('item-select').onclick = () => showItems(true);
 const useDoorHold = bindPointerHold($('use-door'), {
@@ -2840,7 +2879,11 @@ window.addEventListener('keydown', event => {
     if (key !== 'Tab') { event.preventDefault(); wheel.key(key); }
     return;
   }
-  if (key === 'Escape') return pause();
+  if (key === 'Escape') {
+    pause();
+    $('resume').focus({preventScroll:true});
+    return;
+  }
   if (movementKeys.has(key)) {
     event.preventDefault();
     pressMovement(key);

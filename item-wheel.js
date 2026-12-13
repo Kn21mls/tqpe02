@@ -1,3 +1,4 @@
+import {keyHint, resolve} from './key-bindings.js';
 import {schoolItems} from './school-items.js';
 
 const icons = {
@@ -21,6 +22,26 @@ export function createItemWheel(root, onSelect) {
   const title = root.querySelector('.item-wheel-name');
   const help = root.querySelector('.item-wheel-help');
   const ids = Object.keys(schoolItems);
+  const closeButton = root.querySelector('.item-wheel-close');
+  const guide = document.createElement('p');
+  guide.className = 'item-wheel-guide';
+  title.setAttribute('role', 'status');
+  root.append(guide);
+  root.tabIndex = -1;
+  let practice;
+  function explain(id) {
+    const say = (ru, en) => language === 'en' ? en : ru;
+    if (!id) return viaTouch ? say('Коснись пустого места, чтобы закрыть.', 'Tap outside the wheel to close.')
+      : (resolve('ArrowLeft') === 'ArrowLeft' && resolve('ArrowRight') === 'ArrowRight'
+        ? say('Мышь или ← → · Esc отменить', 'Mouse or ← → · Esc to cancel')
+        : say('Мышь для выбора · Esc отменить', 'Move to choose · Esc to cancel'));
+    if (practice && id === 'tennis') return say('Отойди на два шага от стены и лови мяч после отскока.', 'Stand two steps from a wall and catch the return.');
+    if (practice && id === 'bottle') return say('Целься в ровный пол и отпусти на отметке.', 'Aim for level ground and release in the marked zone.');
+    if (id === 'chalk') return say('Подойди к доске, чтобы рисовать.', 'Get close to a board to draw.');
+    if (id === 'eraser') return say('Подойди к доске, чтобы стереть мел.', 'Get close to a board to erase chalk.');
+    return viaTouch ? say('Удерживай «Бросок» для замаха.', 'Hold Throw to wind up.')
+      : say('Держи ЛКМ для броска · ПКМ отпустить', 'Hold LMB to throw · RMB to drop');
+  }
   let choice = -1, x = 0, y = 0, language = 'ru', viaTouch = false, previousFocus;
   const buttons = ids.map((id, i) => {
     const button = document.createElement('button');
@@ -40,6 +61,7 @@ export function createItemWheel(root, onSelect) {
     if (choice === index) return;
     if (buttons[choice]) buttons[choice].setAttribute('aria-pressed', 'false');
     choice = index;
+    guide.textContent = explain(ids[index]);
     if (buttons[index]) buttons[index].setAttribute('aria-pressed', 'true');
     title.textContent = schoolItems[ids[index]]?.[language] ?? (language === 'en' ? 'Items' : 'Предметы');
   }
@@ -47,24 +69,34 @@ export function createItemWheel(root, onSelect) {
     if (root.hidden) return;
     const item = ids[choice];
     root.hidden = true;
-    if (viaTouch && previousFocus?.isConnected && !previousFocus.hidden) previousFocus.focus();
+    if (previousFocus?.isConnected && !previousFocus.hidden) previousFocus.focus({preventScroll:true});
     if (commit && item) onSelect(item);
   }
-  root.querySelector('.item-wheel-close').onclick = () => close();
+  closeButton.onclick = () => close();
+  closeButton.addEventListener('focus', () => select(-1));
+  root.addEventListener('keydown', event => {
+    if (event.code !== 'Tab') return;
+    event.preventDefault();
+    const options = [...buttons, closeButton];
+    const current = options.indexOf(document.activeElement);
+    const next = event.shiftKey ? (current <= 0 ? options.length - 1 : current - 1) : (current + 1) % options.length;
+    options[next].focus({preventScroll:true});
+  });
   root.addEventListener('pointerdown', event => { if (event.target === root) close(); });
   return {
     get open() { return !root.hidden; },
-    show(lang, touch) {
+    show(lang, touch, hasPractice = false) {
       if (!root.hidden) return;
       previousFocus = document.activeElement;
       language = lang;
+      practice = hasPractice;
       viaTouch = touch;
       root.classList.toggle('is-touch', touch);
       root.hidden = false;
       root.setAttribute('aria-label', lang === 'en' ? 'Choose an item' : 'Выбор предмета');
       root.querySelector('.item-wheel-close').setAttribute('aria-label', lang === 'en' ? 'Close' : 'Закрыть');
       help.textContent = touch ? (lang === 'en' ? 'Tap an item' : 'Коснись предмета')
-        : (lang === 'en' ? 'Release Q to select' : 'Отпусти Q для выбора');
+        : (lang === 'en' ? 'Release ' + keyHint('Q',lang) + ' to select' : 'Отпусти ' + keyHint('Q',lang) + ' для выбора');
       buttons.forEach((button, i) => {
         button.setAttribute('aria-label', schoolItems[ids[i]][lang]);
         button.setAttribute('aria-pressed', 'false');
@@ -72,6 +104,7 @@ export function createItemWheel(root, onSelect) {
       choice = -2;
       x = y = 0;
       select(-1);
+      root.focus({preventScroll:true});
     },
     move(dx, dy) {
       x += dx;
