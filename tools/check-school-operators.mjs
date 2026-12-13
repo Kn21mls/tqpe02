@@ -8,8 +8,7 @@ assert.equal(base.hostname, '127.0.0.1', 'local-only smoke');
 assert.equal(base.protocol, 'http:');
 const config = await (await fetch(new URL('/room-service.json', base))).json();
 const {version} = await (await fetch(new URL('/school-map.json', base))).json();
-assert.equal(config.operatorsPreview, true);
-assert.ok(!config.modes.includes('operators'));
+assert.ok(config.modes.includes('operators'));
 const clients = [];
 async function until(read, label) {
   for (let i = 0; i < 220; i++) {

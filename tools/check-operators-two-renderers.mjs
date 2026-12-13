@@ -37,20 +37,24 @@ try {
       globalThis.WebSocket = class extends BrowserSocket {
         constructor(url, protocols) {
           super(url, protocols);
-          if (new URL(url).pathname === '/api/lan/socket') globalThis.__operatorsQASocket = this;
+          if (new URL(url).pathname.endsWith('/socket')) globalThis.__operatorsQASocket = this;
         }
       };
     });
     return page;
   }));
-  const entry = url.origin+'/?operators=1&debug=1#play';
+  const entry = url.origin+'/?debug=1';
   await a.goto(entry);
   await a.waitForFunction(() => !document.querySelector('#mode-operators').classList.contains('is-locked'));
+  await a.locator('#menu-play').click();
+  await a.locator('#mode-operators').click();
+  await a.locator('#start-room').click();
   await a.locator('#create-room').click();
   await a.waitForFunction(() => /^[0-9A-F]{10}$/.test(document.querySelector('#room-invite-code').textContent.trim()));
   const code = (await a.locator('#room-invite-code').textContent()).trim();
   await a.waitForSelector('#tour.live-view', {timeout:120000});
   await b.goto(entry);
+  await b.locator('#menu-join').click();
   await b.locator('#room-code').fill(code);
   await b.locator('#join-room-submit').click();
   await b.waitForSelector('#tour.live-view', {timeout:120000});

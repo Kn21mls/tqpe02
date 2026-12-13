@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readRoomService, roomSocketURL} from '../room-service.js';
+import {readRoomService, roomSocketURL, supportsOperators} from '../room-service.js';
 
 const modes = ['hunt', 'seek', 'chaos'];
 const loopback = 'http://127.0.0.1:4691';
@@ -35,4 +35,21 @@ test('the public lobby only accepts secure configured game sockets', () => {
   }
   assert.equal(readRoomService({protocol: 1, kind: 'legacy'}, site), null);
   assert.equal(readRoomService({...online, protocol: 2}, site), null);
+});
+
+test('private Operators beta needs an explicit reply from the configured Worker, independent of other modes', async () => {
+  const config = readRoomService({...online, modes:[...modes, 'operators'], listingURL:'/rooms'}, site);
+  assert.deepEqual(config.modes, modes);
+  for (const body of [{rooms:[]}, {operators:true}, {operators:2}, {operators:1}]) {
+    assert.equal(await supportsOperators(config, (url, options) => {
+      assert.equal(url.href, 'https://rooms.example/rooms?mode=operators&capabilities=1');
+      assert.equal(options.credentials, 'omit');
+      return Response.json(body);
+    }), body.operators === 1);
+  }
+  assert.equal(await supportsOperators(config, () => { throw Error('offline'); }), false);
+  assert.deepEqual(config.modes, modes);
+  const lan = readRoomService({protocol:1, kind:'lan', base:loopback, modes:['operators'],
+    socketURL:'ws://127.0.0.1:4691/api/lan/socket'}, loopback);
+  assert.deepEqual(lan.modes, ['operators']);
 });

@@ -4,9 +4,9 @@ export const gameModes = Object.freeze({
   hunt: {title: 'modeHunt', intro: 'huntIntro', duration: 'huntDuration', solo: 'hunt', multiplayer: true, minPlayers: 2, maxPlayers: 12},
   chaos: {title: 'modeChaos', intro: 'chaosIntro', seconds: 60, multiplayer: true, minPlayers: 2, maxPlayers: 12},
   seek: {title: 'modeSeek', intro: 'seekIntro', seconds: 90, multiplayer: true, minPlayers: 2, maxPlayers: 12},
-  operators: {title: 'modeOperators', intro: 'operatorsIntro', minPlayers: 2, maxPlayers: 4},
+  operators: {title: 'modeOperators', intro: 'operatorsIntro', multiplayer: true, seconds: 180, minPlayers: 2, maxPlayers: 4},
 });
 
 export function roomModeAvailable(id, advertisedModes) {
-  return (id === 'operators' || gameModes[id]?.multiplayer === true) && advertisedModes?.includes(id) === true;
+  return gameModes[id]?.multiplayer === true && advertisedModes?.includes(id) === true;
 }

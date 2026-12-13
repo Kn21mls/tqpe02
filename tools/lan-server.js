@@ -58,10 +58,11 @@ const rules = {
   seek: createArenaRoomRules('seek', arena, hit, interactions),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
-const modeIds = Object.keys(modes);
-const operatorsPreview = process.env.NIS_PLAYTEST_OPERATORS === '1' && !process.env.NIS_DEV_ROOM_SOCKET_URL;
-const hub = createRoomHub({mapVersion: map.version, modes: operatorsPreview
-  ? {...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions})} : modes});
+const modeIds = [...Object.keys(modes), 'operators'];
+const hub = createRoomHub({mapVersion: map.version, modes: {
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+}});
+
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
 if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) {
   throw new Error('NIS_LAN_PORT must contain a valid port number');
@@ -117,7 +118,7 @@ const server = createServer(async (req, res) => {
       ? {kind: 'online', socketURL: devRoomSocket}
       : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...(operatorsPreview ? {operatorsPreview: true} : {}), ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
     const mode = url.searchParams.get('mode');
@@ -134,7 +135,6 @@ const server = createServer(async (req, res) => {
   if (invite && hub.rooms.has(invite[1])) {
     const link = joinURL(url);
     link.searchParams.set('room', invite[1]);
-    if (hub.rooms.get(invite[1]).mode === 'operators') link.searchParams.set('operators', '1');
     try {
       const svg = await QRCode.toString(link.href, {type: 'svg', width: 156, margin: 2});
       res.writeHead(200, {'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store'});

@@ -112,7 +112,7 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .go:hover,.go:focus-visible{background:var(--lamp-bright)}
 .go:active{transform:translateY(1px);background:var(--lamp-2)}
 .go:disabled,.go[data-locked]{background:var(--surface-3);color:var(--paper-3);cursor:not-allowed}
-.stage[data-dev-sel] #start-solo,.stage[data-dev-sel] .mode-meta .ready{display:none}
+.stage[data-dev-sel] :is(#start-room,#start-solo),.stage[data-dev-sel] .mode-meta .ready{display:none}
 
 /* play: channels */
 #screen-play{padding-bottom:0}

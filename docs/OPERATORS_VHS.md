@@ -1,5 +1,13 @@
 # O2-17 / O2-43: Operators VHS contract, v1
 
+## Astra · private beta
+
+Select Operators from Play or Create Room. A LAN host advertises it directly. Online, the configured Worker must reply to the normal room listing query with `capabilities=1&mode=operators` and `{operators:1}`. This reply does not query the directory. Other room types remain available during negotiation or on a legacy server. The invite contains just the room code. All Operators rooms are private and seat two to four players.
+
+The two-renderer and target probes below now use these menu controls without a mode flag. On the Worker development pair, serve the site on 4691 with `NIS_DEV_ROOM_SOCKET_URL=ws://127.0.0.1:4692/socket` and run local Wrangler on 4692. The debug option in QA only aligns and measures the cameras. The public Worker requires a separate release. Earlier milestones below describe their original test conditions.
+
+## Original contract
+
 Tracks [#29](https://github.com/Kn21mls/tqpe02/issues/29) and [#54](https://github.com/Kn21mls/tqpe02/issues/54). O2-18 and room 305 are separate; this implementation has no hardcoded map coordinates.
 
 - Authority owns `createOperatorsRound(teamIds, monotonicNow, {visible})`; use the room's **accepted camera poses** only. The pose includes world-space lens XYZ, Three.js yaw and pitch in radians. Visibility must include walls/doors; default is deny. Remote actor XYZ is also supplied at lens/eye level. Recording is game-state only.

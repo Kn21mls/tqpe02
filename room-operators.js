@@ -1,6 +1,6 @@
 import {createOperatorsRound, operatorsRules} from './operators-round.js';
 
-// An opt-in mode adapter for createRoomHub. No production room registration.
+// Private rooms only. Clips are requested separately from compact snapshots.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
 export function createOperatorsRoomRules({visible, cameraPose, school}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {

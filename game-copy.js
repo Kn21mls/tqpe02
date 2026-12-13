@@ -1,7 +1,7 @@
 export const gameCopy = {
   ru: {
-    modeOperators: 'Операторы', modeOperatorsShort: 'Съёмка · просмотр',
-    operatorsIntro: 'Сними кадры с командой и посмотри запись в кабинете 305. Режим в разработке.',
+    modeOperators: 'Операторы · Бета', modeOperatorsShort: 'Съёмка · просмотр',
+    operatorsIntro: 'Одна камера на команду. Снимайте прыжки, эмоции и двери, передавайте камеру друг другу и выберите лучший дубль в NIS Tube. Вход по коду.',
     operatorsUnavailable: '«Операторы» пока недоступны.',
     freeSoloOnly: 'Свободная игра запускается в одиночку. Для комнаты с друзьями выбери другой режим.',
     'room-invited': 'Код из приглашения уже введён. Нажми «Подключиться».',
@@ -103,8 +103,8 @@ export const gameCopy = {
     ],
   },
   en: {
-    modeOperators: 'Operators', modeOperatorsShort: 'Film · watch',
-    operatorsIntro: 'Film with your crew and watch the footage in room 305. This mode is in development.',
+    modeOperators: 'Operators · Beta', modeOperatorsShort: 'Film · watch',
+    operatorsIntro: 'One camera for the crew. Film jumps, emotes and doors, pass the camera and pick your best take on NIS Tube. Join by code.',
     operatorsUnavailable: 'Operators is unavailable for now.',
     freeSoloOnly: 'Free Play is solo. Choose another mode to host a room.',
     'room-invited': 'The invite code is filled in. Tap Join room.',

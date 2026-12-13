@@ -75,11 +75,10 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         code = message.code;
 
         localId = message.id;
-        operators = config.kind === 'lan' && config.operatorsPreview === true && message.mode === 'operators';
+        operators = message.mode === 'operators';
         if (!returning) {
           const invite = new URL('/', config.base);
           invite.searchParams.set('room', code);
-          if (operators) invite.searchParams.set('operators', '1');
           onCode(code, invite.href, message.mode, message.max);
         }
         if (closed) return;
