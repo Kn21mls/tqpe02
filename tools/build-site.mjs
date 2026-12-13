@@ -53,10 +53,10 @@ function buildIdentity() {
   }
 }
 
-async function compile() {
+export async function compileSiteBundles(identity = buildIdentity()) {
   const common = {absWorkingDir: root, bundle: true, format: 'esm', legalComments: 'eof',
     minify: true, outdir: target, write: false, metafile: true,
-    define: {NIS_BUILD_IDENTITY: JSON.stringify(buildIdentity())}};
+    define: {NIS_BUILD_IDENTITY: JSON.stringify(identity)}};
   const bundles = await Promise.all([
     build({...common, entryPoints: ['app.js', 'mod.js'], external: ['./room-qr.js'],
       splitting: true, chunkNames: 'chunks/[name]-[hash]'}),
@@ -101,7 +101,7 @@ async function ensureDirectory(directory) {
 }
 
 export async function buildSite() {
-  const files = await compile();
+  const files = await compileSiteBundles();
   const staging = await mkdtemp(join(dist, '.nis-build-'));
   try {
     for (const [name, bytes] of files) {
@@ -130,7 +130,7 @@ export async function buildSite() {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   if (process.argv[2] === '--check') {
-    const expected = await compile();
+    const expected = await compileSiteBundles();
     let actual;
     try { actual = await readTree(target); }
     catch (error) {

@@ -1,36 +1,82 @@
 import {execFileSync} from 'node:child_process';
-import {appendFile, readFile, readdir} from 'node:fs/promises';
+import {appendFile, readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
+import {compileSiteBundles} from './build-site.mjs';
 
-const sites = ['https://nisfiles.vercel.app', 'https://tqpe02.vercel.app'];
-const chunks = (await readdir('dist/_build/chunks')).filter(file => file.endsWith('.js')).sort();
-const files = ['index.html', 'school-map.json', 'room-service.json', '_build/app.js', '_build/room-qr.js',
-  ...chunks.map(file => '_build/chunks/' + file)];
+export const productionSites = ['https://nisfiles.vercel.app', 'https://tqpe02.vercel.app'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const expected = await Promise.all(files.map(file => readFile('dist/' + file).then(hash)));
-const deadline = Date.now() + 7 * 60_000;
 
-while (Date.now() < deadline) {
-  const main = execFileSync('git', ['ls-remote', 'origin', 'refs/heads/main'], {encoding:'utf8', timeout: 15000}).split(/\s/)[0];
-  if (main !== process.env.GITHUB_SHA) {
-    console.log('A newer main commit supersedes this release.');
-    await appendFile(process.env.GITHUB_OUTPUT, 'current=false\n');
-    process.exit(0);
-  }
-  const matches = await Promise.all(sites.flatMap(site => files.map(async (file, i) => {
-    try {
-      const res = await fetch(site + '/' + file + '?release=' + process.env.GITHUB_SHA, {signal: AbortSignal.timeout(8000)});
-      return res.ok && hash(Buffer.from(await res.arrayBuffer())) === expected[i];
-    } catch {
-      return false;
-    }
-  })));
-  if (matches.every(Boolean)) {
-    console.log('Both public sites serve the requested map, lobby and game bundle.');
-    await appendFile(process.env.GITHUB_OUTPUT, 'current=true\n');
-    process.exit(0);
-  }
-  await wait(12000);
+export async function releaseFingerprints(sha) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Expected the GitHub release SHA.');
+  const staticFiles = ['index.html', 'school-map.json', 'room-service.json'];
+  const fixed = await Promise.all(staticFiles.map(async file => [file, hash(await readFile('dist/' + file))]));
+  // Vercel can report its packaging checkout as dirty; this bit is diagnostic
+  // only. Compile both possibilities from the same verified source and SHA so
+  // content-hashed imports are checked, not ignored or inferred from live JS.
+  return Promise.all([false, true].map(async dirty => {
+    const bundles = await compileSiteBundles({sha, dirty});
+    return new Map([...fixed, ...[...bundles].filter(([file]) =>
+      file === 'app.js' || file === 'room-qr.js' || /^chunks\/.+\.js$/.test(file)
+    ).map(([file, bytes]) => ['_build/' + file, hash(bytes)])]);
+  }));
 }
-throw new Error('Vercel has not published the matching build on both public sites. Worker was not deployed.');
+
+export async function siteMatchesRelease(fingerprints, read) {
+  const actual = new Map();
+  const match = async ([name, digest]) => {
+    if (!actual.has(name)) actual.set(name, Promise.resolve().then(() => read(name))
+      .then(bytes => bytes == null ? null : hash(bytes)).catch(() => null));
+    return await actual.get(name) === digest;
+  };
+  // A single coherent variant must match; never mix files across builds.
+  const whole = await Promise.all(fingerprints.map(async variant =>
+    (await Promise.all([...variant].map(match))).every(Boolean)));
+  return whole.some(Boolean);
+}
+
+export function readDeployedBundle(site, sha) {
+  return async file => {
+    const url = new URL('/' + file, site);
+    url.searchParams.set('release', sha);
+    const res = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(8000)});
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+  };
+}
+
+async function main() {
+  const sha = process.env.GITHUB_SHA;
+  const git = (...args) => execFileSync('git', args, {encoding:'utf8', timeout:15000}).trim();
+  if (git('rev-parse', 'HEAD') !== sha) throw new Error('Worker checkout does not match the GitHub SHA.');
+  execFileSync('git', ['diff', '--quiet', 'HEAD', '--']);
+  const fingerprints = await releaseFingerprints(sha);
+  const deadline = Date.now() + 7 * 60_000;
+  const report = current => appendFile(process.env.GITHUB_OUTPUT, 'current=' + current + '\n');
+  function currentMain() {
+    return git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0] === sha;
+  }
+  while (Date.now() < deadline) {
+    if (!currentMain()) {
+      console.log('A newer main commit supersedes this release.');
+      await report(false);
+      return;
+    }
+    const matches = await Promise.all(productionSites.map(site =>
+      siteMatchesRelease(fingerprints, readDeployedBundle(site, sha))));
+    if (matches.every(Boolean)) {
+      if (!currentMain()) {
+        console.log('A newer main commit supersedes this release.');
+        await report(false);
+        return;
+      }
+      console.log('Both public sites serve the requested map, lobby and game bundle.');
+      await report(true);
+      return;
+    }
+    await wait(12000);
+  }
+  throw new Error('Vercel has not published the matching build on both public sites. Worker was not deployed.');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
