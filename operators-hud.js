@@ -19,7 +19,10 @@ export function createOperatorsHud(parent, command, onFrame) {
   summary.append(title, timecode);
   const actions = document.createElement('div');
   const clips = document.createElement('div');
+  clips.className = 'operators-takes';
   const playback = document.createElement('output');
+  // A playback clock is not a live announcement at display refresh rate.
+  playback.setAttribute('aria-live', 'off');
   const target = document.createElement('p');
   target.id = 'operators-team-target';
   target.hidden = true;
@@ -27,6 +30,12 @@ export function createOperatorsHud(parent, command, onFrame) {
   result.id = 'operators-team-result';
   result.hidden = true;
   const hint = document.createElement('p');
+  hint.className = 'operators-cue';
+  const touch = matchMedia('(pointer:coarse)').matches;
+  // When tabbing the strip, Space activates a control rather than jumping.
+  root.addEventListener('keydown', event => {
+    if (!document.pointerLockElement && (event.code === 'Space' || event.code === 'Enter')) event.stopPropagation();
+  });
   const progress = document.createElement('progress');
   progress.hidden = true;
   root.append(summary, target, actions, hint, result, clips, playback, progress);
@@ -39,14 +48,35 @@ export function createOperatorsHud(parent, command, onFrame) {
     creature:say('Силуэт','Figure'), anomaly:say('Аномалия','Anomaly'),
   })[kind] ?? kind;
   const fire = (type, extra) => command(type, extra);
-  const button = (area, id, text, handle) => {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.id = 'operators-' + id;
-    node.textContent = text;
-    node.onclick = handle;
-    area.append(node);
-  };
+  // Keep the same native buttons across snapshots. A focus lock change can
+  // land between pointerdown/up, or while a keyboard player is on a take.
+  function controls() {
+    const previous = new Map([...actions.children, ...clips.children].map(node => [node.id, node]));
+    const ordered = new Map([[actions, []], [clips, []]]);
+    const focused = document.activeElement;
+    const wasControl = actions.contains(focused) || clips.contains(focused);
+    function button(area, id, text, handle) {
+      const key = 'operators-' + id;
+      const node = previous.get(key) ?? document.createElement('button');
+      previous.delete(key);
+      node.type = 'button';
+      node.id = key;
+      if (node.textContent !== text) node.textContent = text;
+      node.onclick = handle;
+      ordered.get(area).push(node);
+      return node;
+    }
+    function sync() {
+      for (const node of previous.values()) node.remove();
+      for (const [area, nodes] of ordered) nodes.forEach((node, index) => {
+        if (area.children[index] !== node) area.insertBefore(node, area.children[index] ?? null);
+      });
+      if (wasControl && document.activeElement !== focused) {
+        (focused.isConnected ? focused : summary).focus({preventScroll:true});
+      }
+    }
+    return {button, sync};
+  }
   function capture() {
     if (state?.holder === own) {
       if (state.recording || state.takeCount < operatorsRules.maxClips) fire(state.recording ? 'stop' : 'record');
@@ -81,6 +111,10 @@ export function createOperatorsHud(parent, command, onFrame) {
     progress.hidden = false;
     progress.max = currentClip.duration;
     progress.value = frame.at;
+    if (!root.classList.contains('playing') && frame.at < currentClip.duration &&
+        (actions.contains(document.activeElement) || clips.contains(document.activeElement))) {
+      summary.focus({preventScroll:true});
+    }
     root.classList.toggle('playing', frame.at < currentClip.duration);
     const text = (state.view.cut ? say('Дуэт ', 'Duet ') + state.view.cut + '/2 · ' : '') + 'VHS ' + currentClip.id + ' · ' + (frame.at / 1000).toFixed(1) + ' s · ' +
       (currentClip.duration / 1000).toFixed(1) + ' s  ' +
@@ -131,12 +165,17 @@ export function createOperatorsHud(parent, command, onFrame) {
         (state.recording ? tapeTime(operatorsRules.clipMs - state.recording.elapsed) + ' / ' : '') +
         tapeTime(state.deadline - state.now) + ' · ' + take + '/' + operatorsRules.maxClips;
       if (timecode.textContent !== timer) timecode.textContent = timer;
-      const nextKey = JSON.stringify([self, language, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
+      // H/J/P are fixed shortcuts, unless a saved binding has taken the key.
+      const shortcut = letter => !touch && resolve('Key' + letter) === 'Key' + letter ? letter : '';
+      const pass = shortcut('H'), accept = shortcut('J'), finish = shortcut('P');
+      const record = touch ? '' : keyHint('V', labels), emote = touch ? '' : keyHint('B', labels);
+      const nextKey = JSON.stringify([self, language, pass, accept, finish, record, emote, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
         state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.device, state.passing, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
       if (key !== nextKey) {
         key = nextKey;
-        actions.replaceChildren();
-        clips.replaceChildren();
+        const {button, sync} = controls();
+        const keySuffix = value => value ? ' (' + value + ')' : '';
+        progress.setAttribute('aria-label', say('Просмотр дубля', 'Take playback'));
         const hold = state?.holder === self;
         const name = id => room.players.find(p => p.id === id)?.name || say('Игрок ', 'Player ') +
           (room.players.findIndex(p => p.id === id) + 1);
@@ -145,20 +184,26 @@ export function createOperatorsHud(parent, command, onFrame) {
         root.dataset.state = review ? 'review' : state.recording ? 'rec' : 'standby';
         root.dataset.finder = !review && hold && (state.device === 'raised' || state.recording) ? 'raised' : '';
         title.textContent = review ? 'NIS TUBE  /  VHS' : (state.recording ? '● REC' : 'VHS') + ' · ' + owner;
-        hint.textContent = review ? (!take ? say('Нет дублей. Снимай дольше 0,5 с.', 'No takes. Record for over 0.5 s.') : '')
-          : tapeFull ? say('Кассета заполнена', 'Tape full')
+        const range = operatorsRules.handoffMetres.toLocaleString(labels === 'en' ? 'en' : 'ru');
+        hint.textContent = review ? (take
+          ? say('Выбери дубль. Его увидит вся команда.', 'Pick a take to play it for everyone.')
+          : say('Нет дублей. Снимай не меньше 0,5 с.', 'No takes. Record for at least 0.5 s.'))
+          : tapeFull ? (room.owner === self ? say('Кассета заполнена. Перейди к просмотру.', 'Tape full. Start the review.')
+            : say('Кассета заполнена. Просмотр начнёт ведущий.', 'Tape full. The host starts the review.'))
           : state.handoff ? (hold ? say('Ждём ответ · ', 'Waiting for ') + name(state.handoff.to)
-            : say('Вам передают камеру', 'Camera offered to you'))
+            : say('Прими телефон рядом с оператором', 'Stay close and accept the phone'))
           : hold && state.recording ? (!state.framed ? say('Найди напарника в кадре','Frame a teammate') :
             state.locked ? say('Фокус пойман · сними трюк','Locked · capture a stunt') :
               say('Удерживай напарника в кадре 3 с','Keep a teammate in frame for 3s'))
-          : hold ? say('H · передать ближайшему в 2,5 м', 'H · pass to nearest within 2.5 m')
-            : say('В кадре · прыгни или покажи эмоцию ', 'In frame · jump or emote ') + keyHint('B', labels);
+          : hold ? (pass ? pass + ' · ' : '') + say('Передача в пределах ', 'Pass within ') + range +
+            say(' м, без преград', ' m, with a clear view')
+          : state.holder === null ? say('Возьми телефон, чтобы начать съёмку', 'Claim the phone to start filming')
+          : say('Попади в кадр: прыгни или покажи эмоцию', 'Step into shot: jump or emote') + keySuffix(emote);
         hint.hidden = !hint.textContent;
         if (state?.phase === 'filming') {
           if (!tapeFull && (hold || state.holder === null)) {
             const label = hold ? state.recording ? say('Стоп','Stop') : say('Запись','Record') : say('Взять','Claim');
-            button(actions, 'record-button', label + ' (' + keyHint('V', labels) + ')', capture);
+            button(actions, 'record-button', label + keySuffix(record), capture);
           }
           if (hold && !state.recording && !state.handoff && state.device) {
             const raised = state.device === 'raised';
@@ -172,8 +217,8 @@ export function createOperatorsHud(parent, command, onFrame) {
             const who = name(player.id);
             button(actions, 'offer-' + player.id, say('Передать → ', 'Pass → ') + who, () => fire('offer', {target:player.id}));
           }
-          if (state.handoff?.to === self) button(actions, 'accept-button', say('Принять (J)', 'Accept (J)'), () => fire('accept'));
-          if (room.owner === self) button(actions, 'review-button', say('К просмотру (P)', 'Review (P)'), () => fire('review'));
+          if (state.handoff?.to === self) button(actions, 'accept-button', say('Принять', 'Accept') + keySuffix(accept), () => fire('accept'));
+          if (room.owner === self) button(actions, 'review-button', say('К просмотру', 'Review') + keySuffix(finish), () => fire('review'));
         }
         target.hidden = review || !state?.target;
         if (state?.target) {
@@ -203,12 +248,14 @@ export function createOperatorsHud(parent, command, onFrame) {
         for (const clip of state?.clips ?? []) {
           const best = state.result?.bestClip === clip.id && clip.score > 0;
           const kinds = (clip.kinds ?? []).map(category).join(' + ');
-          button(clips, 'clip-' + clip.id, (best ? '★ ' : '') + '#' + clip.id + ' · ' + clip.score + ' · ' +
+          const takeButton = button(clips, 'clip-' + clip.id, (best ? '★ ' : '') + '#' + clip.id + ' · ' +
+            clip.score + say(' очк. · ', ' pts · ') +
             clip.views + say(' просм.', ' views') + ' · ' + (clip.duration / 1000).toFixed(1) + ' s' + (kinds ? ' / ' + kinds : ''),
             () => fire('play', {clip:clip.id}));
-          clips.lastElementChild.setAttribute('aria-pressed', String(state.view?.clip === clip.id));
-          clips.lastElementChild.title = say('Запросили клип: ', 'Opened by team members: ') + (clip.reviewers ?? 0);
+          takeButton.setAttribute('aria-pressed', String(state.view?.clip === clip.id));
+          takeButton.title = say('Запросили клип: ', 'Opened by team members: ') + (clip.reviewers ?? 0);
         }
+        sync();
       }
       const id = state?.view?.clip;
       if (id && newPlayback) {
