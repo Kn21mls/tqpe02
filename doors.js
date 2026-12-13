@@ -220,7 +220,7 @@ export class DoorSwings {
       if (p === swing.target) this.moving.delete(hinge);
       if (!swing.moved && Math.abs(hinge.rotation.y - before) > 1e-6) {
         swing.moved = true;
-        onMove?.(hinge);
+        onMove?.(hinge, Boolean(swing.target));
       }
     }
     return true;
