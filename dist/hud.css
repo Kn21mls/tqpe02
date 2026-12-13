@@ -265,3 +265,22 @@
     font-size:10px;
   }
 }
+
+/* A raised viewfinder needs the middle of a short landscape screen. Park
+   the operator's recording controls between the existing Exit/Menu buttons. */
+@media (max-height:470px) and (orientation:landscape){
+  #school-room:has(#operators-hud[data-finder=raised]:not([hidden])){
+    top:12px;right:96px;width:min(292px,calc(100% - 242px));padding:2px 4px;
+  }
+  #school-room:has(#operators-hud[data-finder=raised]:not([hidden])) > :not(#operators-hud),
+  #operators-hud[data-finder=raised] > p{display:none}
+  #operators-hud[data-finder=raised] summary{
+    display:flex;align-items:center;justify-content:space-between;gap:4px;
+    padding:2px 1px;border-top:0;min-height:20px;
+  }
+  #operators-hud[data-finder=raised] summary strong{
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  #operators-hud[data-finder=raised] summary span{white-space:nowrap;float:none}
+  #operators-hud[data-finder=raised] button{min-height:42px}
+}

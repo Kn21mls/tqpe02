@@ -130,6 +130,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         const owner = hold ? say('Камера у вас', 'Your camera')
           : state.holder ? name(state.holder) : say('Камера свободна','Camera available');
         root.dataset.state = review ? 'review' : state.recording ? 'rec' : 'standby';
+        root.dataset.finder = !review && hold && (state.device === 'raised' || state.recording) ? 'raised' : '';
         title.textContent = review ? 'NIS TUBE  /  VHS' : (state.recording ? '● REC' : 'VHS') + ' · ' + owner;
         hint.textContent = review ? (!take ? say('Нет дублей. Снимай дольше 0,5 с.', 'No takes. Record for over 0.5 s.') : '')
           : tapeFull ? say('Кассета заполнена', 'Tape full')
