@@ -1,6 +1,7 @@
 import {planeFlightEnd} from './paper-plane-flight.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import {Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {courtArc, courtChargeTime, shotVelocity} from './court-shot.js';
+import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
@@ -735,6 +736,30 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     break;
   }
   let baskets = 0;
+  const courtVelocity = new Vector3();
+  const duration = () => held === ball ? courtChargeTime : 800;
+  let arc;
+  function showArc(now) {
+    if (!ball || held !== ball || chargeAt == null || !rim) {
+      if (arc?.visible) { arc.visible = false; dirty = true; }
+      return;
+    }
+    if (!arc) {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new Float32BufferAttribute(new Float32Array(72),3));
+      arc = new Points(geometry, new PointsMaterial({color:0xfff7df, size:.042, transparent:true,
+        opacity:.82, depthWrite:false}));
+      arc.frustumCulled = false;
+      scene.add(arc);
+      fixtures.push(arc);
+    }
+    const attr = arc.geometry.attributes.position;
+    shotVelocity(camera.getWorldDirection(look), (now-chargeAt)/duration(), ball.body.linvel(), courtVelocity);
+    const count = courtArc(attr.array,ball.body.translation(),courtVelocity,base.y);
+    arc.geometry.setDrawRange(0,count);
+    attr.needsUpdate = true;
+    arc.visible = dirty = true;
+  }
   if (rim) {
     rim.y = base.y;
     rim.y += 2.65;
@@ -1631,6 +1656,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   return {
     hasHoop: Boolean(rim),
+    courtTarget() {
+      if (!ball || !rim) return null;
+      return held === ball ? rim : ball.body.translation();
+    },
     hasBin: Boolean(bin),
     refreshGeometryNear(position) {
       const keys = new Set();
@@ -1713,7 +1742,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return {
         name: held.name, mass: held.mass, heavy: false, furniture: Boolean(held.entry), charging: chargeAt != null && !toss,
         bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
-        charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
+        charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / duration()),
       };
     },
     // The local review hook uses the same ray and catalogue as the context prompt.
@@ -1803,9 +1832,20 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     throw(time) {
       if (!held || chargeAt == null || toss) return;
       camera.getWorldDirection(look);
-      const power = Math.min(1, Math.max(0, (time - chargeAt) / 800));
+      const power = Math.min(1, Math.max(0, (time - chargeAt) / duration()));
       if (held.item) {
         toss = {elapsed: 0, power};
+        return;
+      }
+      if (held === ball) {
+        const v = ball.body.linvel();
+        shotVelocity(look, power, v, courtVelocity);
+        // Push off from the current spring position. Never move the ball
+        // across a wall or set the result of a shot.
+        ball.body.applyImpulse(force.copy(courtVelocity).sub(v).multiplyScalar(ball.mass), true);
+        ball.body.applyTorqueImpulse(force.set(look.z,0,-look.x).multiplyScalar(.016), true);
+        onThrow?.({pan:panFor(ball.body.translation()),speed:courtVelocity.length()});
+        release('throw',courtVelocity.toArray());
         return;
       }
       // Heavier pieces leave the hand slower: 5 kg or less gets the full 2-7 m/s.
@@ -1892,6 +1932,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           if (held) {
             stepTurn(held, timestep, false);
             target.copy(camera.position).addScaledVector(look, carryDistance);
+            if (held === ball) {
+              // Keep the crosshair clear. Only move the spring goal, so
+              // a close wall, the floor and the player still limit the hand.
+              target.y -= .34 * Math.max(0,1-Math.abs(look.y)**3);
+            }
             force.subVectors(target, held.body.translation()).multiplyScalar(78)
               .addScaledVector(velocity.copy(held.body.linvel()), -17);
             force.y += 9.81;
@@ -2046,6 +2091,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           if (prop.calm > (prop.item ? 1.2 : .6)) prop.body.sleep();
         } else prop.calm = 0;
       }
+      showArc(now);
       flushSources();
       return dirty;
     },

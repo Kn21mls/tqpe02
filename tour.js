@@ -1231,6 +1231,21 @@ function chaosObjective(held) {
   return {key:'', action:label + ' · ' + arrow + ' ' + metres + ' ' + gameCopy[language].unit};
 }
 
+function courtPrompt(hasBall) {
+  const state = hoopChallenge?.state();
+  if (!state || !['ready','running'].includes(state.phase)) return null;
+  const target = sandbox.courtTarget();
+  if (!target) return null;
+  const {arrow,metres} = chaosBearing(camera.position,yaw,target.x,target.z);
+  const elevation = target.y - camera.position.y;
+  const label = hasBall ? say('Кольцо','Hoop') : say('Мяч','Ball');
+  const vertical = elevation < -1 ? ' ↘' : elevation > .65 ? ' ↗' : '';
+  const distance = camera.position.distanceTo(target);
+  return {key:'',action: !hasBall && distance < 2.1 && elevation < -.65
+    ? say('Посмотри вниз и подними мяч', 'Look down and pick up the ball')
+    : label + ' ' + arrow + vertical + ' · ' + metres + ' ' + gameCopy[language].unit};
+}
+
 function nextBottle() {
   const drill = bottleChallenge?.state();
   return drill?.phase === 'running' && !drill.inFlight && drill.used > 0;
@@ -1268,6 +1283,11 @@ function interactPrompt(shoveTarget) {
       const guide = chaosObjective(info);
       if (guide) return guide;
     }
+    if (info.name === 'ball') {
+      if (info.charging) return {key:'',action:say('Отпусти, когда дуга пройдёт через кольцо','Release when the arc passes through the rim')};
+      const guide = courtPrompt(true);
+      return {key:primary,action:(guide ? guide.action + ' · ' : '') + say('Удерживай для броска по дуге','Hold to line up a shot')};
+    }
     if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
     if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
@@ -1288,6 +1308,8 @@ function interactPrompt(shoveTarget) {
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
+  const court = courtPrompt(false);
+  if (court) return court;
   if (nextBottle()) return {key:touch ? '' : primary, action:say('Взять ещё бутылку · смени место броска', 'Take another bottle · try a clear spot')};
   if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
   const guide = chaosObjective(null);
@@ -2069,7 +2091,8 @@ function activityControls(id, current, render, after) {
           if (other && other !== challenge) { other.cancel(); refresh(); }
         }
       }
-      challenge[method]();
+      if (method === 'start' && id === 'hoop') challenge.prepare();
+      else challenge[method]();
       render();
       if ($('panel').open) $('panel').close();
       resume(false);
@@ -2137,9 +2160,10 @@ function syncActivityClocks() {
 function showHoopChallenge() {
   const status = hoopChallenge?.state();
   const running = status?.phase === 'running';
+  const ready = status?.phase === 'ready';
   for (const {action, cancel} of hoopChallengeMenus) {
     action.hidden = !status;
-    cancel.hidden = !running;
+    cancel.hidden = !running && !ready;
     action.textContent = running ? say('Начать баскетбол заново', 'Restart hoop challenge')
       : say(`Баскетбол: ${hoopChallengeTarget} за ${hoopChallengeSeconds} с`, `Hoop challenge: ${hoopChallengeTarget} in ${hoopChallengeSeconds}s`);
     cancel.textContent = say('Завершить попытку', 'End attempt');
@@ -2150,7 +2174,9 @@ function showHoopChallenge() {
     minimumFractionDigits: 1, maximumFractionDigits: 1,
   }) + say(' с', 's');
   const leader = say('Три попадания: ', 'Three baskets: ');
-  if (running) {
+  if (ready) {
+    hoopChallengeOutput.textContent = say('60 с с первого броска · три попадания','Three baskets · 60s from first shot');
+  } else if (running) {
     hoopChallengeOutput.textContent = leader + status.hits + '/' + hoopChallengeTarget + ' · ' +
       status.remainingSeconds + say(' с', 's');
   } else if (status.phase === 'completed') {
@@ -2372,7 +2398,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (source) playImpact(strength, pan, profile, source, sound);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
       },
-      onThrow: ({pan}) => { solo?.noteActivity(); playThrow(pan); },
+      onThrow: ({pan}) => {
+        if (hoopChallenge?.state().phase === 'ready' && sandbox.heldInfo()?.name === 'ball') {
+          hoopChallenge.start();
+          showHoopChallenge();
+        }
+        solo?.noteActivity();
+        playThrow(pan);
+      },
       onHit: strength => stagger(strength),
       onPlane: (distance, completed) => {
         solo?.recordPhysicalPlane(distance);
