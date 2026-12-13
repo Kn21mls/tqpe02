@@ -1,6 +1,6 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
-import {chaosBag, deliveryCrates, deliveryTeam} from './chaos-delivery.js';
+import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
@@ -759,10 +759,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (interaction !== null) {
         if (interaction && heldCrate && game.roster.get(player.id)?.team === team) {
           const route = game.chaosDelivery, target = stations[route.panel];
-          const [x, y, z] = game.items.get(message.id).p;
-          if ((x - target.x) ** 2 + (z - target.z) ** 2 < 1.45 ** 2 &&
-              Math.abs(y - target.y) <= .82 && atPanel(game, player, route.panel) &&
-              school.visible(game, from.set(x, y, z), target)) {
+          const position = game.items.get(message.id).p;
+          if (insideDeliveryZone(position, target) && atPanel(game, player, route.panel) &&
+              school.visible(game, from.fromArray(position), target)) {
             game[team]++;
             items.seedTrialItem(game, message.id, route[team], time);
           }

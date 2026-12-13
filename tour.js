@@ -43,6 +43,7 @@ import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-tim
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
+import {chaosBearing, deliveryCrates, insideDeliveryZone} from './chaos-delivery.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
@@ -1202,6 +1203,34 @@ function massLabel(mass) {
 }
 
 // The context prompt mirrors the one HUD line: one action at a time, no icons needed.
+// Read only the team objective and crate poses the server already sent.
+// Sampled at the interaction prompt cadence, never per physics step.
+function chaosObjective(held) {
+  const game = multiplayer?.game;
+  if (multiplayer?.mode !== 'chaos' || game?.phase !== 'round') return null;
+  const index = game.chaosDelivery ?? game.chaosCheckpoint;
+  const target = multiplayer.panels?.stations[index]?.box.position;
+  if (!target) return null;
+  let {x,z} = target;
+  let label = gameCopy[language].huntTask.replace('{n}', index + 1);
+  if (Number.isInteger(game.chaosDelivery)) {
+    const crate = game.items?.find(item => item.id === deliveryCrates[game.team]);
+    if (!crate) return null;
+    if (!held && !crate.owner) {
+      [x,,z] = crate.p;
+      label = say('Ваш ящик','Team crate');
+    } else if (held && held.name === crate.id && crate.owner === multiplayer.self && insideDeliveryZone(crate.p, target)) {
+      doorDirection.subVectors(target,camera.position);
+      const range = doorDirection.length();
+      if (range > 0 && range < huntRules.reach && !hit(camera.position, doorDirection.divideScalar(range), range - .09)) {
+        return {key:touch ? 'E' : say('ЛКМ','LMB'), action:say('Отпусти ящик у щитка','Drop the crate by the panel')};
+      }
+    }
+  }
+  const {arrow,metres} = chaosBearing(camera.position,yaw,x,z);
+  return {key:'', action:label + ' · ' + arrow + ' ' + metres + ' ' + gameCopy[language].unit};
+}
+
 function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
@@ -1230,6 +1259,10 @@ function interactPrompt(shoveTarget) {
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
   if (info) {
+    if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
+      const guide = chaosObjective(info);
+      if (guide) return guide;
+    }
     if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
     if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
@@ -1250,6 +1283,9 @@ function interactPrompt(shoveTarget) {
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
+  if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
+  const guide = chaosObjective(null);
+  if (guide) return guide;
   return touch || !sandbox || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 

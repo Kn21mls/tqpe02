@@ -460,7 +460,7 @@ body:has(#tour:not([hidden])) .osd{background:#0b0c0a;border-bottom-color:rgba(2
 #interact-hint{position:absolute;left:50%;bottom:108px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:9px;padding:8px 12px 7px;
   background:rgba(11,12,10,.8);border:1px solid rgba(244,246,234,.22);border-radius:2px;pointer-events:none;
   font:500 12.5px/1.2 var(--f-mono);letter-spacing:.06em;color:rgba(244,246,234,.94);text-transform:uppercase}
-#interact-hint[hidden]{display:none}
+#interact-hint[hidden],#interact-hint kbd:empty{display:none}
 #interact-hint kbd{font:500 11px/1 var(--f-mono);letter-spacing:.1em;color:var(--ink);background:var(--lamp);padding:4px 6px 3px;border-radius:2px}
 #throw-meter{position:absolute;z-index:5;left:50%;top:calc(50% + 25px);translate:-50% 0;appearance:none;-webkit-appearance:none;width:min(100px,26vw);height:5px;padding:0;border:1px solid #9d9b82;border-radius:1px;background:#202218;pointer-events:none}
 #throw-meter::-webkit-progress-bar{background:transparent}
