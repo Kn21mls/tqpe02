@@ -218,3 +218,33 @@ test('crew target is static at filming and sealed views, not replay requests, de
   assert.deepEqual(restored.snapshot('a').target,r.snapshot('a').target);
   assert.deepEqual(restored.snapshot('a').result,r.snapshot('a').result);
 });
+
+test('nearest handoff skips occluded peers and does not bypass acceptance', () => {
+  const r = createOperatorsRound(['a','b','c','d'],start,{visible:(_,to)=>to[2] !== -1});
+  for (const [id,z] of [['a',0],['b',-1],['c',-2.3],['d',-1.5]]) {
+    r.pose(id,[0,1.6,z,0,0],start);
+  }
+  assert.equal(r.command('b','nearest',start),false);
+  assert.equal(r.command('a','nearest',start,'c'),true);
+  assert.equal(r.snapshot('a').handoff.to,'d');
+  assert.equal(r.snapshot('a').holder,'a');
+  assert.equal(r.command('c','accept',start),false);
+  assert.equal(r.command('d','accept',start),true);
+  assert.equal(r.command('d','nearest',start+501),false);
+});
+
+test('shots are counted while filming but only sealed clips expose categories', () => {
+  const r = createOperatorsRound(['a','b'],start,{visible:()=>true});
+  r.pose('a',camera,start);
+  r.command('a','record',start);
+  r.signal('door',[0,1.6,-4],start);
+  r.tick(start+250);
+  r.command('a','stop',start+780);
+  assert.equal(r.snapshot('b').takeCount,1);
+  assert.deepEqual(r.snapshot('b').clips,[]);
+  r.finish(start+810);
+  const [take] = r.snapshot('b').clips;
+  assert.deepEqual(take.kinds,['door']);
+  assert.equal(take.events,undefined);
+  assert.equal(take.frames,undefined);
+});

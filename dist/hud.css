@@ -205,3 +205,48 @@
 
 /* The context strip already renders the same interaction in the live view. */
 #tour:has(#interact-hint:not([hidden])) .hud-prompt{display:none}
+
+/* Camera controls share the room strip. Keep the centre of the lens clear. */
+#school-room:has(#operators-hud:not([hidden])){
+  width:min(340px,calc(100% - 24px));max-height:calc(100% - 84px);overflow:auto;
+  left:auto;right:16px;transform:none;gap:2px 8px;animation:none;
+  background:rgba(11,14,12,.88);border-left:2px solid var(--lamp)
+}
+#operators-hud{width:100%;min-width:0;text-align:left;font-variant-numeric:tabular-nums}
+#operators-hud summary{cursor:pointer;padding:6px 2px;border-top:1px solid #ffffff29}
+#operators-hud summary strong{letter-spacing:.045em;overflow-wrap:anywhere}
+#operators-hud summary span{float:right;color:var(--paper)}
+#operators-hud p{margin:4px 0;font:inherit;color:var(--paper);line-height:1.45}
+#operators-hud div{display:flex;flex-wrap:wrap;gap:4px}
+#operators-hud button{
+  font:500 11px var(--f-mono);color:var(--paper);background:#e9e7d00d;border:1px solid #e9e7d040;
+  border-radius:1px;min-height:32px;padding:5px 8px;max-width:100%;text-overflow:ellipsis;
+  white-space:nowrap;overflow:hidden;cursor:pointer;touch-action:manipulation
+}
+#operators-hud :is(button:hover,button:focus-visible,button[aria-pressed=true]){
+  color:#10130f;background:var(--lamp)
+}
+#operators-hud :is(#operators-record-button,#operators-accept-button){border-color:var(--lamp)}
+#operators-hud[data-state=rec] summary strong{color:#ff9384}
+#operators-hud[data-state=review] button[id^=operators-clip-]{width:100%;text-align:left}
+#operators-hud progress:not([hidden]){display:block;width:100%;height:5px;accent-color:var(--lamp)}
+#operators-hud output:not(:empty){display:block;margin-top:5px;color:var(--paper)}
+#operators-hud.playing :is(div,p){display:none}
+#tour:has(#operators-hud:not([hidden])) :is(.osd-rec,#room-game-status){display:none}
+#tour:has(#operators-hud[data-state=review]:not([hidden])) :is(#stamina,#interact-hint,#touch-emote){display:none}
+#school-room:has(#operators-hud.playing) > :is(#school-room-mode,#school-room-status){display:none}
+#operators-hud.playing summary span{display:none}
+#school-room:has(#operators-hud.playing){width:min(250px,calc(100% - 24px))}
+#tour:has(#operators-hud[data-state=rec]:not([hidden])) .corner{border-color:#eee9d8a8}
+@media (max-width:620px),(max-height:470px){
+  #school-room:has(#operators-hud:not([hidden])){right:8px;font-size:11px;top:48px;max-height:calc(100% - 64px);gap:1px 6px}
+  #school-room:has(#operators-hud:not([hidden])) #school-room-status{flex-basis:auto}
+  #operators-hud button{min-height:34px;padding:3px 5px}
+  #operators-hud summary{padding:4px 1px}
+  #operators-hud p{margin:2px 0}
+  #school-room:has(#operators-hud:is([data-state=rec],[data-state=standby])) #school-room-mode{display:none}
+  #operators-hud:is([data-state=rec],[data-state=standby]) #operators-team-target{font-size:10px}
+  #operators-hud:is([data-state=rec],[data-state=standby]) div{flex-wrap:nowrap;overflow:auto}
+  #operators-hud:is([data-state=rec],[data-state=standby]) button{flex-shrink:0}
+
+}

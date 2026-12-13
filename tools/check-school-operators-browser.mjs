@@ -14,9 +14,12 @@ try{
  const page=await browser.newPage({viewport:{width:1000,height:700}});
  const errs=[];page.on('pageerror',e=>errs.push(e.message));
  await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false})));
- await page.goto(origin+'/?operators=1&debug=1#play');
+ await page.goto(origin+'/?debug=1');
  await page.waitForFunction(()=>!document.getElementById('mode-operators').classList.contains('is-locked'));
- await page.locator('#create-room').click();
+ await page.locator('#menu-play').click();
+  await page.locator('#mode-operators').click();
+  await page.locator('#start-room').click();
+  await page.locator('#create-room').click();
  await page.waitForFunction(()=>/^[A-F0-9]{10}$/.test(document.getElementById('room-invite-code').textContent),null,{timeout:30000});
  const code=await page.locator('#room-invite-code').textContent();
  peer=new WebSocket(origin.replace('http:', 'ws:') + '/api/lan/socket',{origin});

@@ -148,3 +148,60 @@ test('Free Play tennis scores real Rapier wall bounces and reselect resets witho
     wall.geometry.dispose();
   }
 });
+
+test('a hand may anticipate a return but never collect on launch, after a pause or on the next throw', () => {
+  const tennis = createWallTennis();
+  tennis.select();
+  assert.equal(tennis.reach(),false);
+  tennis.launch();
+  assert.equal(tennis.reach(),true);
+  assert.equal(tennis.readyToCatch(),false);
+  tennis.tick(.16);
+  tennis.impact('wall');
+  assert.equal(tennis.readyToCatch(),true);
+  tennis.tick(.34);
+  assert.equal(tennis.readyToCatch(),false);
+  tennis.reach();
+  tennis.cancelReach();
+  assert.equal(tennis.readyToCatch(),false);
+  tennis.reach();
+  tennis.retrieve();
+  tennis.launch();
+  tennis.impact('wall');
+  assert.equal(tennis.readyToCatch(),false);
+});
+
+test('a physical return is caught off the crosshair only with input, sight and reach', async () => {
+  await preparePhysics();
+  for (const mode of ['catch','no click','blocked','look away']) {
+    const scene = new Scene();
+    const wall = new Mesh(new BoxGeometry(8,5,.12),new MeshBasicMaterial());
+    wall.position.set(0,1.6,-2.2);
+    scene.add(wall);
+    scene.updateMatrixWorld(true);
+    const camera = new PerspectiveCamera();
+    camera.position.y = 1.62;
+    const events = [];
+    let returning = false;
+    const sandbox = createSchoolPhysics({scene, meshes:[wall], doors:new Map(), camera,
+      hit: () => mode === 'blocked' && returning ? {object:wall,distance:.15} : null,
+      onTennis: s => { if(s.phase==='returned') returning=true; },
+      onTennisVolley: e => events.push(e)});
+    try {
+      sandbox.equip('tennis');
+      sandbox.charge(0);
+      sandbox.throw(800);
+      for(let i=0; i<65 && !returning; i++) sandbox.update(1/60,1.62);
+      assert.equal(returning,true);
+      if(mode==='look away') camera.rotation.y = Math.PI;
+      if(mode!=='no click') assert.ok(sandbox.reachForBall());
+      for(let i=0; i<36; i++) sandbox.update(1/60,1.62);
+      assert.equal(sandbox.heldInfo()?.name === 'tennis', mode==='catch', mode);
+      assert.equal(events.filter(e=>e==='clean').length,mode==='catch'?1:0);
+    } finally {
+      sandbox.dispose();
+      wall.geometry.dispose();
+      wall.material.dispose();
+    }
+  }
+});

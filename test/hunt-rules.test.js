@@ -344,7 +344,7 @@ test('a verified opened lid can be handed to any eligible student, without dupli
 });
 
 test('Listen reports a verified thrown-prop landing, not thrower location or a flying object', () => {
-  const context = huntRoom(undefined, {playtestHuntImpacts:true});
+  const context = huntRoom();
   const owner = context.peer();
   const student = context.peer(owner.welcome.code);
   context.start([owner, student]);
@@ -368,4 +368,17 @@ test('Listen reports a verified thrown-prop landing, not thrower location or a f
   owner.send('listen');
   context.tick();
   assert.deepEqual(owner.snapshot.game.heard, []);
+});
+
+test('Listen loses distant footsteps behind a wall while keeping nearer distractions', () => {
+  const context = huntRoom();
+  const host = context.peer();
+  const student = context.peer(host.welcome.code);
+  context.start([host,student]);
+  walk(context,student,1.3,11.7);
+  const room = context.room(host.welcome.code);
+  assert.equal(room.players.get(student.welcome.id).noisePos[2],11.7);
+  host.send('listen');
+  context.tick();
+  assert.deepEqual(host.snapshot.game.heard,[]);
 });

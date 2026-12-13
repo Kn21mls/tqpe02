@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTennisVolley, tennisVolleyEnabled} from '../tennis-volley.js';
+import {createTennisVolley} from '../tennis-volley.js';
 import {createWallTennis} from '../wall-tennis.js';
 
 test('clean catches are opt-in, never inherit a launch, and reset separately from the ordinary rally', () => {
   const drill = createTennisVolley(), stats = [];
   const tennis = createWallTennis(status => stats.push(status), drill.observe);
-  assert.equal(tennisVolleyEnabled(''),false);
-  assert.equal(tennisVolleyEnabled('?tennisVolley=1'),true);
+  assert.equal(drill.state().phase, 'idle');
   tennis.select();
   tennis.launch();
   drill.start();

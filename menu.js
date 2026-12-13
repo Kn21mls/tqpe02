@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const pad = n => String(n).padStart(2, '0');
-const unavailable = new Set(['operators', 'survival', 'escape']);
+const unavailable = new Set(['survival', 'escape']);
 
 let stage, language = 'ru', screen = 'title', roomTab = 'create';
 let titleOpener, switchTimer, focusTimer;
@@ -133,7 +133,7 @@ function show(next, {push = true, tab} = {}) {
     for (const tabButton of document.querySelectorAll('#screen-room .tab')) tabButton.setAttribute('aria-selected', String(tabButton.dataset.tab === roomTab));
     for (const pane of document.querySelectorAll('#screen-room .pane')) pane.hidden = pane.dataset.pane !== roomTab;
     const active = document.querySelector('.cam.is-active')?.dataset.mode;
-    if (!active || ['free', 'operators'].includes(active) || stage.dataset.devSel) pickMode('hunt');
+    if (!active || active === 'free' || stage.dataset.devSel) pickMode('hunt');
   }
   stage.dataset.screen = next;
   frameForScreen();

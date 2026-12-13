@@ -219,6 +219,22 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         return true;
       }
       if (id !== holder) return false;
+      if (type === 'nearest') {
+        const from = livePose(id);
+        if (!from) return false;
+        let nearest = operatorsRules.handoffMetres;
+        for (const peer of team) {
+          if (peer === id) continue;
+          const to = livePose(peer);
+          if (!to) continue;
+          const range = distance(from, to);
+          if (range <= nearest && visible(from, to)) {
+            nearest = range;
+            argument = peer;
+            type = 'offer';
+          }
+        }
+      }
       if (type === 'offer' && argument !== id && team.includes(argument)) {
         const from = livePose(holder), to = livePose(argument);
         if (!from || !to || distance(from, to) > operatorsRules.handoffMetres || !visible(from, to)) return false;
@@ -258,10 +274,12 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       if (!team.includes(id)) return null;
       return structuredClone({
         version: operatorsRules.version, phase, holder, now: relative(time), deadline: relative(deadline), target,
+        takeCount: clips.length,
         recording: active ? {owner: active.owner, elapsed: Math.round(time - active.start)} : null,
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
-        clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary, reviewers:opened.get(summary.id)?.size ?? 0})) : [],
+        clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary,
+          kinds:[...new Set(events.map(event => event.kind))], reviewers:opened.get(summary.id)?.size ?? 0})) : [],
         view,
         ...(phase === 'review' && {result:teamResult()}),
       });

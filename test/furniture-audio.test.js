@@ -59,3 +59,12 @@ test('verified map surface names distinguish granite, maple, sports and soft, wi
   assert.equal(groundStepSurface(undefined),'hard');
   assert.equal(groundStepSurface('hall_maple',true),'monitor');
 });
+
+test('an obstructed grip creaks once per effort without a sliding sound', () => {
+  const state = createFurnitureAudioCues(), sounds = [];
+  const update = (at,blocked) => state.update('desk', at, {...sample,blocked}, s=>sounds.push(s.kind));
+  for(let i=0;i<60;i++) update(i*20,true);
+  update(1300,false);
+  update(1400,true);
+  assert.deepEqual(sounds,['strain','strain']);
+});

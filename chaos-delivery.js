@@ -1,6 +1,20 @@
 export const deliveryCrates = Object.freeze({blue: 'chaos-crate:blue', red: 'chaos-crate:red'});
 export const deliveryTeam = id => id === deliveryCrates.blue ? 'blue' : id === deliveryCrates.red ? 'red' : null;
 
+// Delivery uses the same scoring volume for the server and the drop prompt.
+// The room also checks ownership, player reach, time and line of sight.
+export function insideDeliveryZone([x,y,z], target) {
+  return (x - target.x) ** 2 + (z - target.z) ** 2 < 1.45 ** 2 && Math.abs(y - target.y) <= .82;
+}
+
+const bearings = ['↑','↗','→','↘','↓','↙','←','↖'];
+export function chaosBearing(origin, yaw, x, z) {
+  const dx = x - origin.x, dz = z - origin.z;
+  const distance = Math.hypot(dx,dz);
+  const sector = Math.round((Math.atan2(dx,-dz) + yaw) * 4 / Math.PI);
+  return {arrow:distance < .5 ? '' : bearings[(sector % 8 + 8) % 8], metres:Math.round(distance)};
+}
+
 function mix(seed) {
   let x = seed >>> 0;
   x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);

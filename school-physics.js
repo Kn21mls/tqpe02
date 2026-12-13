@@ -13,7 +13,7 @@ import {bottleFlipLaunch, bottleUpright, createBottleFlip} from './bottle-flip.j
 import {nearestChalkStroke} from './chalk-eraser.js';
 import {createBinPrecisionShot} from './bin-precision.js';
 import {crossedBasket} from './basket-scoring.js';
-import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal} from './grip-link.js';
+import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal, requestTurn, stepTurn} from './grip-link.js';
 import {createGripSurfaceProbe} from './grip-surface.js';
 
 const timestep = 1 / 60;
@@ -128,6 +128,22 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const bottleFlip = activities ? createBottleFlip(bottleBest) : null;
   const schoolStatics = tennis ? new Set() : null;
   let tennisBall;
+  const toBall = new Vector3();
+  function catchReturn() {
+    if (held || pushing || ragdoll || !tennis.readyToCatch()) return;
+    // Test the moving centre at physics frequency, before the next frame.
+    // A hand can reach below the eye but cannot reach through a wall.
+    toBall.copy(tennisBall.body.translation()).sub(camera.position);
+    const distance = toBall.length();
+    if (distance > 1.45 || distance < .05 || toBall.y < -1.19 || toBall.y > .42) return;
+    toBall.divideScalar(distance);
+    if (camera.getWorldDirection(look).dot(toBall) < .52) return;
+    const obstacle = hit(camera.position, toBall, distance - .035);
+    if (obstacle && obstacle.object !== tennisBall.mesh) return;
+    tennis.retrieve();
+    placeInHand(tennisBall);
+    dirty = true;
+  }
   const beforeTennis = new Vector3();
   let converted = 0, streamClock = 0, pieceStats = null;
   const strokes = [];
@@ -952,6 +968,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function release(reason = null, velocity = null, orderly = false) {
     const leaving = held ?? pushing?.prop ?? null;
+    if (leaving) leaving.turn = null;
     const coast = reason === 'drop' && orderly && pushing?.cooperative && !pushing.helper &&
       pushing.crewCount === 1 && pushing.driver && !ragdoll && leaving?.body && leaving.entry?.id;
     if (coast) {
@@ -1225,6 +1242,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       }
       for (const id of grab.helpers.keys()) if (!active.has(id)) grab.helpers.delete(id);
     } else if (mine && item.owner) {
+      grab.crewCount = item.grips.length;
       // The local helper holds hands only. The owner owns all physical motion.
       grab.helper = true;
       grab.helperAck = true;
@@ -1290,7 +1308,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         left: braceNormals.left && braceWorld.copy(braceNormals.left).applyQuaternion(gripRotation).toArray(),
         right: braceNormals.right && braceWorld.copy(braceNormals.right).applyQuaternion(gripRotation).toArray(),
       }} : {}),
-      effort: link.effort, stretch: link.stretch};
+      effort: link.effort, stretch: link.stretch, jammed: pushing.strain > .16,
+      helper: pushing.helper, crew: pushing.crewCount ?? 1};
   }
 
   function limitGripTravel(dx, dz, eye) {
@@ -1353,7 +1372,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     if (obstruction && propOf.get(obstruction.object) !== pushing.prop) pushing.blocked += dt;
     else pushing.blocked = 0;
     if (pushing.blocked > .18) { release('drop'); return; }
-    moveGripGoal(link, point, camera.position, frame, dt);
+    // The hand stays braced during a pivot even if the feet stop.
+    moveGripGoal(link, point, camera.position, pushing.prop.turn && !frame.active
+      ? {...frame, active:true, dx:0, dz:0} : frame, dt);
   }
 
   function applyGripForce(grab) {
@@ -1379,6 +1400,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
     pushing.unsupported = 0;
     if (link.active) applyGripForce(pushing);
+    stepTurn(prop, timestep, true);
+    const v = prop.body.linvel();
+    pushing.strain = link.stretch > .55 && Math.hypot(v.x, v.z) < .12 ? (pushing.strain || 0) + timestep : 0;
     for (const helper of helpers.values()) {
       const point = worldGripPoint(helper);
       if (helper.fresh) {
@@ -1401,9 +1425,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const v = prop.body.linvel(), world = prop.body.translation();
     const impact = pushing.impact;
     pushing.impact = 0;
-    const speed = Math.hypot(v.x, v.z);
+    const speed = Math.hypot(v.x, v.z, prop.body.angvel().y * .42);
     return {world: [world.x, world.y, world.z], speed, mass: prop.mass,
-      surface, effort: link.effort, impact, blocked: link.stretch > .55 && speed < .15};
+      surface, effort: link.effort, impact, blocked: pushing.strain > .16};
   }
 
   // The door leaf must not sweep through furniture. The weight threshold keeps the ball harmless.
@@ -1619,7 +1643,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     ragdollStandingSpot: () => ragdoll?.ready ? standingSpot() : null,
     ragdollActive: () => Boolean(ragdoll),
     ragdollReady: () => Boolean(ragdoll?.ready),
-    cancelCharge() { chargeAt = null; toss = null; },
+    cancelCharge() { chargeAt = null; toss = null; tennis?.cancelReach(); },
+    canCatch() { return Boolean(!held && !pushing && !ragdoll && tennisBall && tennis?.tracking()); },
+    reachForBall() { return this.canCatch() && tennis.reach(); },
     stopDrawing,
     canErase: () => Boolean(eraserContact()),
     erase,
@@ -1679,7 +1705,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         ? {name: pushing.prop.name, mass: pushing.prop.mass, heavy: true, charge: 0}
         : null;
       return {
-        name: held.name, mass: held.mass, heavy: false, charging: chargeAt != null && !toss,
+        name: held.name, mass: held.mass, heavy: false, furniture: Boolean(held.entry), charging: chargeAt != null && !toss,
         bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / 800),
       };
@@ -1757,13 +1783,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     },
     // Scroll and rotate while carrying: how far in front of the player, and a turn about the vertical.
     adjustHold({distance = 0, turn = 0} = {}) {
+      if (pushing) return !pushing.helper && requestTurn(pushing.prop, turn);
       if (!held || held.item) return false;
       carryDistance = Math.max(.9, Math.min(2.4, carryDistance + distance));
-      if (turn) {
-        const q = held.body.rotation();
-        quaternion.set(q.x, q.y, q.z, q.w).premultiply(noseAim.setFromAxisAngle(up, turn));
-        held.body.setRotation(quaternion, true);
-      }
+      if (turn) requestTurn(held, turn);
       return true;
     },
     charge(time) {
@@ -1861,6 +1884,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           else blockedTime = 0;
           if (blockedTime > .4) release('drop');
           if (held) {
+            stepTurn(held, timestep, false);
             target.copy(camera.position).addScaledVector(look, carryDistance);
             force.subVectors(target, held.body.translation()).multiplyScalar(78)
               .addScaledVector(velocity.copy(held.body.linvel()), -17);
@@ -1911,6 +1935,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             });
           });
           tennis.impact(impact);
+          catchReturn();
         }
         for (const prop of props.values()) {
           if (prop === held || prop === pushing?.prop || !prop.body || prop.parked) continue;

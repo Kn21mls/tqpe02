@@ -26,11 +26,29 @@ export function readRoomService(data, pageOrigin) {
       if (url.origin !== listing.origin || url.username || url.password || url.search || url.hash) return null;
       listingURL = url.href;
     }
-    return {listingURL, kind: data.kind, modes: data.modes.filter(mode => mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
-      localPreview: data.kind === 'online' && loopback(socket.hostname),
-      ...(data.kind === 'lan' && data.operatorsPreview === true ? {operatorsPreview: true} : {})};
+    return {listingURL, kind: data.kind, modes: data.modes.filter(mode => data.kind === 'lan' || mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
+      localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;
+  }
+}
+
+// Never infer a public Worker upgrade from the site build. Older services
+// return {rooms: []} for this query. Keep their existing modes playable.
+export async function supportsOperators(service, request = fetch) {
+  if (service?.kind !== 'online' || !service.listingURL) return false;
+  const url = new URL(service.listingURL);
+  url.searchParams.set('mode', 'operators');
+  url.searchParams.set('capabilities', '1');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const response = await request(url, {signal: controller.signal, cache: 'no-store', credentials: 'omit'});
+    return response.ok && (await response.json()).operators === 1;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

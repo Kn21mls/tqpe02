@@ -1,7 +1,8 @@
+import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
-import {createTennisVolley, tennisVolleyEnabled, tennisVolleyGoal} from './tennis-volley.js';
+import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeEnabled, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
@@ -42,6 +43,7 @@ import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-tim
 import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
+import {chaosBearing, deliveryCrates, insideDeliveryZone} from './chaos-delivery.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
@@ -58,7 +60,7 @@ import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabVi
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
-import {keyHint, resolve as boundKey} from './key-bindings.js';
+import {bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -161,6 +163,9 @@ export function remoteSnapshot(snapshot, self) {
   }
   const old = multiplayer.game;
   multiplayer.game = game;
+  if (reviewingOperators() && old?.phase !== 'final' && document.pointerLockElement) {
+    document.exitPointerLock();
+  }
   if (multiplayer.mode === 'hunt') {
     setMonitorView(game.role === 'monitor');
     if (monitorView && game.attackAt != null && game.attackAt !== monitorView.attackAt) {
@@ -1186,6 +1191,9 @@ function propLabel(material) {
   if (/chair/.test(material)) return say('стул', 'chair');
   if (/desk|table_white/.test(material)) return say('стол', 'desk');
   if (/leather_|sofa_/.test(material)) return say('диван', 'sofa');
+  if (/cabinet/.test(material)) return say('тумба', 'cabinet');
+  if (/bag_/.test(material)) return say('рюкзак', 'backpack');
+  if (/laptop/.test(material)) return say('ноутбук', 'laptop');
   if (/ball/.test(material)) return say('мяч', 'ball');
   return say('предмет', 'prop');
 }
@@ -1195,14 +1203,52 @@ function massLabel(mass) {
 }
 
 // The context prompt mirrors the one HUD line: one action at a time, no icons needed.
+// Read only the team objective and crate poses the server already sent.
+// Sampled at the interaction prompt cadence, never per physics step.
+function chaosObjective(held) {
+  const game = multiplayer?.game;
+  if (multiplayer?.mode !== 'chaos' || game?.phase !== 'round') return null;
+  const index = game.chaosDelivery ?? game.chaosCheckpoint;
+  const target = multiplayer.panels?.stations[index]?.box.position;
+  if (!target) return null;
+  let {x,z} = target;
+  let label = gameCopy[language].huntTask.replace('{n}', index + 1);
+  if (Number.isInteger(game.chaosDelivery)) {
+    const crate = game.items?.find(item => item.id === deliveryCrates[game.team]);
+    if (!crate) return null;
+    if (!held && !crate.owner) {
+      [x,,z] = crate.p;
+      label = say('Ваш ящик','Team crate');
+    } else if (held && held.name === crate.id && crate.owner === multiplayer.self && insideDeliveryZone(crate.p, target)) {
+      doorDirection.subVectors(target,camera.position);
+      const range = doorDirection.length();
+      if (range > 0 && range < huntRules.reach && !hit(camera.position, doorDirection.divideScalar(range), range - .09)) {
+        return {key:touch ? 'E' : say('ЛКМ','LMB'), action:say('Отпусти ящик у щитка','Drop the crate by the panel')};
+      }
+    }
+  }
+  const {arrow,metres} = chaosBearing(camera.position,yaw,x,z);
+  return {key:'', action:label + ' · ' + arrow + ' ' + metres + ' ' + gameCopy[language].unit};
+}
+
 function interactPrompt(shoveTarget) {
   if (ragdollActive()) return null;
   if (wheel.open || coverMotion) return null;
   if (cover) return {key: 'E', action: say('Выйти из укрытия', 'Leave cover')};
-  if (sandbox?.heldInfo()?.heavy) return {key: '', action: touch
-    ? say('Двигай мебель стиком · отпусти кнопку, чтобы закончить', 'Move the furniture with the stick · release the button to let go')
-    : say('WASD · двигай мебель, пока держишь ЛКМ', 'WASD · move the furniture while holding LMB')};
+  if (sandbox?.heldInfo()?.heavy) {
+    const contact = sandbox.gripContact();
+    if (contact?.jammed) return {key:'', action:say('Упёрлось · отступи или смени угол', 'Blocked · back up or change angle')};
+    if (contact?.helper) return {key:'', action:say('Помогаешь · двигайтесь вместе', 'Helping · move together')};
+    if (contact?.crew > 1) return {key:touch ? '' : 'R', action:say('Вам помогают · поворот за тобой', 'Team grip · you steer')};
+    const back = bindingLabel('back', language), forward = bindingLabel('forward', language);
+    const turn = bindingLabel('rotate', language);
+    return {key:'', action:touch
+      ? say('Стик назад — тяни, вперёд — толкай', 'Stick back to pull, forward to push')
+      : say(`${back} — тяни · ${forward} — толкай · ${turn} — поверни`, `${back} pull · ${forward} push · ${turn} turn`)};
+  }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
+  if (sandbox?.canCatch()) return {key:touch ? '' : say('ЛКМ', 'LMB'),
+    action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
   const spot = coverAhead();
   if (spot && multiplayer?.game?.role === 'seeker') return {key: 'E', action: say('Проверить укрытие', 'Search cover')};
   if (spot && multiplayer?.game?.busyCovers?.includes(spot.id)) return {key: '', action: say('Укрытие занято', 'Cover occupied')};
@@ -1213,8 +1259,16 @@ function interactPrompt(shoveTarget) {
   const primary = touch ? 'E' : say('ЛКМ', 'LMB');
   const info = sandbox?.heldInfo();
   if (info) {
+    if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
+      const guide = chaosObjective(info);
+      if (guide) return guide;
+    }
+    if (info.furniture && !info.charging && !touch) return {key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
     if (sandbox.canDraw()) return {key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
     if (sandbox.canErase()) return {key: primary, action: say('Стереть мел', 'Erase chalk')};
+    if (tennisVolley && info.name === 'tennis') return {key:touch ? '' : primary, action:info.charging
+      ? say('Отпусти и нажми ещё раз, чтобы поймать', 'Release and press again to catch')
+      : say('Встань в двух шагах от стены и брось сильно', 'Stand two steps from a wall and throw hard')};
     if (info.bottleFlip) return {key: primary, action: info.charging
       ? say('Отпусти, чтобы подбросить бутылку', 'Release to flip the bottle')
       : say('Подбрось бутылку на треть силы', 'Try a bottle flip at one-third power')};
@@ -1222,11 +1276,17 @@ function interactPrompt(shoveTarget) {
   }
   const aimed = sandbox?.aim();
   if (aimed) {
+    const access = gripAccess(aimed, multiplayer?.game, multiplayer?.self);
+    if (access === 'busy') return {key:'', action:say('Уже в руках другого игрока', 'Held by another player')};
+    if (access === 'help') return {key: touch ? '' : primary, action:say('Удерживай, чтобы помочь', 'Hold to help move it')};
     return aimed.heavy
       ? {key: touch ? '' : primary, action: say(`Удерживай, чтобы двигать: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Hold to move: ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)}
       : {key: primary, action: say(`Поднять ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`, `Pick up the ${propLabel(aimed.name)} · ${massLabel(aimed.mass)}`)};
   }
-  return touch || !sandbox ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
+  if (multiplayer?.game?.seekDecoy) return touch ? null : {key:'V',action:gameCopy[language].seekDecoy};
+  const guide = chaosObjective(null);
+  if (guide) return guide;
+  return touch || !sandbox || multiplayer?.mode === 'operators' ? null : {key: 'Q', action: say('Удерживай для выбора предмета', 'Hold to choose an item')};
 }
 
 function updatePropReadout() {
@@ -1990,6 +2050,10 @@ function activityControls(id, current, render, after) {
     function activate(method) {
       const challenge = current();
       if (!active || !challenge) return;
+      if (method === 'start' && id === 'tennis-volley') {
+        if (cover || ragdollActive() || !sandbox?.equip('tennis')) return;
+        solo?.cancelEmote();
+      }
       challenge[method]();
       render();
       if ($('panel').open) $('panel').close();
@@ -2218,8 +2282,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (tennisPhase !== 'idle') {
       const score = say('Теннис о стену', 'Wall tennis') + ': ' + tennisStreak + ' (' + say('рекорд', 'best') + ' ' + (ballRecords?.tennis.best ?? 0) + ')';
       const hint = tennisPhase === 'ready' ? say('Брось мяч в стену', 'Throw the ball at a wall')
-        : tennisPhase === 'returned' ? say('Подбери мяч и брось снова', 'Pick up the ball and throw again')
-        : tennisPhase === 'miss' ? say('Серия сброшена', 'Streak reset') : '';
+        : tennisPhase === 'returned' ? say('Лови!', 'Catch!')
+        : tennisPhase === 'miss' ? say('Подбери мяч или выбери его снова', 'Pick up or reselect the ball') : '';
       parts.push(hint ? score + ' · ' + hint : score);
     }
     if (bottleScore) {
@@ -2243,7 +2307,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
-  if (options.mode === 'solo' && tennisVolleyEnabled(location.search)) {
+  if (options.mode === 'solo') {
     tennisVolley = createTennisVolley({
       playing: false,
       onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
@@ -2447,15 +2511,18 @@ $('reset').onclick = () => {
 };
 // Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
 // (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
+function reviewingOperators() {
+  return multiplayer?.mode === 'operators' && multiplayer.game?.phase === 'final';
+}
 function lock(){
-  if(touch||document.pointerLockElement)return;
+  if(touch||document.pointerLockElement||reviewingOperators())return;
   const el=renderer.domElement;
   try{
     const request=el.requestPointerLock?.({unadjustedMovement:true});
     request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open)pause();});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!reviewingOperators())pause();});
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
@@ -2546,7 +2613,14 @@ function cancelItemAction() {
 function startItemAction(event) {
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
-  if ((held?.heavy || (!held && sandbox.aim()?.heavy)) && (!grounded || flying)) return;
+  const aim = !held && sandbox.aim();
+  if (!held && (!aim || event.currentTarget.id === 'item-use') && sandbox.reachForBall()) {
+    bodyGraph.reach();
+    event.preventDefault();
+    return true;
+  }
+  if ((held?.heavy || aim?.heavy) && (!grounded || flying)) return;
+  if (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy') return;
   const at = itemPointerTime(event.timeStamp, performance.now());
   let kind;
   if (!held) {
@@ -2596,6 +2670,11 @@ window.addEventListener('pointerup', event => finishItemAction(event));
 window.addEventListener('pointercancel', event => finishItemAction(event, true));
 $('viewport').oncontextmenu = event => { if (sandbox && active && !paused) event.preventDefault(); };
 $('item-use').onpointerdown = event => {
+  if (gripFurniture()) {
+    event.preventDefault();
+    if (active && !paused && itemAction?.kind === 'furniture') sandbox.adjustHold({turn: Math.PI/4});
+    return;
+  }
   startItemAction(event);
   if (itemAction) event.currentTarget.setPointerCapture(event.pointerId);
 };
@@ -2665,7 +2744,7 @@ window.addEventListener('keydown', event => {
     else if (carryCommand('offer') || shovePlayer()) event.preventDefault();
   }
   if (key === 'KeyB' && !cover) playEmote();
-  if (key === 'KeyR') sandbox?.adjustHold({turn: Math.PI / 4});
+  if (key === 'KeyR') sandbox?.adjustHold({turn: (event.shiftKey ? -1 : 1) * Math.PI / 4});
   if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
   if (key === 'KeyX' && sandbox) toggleFall();
 });
@@ -2679,7 +2758,8 @@ window.addEventListener('keyup', event => {
 // The wheel moves a carried piece nearer or further while it is held.
 window.addEventListener('wheel', event => {
   if (!active || paused || wheel.open || !sandbox) return;
-  if (sandbox.adjustHold({distance: -Math.sign(event.deltaY) * .15})) event.preventDefault();
+  const direction = Math.sign(event.deltaY);
+  if (sandbox.adjustHold(gripFurniture() ? {turn: -direction * Math.min(.22, Math.abs(event.deltaY)*.005)} : {distance: -direction * .15})) event.preventDefault();
 }, {passive: false});
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
@@ -3021,8 +3101,9 @@ function frame(time) {
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
         $('item-select').hidden = Boolean(cover);
-        $('item-use').hidden = Boolean(cover || !held || held.heavy);
-        $('item-use').textContent = sandbox.canDraw() ? say('Рисовать', 'Draw')
+        const catching = sandbox.canCatch();
+        $('item-use').hidden = Boolean(cover || (!held && !catching) || (held?.heavy && sandbox.gripContact()?.helper));
+        $('item-use').textContent = catching ? say('Лови','Catch') : held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw')
           : sandbox.canErase() ? say('Стереть', 'Erase')
           : held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw');
       }
@@ -3043,7 +3124,9 @@ function frame(time) {
       const spot = coverAhead();
       $('use-door').hidden = !gripFurniture() && (Boolean((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) || task || coverMotion || wheel.open) || !(cover || info || aim || doorAhead() || spot));
       if (!$('use-door').hidden) $('use-door').textContent = cover ? say('Выйти', 'Leave')
-        : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
+        : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'help' ? say('Помочь','Help')
+            : gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy' ? say('Занято','Busy')
+            : aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
           : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door');
     }
     if (solo) {

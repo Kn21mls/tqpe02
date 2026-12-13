@@ -1,6 +1,6 @@
 import {createOperatorsRound, operatorsRules} from './operators-round.js';
 
-// An opt-in mode adapter for createRoomHub. No production room registration.
+// Private rooms only. Clips are requested separately from compact snapshots.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
 export function createOperatorsRoomRules({visible, cameraPose, school}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {
@@ -107,7 +107,11 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       }
       const action = typeof message.type === 'string' && message.type.startsWith('operators-')
         ? message.type.slice('operators-'.length) : null;
-      return !!action && round.command(player.id, action, at, action === 'play' ? message.clip : message.target);
+      const accepted = !!action && round.command(player.id, action, at, action === 'play' ? message.clip : message.target);
+      // A final room normally ticks at 2 Hz. Send the playback anchor at the next tick
+      // so that even a short take starts at the same moment for both viewers.
+      if (accepted && action === 'play') room.nextLobbySnapshot = 0;
+      return accepted;
     },
     tick: refresh,
     disconnected(room, player, at) { rounds.get(room)?.disconnect(player.id, at); },

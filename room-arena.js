@@ -1,6 +1,6 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
-import {chaosBag, deliveryCrates, deliveryTeam} from './chaos-delivery.js';
+import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
 import {createRoomRps} from './room-rps.js';
@@ -11,7 +11,7 @@ import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
 import {huntObjective, solvesHuntObjective} from './hunt-objectives.js';
-import {huntRules, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
+import {huntRules, huntSoundAudible, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
 
 export const panelHeight = .92;
 export const panelReach = huntRules.reach;
@@ -31,7 +31,7 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, playtestHuntImpacts = false} = {}) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
@@ -41,7 +41,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     arena, hit, visible: school.visible, covered: school.ownCover, random: mimicRandom,
   }) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover, isSeek ? seekCanSeeItem : undefined,
-    isHunt && playtestHuntImpacts ? {onImpact: recordHuntImpact} : undefined);
+    isHunt ? {onImpact: recordHuntImpact} : undefined);
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
@@ -136,6 +136,15 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     return near.distanceToSquared(stations[panel]) < panelReach ** 2 && school.visible(game, near, stations[panel]);
   }
 
+  const ear = new Vector3(), sound = new Vector3();
+  function audible(game, point, radius) {
+    to.fromArray(point);
+    if (from.distanceToSquared(to) > radius * radius) return false;
+    ear.copy(from).y += 1.35;
+    sound.copy(to).y += .16;
+    return huntSoundAudible(from, to, radius, school.visible(game, ear, sound));
+  }
+
   function heardStudents(room, hunter, time) {
     const {game} = room;
     playerPoint(from, hunter, 0);
@@ -144,14 +153,13 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const player = room.players.get(id);
       if (!player?.socket || game.caught.has(id) || !player.noisePos) continue;
       if (time - (player.noiseAt ?? -Infinity) > seconds(huntRules.listenLookback)) continue;
-      to.fromArray(player.noisePos);
-      if (from.distanceToSquared(to) <= Math.min(huntRules.listenRadius, player.noiseRadius ?? huntRules.listenRadius) ** 2) {
+      if (audible(game, player.noisePos, Math.min(huntRules.listenRadius, player.noiseRadius ?? huntRules.listenRadius))) {
         points.push(player.noisePos.slice(0, 3));
       }
     }
     for (const cue of game.impacts ?? []) {
       if (time - cue.at > seconds(huntRules.listenLookback)) continue;
-      if (from.distanceToSquared(to.fromArray(cue.point)) <= cue.radius ** 2) points.push(cue.point.slice());
+      if (audible(game, cue.point, cue.radius)) points.push(cue.point.slice());
     }
     return points;
   }
@@ -751,10 +759,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (interaction !== null) {
         if (interaction && heldCrate && game.roster.get(player.id)?.team === team) {
           const route = game.chaosDelivery, target = stations[route.panel];
-          const [x, y, z] = game.items.get(message.id).p;
-          if ((x - target.x) ** 2 + (z - target.z) ** 2 < 1.45 ** 2 &&
-              Math.abs(y - target.y) <= .82 && atPanel(game, player, route.panel) &&
-              school.visible(game, from.set(x, y, z), target)) {
+          const position = game.items.get(message.id).p;
+          if (insideDeliveryZone(position, target) && atPanel(game, player, route.panel) &&
+              school.visible(game, from.fromArray(position), target)) {
             game[team]++;
             items.seedTrialItem(game, message.id, route[team], time);
           }

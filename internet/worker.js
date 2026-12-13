@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {createHash, randomBytes} from 'node:crypto';
 import {readArenaCollision} from '../arena-collision.js';
+import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import pin from './assets/pin.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
@@ -94,6 +95,10 @@ export default {
       if (request.method !== 'GET') return reject(405);
       const origin = request.headers.get('Origin') ?? url.origin;
       if (!allowsOrigin(env, origin)) return reject(403);
+      const headers = {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'};
+      if (url.searchParams.get('capabilities') === '1') {
+        return Response.json({operators: 1}, {headers});
+      }
       const mode = url.searchParams.get('mode');
       const capacity = url.searchParams.get('capacity');
       const codes = await directory(env).publicCodes();
@@ -104,7 +109,7 @@ export default {
         return r && (!mode || r.mode === mode) && (!capacity || String(r.capacity) === capacity) ? [r] : [];
       });
       rooms.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
-      return Response.json({rooms}, {headers: {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'}});
+      return Response.json({rooms}, {headers});
     }
     if (url.pathname !== '/socket') return reject(404);
     if (!allowsOrigin(env, request.headers.get('Origin'))) return reject(403);
@@ -156,7 +161,10 @@ export class GameAuthority extends DurableObject {
       now: Date.now,
       mapVersion: pin.version,
       fixedRoomCode: code,
-      modes: Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
+      modes: {
+        ...Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
+        operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+      },
     });
     hub.restore(await this.ctx.storage.get('checkpoint'));
     return hub;

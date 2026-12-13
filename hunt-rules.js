@@ -27,6 +27,13 @@ export const huntRules = Object.freeze({
   maxPanels: 8,
 });
 
+// Use the accepted point of the sound, never the actor's later position.
+// The caller supplies a sight ray so a closed door or a slab attenuates it.
+export function huntSoundAudible(listener, source, radius, clear) {
+  const range = clear ? radius : radius * (Math.abs(listener.y - source.y) > 2.4 ? .24 : .65);
+  return listener.distanceToSquared(source) <= range * range;
+}
+
 // 3 panels for one student, one more for every two extra students, at most 8 (and no more than the map offers).
 export function panelCount(students, available = Infinity) {
   const wanted = 3 + Math.ceil(Math.max(0, students - 1) / 2);

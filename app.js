@@ -6,6 +6,7 @@ import {unlockSchoolAudio} from './school-audio.js';
 import {initMenu} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
+import {supportsOperators} from './room-service.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
@@ -50,10 +51,13 @@ const operatorsHud = createOperatorsHud($('school-room'),
 const serviceReady = discoverRoomService().then(info => {
   roomService = info;
   if (!roomService) return;
-  if (roomService.operatorsPreview && new URLSearchParams(location.search).get('operators') === '1') {
-    roomService = {...roomService, modes: [...roomService.modes, 'operators']};
-    selectedMode = 'operators';
-  }
+  // The rest of the menu is immediately usable even if the Worker is asleep.
+  if (info.kind === 'online') supportsOperators(info).then(supported => {
+    if (!supported || roomService !== info) return;
+    roomService = {...info, modes: [...info.modes, 'operators']};
+    updateModeCard();
+    renderRoom();
+  });
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (code && /^[A-F0-9]{10}$/.test(code)) {
     $('room-code').value = code;
@@ -194,6 +198,10 @@ async function startRoom(code) {
     roomCode = invite;
     inviteUrl = link;
     roomMax = capacity;
+    // A valid welcome from the configured authority can beat the menu probe.
+    if (link && code && mode === 'operators' && !roomService.modes.includes(mode)) {
+      roomService = {...roomService, modes:[...roomService.modes, mode]};
+    }
     if (link && !roomModeAvailable(mode, roomService?.modes)) {
       closeRoom();
       roomStatus = 'room-mode';
@@ -272,7 +280,7 @@ async function startRoom(code) {
     map = await loadSchoolMap();
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {
-      mode: requestedMode, name: currentPlayerName(), capacity: Number($('room-capacity').value),
+      mode: requestedMode, name: currentPlayerName(), capacity: requestedMode === 'operators' ? modeCards.operators.maxPlayers : Number($('room-capacity').value),
       public: requestedMode !== 'operators' && $('room-public').checked,
       firstCaughtLeads: requestedMode === 'hunt' && $('room-first-caught').checked,
     });
@@ -401,6 +409,8 @@ function updateModeCard() {
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
   $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
+  $('start-room').hidden = card.solo || !network;
+  $('start-room').textContent = copy.lanCreate;
   document.querySelector('.mode-meta .ready').hidden = !card.solo && !network;
   for (const [mode, definition] of Object.entries(modeCards)) {
     const button = $('mode-' + mode);

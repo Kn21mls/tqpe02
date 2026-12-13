@@ -609,6 +609,8 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
     const facing = visual.quaternion.clone();
     sandbox.adjustHold({turn: Math.PI / 2});
     sandbox.update(1 / 60, 1.62);
+    assert.ok(visual.quaternion.angleTo(facing) < .08, 'no instantaneous jump through a neighbour');
+    for (let i = 0; i < 55; i++) sandbox.update(1 / 60, 1.62);
     assert.ok(Math.abs(visual.quaternion.dot(facing)) < .9, 'the carried chair turns');
     assert.equal(sandbox.charge(0), true);
     sandbox.throw(800);
@@ -924,5 +926,27 @@ test('rescuing a fading ball on a heavy desk restores its visual size when held 
     step(40, 20);
     assert.ok(ball.scale.equals(natural), 'dropping it again does not resume the old fade');
     assert.equal(sandbox.stats().temporary, 1);
+  } finally { sandbox.dispose(); }
+});
+
+test('a desk pivots progressively around a fixed palm without snapping, hovering, or leaving a live motor', async () => {
+  await preparePhysics();
+  const {visual,sandbox,run} = pushPullFixture();
+  try {
+    run(10,{active:false});
+    const anchor = sandbox.gripContact(), start = visual.quaternion.clone();
+    assert.equal(sandbox.adjustHold({turn: Math.PI/4}), true);
+    assert.ok(start.angleTo(visual.quaternion)<.002);
+    run(1,{active:false});
+    assert.ok(start.angleTo(visual.quaternion)<.09);
+    run(62,{active:false});
+    const angle = start.angleTo(visual.quaternion);
+    assert.ok(angle>.56 && angle<.96, 'real rotation in radians '+angle);
+    assert.deepEqual(sandbox.gripContact().local,anchor.local);
+    assert.ok(Math.abs(visual.position.y-.375)<.02);
+    assert.ok(Math.hypot(...sandbox.gripContact().world.map((p,i)=>p-anchor.world[i]))<.17);
+    sandbox.drop(true);
+    assert.equal(sandbox.adjustHold({turn:-1}),false);
+    assert.equal(sandbox.gripContact(),null);
   } finally { sandbox.dispose(); }
 });

@@ -2,7 +2,7 @@ import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
 import {bypassHuntObstruction, freshHuntBranch} from './hunt-search.js';
-import {huntRules, panelCount} from './hunt-rules.js';
+import {huntRules, huntSoundAudible, panelCount} from './hunt-rules.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
 // patrol → check a noise → chase → search the last known spot → patrol, plus a retreat
@@ -52,7 +52,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
   let watchedCover, capture;
-  let heading = 0;   // where the monitor looks: the direction it last moved in
+  let heading = 0, scanBearing = 0, scanTime = 0;
+  let stepDelay = 0;
   const pressure = [];
 
   function clearRay(from, to) {
@@ -79,6 +80,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       searchRoute = [];
       searchInspected.clear();
       searchProbeAt = searchDetours = 0;
+      scanTime = 0;
+      scanBearing = heading;
     }
     goal = node;
   }
@@ -105,9 +108,16 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   // Sound the player made: the monitor walks over to check unless it is busy chasing or retreating.
-  function noise(position, radius) {
+  function noise(position, radius, footstep = false) {
     if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat') return false;
-    if (capture || monitor.root.position.distanceTo(position) > radius) return false;
+    const feet = monitor.root.position;
+    if (capture || feet.distanceToSquared(position) > radius * radius) return false;
+    origin.copy(feet).y += 1.35;
+    target.copy(position).y += .16;
+    if (!huntSoundAudible(feet, position, radius, clearRay(origin, target))) return false;
+    // Investigate a distinct impact long enough for a distraction to work.
+    // A visible student can still trigger a chase immediately.
+    stepDelay = footstep ? .38 : .95;
     setMode('check', arena.nearestNode(position));
     return true;
   }
@@ -212,7 +222,17 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   function moveHunter(dt) {
     if (!destination) {
       const aim = nextGoal();
-      if (!aim) return;
+      if (!aim) {
+        // The actual rig and sight cone sweep together at an inspected node.
+        // This never aims at a player who left the field of view.
+        if (mode === 'search' && searchReached) {
+          scanTime += dt;
+          const angle = scanBearing + 1.17 * Math.sin(scanTime * 2.1);
+          monitor.walk(dt, 0, angle, false);
+          heading = monitor.root.rotation.y;
+        }
+        return;
+      }
       destination = (mode === 'search' && searchRoute.length ? searchRoute.shift() : arena.route(current, aim)[0]) ?? null;
       if (!destination) {
         if (goal && current === goal) goal = null;
@@ -240,7 +260,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       // Real movement keeps a long investigation alive; a blocked or empty
       // route eventually returns to patrol instead of retrying forever.
       if ((mode === 'check' || mode === 'patrol') && step > 0) modeTime = 0;
-      heading = angle;
+      heading = scanBearing = angle;
+      scanTime = 0;
       monitor.walk(dt, step, angle, running);
       steps += step;
       if (steps >= (running ? .85 : .72)) {
@@ -286,6 +307,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function think(dt, player, distance, speed, hidden) {
+    stepDelay = Math.max(0, stepDelay - dt);
     awareness -= dt;
     if (awareness <= 0) {
       awareness = 1 / 8;
@@ -299,7 +321,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
           }
         } else {
           spotted = 0;
-          if (!hidden && speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise);
+          if (!hidden && !stepDelay && speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise, true);
         }
       }
       if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);

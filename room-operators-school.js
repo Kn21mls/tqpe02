@@ -16,7 +16,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
     if (starts.every(p => p.distanceToSquared(position) >= .85 ** 2)) starts.push(position);
     if (starts.length === 4) break;
   }
-  if (starts.length < 4) throw new Error('Operators preview requires four safe navigation starts');
+  if (starts.length < 4) throw new Error('Operators requires four safe navigation starts');
   const motion = new WeakMap();
   const doorCenters = new Map((interactions?.doors ?? []).map(({key,center}) => [key,center]));
 
