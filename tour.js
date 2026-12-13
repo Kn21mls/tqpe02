@@ -2900,7 +2900,7 @@ function showItems(touchInput) {
   velocity.set(0, 0);
   resetTouch();
   emitPrompt(null);
-  wheel.show(language === 'en' ? 'en' : 'ru', touchInput, Boolean(tennisVolley));
+  wheel.show(language === 'en' ? 'en' : 'ru', touchInput, Boolean(tennisVolley), sandbox.heldInfo()?.name);
   if (wheel.open) gameGuide?.observe('inventory');
 }
 $('item-select').onclick = () => showItems(true);

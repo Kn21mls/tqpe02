@@ -1,0 +1,116 @@
+/* In-play cues use the same stock, acetate dials and registration marks as the pause sheet. */
+#tour #interact-hint {
+  --cue:var(--film-accent,#e2e8b4);
+  padding:6px 12px 6px 8px;
+  max-width:min(92vw,39rem);
+  border:0;border-inline-start:2px solid var(--cue);border-radius:0;
+  background:rgb(13 17 14 / var(--game-hud-opacity,.85));
+  color:var(--film-ink,#f5f2e5);
+}
+#tour #interact-hint:is([data-kind=busy],[data-kind=blocked]){
+  --cue:var(--film-red,#ff7e6c);background:#191610ed
+}
+#interact-hint:is([data-kind=busy],[data-kind=blocked])::before{
+  content:"!";color:var(--cue);font:600 16px/1 var(--f-mono);padding-inline:3px
+}
+#tour #interact-hint kbd{
+  background:var(--cue);border:0;border-radius:1px;
+  color:#10130e;font:600 calc(12px * var(--game-hud-scale,1))/1.2 var(--f-mono);
+  box-shadow:none;padding:5px 7px
+}
+#tour #interact-text{
+  font:500 calc(15px * var(--game-hud-scale,1))/1.28 var(--f-text);
+  color:inherit;letter-spacing:0;text-wrap:balance;overflow-wrap:anywhere
+}
+#tour #held-prop{
+  text-transform:none;letter-spacing:0;font:500 calc(14px * var(--game-hud-scale,1))/1.2 var(--f-text);
+  color:var(--film-ink,#f5f2e5);border:0;border-radius:0;
+  background:rgb(13 17 14 / var(--game-hud-opacity,.85));padding:6px 10px
+}
+#held-prop::before{
+  content:"";display:inline-block;width:7px;height:7px;background:var(--film-accent,#e2e8b4);
+  margin-inline-end:8px;vertical-align:2px
+}
+#tour:has(#item-wheel:not([hidden])) :is(#held-prop,#interact-hint){visibility:hidden}
+@media (max-height:470px),(max-width:480px){
+  #tour #interact-text{font-size:calc(13px * var(--game-hud-scale,1))}
+  #tour #interact-hint{padding:5px 8px}
+}
+
+/* The existing eight-slot picker remains the only inventory. Its outer
+   indexed dial follows the selection without a spring or delayed input. */
+#tour #item-wheel{
+  --dial-paper:var(--film-ink,#f5f2e5);
+  --dial-warm:var(--film-accent,#e2e8b4);
+  --dial-rule:var(--film-line,#e9eed83d);
+  gap:14px;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background:rgb(6 9 7 / .62);
+}
+#tour #item-wheel .item-wheel-ring{
+  --bearing:0deg;--slice:transparent;
+  width:min(88vw,72dvh,378px);border-color:#b4b9a18c;
+  background:
+    repeating-conic-gradient(from 22.5deg,var(--dial-rule) 0deg .35deg,transparent .4deg 45deg),
+    conic-gradient(from calc(var(--bearing) - 22.5deg),var(--slice) 45deg,transparent 45deg),
+    #121912e8;
+  box-shadow:0 0 0 5px #10160fa8,0 0 0 6px #eff3df47
+}
+#tour #item-wheel .item-wheel-ring.has-selection{--slice:#e2e8b429}
+#item-wheel .item-wheel-ring::before{
+  content:"";pointer-events:none;position:absolute;inset:3px;border-radius:50%;
+  background:repeating-conic-gradient(from -.35deg,#ecf2d496 0deg .65deg,transparent .65deg 5.625deg);
+  mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 calc(100% - 4px))
+}
+#item-wheel .item-wheel-ring.has-selection::after{
+  content:"";pointer-events:none;position:absolute;inset:-1px;border-radius:50%;
+  background:conic-gradient(from calc(var(--bearing) - 22.5deg),var(--dial-warm) 45deg,transparent 45deg);
+  mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))
+}
+#tour #item-wheel .item-wheel-hub{
+  inset:26.5%;padding:3%;gap:4px;background:#0b110dfc;box-shadow:0 0 0 3px #111811;
+  border-color:#c7ceaa7a
+}
+#item-wheel .item-wheel-index{
+  font:500 clamp(10px,2.65vw,12px)/1.1 var(--f-mono);
+  font-variant-numeric:tabular-nums;letter-spacing:.08em;color:var(--dial-warm)
+}
+#tour #item-wheel .item-wheel-name{
+  font:600 clamp(13px,min(3.8vw,4dvh),18px)/1.1 var(--f-text);
+  color:var(--dial-paper);text-align:center;text-wrap:balance;overflow-wrap:anywhere
+}
+#tour #item-wheel .item-wheel-help{font:400 clamp(10px,2.8vw,12px)/1.15 var(--f-text);color:var(--film-dim,#c4c7b8);text-wrap:balance}
+#tour #item-wheel .item-wheel-option{
+  padding:0;outline:0;border:0;border-radius:2px;
+  width:max(44px,17%);color:var(--dial-paper);background:none;
+}
+#tour #item-wheel .item-wheel-option:not([aria-pressed=true]):not(:focus-visible){background:none;border:0}
+#tour #item-wheel .item-wheel-option svg{width:62%;stroke-width:1.55}
+#tour #item-wheel .item-wheel-option[aria-pressed=true]{color:var(--dial-warm)}
+#tour #item-wheel .item-wheel-option[aria-pressed=true] svg{width:70%;stroke-width:1.9}
+#tour #item-wheel .item-wheel-option[aria-current=true]::after{
+  content:"";position:absolute;bottom:0;width:12px;border-top:2px solid var(--dial-warm)
+}
+#tour #item-wheel .item-wheel-option:focus-visible{outline:2px solid var(--dial-paper);outline-offset:0}
+#tour #item-wheel .item-wheel-guide{
+  padding:5px 12px;width:min(91vw,418px);color:var(--dial-paper);font:500 15px/1.3 var(--f-text);
+  text-shadow:0 1px 3px #000;min-height:3.3em
+}
+#tour #item-wheel .item-wheel-close{
+  background:#101710df;border-color:#e8ecd857;color:var(--dial-paper)
+}
+#tour #item-wheel .item-wheel-close:is(:focus-visible,:hover){outline:2px solid var(--dial-warm)}
+@media(max-height:460px){
+  #tour #item-wheel{gap:7px}
+  #tour #item-wheel .item-wheel-ring{width:min(82vw,75dvh,310px)}
+  #tour #item-wheel .item-wheel-guide{min-height:2.8em;padding:0 4px;font-size:13px}
+  #tour #item-wheel .item-wheel-name{font-size:13px}
+  #tour #item-wheel .item-wheel-help{font-size:10px}
+}
+@media (prefers-reduced-motion:no-preference){
+  html:not(.game-reduced-motion) #item-wheel:not([hidden]) .item-wheel-ring{animation:nis-dial-in 145ms cubic-bezier(.16,.77,.32,1)}
+  html:not(.game-reduced-motion) #item-wheel .item-wheel-option svg{transition:scale 95ms ease-out}
+  html:not(.game-reduced-motion) #item-wheel .item-wheel-option[aria-pressed=true] svg{scale:1.05}
+  html:not(.game-reduced-motion) #tour :is(#interact-hint,#held-prop):not([hidden]){animation:nis-cue-in 130ms ease-out}
+}
+@keyframes nis-dial-in{from{opacity:.6;scale:.97}}
+@keyframes nis-cue-in{from{opacity:.55;translate:0 4px}}

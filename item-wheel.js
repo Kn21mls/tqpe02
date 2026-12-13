@@ -17,6 +17,16 @@ export function wheelSelection(x, y, count = 8) {
   return (Math.round(Math.atan2(x, -y) * count / (2 * Math.PI)) + count) % count;
 }
 
+// Absolute pointers and taps can use the whole painted sector. The hub is
+// a dead zone: sliding back into it cancels instead of equipping by mistake.
+// Locked mouse input still uses relative motion in wheel.move().
+export function wheelSector(x, y, radius, count = 8) {
+  if (!(radius > 0)) return -1;
+  const distance = Math.hypot(x, y) / radius;
+  if (distance < .47 || distance > 1.05) return -1;
+  return wheelSelection(x, y, count);
+}
+
 export function createItemWheel(root, onSelect) {
   const panel = root.querySelector('.item-wheel-ring');
   const title = root.querySelector('.item-wheel-name');
@@ -25,13 +35,19 @@ export function createItemWheel(root, onSelect) {
   const closeButton = root.querySelector('.item-wheel-close');
   const guide = document.createElement('p');
   guide.className = 'item-wheel-guide';
+  const indexLabel = document.createElement('span');
+  indexLabel.className = 'item-wheel-index';
+  indexLabel.setAttribute('aria-hidden', 'true');
+  title.before(indexLabel);
   title.setAttribute('role', 'status');
+  guide.id = 'item-wheel-guidance';
+  root.setAttribute('aria-describedby', guide.id);
   root.append(guide);
   root.tabIndex = -1;
   let practice;
   function explain(id) {
     const say = (ru, en) => language === 'en' ? en : ru;
-    if (!id) return viaTouch ? say('Коснись пустого места, чтобы закрыть.', 'Tap outside the wheel to close.')
+    if (!id) return viaTouch ? say('Проведи к предмету или коснись его.', 'Slide to an item or tap it.')
       : (resolve('ArrowLeft') === 'ArrowLeft' && resolve('ArrowRight') === 'ArrowRight'
         ? say('Мышь или ← → · Esc отменить', 'Mouse or ← → · Esc to cancel')
         : say('Мышь для выбора · Esc отменить', 'Move to choose · Esc to cancel'));
@@ -42,7 +58,7 @@ export function createItemWheel(root, onSelect) {
     return viaTouch ? say('Удерживай «Бросок» для замаха.', 'Hold Throw to wind up.')
       : say('Держи ЛКМ для броска · ПКМ отпустить', 'Hold LMB to throw · RMB to drop');
   }
-  let choice = -1, x = 0, y = 0, language = 'ru', viaTouch = false, previousFocus;
+  let choice = -1, x = 0, y = 0, language = 'ru', viaTouch = false, previousFocus, pointer = null;
   const buttons = ids.map((id, i) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -50,9 +66,9 @@ export function createItemWheel(root, onSelect) {
     button.style.setProperty('--x', (Math.sin(i * Math.PI / 4) * 35).toFixed(3) + '%');
     button.style.setProperty('--y', (-Math.cos(i * Math.PI / 4) * 35).toFixed(3) + '%');
     button.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="' + icons[id] + '"/></svg>';
-    button.addEventListener('pointerenter', () => select(i));
+    button.addEventListener('pointerenter', event => { if (pointer === null && event.pointerType !== 'touch') select(i); });
     button.addEventListener('focus', () => select(i));
-    button.addEventListener('click', () => { select(i); close(true); });
+    button.addEventListener('click', () => { if (!root.hidden && pointer === null) { select(i); close(true); } });
     panel.append(button);
     return button;
   });
@@ -61,6 +77,9 @@ export function createItemWheel(root, onSelect) {
     if (choice === index) return;
     if (buttons[choice]) buttons[choice].setAttribute('aria-pressed', 'false');
     choice = index;
+    panel.classList.toggle('has-selection', index >= 0);
+    if (index >= 0) panel.style.setProperty('--bearing', (index * 360 / ids.length) + 'deg');
+    indexLabel.textContent = (index >= 0 ? String(index + 1).padStart(2, '0') : '—') + ' / ' + String(ids.length).padStart(2, '0');
     guide.textContent = explain(ids[index]);
     if (buttons[index]) buttons[index].setAttribute('aria-pressed', 'true');
     title.textContent = schoolItems[ids[index]]?.[language] ?? (language === 'en' ? 'Items' : 'Предметы');
@@ -68,10 +87,42 @@ export function createItemWheel(root, onSelect) {
   function close(commit = false) {
     if (root.hidden) return;
     const item = ids[choice];
+    pointer = null;
     root.hidden = true;
     if (previousFocus?.isConnected && !previousFocus.hidden) previousFocus.focus({preventScroll:true});
     if (commit && item) onSelect(item);
   }
+  function pointAt(event) {
+    const rect = panel.getBoundingClientRect();
+    const radius = rect.width / 2;
+    return wheelSector(event.clientX - rect.left - radius, event.clientY - rect.top - radius, radius, ids.length);
+  }
+  panel.addEventListener('pointerdown', event => {
+    if (pointer !== null || document.pointerLockElement || event.button !== 0) return;
+    pointer = event.pointerId;
+    event.preventDefault();
+    try { panel.setPointerCapture(pointer); } catch {} // window handles release even without capture
+    select(pointAt(event));
+  });
+  panel.addEventListener('pointermove', event => {
+    if (document.pointerLockElement || (pointer === null ? event.pointerType === 'touch' : pointer !== event.pointerId)) return;
+    select(pointAt(event));
+  });
+  window.addEventListener('pointerup', event => {
+    if (pointer !== event.pointerId) return;
+    pointer = null;
+    select(pointAt(event));
+    if (choice !== -1) close(true);
+  });
+  function cancelPointer(event) {
+    if (pointer !== null && (!event || pointer === event.pointerId)) {
+      pointer = null;
+      select(-1);
+    }
+  }
+  panel.addEventListener('lostpointercapture', cancelPointer);
+  window.addEventListener('pointercancel', cancelPointer);
+  window.addEventListener('blur', () => { if (!root.hidden) close(); });
   closeButton.onclick = () => close();
   closeButton.addEventListener('focus', () => select(-1));
   root.addEventListener('keydown', event => {
@@ -82,10 +133,10 @@ export function createItemWheel(root, onSelect) {
     const next = event.shiftKey ? (current <= 0 ? options.length - 1 : current - 1) : (current + 1) % options.length;
     options[next].focus({preventScroll:true});
   });
-  root.addEventListener('pointerdown', event => { if (event.target === root) close(); });
+  root.addEventListener('pointerdown', event => { if (event.target === root && pointer === null) close(); });
   return {
     get open() { return !root.hidden; },
-    show(lang, touch, hasPractice = false) {
+    show(lang, touch, hasPractice = false, equipped = null) {
       if (!root.hidden) return;
       previousFocus = document.activeElement;
       language = lang;
@@ -99,6 +150,8 @@ export function createItemWheel(root, onSelect) {
         : (lang === 'en' ? 'Release ' + keyHint('Q',lang) + ' to select' : 'Отпусти ' + keyHint('Q',lang) + ' для выбора');
       buttons.forEach((button, i) => {
         button.setAttribute('aria-label', schoolItems[ids[i]][lang]);
+        if (ids[i] === equipped) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
         button.setAttribute('aria-pressed', 'false');
       });
       choice = -2;
@@ -116,7 +169,7 @@ export function createItemWheel(root, onSelect) {
     key(code) {
       const offsets = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1};
       if (code in offsets) select(choice < 0 ? 0 : (choice + offsets[code] + ids.length) % ids.length);
-      if (code === 'Enter') close(true);
+      if (code === 'Enter' || (code === 'Space' && document.activeElement !== root)) close(true);
       if (code === 'Escape') close();
     },
     close,
