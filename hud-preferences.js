@@ -25,11 +25,11 @@ const scales = {compact: .9, standard: 1, large: 1.15};
 const opacities = {light: .75, standard: .9, solid: 1};
 const reducedMotionKey = 'hud-reduced-motion';
 
-export function readHudPreferences(settings = {}) {
+export function readHudPreferences(settings) {
   return {
     ...Object.fromEntries(Object.entries(choices).map(([key, {options, fallback}]) => [key,
-      Object.hasOwn(options, settings[key]) ? settings[key] : fallback])),
-    [reducedMotionKey]: settings[reducedMotionKey] === true,
+      typeof settings?.[key] === 'string' && Object.hasOwn(options, settings[key]) ? settings[key] : fallback])),
+    [reducedMotionKey]: settings?.[reducedMotionKey] === true,
   };
 }
 

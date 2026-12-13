@@ -7,7 +7,7 @@ test('ordinary touch paper plane input earns device XP that survives reload', as
   test.setTimeout(200_000);
   const errors=[];
   page.on('pageerror',err=>{ errors.push(err.message); console.error('page error:',err.message); });
-  await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false})));
+  await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false,'touch-look':'stick'})));
   const score=page.locator('#basket-score'), firstEntry=page.locator('#start-solo');
   const read=()=>page.evaluate(()=>localStorage.getItem('nis-local-earned-v1:first-glide'));
   async function enter(reload=false) {
@@ -64,7 +64,8 @@ test('ordinary touch paper plane input earns device XP that survives reload', as
   expect(Number(stamp)).toBeGreaterThan(0);
   console.log('earned receipt confirmed before restart',await score.textContent());
   // An ordinary exit halts the old WebGL loop before a hard document reload.
-  await page.locator('#leave').tap();
+  await page.locator('#game-menu').tap();
+  await page.locator('[data-pause="leave"]').tap();
   await firstEntry.waitFor({state:'visible'});
   console.log('left Free Play before hard reload');
   await page.reload({waitUntil:'commit',timeout:25_000});
