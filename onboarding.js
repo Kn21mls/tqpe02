@@ -44,7 +44,7 @@ export function guideCandidate({solo, camera, context, inventory, activities, se
   return '';
 }
 
-function texts(id, touch, lang) {
+function texts(id, touch, lang, stick) {
   const en = lang === 'en';
   const movement = ['forward', 'left', 'back', 'right'].map(action => bindingLabel(action, lang)).join(' ');
   const items = bindingLabel('items', lang);
@@ -53,7 +53,9 @@ function texts(id, touch, lang) {
   const lines = {
     move: touch ? ['Левым стиком можно идти.', 'Use the left stick to walk.']
       : [`${movement} или стрелки — ходьба.`, `${movement} or arrows to move.`],
-    look: touch ? ['Проведи пальцем по сцене, чтобы осмотреться.', 'Swipe the scene to look around.']
+    look: touch ? (stick
+      ? ['Смахни по сцене или двигай правый стик.', 'Swipe the scene or move the right stick.']
+      : ['Проведи пальцем по сцене, чтобы осмотреться.', 'Swipe the scene to look around.'])
       : ['Кликни по сцене и двигай мышью, чтобы осмотреться.', 'Click the scene and move the mouse to look around.'],
     door: touch ? ['Направь взгляд на дверь и коснись кнопки «Дверь».', 'Face the door and tap the Door button.']
       : [`Смотри на дверь и нажми ${use}.`, `Face the door and press ${use}.`],
@@ -99,7 +101,7 @@ export function mountGameGuide(root, options) {
   (options.querySelector('.settings-board') ?? options).append(controls);
 
   let lang = 'ru', current = '', context = '', showingUntil = 0, startAt = null, active = false;
-  let touch = false;
+  let touch = false, stick = false;
   const seen = new Set();
   let message = 'default';
   const say = (ru, en) => lang === 'en' ? en : ru;
@@ -115,7 +117,7 @@ export function mountGameGuide(root, options) {
     skip.disabled = !progress.enabled;
   }
   function paintPrompt() {
-    const label = texts(current, touch, lang);
+    const label = texts(current, touch, lang, stick);
     if (line.textContent !== label) line.textContent = label;
   }
   function hide() {
@@ -169,7 +171,12 @@ export function mountGameGuide(root, options) {
     update({now, solo, camera, inventory, activities, touch: touchInput, quiet}) {
       if (!active || !progress.enabled || progress.doneCount === lessons.length) return;
       if (!quiet || document.hidden) { hide(); return; }
-      touch = touchInput;
+      const stickEnabled = touchInput && root.dataset.touchLook === 'stick';
+      if (touch !== touchInput || stick !== stickEnabled) {
+        touch = touchInput;
+        stick = stickEnabled;
+        if (current) paintPrompt();
+      }
       startAt ??= now;
       const available = id => progress.wants(id) && (!seen.has(id) || id === current);
       const candidate = guideCandidate({solo, camera, context, inventory, activities, seconds: (now - startAt) / 1000}, available);
