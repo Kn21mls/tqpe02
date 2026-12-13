@@ -34,7 +34,7 @@ import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playPhoneSound, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
@@ -72,6 +72,7 @@ let player, emoteCamera, studentModel = null;
 let nightOutput, surfaceFinish;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
+import {createOperatorCamera} from './operator-camera.js';
 
 let dirty=true;
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
@@ -107,6 +108,10 @@ export function remotePose(pose) {
 
 export function remoteSnapshot(snapshot, self) {
   if (!multiplayer?.students) return;
+  if (!snapshot && multiplayer.phone) {
+    multiplayer.game = multiplayer.self = null;
+    dirty = true;
+  }
   const now = performance.now();
   const serverTime = snapshot?.serverTime ?? (snapshot ? snapshot.tick * 50 : null);
   // Wave 5 authorities advertise persistent fallen snapshots through myFall,
@@ -406,6 +411,7 @@ function startMultiplayer(options, arena) {
   if (lan) {
     const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel, footHeight), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
+    if (mode === 'operators') multiplayer.phone = createOperatorCamera(scene, playPhoneSound);
     if (mode === 'chaos' || mode === 'hunt') multiplayer.nameplates = createPlayerNameplates($('viewport'), hit);
     if (mode === 'free' || arena) {
       multiplayer.doorKeys = roomDoorKeys(doors);
@@ -436,6 +442,7 @@ function stopMultiplayer() {
   multiplayer.nameplates?.dispose();
   multiplayer.mimic?.dispose();
   multiplayer.operatorsReplay?.dispose();
+  multiplayer.phone?.dispose();
   students?.dispose();
   panels?.dispose();
   if (avatar) {
@@ -459,6 +466,13 @@ function updateMultiplayer(time, dt, force = false) {
     sendPose([x, y - eye, z], yaw, body, pitch);
   }
   if (students?.update(dt, time)) dirty = true;
+  if (multiplayer.phone) {
+    const snapshot = multiplayer.game?.operators;
+    if (touch) $('touch-emote').hidden = snapshot?.phase !== 'filming';
+    if (multiplayer.phone.update({snapshot, self: multiplayer.self, actor: students?.operatorActor(snapshot?.holder),
+      dt, now: time, blocked: paused || document.hidden || Boolean(cover || coverMotion || ragdollActive()),
+      reduced: reducedMotion.matches, moving: velocity.lengthSq() / 4})) dirty = true;
+  }
   if (touch && multiplayer.mode === 'hunt') {
     // The Hall Monitor and caught students keep their two buttons; students see «Щиток» only at a panel.
     const game = multiplayer.game, round = game?.phase === 'round';
@@ -1922,6 +1936,11 @@ function renderFrame() {
         withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
           renderSchoolView(camera, camera.near < .05 ? .77 : 1));
       } else renderSchoolView(camera, camera.near < .05 ? .77 : 1);
+      if (multiplayer?.phone && !paused && !document.hidden) {
+        multiplayer.phone.render(renderer, camera, nightOutput.sceneColor, {
+          quality: prefs?.quality, touch, slow: Number.isFinite(adaptiveCpuMs) && adaptiveCpuMs > 30,
+        });
+      }
     } finally {
       camera.rotation.z = 0;
       camera.position.sub(riseOffset);
@@ -2465,7 +2484,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;

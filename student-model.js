@@ -195,6 +195,7 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
       if (mixInterval || !canPoseGrip || motion.emote || landing>0 || motion.reach) contact?.reset();
       else contact?.pose(dt,motion);
     },
+    setDeviceGrip(a, b) { gripIK?.poseDevice(a, b); },
     setFurnitureGrip(contact, dt) { return canPoseGrip && Boolean(gripIK?.pose(contact, dt)); },
     // The old procedural rigs were posed by time; this plays the matching clip at that time.
     emote(id, time) {

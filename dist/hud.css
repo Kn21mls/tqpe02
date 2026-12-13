@@ -250,3 +250,18 @@
   #operators-hud:is([data-state=rec],[data-state=standby]) button{flex-shrink:0}
 
 }
+
+/* Short touch viewports: keep match controls under the glass overlay
+   and away from the right-hand room controls. Portrait keeps its usual pad. */
+@media (max-height:470px) and (orientation:landscape){
+  #tour:has(#operators-hud:not([hidden])) .touch-actions{
+    right:calc(clamp(92px,26vw,120px) + 25px);
+    bottom:max(10px,env(safe-area-inset-bottom));
+    gap:4px;
+  }
+  #tour:has(#operators-hud:not([hidden])) .touch-actions button{
+    padding:5px 7px;
+    min-height:42px;
+    font-size:10px;
+  }
+}

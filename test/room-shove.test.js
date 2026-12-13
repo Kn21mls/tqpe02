@@ -169,13 +169,13 @@ test('older replacement socket is not frozen by a fall it cannot render', () => 
   assert.equal(actor.frames.findLast(f => f.action === 'stand').from, target.welcome.id);
 });
 
-function carrySetup(wall = false) {
+function carrySetup(wall = false, wallStart = 1.9) {
   const result = roomHarness('chaos');
   const {actor: victim, target: foe, ally: carrier, tick, begin} = result;
   begin();
   tick(3050); tick(4010);
   if (wall) {
-    aim(victim, 1.9, 0);
+    aim(victim, wallStart, 0);
     aim(foe, 1.2, 0, -Math.PI / 2);
     aim(carrier, 1.1, -.15);
   } else {
@@ -265,6 +265,29 @@ test('carry cancels safely at obstructions and on carrier disconnect; declined o
   tick();
   assert.equal(replacement.snapshot.game.carryTargets,undefined);
   assert.equal(replacement.send('carry',{action:'offer',target:victim.welcome.id}),false);
+});
+
+
+test('short real-rate carry steps check the passenger flank without blocking the carrier', () => {
+  const {victim, carrier, rooms, tick} = carrySetup(true, 1.70);
+  const id = offer(carrier, victim, tick);
+  assert.equal(victim.send('carry', {action: 'accept', offerId: id}), true);
+  tick(50);
+
+  // Adjacent to the wall but parallel to it, carrying remains possible.
+  rooms.receive(carrier.socket, {type: 'pose', pose: [1.1, 0, -.22, 0]});
+  tick(50);
+  assert.equal(victim.snapshot.game.carriedBy, carrier.welcome.id);
+  assert.ok(Math.abs(feet(victim)[2] + .07) < 1e-6);
+  const safe = feet(victim).slice();
+
+  // An 8 cm step is ordinary at this snapshot interval. The carrier is
+  // still clear, but the passenger's outer body sample crosses the wall.
+  rooms.receive(carrier.socket, {type: 'pose', pose: [1.18, 0, -.22, 0]});
+  tick(50);
+  assert.equal(carrier.peer.pose[0], 1.18);
+  assert.equal(victim.snapshot.game.carriedBy, undefined);
+  assert.deepEqual(feet(victim), safe);
 });
 
 

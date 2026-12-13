@@ -290,3 +290,25 @@ export function playJump() {
   if (!enabled || context?.state !== 'running') return;
   playStep(0.45, 0);
 }
+
+// Synthesised shutter detent and ascending/descending confirmation tones.
+// Uses the existing muted/context and output routing, no media permissions.
+const phoneSounds=new Map();
+export function playPhoneSound(action) {
+  if(!schoolAudioRunning()) return;
+  if(!phoneSounds.has(action)) {
+    const hz=context.sampleRate;
+    const sample=context.createBuffer(1,Math.floor(hz*.22),hz);
+    const buf=sample.getChannelData(0);
+    for(let i=0;i<buf.length;i++) {
+      const t=i/hz;
+      buf[i]=(Math.random()-.5)*Math.exp(-t*165);
+      if(action==='click') continue;
+      const second=t>.093, local=second ? t-.093 : t;
+      const f=second===(action==='start') ? 988 : 660;
+      buf[i]+=.4*Math.sin(2*Math.PI*f*local)*Math.min(1,local*400)*Math.exp(-local*33);
+    }
+    phoneSounds.set(action,sample);
+  }
+  playBuffered(phoneSounds.get(action),.26,1,0,4200,'lowpass',true);
+}
