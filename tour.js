@@ -562,7 +562,14 @@ function cancelTouchGesture() {
   jumpBuffer = 0;
 }
 const touchOrientation = matchMedia('(orientation: portrait)');
-touchOrientation.addEventListener?.('change', () => { if (active && touch) cancelTouchGesture(); });
+let touchPortrait = touchOrientation.matches;
+function updateTouchOrientation() {
+  const portrait = window.innerHeight >= window.innerWidth;
+  if (portrait === touchPortrait) return;
+  touchPortrait = portrait;
+  if (active && touch) cancelTouchGesture();
+}
+touchOrientation.addEventListener?.('change', updateTouchOrientation);
 document.addEventListener('visibilitychange', () => {
   if (active && touch && document.hidden) cancelTouchGesture();
 });
@@ -618,6 +625,9 @@ export function configure(settings){
   }
 }
 window.addEventListener('resize', () => {
+  // Some clients notify resize before the orientation media listener. Clear
+  // coordinates and captures before allocating a differently-sized buffer.
+  updateTouchOrientation();
   adaptiveResolution?.clear();
   qualitySampling = false;
   adaptiveCpuMs = undefined;

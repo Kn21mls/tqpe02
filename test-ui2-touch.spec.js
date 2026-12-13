@@ -3,6 +3,10 @@ import {test, expect} from '@playwright/test';
 const entry = new URL('/#play', process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080');
 const menuReady = page => page.locator('#game-lobby[data-ready]').waitFor({state: 'attached'});
 
+// Preserve the touch device profile and viewport while keeping software
+// framebuffer load reproducible across CI runners.
+test.use({deviceScaleFactor: 1});
+
 test('interface settings are localized, accessible at mobile widths and retain old preferences', async ({page}, info) => {
   test.skip(!['mobile-safari', 'mobile-chrome'].includes(info.project.name));
   test.setTimeout(70000);
