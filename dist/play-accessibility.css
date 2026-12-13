@@ -1,0 +1,9 @@
+/* HUD preferences only affect opted-in readouts. Critical state, focus and action
+   targets are never transparent or suppressed by these preferences. */
+#tour[data-game-hud="minimal"] [data-hud-ambient] { display: none; }
+#tour[data-touch-look="swipe"] #look-stick { display: none; }
+html.game-reduced-motion :is(#tour, #tour *, #tour *::before, #tour *::after, #panel, #panel *, #repair-panel, #repair-panel *) {
+  animation: none !important;
+  transition: none !important;
+}
+html.game-reduced-motion #tour :is(.roll, .grain, .tracking, .tape-preview)::after { animation: none !important; }

@@ -471,7 +471,7 @@ function updateMultiplayer(time, dt, force = false) {
     if (touch) $('touch-emote').hidden = snapshot?.phase !== 'filming';
     if (multiplayer.phone.update({snapshot, self: multiplayer.self, actor: students?.operatorActor(snapshot?.holder),
       dt, now: time, blocked: paused || document.hidden || Boolean(cover || coverMotion || ragdollActive()),
-      reduced: reducedMotion.matches, moving: velocity.lengthSq() / 4})) dirty = true;
+      reduced: motionReduced(), moving: velocity.lengthSq() / 4})) dirty = true;
   }
   if (touch && multiplayer.mode === 'hunt') {
     // The Hall Monitor and caught students keep their two buttons; students see «Щиток» only at a panel.
@@ -509,6 +509,7 @@ let language = 'ru';
 const doorSwings = new DoorSwings();
 const strideCamera = createStrideCamera();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motionReduced = () => reducedMotion.matches || prefs?.['hud-reduced-motion'] === true;
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
 const doorDirection=new T.Vector3();
 let yaw=0,pitch=0,prev=0,frames=0,last=0;
@@ -563,7 +564,7 @@ export function configure(settings){
     adaptiveCpuMs = undefined;
   }
   prefs=settings;
-  if (!prefs['stride-camera']) strideCamera.reset();
+  if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
@@ -1509,7 +1510,7 @@ function clearCover() {
 function advanceCover(dt) {
   if (!coverMotion) return;
   const motion = coverMotion;
-  const progress = Math.min(1, (motion.elapsed += dt) / (reducedMotion.matches ? .48 : .98));
+  const progress = Math.min(1, (motion.elapsed += dt) / (motionReduced() ? .48 : .98));
   const ease = (value, start, end) => T.MathUtils.smoothstep(value, start, end);
   setCoverDoor(cover, ease(progress, 0, .26) * (1 - ease(progress, .80, 1)));
   if (progress >= .26 && !motion.checked) {
@@ -1632,7 +1633,7 @@ function completeShoveStand(accepted) {
 }
 function applyGetUp(spot) {
   camera.position.set(spot.x, spot.y + eye, spot.z);
-  prepareRecoveryCameraOffset(riseOffset, lastHead, camera.position, reducedMotion.matches);
+  prepareRecoveryCameraOffset(riseOffset, lastHead, camera.position, motionReduced());
   yaw = spot.yaw;
   pitch = 0;
   velocity.set(0, 0);
@@ -1766,7 +1767,7 @@ function beginNetworkCapture(data, hunter) {
     camera.updateProjectionMatrix();
   }
   camera.position.copy(target);
-  const shot = {progress: 0, gentle: prefs['reduced-capture'] || reducedMotion.matches, spot};
+  const shot = {progress: 0, gentle: prefs['reduced-capture'] || motionReduced(), spot};
   showCapture(monitor, shot);
   captureView.network = {target, position: new T.Vector3().fromArray(data.hunter), started: performance.now()};
 }
@@ -1912,14 +1913,14 @@ function renderFrame() {
   const dancer = solo?.dancer;
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
-      {reducedMotion: reducedMotion.matches, flying, monitorBob: monitorView?.bob});
-    const stride = prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover
+      {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
+    const stride = prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover
       && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
     const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
     const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
     const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
-      reducedMotion.matches || flying || cover || coverMotion || ragdollActive());
+      motionReduced() || flying || cover || coverMotion || ragdollActive());
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
     camera.rotation.z = roll;
@@ -2373,7 +2374,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       onObserverStep: position => playBotStep(position),
       onRecognized: line => {
         hushBallast();
-        if (!reducedMotion.matches && !prefs['reduced-capture']) nightOutput.loseTracking(line);
+        if (!motionReduced() && !prefs['reduced-capture']) nightOutput.loseTracking(line);
       },
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
@@ -2551,7 +2552,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         scene, arena: huntArena, layout: pickSchoolPanels(schoolPanelSites ??= findSchoolPanelSites(map.spawns, hit)), hit, monitor,
         onStatus: options.onStatus,
         onCapture: shot => showCapture(monitor, shot),
-        reducedCapture: () => prefs['reduced-capture'] || reducedMotion.matches,
+        reducedCapture: () => prefs['reduced-capture'] || motionReduced(),
         openDoor: openHuntDoor,
         onStep: playBotStep,
         onSpark: playPanelSpark,
@@ -3187,14 +3188,14 @@ function frame(time) {
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
   if (solo && nightOutput.advanceTracking(clockDelta,
-    paused || document.hidden || reducedMotion.matches || prefs['reduced-capture'])) dirty = true;
+    paused || document.hidden || motionReduced() || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
     const [turnX, turnY] = lookDelta(lookStick.value.x, lookStick.value.y, dt, prefs.touchSensitivity ?? 100);
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
-  if ((!paused || multiplayer) && doorSwings.update(dt, reducedMotion.matches, multiplayer ? undefined : doorObstructed,
+  if ((!paused || multiplayer) && doorSwings.update(dt, motionReduced(), multiplayer ? undefined : doorObstructed,
     hearMovedDoor)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
@@ -3214,7 +3215,7 @@ function frame(time) {
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
-    if (prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+    if (prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
         camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08)) dirty=true;

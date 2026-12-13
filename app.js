@@ -12,6 +12,7 @@ import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {localizeSettings, qualityDescription} from './settings-copy.js';
+import {mountHudPreferences, readHudPreferences} from './hud-preferences.js';
 import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
@@ -30,6 +31,11 @@ prefs.touchSensitivity = Number.isFinite(prefs.touchSensitivity)
   : defaultSensitivity;
 prefs['potato-output'] = resolvePotatoOutput(prefs['potato-output']);
 loadBindings(prefs.keys);
+Object.assign(prefs, readHudPreferences(prefs));
+const localizeHudPreferences = mountHudPreferences($('options').querySelector('.settings-board'), $('tour'), prefs, () => {
+  try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+  tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
+});
 
 let tour, entryButton, entryPlace;
 let session = 0, schoolPrepared = false;
@@ -654,6 +660,7 @@ function applyLanguage() {
   renderRoom();
   $('game-language').value = gameLanguage;
   localizeSettings($('options'), language);
+  localizeHudPreferences(language);
   $('close').setAttribute('aria-label', language === 'en' ? 'Close' : 'Закрыть');
   $('quality-note').textContent = qualityDescription(language, prefs.quality);
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
