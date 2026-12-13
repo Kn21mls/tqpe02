@@ -663,6 +663,40 @@ test('a slow browser can recover after the real-time ragdoll watchdog', async ()
   }
 });
 
+test('ragdoll recovery chooses clear shoulder space beside an overhanging shelf', async () => {
+  await preparePhysics();
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  let time = 0;
+  const sandbox = createSchoolPhysics({
+    scene, camera, meshes: [], doors: new Map(), clock: () => time,
+    // Model just the relevant top/bottom faces: a clear center ray at x=0
+    // and a shelf .23 m to its right. The floor itself is continuous.
+    hit(position, direction, range) {
+      if (Math.abs(direction.y) < .99) return null;
+      if (position.x >= .20 && position.x <= .26) {
+        const distance = (1.43 - position.y) / direction.y;
+        if (distance > 0 && distance < range) return {distance};
+      }
+      return direction.y < -.99 && position.y < range && position.y >= 0
+        ? {point: new Vector3(position.x, 0, position.z)} : null;
+    },
+  });
+  try {
+    sandbox.startRagdoll({feet: new Vector3()});
+    // Use the public Rapier recovery interface, without a rendered frame.
+    // A carried body maintains its anchor, isolating the clearance check.
+    sandbox.moveRagdollAnchor([0, 0, 0], true);
+    time = 4501;
+    for (let step = 0; step < 8; step++) sandbox.update(1 / 60, 1.62);
+    sandbox.moveRagdollAnchor([0, 0, 0], false);
+    const spot = sandbox.ragdollStandingSpot();
+    assert.ok(spot, 'a nearby recovery point is available');
+    assert.ok(Math.abs(spot.x) > .28, 'the center-only recovery point is skipped');
+  } finally {
+    sandbox.dispose();
+  }
+});
+
 for (const seed of [null, 67, 85, 131, 219]) test('a jointed ragdoll falls, follows the head and recovers near the drop: ' + (seed ?? 'random'), async (t) => {
   if (seed) {
     let value = Math.imul(seed, 25795667) >>> 0;

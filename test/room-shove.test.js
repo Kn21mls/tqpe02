@@ -10,11 +10,13 @@ const version = '3'.repeat(64);
 const door = {key: 'hall', center: [2, 1, 0], min: [0, 0, -.02], max: [1, 2, .02],
   matrix: [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 2, 0, 0, 1]};
 
-function roomHarness(mode) {
+function roomHarness(mode, obstruction = () => null) {
   const nodes = Array.from({length: 12}, (_, i) => ({position: new Vector3(.9, 0, i * 1.3)}));
   const arena = {nodes, taskNodes: [nodes[1], nodes[4], nodes[7]], hunterStart: nodes[8], contains: () => true};
   function hit(point, direction, range) {
     if (direction.y < -.9 && point.y <= range) return {point: new Vector3(point.x, 0, point.z)};
+    const blocked = obstruction(point, direction, range);
+    if (blocked) return blocked;
     const wall = (2 - point.x) / direction.x;
     return wall > 0 && wall < range ? {distance: wall} : null;
   }
@@ -150,6 +152,22 @@ test('shove drops held furniture, privately recovers a missed fall, and protects
   tick(3_510);
   assert.equal(reconnect.snapshot.game.myShove, undefined);
   assert.equal(request(ally, reconnect), true, 'recovery immunity ends');
+});
+
+test('standing after a shove requires shoulder clearance as well as a clear centre', () => {
+  const {actor, target, tick, begin} = roomHarness('chaos', (point, direction, range) => {
+    if (Math.abs(direction.y) < .99 || point.x < 1.10 || point.x > 1.17 || Math.abs(point.z + 1) > .12) return null;
+    const distance = (1.43 - point.y) / direction.y;
+    return distance > 0 && distance < range ? {distance} : null;
+  });
+  begin();
+  tick(3050); tick(4010);
+  aim(actor, .9, 0);
+  aim(target, .9, -1);
+  assert.equal(request(actor, target), true);
+  tick(1200);
+  assert.equal(target.send('stand', {pose: [.9, 0, -1, 0]}), false, 'an adjacent shelf catches the shoulder');
+  assert.equal(target.send('stand', {pose: [.5, 0, -1, 0]}), true, 'a nearby position with a clear footprint works');
 });
 
 test('older replacement socket is not frozen by a fall it cannot render', () => {
