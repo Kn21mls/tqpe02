@@ -1,0 +1,90 @@
+name: Inspect NIS Files Worker (read only)
+on:
+  push:
+    branches: [dot/night-shift-worker-readonly-2026-12-13]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify scoped authorization, serving version and private room count
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.error, urllib.request
+
+          def require(ok, summary):
+              if not ok:
+                  sys.exit(summary)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          token = os.environ.get("CLOUDFLARE_API_TOKEN")
+          require(token, "Repository secret is unavailable to this job.")
+          origin = "https://api.cloudflare.com/client/v4/accounts/50e012cb1124759224d23e460931e64d/workers/"
+          worker = "nis-files-rooms"
+          opener = urllib.request.build_opener(NoRedirect())
+          uuid = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+          tag = re.compile(r"[0-9a-f]{32}")
+
+          def api(label, path, body=None):
+              headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+              data = None
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+                  data = json.dumps(body).encode()
+              try:
+                  with opener.open(urllib.request.Request(origin + path, data, headers), timeout=12) as res:
+                      payload = json.load(res)
+              except urllib.error.HTTPError as error:
+                  sys.exit(label + ": HTTP " + str(error.code))
+              except Exception:
+                  sys.exit(label + ": could not read a valid response.")
+              require(payload.get("success") is True and not payload.get("errors"), label + ": not confirmed.")
+              return payload.get("result")
+
+          current = api("Deployment metadata", "scripts/" + worker + "/deployments?per_page=1")
+          deployments = (current or {}).get("deployments") or []
+          require(deployments, "No current deployment was confirmed.")
+          release = deployments[0]
+          deployment = release.get("id", "")
+          versions = release.get("versions", [])
+          require(uuid.fullmatch(deployment) and len(versions) == 1 and versions[0].get("percentage") == 100, "Expected a single serving deployment at 100%.")
+          version = versions[0].get("version_id", "")
+          require(uuid.fullmatch(version) and version.startswith("139e73d9-"), "Serving version differs from the reported rollback candidate.")
+          print("Scoped token works for this Worker’s deployment metadata.", flush=True)
+          print("Serving deployment:", deployment, flush=True)
+          print("Serving version:", version, "(100%)", flush=True)
+          details = api("Version lookup", "scripts/" + worker + "/versions/" + version)
+          require(isinstance(details, dict) and details.get("id") == version, "Rollback version is not readable.")
+          print("Rollback version exists (no rollback was attempted).", flush=True)
+          bindings = (details.get("resources") or {}).get("bindings") or []
+          directories = [b for b in bindings if b.get("name") == "DIRECTORY" and b.get("type") == "durable_object_namespace" and b.get("class_name") == "RoomDirectory" and b.get("script_name") in (None, worker)]
+          require(len(directories) == 1, "Serving version RoomDirectory binding was not confirmed.")
+          ns = directories[0].get("namespace_id", "")
+          if not tag.fullmatch(ns or ""):
+              found = api("RoomDirectory namespace list", "durable_objects/namespaces")
+              candidates = [n for n in found or [] if n.get("class") == "RoomDirectory" and n.get("script") == worker and n.get("use_sqlite") is True]
+              require(len(candidates) == 1, "RoomDirectory SQLite namespace is ambiguous.")
+              ns = candidates[0].get("id", "")
+          require(tag.fullmatch(ns or ""), "RoomDirectory namespace id is unverified.")
+          room = api("Private-inclusive room count", "durable_objects/namespaces/" + ns + "/query/v2", {
+              "durable_object_name": "rooms",
+              "jurisdiction": "none",
+              "queries": [{"sql": "SELECT COUNT(*) AS outstanding_rooms FROM rooms;"}]
+          })
+          results = (room or {}).get("results", [])
+          require(not (room or {}).get("error") and len(results) == 1, "Room query did not return one result.")
+          result = results[0]
+          rows = result.get("rows", [])
+          require(result.get("columns") == ["outstanding_rooms"] and len(rows) == 1 and len(rows[0]) == 1 and result.get("meta", {}).get("rows_written", 0) == 0, "Room count is not authoritative.")
+          count = rows[0][0]
+          require(type(count) is int and count >= 0, "Room count is not an integer.")
+          print("Outstanding reserved rooms, public and private:", count, flush=True)
+          require(count == 0, "Not drained; no deploy was attempted.")
+          print("Zero at this moment only. Recheck inside the coordinated quiet window before deployment.")
+          PY
