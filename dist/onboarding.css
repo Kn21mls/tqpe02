@@ -1,5 +1,6 @@
 .context-guide[hidden], #tour:has(#resume:not([hidden])) .context-guide,
-#tour:has(#item-wheel:not([hidden])) .context-guide {display:none}
+#tour:has(#item-wheel:not([hidden])) .context-guide,
+#tour:has(#school-room:not([data-phase="round"])) .context-guide[data-lesson="camera"] {display:none}
 .context-guide {
   position:absolute; z-index:5; pointer-events:none;
   inset-inline-start:max(22px,env(safe-area-inset-left));
