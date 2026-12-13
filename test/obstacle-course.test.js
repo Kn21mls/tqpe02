@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {chaosBearing} from '../chaos-delivery.js';
 import {createObstacleTrial, findObstacleCourse, obstacleRecordKey} from '../obstacle-course.js';
 
 const start = [20, 4, 12];
@@ -89,8 +90,16 @@ test('shipped atrium supports all three gates using the same GLB ray probes as t
   const start = hit(new Vector3().fromArray(spawn.position), down, 2.5).point.toArray();
   const [dx,,dz] = spawn.direction;
   const probe = createObstacleProbe(hit, {bodyRadius:.3, standingEye:1.62});
-  const route = findObstacleCourse(start, Math.atan2(-dx, -dz), probe.floor, probe.pathClear);
+  const initialYaw = Math.atan2(-dx, -dz);
+  const route = findObstacleCourse(start, initialYaw, probe.floor, probe.pathClear);
   assert.equal(route?.length, 3);
   assert.ok(route.every(gate => Math.abs(gate.position[1] - start[1]) <= .12));
+  // The real starting path may be around a corner. Its heading hint must point
+  // to the accepted position, not the blocked view the map starts with.
+  const [firstX, , firstZ] = route[0].position;
+  const origin = {x: start[0], z: start[2]};
+  const aim = Math.atan2(start[0] - firstX, start[2] - firstZ);
+  assert.equal(chaosBearing(origin, initialYaw, firstX, firstZ).arrow, '→');
+  assert.equal(chaosBearing(origin, aim, firstX, firstZ).arrow, '↑');
   assert.ok(route.every((gate, index) => probe.pathClear(index ? route[index - 1].position : start, gate.position, gate.jump)));
 });

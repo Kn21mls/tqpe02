@@ -22,6 +22,7 @@ test('the default solo menu launches the obstacle course and records three real 
   await expect(action).toBeVisible();
   await action.click();
   await expect(status).toContainText('таймер запустится');
+  await expect(page.locator('#obstacle-guide')).toContainText('→');
   await page.locator('#viewport canvas').click({position: {x:40, y:80}});
   await page.waitForFunction(() => document.pointerLockElement !== null);
 

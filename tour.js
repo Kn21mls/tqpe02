@@ -2162,9 +2162,15 @@ const {output: tennisVolleyOutput, menus: tennisVolleyMenus} =
 const {output: obstacleOutput, menus: obstacleMenus} =
   activityControls('obstacle', () => obstacleChallenge, showObstacleChallenge, tennisVolleyOutput);
 obstacleOutput.setAttribute('aria-live', 'polite');
+const obstacleGuide = document.createElement('span');
+obstacleGuide.id = 'obstacle-guide';
+obstacleGuide.className = 'chip';
+obstacleGuide.hidden = true;
+obstacleGuide.setAttribute('aria-hidden', 'true');
+obstacleOutput.after(obstacleGuide);
 const obstacleProbe = createObstacleProbe(hit, {bodyRadius, standingEye});
 const obstacleFoot = [0, 0, 0];
-let obstacleChallenge = null;
+let obstacleChallenge = null, obstacleGuideAfter = 0;
 
 function createFreePlayObstacle() {
   let pending = null, trial = null, marker = null, state = null;
@@ -2190,6 +2196,7 @@ function createFreePlayObstacle() {
   }
   return {
     state: () => state,
+    target: () => marker?.position,
     start() {
       if (!grounded || flying || perfRouteRun) {
         if (!pending && trial?.state.phase !== 'running') state = {phase: 'unavailable'};
@@ -2266,6 +2273,18 @@ function showObstacleChallenge() {
     label = say('Полоса: ', 'Course: ') + time(status.elapsed) + say(' · рекорд ', ' · best ') + time(status.best);
   }
   obstacleOutput.textContent = label;
+  updateObstacleGuide(performance.now(), true);
+}
+
+function updateObstacleGuide(time, force = false) {
+  if (!force && time < obstacleGuideAfter) return;
+  const target = obstacleChallenge?.target();
+  obstacleGuide.hidden = !target;
+  if (!target) return;
+  obstacleGuideAfter = time + 160;
+  const {arrow, metres} = chaosBearing(camera.position, yaw, target.x, target.z);
+  const label = arrow ? arrow + ' ' + metres + ' ' + gameCopy[language].unit : '◎';
+  if (obstacleGuide.textContent !== label) obstacleGuide.textContent = label;
 }
 
 function showTennisVolley() {
@@ -3279,6 +3298,7 @@ function frame(time) {
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
     if (obstacleChallenge?.tick(time)) showObstacleChallenge();
+    else if (obstacleChallenge?.target()) updateObstacleGuide(time);
     if (prefs['stride-camera'] && !reducedMotion.matches && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
