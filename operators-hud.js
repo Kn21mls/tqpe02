@@ -20,6 +20,7 @@ export function createOperatorsHud(parent, command, onFrame) {
   handoffClock.hidden = true;
   summary.append(title, handoffClock, timecode);
   const actions = document.createElement('div');
+  actions.className = 'operators-actions';
   const clips = document.createElement('div');
   clips.className = 'operators-takes';
   const playback = document.createElement('output');

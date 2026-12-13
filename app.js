@@ -13,6 +13,7 @@ import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {localizeSettings, qualityDescription} from './settings-copy.js';
 import {mountHudPreferences, readHudPreferences} from './hud-preferences.js';
+import {mountGameplayOrientation} from './gameplay-orientation.js';
 import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
@@ -46,6 +47,9 @@ let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
 let gameActive = false;
+const gameplayOrientation = mountGameplayOrientation($('touch-orientation'), {
+  onHide: () => ($('tour').classList.contains('live-view') ? $('resume') : $('loading-leave')).focus({preventScroll:true}),
+});
 let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
 let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
@@ -666,6 +670,7 @@ function applyLanguage() {
   const copy = gameCopy[language];
   document.documentElement.lang = language;
   guide.localize(language);
+  gameplayOrientation.localize(language);
   document.title = 'NIS Files — ' + (gameArea ? copy.title : 'Неточности карты');
   updateModeCard();
   $('hunt-use').textContent = copy.huntUseShort;
@@ -838,6 +843,7 @@ async function openTour(button, mode) {
   const solo = mode === 'solo' || networkMode === 'free';
   const hunt = mode === 'hunt';
   gameActive = Boolean(mode);
+  gameplayOrientation.setPlaying(gameActive);
   const copy = gameCopy[gameLanguage];
   const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
@@ -951,6 +957,7 @@ function stopTour() {
   tour?.leave();
   stopHuntHud();
   gameActive = false;
+  gameplayOrientation.setPlaying(false);
   if ($('panel').open) $('panel').close();
   $('pause-view').close();
   clearTimeout(stowFlight);

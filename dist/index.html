@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="onboarding.css?v=1">
 <link rel="stylesheet" href="interaction.css?v=1">
 <link rel="stylesheet" href="play-accessibility.css?v=1">
+<link rel="stylesheet" href="mobile-landscape.css?v=1">
 </head>
 <body>
 
@@ -297,6 +298,11 @@
         <progress id="load-meter" aria-label="Загрузка модели"></progress>
         <button id="loading-plane" type="button" hidden><canvas width="240" height="88" aria-hidden="true"></canvas><span></span></button>
         <p class="veil-tip" id="loading-tip"></p>
+        <aside id="touch-orientation" aria-labelledby="touch-orientation-title" hidden>
+          <strong id="touch-orientation-title">Поверни телефон</strong>
+          <p>В горизонтальном положении лучше видно школу и кнопки управления.</p>
+          <button type="button">Остаться в вертикальном</button>
+        </aside>
         <button id="pause-actions" class="ghost" type="button" aria-haspopup="dialog">Действия</button>
         <button class="ghost" type="button" data-pause="settings" aria-haspopup="dialog">Настройки</button>
         <button class="ghost" type="button" data-pause="help" data-copy="pauseHelp" aria-haspopup="dialog">Управление</button>
