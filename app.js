@@ -51,13 +51,15 @@ const operatorsHud = createOperatorsHud($('school-room'),
 let operatorsProbe = null, operatorsRetryAt = 0;
 function refreshOperatorsCapability() {
   const info = roomService;
-  if (info?.kind !== 'online' || !info.listingURL || info.modes.includes('operators') ||
+  if (info?.kind !== 'online' || !info.listingURL || room || preparingRoom ||
       operatorsProbe || performance.now() < operatorsRetryAt) return;
-  // Fail closed, but don't lock this tab out if an initial request timed out.
-  // Only startup and a player selecting the mode can request a check.
+  // Retry when the player selects Operators. A previously successful check
+  // must not leave the button enabled after a Worker rollback. Never change
+  // mode availability underneath an ongoing or opening room.
   operatorsProbe = supportsOperators(info).then(supported => {
-    if (supported && roomService === info) {
-      roomService = {...info, modes: [...info.modes, 'operators']};
+    if (roomService === info && !room && !preparingRoom && supported !== info.modes.includes('operators')) {
+      const modes = supported ? [...info.modes, 'operators'] : info.modes.filter(mode => mode !== 'operators');
+      roomService = {...info, modes};
     }
   }).finally(() => {
     operatorsProbe = null;
