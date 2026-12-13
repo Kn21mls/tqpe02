@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="style.css?v=lan-modes">
 <link rel="stylesheet" href="hud.css?v=hunt">
 <link rel="stylesheet" href="menu.css?v=menu1">
+<link rel="stylesheet" href="settings.css?v=1">
 </head>
 <body>
 
@@ -338,20 +339,34 @@
     <button id="reset" class="ghost" type="button">К началу</button>
   </div>
   <div id="options">
-    <label>Качество изображения<select id="quality"><option value="adaptive">адаптивное (по нагрузке GPU)</option><option value="potato">очень низкое (Potato, без VHS)</option><option value="low">низкое</option><option value="medium">среднее</option><option value="high">высокое</option></select></label>
-    <label class="range">Угол обзора <output id="angle"></output><input id="fov" type="range" min="50" max="95"></label>
-    <label class="range">Чувствительность мыши <output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
-    <label class="range">Чувствительность касаний <output id="touch-sensitivity-value" for="touch-sensitivity"></output><input id="touch-sensitivity" type="range" min="25" max="250" step="5"></label>
-    <button id="sensitivity-reset" class="ghost" type="button">Сбросить чувствительность</button>
-    <label>Эффекты экрана меню<select id="fx-level"><option value="full">полные</option><option value="lite">лёгкие</option><option value="off">выключены</option></select></label>
-    <label class="check">Гул ламп в меню <input id="hum-setting" type="checkbox"></label>
-    <label class="check"><span id="stride-label">Качание камеры при ходьбе и приземлении</span> <input id="stride-camera" type="checkbox"></label>
-    <label class="check">Эффекты VHS <input id="effects" type="checkbox"></label>
-    <label class="check">Звуки школы <input id="school-audio" type="checkbox"></label>
-    <label class="check">Снизить интенсивность сцен поимки <input id="reduced-capture" type="checkbox"></label>
-    <label class="check"><span id="player-nameplates-label">Показывать ники игроков</span> <input id="player-nameplates" type="checkbox"></label>
-    <label class="check">Показывать FPS <input id="counter" type="checkbox"></label>
-    <div id="bindings"></div>
+    <div class="settings-board">
+      <fieldset><legend data-setting-copy="picture">Изображение</legend>
+        <label class="setting-select"><span data-setting-copy="quality">Качество изображения</span><select id="quality" aria-describedby="quality-note">
+          <option value="adaptive" data-setting-copy="adaptive">Адаптивное</option><option value="potato" data-setting-copy="potato">Potato · без VHS</option><option value="low" data-setting-copy="low">Низкое</option><option value="medium" data-setting-copy="medium">Среднее</option><option value="high" data-setting-copy="high">Высокое</option>
+        </select></label>
+        <p id="quality-note" class="setting-note">Баланс детализации и частоты кадров.</p>
+        <label class="setting-select" id="potato-output-setting" hidden><span data-setting-copy="potatoOutput">Рендер в Potato</span><select id="potato-output">
+          <option value="direct" data-setting-copy="direct">Прямой (по умолчанию)</option><option value="offscreen" data-setting-copy="offscreen">Через буфер (эксперимент)</option>
+        </select></label>
+        <label class="range"><span data-setting-copy="fov">Угол обзора</span><output id="angle" for="fov"></output><input id="fov" type="range" min="50" max="95"></label>
+        <label class="check"><span data-setting-copy="counter">Показывать FPS</span><input id="counter" type="checkbox"></label>
+      </fieldset>
+      <fieldset><legend data-setting-copy="control">Управление</legend>
+        <label class="range"><span data-setting-copy="mouse">Чувствительность мыши</span><output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
+        <label class="range"><span data-setting-copy="touch">Чувствительность касаний</span><output id="touch-sensitivity-value" for="touch-sensitivity"></output><input id="touch-sensitivity" type="range" min="25" max="250" step="5"></label>
+        <button id="sensitivity-reset" class="ghost" type="button" data-setting-copy="sensitivityReset">Сбросить чувствительность</button>
+      </fieldset>
+      <fieldset><legend data-setting-copy="comfort">Звук и комфорт</legend>
+        <label class="setting-select"><span data-setting-copy="menuEffects">Эффекты экрана меню</span><select id="fx-level"><option value="full" data-setting-copy="full">Полные</option><option value="lite" data-setting-copy="lite">Лёгкие</option><option value="off" data-setting-copy="off">Выключены</option></select></label>
+        <label class="check"><span data-setting-copy="hum">Гул ламп в меню</span><input id="hum-setting" type="checkbox"></label>
+        <label class="check"><span id="stride-label" data-setting-copy="stride">Качание камеры при ходьбе и приземлении</span><input id="stride-camera" type="checkbox"></label>
+        <label class="check"><span data-setting-copy="effects">Эффекты VHS</span><input id="effects" type="checkbox"></label>
+        <label class="check"><span data-setting-copy="schoolAudio">Звуки школы</span><input id="school-audio" type="checkbox"></label>
+        <label class="check"><span data-setting-copy="capture">Снизить интенсивность сцен поимки</span><input id="reduced-capture" type="checkbox"></label>
+        <label class="check"><span id="player-nameplates-label" data-setting-copy="playerNames">Показывать ники игроков</span><input id="player-nameplates" type="checkbox"></label>
+      </fieldset>
+      <fieldset><legend data-setting-copy="keys">Клавиши</legend><div id="bindings"></div></fieldset>
+    </div>
   </div>
   <div id="instructions">
     <p><kbd>W A S D</kbd> или стрелки — ходьба</p>

@@ -1,0 +1,74 @@
+/* The school control desk: no extra filters, continuous motion, or rendering passes. */
+#panel.settings-dialog {
+  width: min(760px, calc(100% - 24px));
+  max-height: min(88vh, 760px);
+  max-height: min(88dvh, 760px);
+  overscroll-behavior: contain;
+  background: #171913;
+}
+#panel.settings-dialog .dialog-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: #1b1d17;
+  border-bottom: 1px solid #4e5044;
+}
+.settings-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.settings-board fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px 7px;
+  border: 1px solid #4c4f42;
+  background: #1c1f18;
+}
+.settings-board legend {
+  max-width: 100%;
+  padding: 0 8px;
+  color: #e4e2cf;
+  font: 600 12px/1.5 var(--f-mono);
+  letter-spacing: .085em;
+  text-transform: uppercase;
+}
+#options .settings-board label {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  overflow-wrap: break-word;
+}
+#options .settings-board .setting-select { grid-template-columns: minmax(0, 1fr); }
+#options .settings-board select { min-width: 0; width: 100%; min-height: 42px; }
+#options .settings-board label[hidden] { display: none; }
+.settings-board .setting-note {
+  margin: 0 10px 8px;
+  color: #c6c6b8;
+  font: 400 13px/1.45 var(--f-mono);
+}
+.settings-board #sensitivity-reset {
+  min-height: 44px;
+  max-width: calc(100% - 20px);
+  margin: 6px 10px;
+  white-space: normal;
+  text-align: left;
+}
+.settings-board :is(input, button, select):focus-visible {
+  outline: 2px solid #edeaa9;
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  #panel.settings-dialog #options { padding-inline: 10px; }
+  .settings-board { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (pointer: coarse) {
+  .settings-board .check { min-height: 48px; }
+  .settings-board select { font-size: 16px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel.settings-dialog[open], #options .settings-board .check input::after {
+    transition: none;
+    animation: none;
+  }
+}

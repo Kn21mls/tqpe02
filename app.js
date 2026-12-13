@@ -11,6 +11,7 @@ import {createServerRoom, discoverRoomService} from './lan-room.js';
 import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
+import {localizeSettings, qualityDescription} from './settings-copy.js';
 import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
@@ -578,8 +579,9 @@ function applyLanguage() {
   }
   renderRoom();
   $('game-language').value = gameLanguage;
-  $('stride-label').textContent = language === 'en' ? 'Camera motion while walking and landing' : 'Качание камеры при ходьбе и приземлении';
-  $('player-nameplates-label').textContent = language === 'en' ? 'Show player names' : 'Показывать ники игроков';
+  localizeSettings($('options'), language);
+  $('close').setAttribute('aria-label', language === 'en' ? 'Close' : 'Закрыть');
+  $('quality-note').textContent = qualityDescription(language, prefs.quality);
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
   $('use-door').textContent = language === 'en' ? 'Door' : 'Дверь';
   $('leave').textContent = gameArea ? copy.leave : 'К обзору';
@@ -616,15 +618,11 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   status.classList.toggle('in-flight', inFlight);
 }
 
-const potatoOutputInput = document.createElement('select');
-potatoOutputInput.id = 'potato-output';
-potatoOutputInput.append(new Option('Прямой (по умолчанию)', 'direct'),
-  new Option('Через буфер (эксперимент)', 'offscreen'));
-const potatoOutputLabel = document.createElement('label');
-potatoOutputLabel.append('Рендер в Potato ', potatoOutputInput);
-$('quality').closest('label').after(potatoOutputLabel);
 function applySettings() {
-  potatoOutputInput.disabled = prefs.quality !== 'potato';
+  const potato = prefs.quality === 'potato';
+  $('potato-output').disabled = !potato;
+  $('potato-output-setting').hidden = !potato;
+  $('quality-note').textContent = qualityDescription(gameLanguage, prefs.quality);
   document.documentElement.classList.toggle('effects-off', !prefs.effects || renderQuality(prefs.quality).direct);
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
@@ -682,7 +680,8 @@ function openPanel(help, actions = false) {
   $('game-actions').hidden = !actions;
   $('options').hidden = help || actions;
   $('instructions').hidden = !help || actions;
-  $('panel').showModal();
+  $('panel').classList.toggle('settings-dialog', !help && !actions);
+  if (!$('panel').open) $('panel').showModal();
 }
 $('game-menu').onclick = () => openPanel(false, true);
 $('settings').onclick = () => openPanel(false);
