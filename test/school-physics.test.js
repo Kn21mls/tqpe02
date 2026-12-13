@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import RAPIER from '@dimforge/rapier3d-compat';
 import {Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector3} from 'three';
 import {createSchoolPhysics, preparePhysics} from '../school-physics.js';
 import {createItemMesh, schoolItems} from '../school-items.js';
@@ -622,6 +623,27 @@ test('mid-weight furniture can be thrown more slowly, and the carried piece can 
 });
 
 // These four initial spins all reproduced drift beyond 1.5 m on main.
+test('adjacent ragdoll segments do not collide through their spherical joints', async (t) => {
+  await preparePhysics();
+  const original = RAPIER.World.prototype.createImpulseJoint;
+  const joints = [];
+  t.mock.method(RAPIER.World.prototype, 'createImpulseJoint', function (...args) {
+    const joint = original.apply(this, args);
+    joints.push(joint);
+    return joint;
+  });
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  const sandbox = createSchoolPhysics({scene, camera, meshes: [], doors: new Map(), hit() { return null; }});
+  try {
+    assert.equal(sandbox.startRagdoll({feet: new Vector3()}), true);
+    assert.equal(joints.length, 8);
+    assert.ok(joints.every(joint => !joint.contactsEnabled()),
+      'configure the real Rapier joints, not an unused property on the descriptors');
+  } finally {
+    sandbox.dispose();
+  }
+});
+
 for (const seed of [null, 67, 85, 131, 219]) test('a jointed ragdoll falls, follows the head and recovers near the drop: ' + (seed ?? 'random'), async (t) => {
   if (seed) {
     let value = Math.imul(seed, 25795667) >>> 0;

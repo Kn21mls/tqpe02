@@ -1541,8 +1541,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
     for (const [a, b, anchorA, anchorB] of jointSpec) {
       const data = RAPIER.JointData.spherical({x: anchorA[0], y: anchorA[1], z: anchorA[2]}, {x: anchorB[0], y: anchorB[1], z: anchorB[2]});
-      data.contactsEnabled = false;
-      world.createImpulseJoint(data, segments.get(a).body, segments.get(b).body, true);
+      // The descriptor does not configure contact filtering. Adjacent body
+      // shapes overlap at each joint and must not fight its anchor constraint.
+      world.createImpulseJoint(data, segments.get(a).body, segments.get(b).body, true)
+        .setContactsEnabled(false);
     }
     const push = new Vector3();
     if (carried) push.add(carried);
