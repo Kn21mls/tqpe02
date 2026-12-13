@@ -2124,7 +2124,13 @@ function activityControls(id, current, render, after) {
       if (!active || !challenge) return;
       if (method === 'start') {
         if (cover || coverMotion || ragdollActive()) return;
-        if (id === 'obstacle' && !challenge.start()) { render(); return; }
+        if (id === 'obstacle' && !challenge.start()) {
+          render();
+          // The status is in the game HUD, so do not leave it under the modal.
+          if ($('panel').open) $('panel').close();
+          resume(false);
+          return;
+        }
         const item = id === 'bottle' ? 'bottle' : id === 'tennis-volley' ? 'tennis' : null;
         if (item && !sandbox?.equip(item)) return;
         solo?.cancelEmote();
@@ -2155,6 +2161,7 @@ const {output: tennisVolleyOutput, menus: tennisVolleyMenus} =
   activityControls('tennis-volley', () => tennisVolley, showTennisVolley, bottleChallengeOutput);
 const {output: obstacleOutput, menus: obstacleMenus} =
   activityControls('obstacle', () => obstacleChallenge, showObstacleChallenge, tennisVolleyOutput);
+obstacleOutput.setAttribute('aria-live', 'polite');
 const obstacleProbe = createObstacleProbe(hit, {bodyRadius, standingEye});
 const obstacleFoot = [0, 0, 0];
 let obstacleChallenge = null;
@@ -2184,11 +2191,14 @@ function createFreePlayObstacle() {
   return {
     state: () => state,
     start() {
-      if (!grounded || flying || cover || coverMotion || ragdollActive() || perfRouteRun) return false;
+      if (!grounded || flying || perfRouteRun) {
+        if (!pending && trial?.state.phase !== 'running') state = {phase: 'unavailable'};
+        return false;
+      }
       const start = [camera.position.x, camera.position.y - eye, camera.position.z];
       const gates = findObstacleCourse(start, yaw, obstacleProbe.floor, obstacleProbe.pathClear);
       if (!gates) {
-        if (!pending && !trial) state = {phase: 'no-route'};
+        if (!pending && trial?.state.phase !== 'running') state = {phase: 'no-route'};
         return false;
       }
       pending = {start, gates};
@@ -2244,6 +2254,7 @@ function showObstacleChallenge() {
   obstacleOutput.hidden = !status;
   let label = '';
   if (status?.phase === 'ready') label = say('Полоса · таймер запустится, когда пойдёшь', 'Course · starts when you move');
+  if (status?.phase === 'unavailable') label = say('Полоса · встань на пол', 'Course · stand on solid ground');
   if (status?.phase === 'no-route') label = say('Полоса · найди свободное место с ровным полом', 'Course · find open space with a level floor');
   if (status?.phase === 'running') label = say('Метка ', 'Gate ') + (status.next + 1) + '/' + status.total +
     (status.next === 1 ? say(' · перепрыгни метку', ' · jump through the marker') : '');
