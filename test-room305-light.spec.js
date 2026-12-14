@@ -19,7 +19,10 @@ test('305: first movement key captures the mouse; looking needs no click or hold
   await page.keyboard.press('KeyW');
   await expect.poll(() => page.evaluate(() => document.pointerLockElement === document.querySelector('#viewport canvas'))).toBe(true);
   const yaw = await page.evaluate(() => window.nisScene().camera.rotation.y);
-  await page.mouse.move(255, 200, {steps:5});
+  // Headless CDP sends screen coordinates, not raw OS deltas once locked.
+  // The lock above is real; inject the unlocked-button input event separately.
+  await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove',
+    {movementX: 24, movementY: 0, buttons: 0})));
   await expect.poll(() => page.evaluate(() => window.nisScene().camera.rotation.y)).not.toBeCloseTo(yaw, 3);
 });
 
