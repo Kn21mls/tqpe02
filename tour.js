@@ -53,7 +53,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, createBodyCamera, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
@@ -564,7 +564,10 @@ let language = 'ru';
 const doorSwings = new DoorSwings();
 let roomHinges;
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
-const strideCamera = rc07 ? createBodyCamera() : createStrideCamera();
+const strideCamera = createBodyCamera();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && strideCamera.reset()) dirty = true;
+});
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const motionReduced = () => reducedMotion.matches || prefs?.['hud-reduced-motion'] === true;
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
@@ -2122,8 +2125,7 @@ function renderFrame() {
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
-    const stride = rc07 ? strideAllowed() : prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover
-      && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
+    const stride = strideAllowed();
     const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
     const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
@@ -2131,13 +2133,17 @@ function renderFrame() {
       motionReduced() || flying || cover || coverMotion || ragdollActive());
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
-    camera.rotation.z = roll;
-    if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
-        && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
-        && !monitorView && !ragdollActive()) {
-      nameplates.render(camera, id => multiplayer.students.positionOf(id));
-    } else nameplates?.hide();
+    // Keep yaw, pitch and the world ray used for interactions authoritative.
+    // The mount follows turns only during rendering, including the nameplates.
+    const {x:basePitch, y:baseYaw, z:baseRoll} = camera.rotation;
+    camera.rotation.set(basePitch + (stride ? strideCamera.pitch : 0),
+      baseYaw + (stride ? strideCamera.yaw : 0), baseRoll + roll, 'YXZ');
     try {
+      if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
+          && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
+          && !monitorView && !ragdollActive()) {
+        nameplates.render(camera, id => multiplayer.students.positionOf(id));
+      } else nameplates?.hide();
       if (riseOffset.x !== 0 || riseOffset.z !== 0) {
         withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
           renderSchoolView(camera, camera.near < .05 ? .77 : 1));
@@ -2148,9 +2154,10 @@ function renderFrame() {
         });
       }
     } finally {
-      camera.rotation.z = 0;
+      camera.rotation.set(basePitch, baseYaw, baseRoll, 'YXZ');
       camera.position.sub(riseOffset);
       camera.position.y -= visualOffset;
+      camera.updateMatrixWorld();
     }
     return;
   }
@@ -3565,7 +3572,9 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
-  if (rc07 && (clockDelta > .1 || !strideAllowed()) && strideCamera.reset()) dirty=true;
+  // Use the same capped simulation dt as the local gait. An over-budget
+  // frame is not a camera cut; regularly slow devices still need full motion.
+  if (!strideAllowed() && strideCamera.reset()) dirty=true;
   if (solo && nightOutput.advanceTracking(clockDelta,
     paused || document.hidden || motionReduced() || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
@@ -3594,10 +3603,14 @@ function frame(time) {
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
-    if (rc07 ? strideAllowed() : prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+    if (strideAllowed()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
-      if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
-        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08, yaw, rc07 ? player.footstepAction : null)) dirty=true;
+      const travel=Math.hypot(dx,dz), feet=camera.position.y-eye;
+      const ahead=grounded && travel>.0001 ? .17/travel : 0;
+      const dropAhead=ahead ? feet-footHeight(camera.position.x+dx*ahead,feet,camera.position.z+dz*ahead) : 0;
+      if (strideCamera.update(dt, travel, dx*Math.cos(yaw)-dz*Math.sin(yaw),
+        feet-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
+        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead)) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.

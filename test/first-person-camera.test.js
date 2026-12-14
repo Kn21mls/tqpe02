@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {Vector3, Raycaster, Group} from 'three';
+import {Vector3, Raycaster, Group, PerspectiveCamera} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createStudentBody} from '../student-body.js';
@@ -133,4 +133,35 @@ test('rasterizing a recovery keeps the eye clear without moving the authoritativ
     assert.throws(() => withFirstPersonRecoveryAnchor(body.root, new Vector3(1, -2, 1), () => { throw new Error('renderer'); }), /renderer/);
     assert.deepEqual(body.root.position.toArray(), footAnchor.toArray());
   } finally { body.dispose(); }
+});
+
+test('local trouser and shoe finishes follow the bind pose, not remote materials', async () => {
+  const gltf = await asset();
+  const body = createStudentBody(gltf);
+  const remote = createStudentActor(gltf);
+  try {
+    const camera = new PerspectiveCamera(72,16/9,.1,350);
+    camera.position.y=1.62;
+    camera.rotation.x=-1.27;
+    camera.updateMatrixWorld(true);
+    body.update(1/60,0,0,false,0,weights);
+    body.root.updateMatrixWorld(true);
+    for (const name of ['trousers','shoes']) {
+      const mesh = meshes(body.root).find(m => m.material.name===name);
+      const other = meshes(remote.root).find(m => m.material.name===name);
+      assert.notEqual(mesh.material, other.material);
+      assert.doesNotMatch(other.material.customProgramCacheKey(),/first-person/);
+      const shader = {uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <color_fragment>'};
+      mesh.material.onBeforeCompile(shader);
+      assert.ok(shader.uniforms.legBind.value.isMatrix4);
+      assert.match(shader.fragmentShader,name==='shoes' ? /laces/ : /crease/);
+      const point = new Vector3();
+      let top = -Infinity;
+      for(let i=0; i<mesh.geometry.attributes.position.count; i++) {
+        mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).project(camera);
+        if(Math.abs(point.x)<1 && Math.abs(point.z)<1) top=Math.max(top,point.y);
+      }
+      assert.ok(top > (name==='shoes' ? -.48 : -.62), name+' must be in view when looking down');
+    }
+  } finally {body.dispose(); remote.dispose();}
 });
