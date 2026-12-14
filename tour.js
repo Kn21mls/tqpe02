@@ -53,12 +53,13 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createBodyCamera, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
+import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
 import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabViews,requestedLightLab} from './school-light-lab.js';
@@ -561,7 +562,9 @@ function updateMultiplayer(time, dt, force = false) {
 }
 let language = 'ru';
 const doorSwings = new DoorSwings();
-const strideCamera = createStrideCamera();
+let roomHinges;
+const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+const strideCamera = rc07 ? createBodyCamera() : createStrideCamera();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const motionReduced = () => reducedMotion.matches || prefs?.['hud-reduced-motion'] === true;
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
@@ -772,7 +775,7 @@ function afterPaint() {
   });
 }
 
-const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+let classroomLight;
 const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') === '1' &&
   !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
 // GPU culling and shader pre-linking are a separate opt-in experiment:
@@ -945,9 +948,11 @@ async function load(state){
   }
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
+  adapter?.sharpenFinishes(renderer, finishes);
+  const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene);
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  const hinges = installDoors(g.scene, {extended: true});
+  const hinges = installDoors(g.scene, {extended: true, room305: rc07});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
@@ -969,6 +974,8 @@ async function load(state){
   // Publish only after the core, full collision BVHs, lighting and local
   // high-resolution textures are complete. A failed load owns no live meshes.
   doors = hinges;
+  classroomLight = light;
+  if (rc07) roomHinges = new Set(hinges.values());
   surfaceFinish = finish;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
@@ -997,7 +1004,22 @@ export function throwPlane() {
 }
 function doorAhead() {
   camera.getWorldDirection(doorDirection);
-  return doors.get(hit(camera.position, doorDirection, 1.9)?.object);
+  const direct = hit(camera.position, doorDirection, rc07 ? 2.1 : 1.9);
+  if (direct || !rc07) return doors.get(direct?.object);
+  // A few degrees of tolerance on a thin edge. Never look through a hit.
+  for (const angle of [-.045, .09]) {
+    doorDirection.applyAxisAngle(up, angle);
+    const hinge = doors.get(hit(camera.position, doorDirection, 2.1)?.object);
+    if (hinge) return hinge;
+  }
+}
+
+function doorAction(hinge, short = false) {
+  if (doorSwings.isOpen(hinge)) return short ? say('Закрыть','Close') : say('Закрыть дверь','Close the door');
+  if (hinge.userData.roomDoor && !doorSwings.moving.has(hinge) && hinge.rotation.y !== 0) {
+    return say('Открыть шире','Open wider');
+  }
+  return short ? say('Открыть','Open') : say('Открыть дверь','Open the door');
 }
 export function networkPanel() {
   const game = multiplayer?.game;
@@ -1185,6 +1207,11 @@ repairPanel.addEventListener('keydown', event => {
   if (!event.repeat && /^[1-3]$/.test(event.key)) repairPanel.querySelector('[data-switch="' + event.key + '"]').click();
 });
 
+function lightAhead() {
+  return classroomLight && solo && !multiplayer && !hunt && !cover && !ragdollActive() &&
+    !sandbox?.heldInfo() && classroomLight.aimed(camera, hit);
+}
+
 export function useDoor(touchInteraction = false, itemPress = null) {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open || coverMotion) return;
   if (multiplayer?.mode === 'hunt' && multiplayer.caught && multiplayer.game?.phase === 'round') {
@@ -1212,6 +1239,13 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   const task = hunt?.taskAt(camera.position) ?? -1;
   if (task >= 0) {
     startLid(task);
+    return;
+  }
+  if (lightAhead()) {
+    classroomLight.toggle();
+    playLampStarter(schoolSoundAt(classroomLight.position, 9));
+    nextDoorCheck = nextPromptCheck = 0;
+    dirty = true;
     return;
   }
   const spot = coverAhead();
@@ -1302,6 +1336,7 @@ function playPanelSpark(point) {
 
 const monitorSwings = new WeakSet();
 function doorDirectionFrom(hinge, position) {
+  if (hinge.userData.roomDoor) return hinge.parent.worldToLocal(position.clone()).z;
   const bounds = hinge.userData.leafBounds;
   const local = hinge.worldToLocal(position.clone());
   const across = bounds?.getSize(new T.Vector3());
@@ -1480,6 +1515,8 @@ function interactPrompt(shoveTarget) {
       : say(`${back} — тяни · ${forward} — толкай · ${lateral} — вбок · ${turn} — поверни`, `${back} pull · ${forward} push · ${lateral} slide · ${turn} turn`)};
   }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
+  if (lightAhead()) return {kind:'light', key:'E', action:classroomLight.on
+    ? say('Выключить свет', 'Turn off the light') : say('Включить свет', 'Turn on the light')};
   if (sandbox?.canCatch()) return {kind:'activity', key:touch ? '' : say('ЛКМ', 'LMB'),
     action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
   if (shoveTarget) return {kind:'shove', key:touch ? '' : 'G', action:say('Толкнуть соперника', 'Shove opponent')};
@@ -1491,10 +1528,7 @@ function interactPrompt(shoveTarget) {
   // On a touchscreen Use first drops the held object. Do not promise
   // a door toggle when aiming through the prop would actually release it.
   const hinge = !huntTools() && !(touch && info) && doorAhead();
-  if (hinge) {
-    const open = doorSwings.moving.get(hinge)?.target ?? (hinge.rotation.y !== 0);
-    return {kind:'door', key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
-  }
+  if (hinge) return {kind:'door', key:'E', action:doorAction(hinge)};
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
     if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
@@ -2088,7 +2122,7 @@ function renderFrame() {
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
-    const stride = prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover
+    const stride = rc07 ? strideAllowed() : prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover
       && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
     const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
     const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
@@ -2259,7 +2293,7 @@ function closeRoundDoors() {
   doorSwings.moving.clear();
   for (const hinge of new Set(doors.values())) {
     savedDoors.angles.set(hinge, hinge.rotation.y);
-    hinge.rotation.y = 0;
+    hinge.rotation.y = hinge.userData.defaultAngle ?? 0;
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
@@ -2530,6 +2564,7 @@ function noteLocalAchievement(event, evidence) {
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   perfDiagnostics?.stage('enter');
   potatoGlassSoloFree = options.mode === 'solo';
+  classroomLight?.reset();
   stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
@@ -3175,6 +3210,8 @@ const maxStep = .24;
 const contactSkin = .005;
 const footProbeHeight = .10;
 const sweepOffsets = [-bodyRadius * .8, 0, bodyRadius * .8];
+const narrowRadius = .22;
+const narrowOffsets = [-narrowRadius * .8, 0, narrowRadius * .8];
 
 function floorAt(x, feet, z, drop) {
   return hit(origin.set(x, feet + maxStep + contactSkin, z), down, maxStep + contactSkin + drop);
@@ -3204,8 +3241,10 @@ function clearsRiser(contact, feet, heading, footOrigin) {
 
 function sweepBody(position, feet, rise, distance) {
   let nearest = null;
-  for (const offset of sweepOffsets) {
-    const reach = Math.sqrt(bodyRadius ** 2 - offset ** 2);
+  const narrow = rc07 && narrowPassage(roomHinges, position);
+  const radius = narrow ? narrowRadius : bodyRadius;
+  for (const offset of narrow ? narrowOffsets : sweepOffsets) {
+    const reach = Math.sqrt(radius ** 2 - offset ** 2);
     for (const height of [footProbeHeight, eye * .56, eye + .055]) {
       const walkingHeight = height === footProbeHeight ? height : rise + height;
       movementProbe.set(position.x - dir.z * offset, feet + walkingHeight, position.z + dir.x * offset);
@@ -3397,10 +3436,11 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   } else localFootsteps.reset();
 }
 
-function doorObstructed(hinge) {
+function doorObstructed(hinge, previousAngle) {
   if (sandbox?.doorBlocked(hinge)) return true;
   const bounds = hinge.userData.leafBounds;
   if (!active || flying || !bounds) return false;
+  if (hinge.userData.roomDoor) return roomDoorTouches(hinge, camera.position, eye, bodyRadius, previousAngle);
   const centre = movementProbe.copy(camera.position);
   centre.y -= eye * .5;
   const local = hinge.worldToLocal(centre);
@@ -3409,11 +3449,23 @@ function doorObstructed(hinge) {
   return local.y > bounds.min.y && local.y < bounds.max.y && x * x + z * z < bodyRadius ** 2;
 }
 
+function reportBlockedDoor() {
+  nextPromptCheck = performance.now() + 900;
+  emitPrompt({kind:'blocked', key:'', action:say('Двери что-то мешает', 'Door blocked')});
+}
+
 function playGroundStep(strength, contact) {
   if (!schoolAudioRunning()) return;
   const floor = contact ?? hit(movementProbe.copy(camera.position), down, eye + .25);
   const surface = groundStepSurface(groundContactMaterial(floor), Boolean(monitorView));
   playStep(strength, 0, surface);
+}
+
+function strideAllowed() {
+  return prefs['stride-camera'] && !motionReduced() && !paused && !document.hidden &&
+    !flying && !monitorView && !cover && !coverMotion && !staggerTime && !ragdollActive() &&
+    !riseOffset.lengthSq() && !multiplayer?.spectating && !solo?.dancer && !perfRouteRun &&
+    !hunt?.capturing && !hunt?.finished && !networkStopped();
 }
 
 function frame(time) {
@@ -3429,6 +3481,7 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
+  if (rc07 && (clockDelta > .1 || !strideAllowed()) && strideCamera.reset()) dirty=true;
   if (solo && nightOutput.advanceTracking(clockDelta,
     paused || document.hidden || motionReduced() || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
@@ -3438,7 +3491,7 @@ function frame(time) {
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
   if ((!paused || multiplayer) && doorSwings.update(dt, motionReduced(), multiplayer ? undefined : doorObstructed,
-    hearMovedDoor)) dirty = true;
+    hearMovedDoor, reportBlockedDoor)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
   if (hunt?.capturing) {
@@ -3457,10 +3510,10 @@ function frame(time) {
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
-    if (prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+    if (rc07 ? strideAllowed() : prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
-        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08)) dirty=true;
+        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08, yaw, rc07 ? player.footstepAction : null)) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
@@ -3537,15 +3590,18 @@ function frame(time) {
         : hunt?.actionAt(camera.position);
       showTouchControl(touchHunt, huntUseHold.active || (task && !useDoorHold.active));
       const info = sandbox?.heldInfo();
+      const light = lightAhead();
       const aim = sandbox?.aim();
       const spot = coverAhead();
+      const hinge = !cover && !info && !aim && !spot && doorAhead();
       const usable = gripFurniture() || (!((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) ||
-        task || coverMotion || wheel.open || huntUseHold.active) && (cover || info || aim || doorAhead() || spot));
+        task || coverMotion || wheel.open || huntUseHold.active) && (cover || info || light || aim || hinge || spot));
       if (!useDoorHold.active) showTouchControl(touchDoor, usable, usable && (cover ? say('Выйти', 'Leave')
+        : light ? say('Свет', 'Light')
         : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'help' ? say('Помочь','Help')
             : gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy' ? say('Занято','Busy')
             : aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
-          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door')));
+          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : hinge && rc07 ? doorAction(hinge, true) : say('Дверь', 'Door')));
     }
     if (solo) {
       camera.updateMatrixWorld();

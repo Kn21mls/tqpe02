@@ -4,6 +4,8 @@ import {BufferAttribute, Matrix3, Matrix4, RepeatWrapping, SRGBColorSpace, Textu
 import bindings from './rc07-materials.json' with {type:'json'};
 import {readParts} from './rc07-transfer.js';
 import {fieldDigest} from './school-field.js';
+export {createRoom305Light} from './room-305-light.js';
+import {repairRC07Fixtures} from './rc07-fixtures.js';
 
 export async function loadFinishes() {
   const loader = new TextureLoader();
@@ -85,7 +87,21 @@ export async function parseGeometry(loader, bytes) {
   });
   const gltf = await loader.parseAsync(bytes, 'maps/');
   if (failed) throw Error('RC07 image decode failed');
+  // Before collision trees and static physics so raycasts match the visible fixtures.
+  repairRC07Fixtures(gltf.scene);
   return gltf;
+}
+
+// Sharpen oblique floor/wood surfaces with hardware filtering rather than
+// resampling the existing artwork. Leave packed irradiance/field textures alone.
+export function sharpenFinishes(renderer, finishes) {
+  const samples = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  for (const texture of finishes.values()) {
+    if (texture.anisotropy !== samples) {
+      texture.anisotropy = samples;
+      texture.needsUpdate = true;
+    }
+  }
 }
 
 export async function upload(renderer, root, bake, field, paint) {
