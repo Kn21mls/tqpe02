@@ -58,8 +58,6 @@ test('mobile uses three independent fingers for actual movement, view and throw,
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato',effects:false})));
   await page.goto(entry.href);
   await menuReady(page);
-  const menu = page.locator('#menu-play');
-  if (await menu.isVisible()) await menu.tap();
   await page.locator('#start-solo').tap();
   await page.waitForSelector('#tour.live-view', {timeout: 120000});
   const move = page.locator('#joystick');

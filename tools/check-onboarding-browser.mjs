@@ -36,7 +36,7 @@ try {
     ? route.fulfill({status: 503, json: {error:'unavailable'}})
     : route.fulfill({json: advertised === 'legacy' ? {rooms:[]} : {operators:1}}));
   await capability.goto(site.href);
-  await capability.locator('#menu-create').click();
+  await capability.goto(new URL('/index.html?entry=create', capability.url()).href);
   const operators = capability.locator('.chip-mode[data-proxy=operators]');
   await operators.click();
   await expect(capability.locator('#room-status')).toContainText('версия не поддерживает');
@@ -56,7 +56,7 @@ try {
   console.log('Capability fixture: legacy, HTTP failure, keyboard retry, supported, and stable focus.');
 
   await host.goto(site.href);
-  await host.locator('#menu-play').click();
+  await host.goto(new URL('/index.html#play', host.url()).href);
   await expect(host.locator('#screen-play .cam')).toHaveCount(5);
   await expect(host.locator('#screen-play')).not.toContainText(/Выживание|Побег из школы/);
   await host.locator('#mode-free').focus();
@@ -83,11 +83,11 @@ try {
   const invite = new URL(site);
   invite.searchParams.set('room', code);
 
-  await guest.goto(site.href);
+  await guest.goto(new URL('/index.html?entry=join', site).href);
   await guest.locator('#menu-settings').tap();
   await guest.locator('#game-language').selectOption('en');
   await guest.locator('dialog[open]').evaluate(dialog => dialog.close());
-  await guest.locator('#menu-join').tap();
+  await guest.goto(new URL('/index.html?entry=join', guest.url()).href);
   await expect(guest.locator('#room-pane-join')).toBeVisible();
   const field = guest.locator('#room-code');
   await field.fill('A1');

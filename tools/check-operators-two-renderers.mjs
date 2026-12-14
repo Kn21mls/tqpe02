@@ -56,7 +56,7 @@ try {
   const entry = url.origin+'/?debug=1';
   await a.goto(entry);
   await a.waitForFunction(() => !document.querySelector('#mode-operators').classList.contains('is-locked'));
-  await a.locator('#menu-play').click();
+  await a.goto(new URL('/index.html#play', a.url()).href);
   await a.locator('#mode-operators').click();
   await a.locator('#start-room').click();
   await a.locator('#create-room').click();
@@ -64,7 +64,7 @@ try {
   const code = (await a.locator('#room-invite-code').textContent()).trim();
   await a.waitForSelector('#tour.live-view', {timeout:120000});
   await b.goto(entry);
-  await b.locator('#menu-join').click();
+  await b.goto(new URL('/index.html?entry=join', b.url()).href);
   await b.locator('#room-code').fill(code);
   await b.locator('#join-room-submit').click();
   await b.waitForSelector('#tour.live-view', {timeout:120000});

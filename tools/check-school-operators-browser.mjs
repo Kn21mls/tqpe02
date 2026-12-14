@@ -16,7 +16,7 @@ try{
  await page.addInitScript(()=>localStorage.setItem('tapeSettings',JSON.stringify({quality:'potato',effects:false})));
  await page.goto(origin+'/?debug=1');
  await page.waitForFunction(()=>!document.getElementById('mode-operators').classList.contains('is-locked'));
- await page.locator('#menu-play').click();
+ await page.goto(new URL('/index.html#play', page.url()).href);
   await page.locator('#mode-operators').click();
   await page.locator('#start-room').click();
   await page.locator('#create-room').click();

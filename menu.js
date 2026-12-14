@@ -1,19 +1,18 @@
-// Main menu shell: screens, keyboard, camera OSD, lamp hum, effect level.
+// Game-side panels only. Living School is the single title screen.
 // Presentation only. Game state stays in app.js; this module reads the mode buttons it already updates
 // (is-locked / is-active) and clicks the existing controls (#settings, #help).
 import {gameModes} from './game-modes.js';
-import {menuCopy, menuFrames} from './menu-copy.js';
+import {menuCopy} from './menu-copy.js';
 import {createMenuOutput} from './menu-hum.js';
 import {readSoundMix} from './sound-mix.js';
-import {readRoomCode} from './room-service.js';
 
 const $ = id => document.getElementById(id);
 const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const pad = n => String(n).padStart(2, '0');
 
-let stage, language = 'ru', screen = 'title', roomTab = 'create';
-let titleOpener, switchTimer;
+let stage, language = 'ru', screen = 'entry', roomTab = 'create';
+let switchTimer;
 
 const lang = () => document.documentElement.lang === 'en' ? 'en' : 'ru';
 
@@ -37,9 +36,7 @@ function applyCopy() {
   }
   const hum = $('hum-setting');
   if (hum) hum.closest('label').firstChild.textContent = copy.humLabel + ' ';
-  renderCamera();
   renderModes();
-  renderKeys();
   renderHum();
 }
 
@@ -63,7 +60,7 @@ function renderModes() {
     const state = button.querySelector('.cam-state');
     state.textContent = modeStatus(button);
     state.dataset.kind = button.classList.contains('is-locked') ? 'off' : 'on';
-    if (!button.querySelector('img')) {
+    if (screen === 'play' && !button.querySelector('img')) {
       const image = new Image();
       image.alt = '';
       image.decoding = 'async';
@@ -87,7 +84,6 @@ function renderModes() {
   if (mode && stage.dataset.feed !== mode) {
     stage.dataset.feed = mode;
     if (screen === 'play' || screen === 'room') {
-      frameForScreen();
       transportClick(.86);
       if (screen === 'play' && effectsOn()) {
         const title = $('mode-title');
@@ -118,6 +114,7 @@ function renderRoomTabs() {
 }
 
 function show(next, {push = true, tab, focusTab = false} = {}) {
+  if (next === 'title') { location.assign('/welcome.html'); return; }
   if (tab) roomTab = tab;
   if (next === screen) {
     if (next === 'room' && tab) {
@@ -131,7 +128,7 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
   stage.classList.add('is-switching');
   clearTimeout(switchTimer);
   switchTimer = setTimeout(() => stage.classList.remove('is-switching'), 320);
-  transportClick(next === 'title' ? .78 : 1);
+  transportClick(1);
   for (const section of document.querySelectorAll('.screen')) {
     const on = section.dataset.screenId === next;
     if (on) {
@@ -145,25 +142,15 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
   if (next === 'room') {
     renderRoomTabs();
     const active = document.querySelector('.cam.is-active')?.dataset.mode;
-    if (!active || active === 'free') pickMode('hunt');
+    const requested = previous === 'entry' ? new URLSearchParams(location.search).get('play-mode') : null;
+    if (Object.hasOwn(gameModes, requested) && gameModes[requested].multiplayer) {
+      pickMode(requested);
+    } else if (!active || active === 'free') pickMode('hunt');
   }
   stage.dataset.screen = next;
-  frameForScreen();
-  if (previous !== 'title' && next === 'title' && effectsOn()) {
-    $('menu').animate([{opacity:.4},{opacity:1}],
-      {duration:200,easing:'ease-out'});
-  }
-  for (const item of document.querySelectorAll('.m-item')) {
-    const current = item.dataset.go === next && (next !== 'room' || item.dataset.tab === roomTab);
-    item.toggleAttribute('aria-current', current);
-  }
-  $('menu').toggleAttribute('inert', next !== 'title');
+  if (next === 'play') renderModes();
   if (push && previous !== next) history.pushState({menu: next}, '');
-  if (next === 'title') {
-    // Resume keyboard navigation from the control that opened the first screen.
-    const focus = titleOpener?.isConnected && !titleOpener.disabled ? titleOpener : $('menu-play');
-    focus?.focus({preventScroll: true});
-  } else if (next === 'room' && focusTab) {
+  if (next === 'room' && focusTab) {
     $('room-tab-' + roomTab).focus({preventScroll: true});
   } else {
     const target = document.querySelector(`#screen-${next}`);
@@ -183,9 +170,7 @@ function pickMode(mode) {
 }
 
 function back() {
-  if (screen === 'title') return;
-  if (history.state?.menu) history.back();
-  else show('title', {push: false});
+  location.assign('/welcome.html');
 }
 
 function wireNavigation() {
@@ -193,14 +178,11 @@ function wireNavigation() {
     const go = event.target.closest('[data-go]');
     if (go) {
       if (go.dataset.go === 'title') back();
-      else {
-        if (screen === 'title' && go.matches('#menu .m-item')) titleOpener = go;
-        show(go.dataset.go, {tab: go.dataset.tab});
-      }
+      else show(go.dataset.go, {tab: go.dataset.tab});
       return;
     }
     const action = event.target.closest('[data-action="settings"]');
-    if (action) $('settings').click();
+    if (action) { $('settings').click(); return; }
     const tabButton = event.target.closest('#screen-room .tab');
     if (tabButton) return show('room', {tab: tabButton.dataset.tab, focusTab: true});
     const chip = event.target.closest('.chip-mode');
@@ -216,7 +198,6 @@ function wireNavigation() {
   stage.addEventListener('nis:menu-return', () => {
     const restore = screen === 'room' ? $('room-tab-' + roomTab)
       : screen === 'play' ? stage.querySelector('.cam.is-active')
-      : screen === 'title' ? titleOpener ?? $('menu-play')
       : stage.querySelector(`#screen-${screen} .back`);
     restore?.focus();
   });
@@ -232,15 +213,14 @@ function wireNavigation() {
   });
   window.addEventListener('popstate', () => {
     if (location.hash === '#solo' || location.hash === '#hunt' || location.hash === '#multiplayer') return;
-    if (screen !== (history.state?.menu || 'title')) show(history.state?.menu || 'title', {push: false});
+    if (history.state?.menu && screen !== history.state.menu) show(history.state.menu, {push: false});
   });
   document.addEventListener('keydown', event => {
     if (stage.hidden || document.querySelector('dialog[open]')) return;
-    if (event.key === 'Escape' && screen !== 'title') { event.preventDefault(); back(); return; }
+    if (event.key === 'Escape' && screen !== 'entry') { event.preventDefault(); back(); return; }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const active = document.activeElement;
-    const group = active?.closest('.menu-list') ? [...document.querySelectorAll('.menu-list .m-item')]
-      : active?.closest('.cams') ? [...document.querySelectorAll('.cam')] : null;
+    const group = active?.closest('.cams') ? [...document.querySelectorAll('.cam')] : null;
     if (!group) return;
     event.preventDefault();
     // The channel bank may wrap to several rows. Use the
@@ -262,72 +242,25 @@ function wireNavigation() {
   // Invitation link: open straight on the join tab.
   renderRoomTabs();
   const entry = new URLSearchParams(location.search);
-  if (readRoomCode(entry.get('room'))) show('room', {tab: 'join', push: false});
-  else if (Object.hasOwn(gameModes, entry.get('play-mode'))) show('play', {push: false});
+  if (entry.has('room') || entry.get('entry') === 'join') show('room', {tab: 'join', push: false});
+  else if (entry.get('entry') === 'create') show('room', {tab: 'create', push: false});
+  else if (['about', 'help'].includes(entry.get('entry'))) show(entry.get('entry'), {push: false});
+  else if (Object.hasOwn(gameModes, entry.get('play-mode')) || ['#play', '#reports'].includes(location.hash)) {
+    show('play', {push: false});
+  } else if (!['#solo', '#hunt', '#multiplayer'].includes(location.hash)) location.replace('/welcome.html' + location.search);
 }
 
-function renderKeys() {
-  const keys = $('cam-osd-keys') || document.querySelector('.cam-keys');
-  if (!keys) return;
-  const copy = menuCopy[language];
-  keys.textContent = matchMedia('(pointer:coarse)').matches ? '' : `↑↓ ${copy.hintMove} · Enter ${copy.hintOk} · Esc ${copy.hintBack}`;
-}
-
-// ---------------------------------------------------------------- camera OSD
-let frameIndex = 0;
+// Only the game pause clock remains; there is no title camera backdrop to update.
 const stamp = date => `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
 const time = date => `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-
-function renderCamera() {
-  $('cam-ch').textContent = `CH ${pad(frameIndex + 1)} · ${menuFrames[frameIndex][language]}`;
-}
-
 function tick() {
-  // Don't invalidate clocks hidden behind a live game. Only the foreground
-  // archive needs a time, including immediately after opening pause.
-  if (!stage.hidden) {
-    const now = new Date();
-    $('lobbyDate').textContent = stamp(now) + ' ' + time(now);
-  } else if ($('pause-view').open && $('tour').classList.contains('live-view')) {
-    const now = new Date();
-    $('tourTime').textContent = time(now);
-    const date = stamp(now);
-    if ($('tourDate').textContent !== date) $('tourDate').textContent = date;
-  }
+  if (!stage.hidden || !$('pause-view').open || !$('tour').classList.contains('live-view')) return;
+  const now = new Date();
+  $('tourTime').textContent = time(now);
+  const date = stamp(now);
+  if ($('tourDate').textContent !== date) $('tourDate').textContent = date;
 }
-
 function effectsOn() { return !document.documentElement.classList.contains('fx-off') && !matchMedia('(prefers-reduced-motion: reduce)').matches; }
-
-function cycleFrame() {
-  if (document.hidden || stage.hidden || screen !== 'title' || !effectsOn()) return;
-  setFrame((frameIndex + 1) % menuFrames.length);
-}
-
-function frameForScreen() {
-  if (screen === 'title') return;
-  const channels = {free:0, hunt:2, chaos:3, seek:1, operators:3};
-  setFrame(screen === 'about' ? 1 : screen === 'help' ? 3 : channels[stage.dataset.feed] ?? 0);
-}
-
-function setFrame(index) {
-  if (frameIndex === index) return;
-  const frames = [...stage.querySelectorAll('.bg')];
-  frameIndex = index;
-  frames.forEach((frame, index) => frame.classList.toggle('is-on', index === frameIndex));
-  renderCamera();
-}
-
-// A rare, quiet fault in the picture: the frame slips for a moment and the label drops out.
-function anomaly() {
-  const delay = 28000 + Math.random() * 50000;
-  setTimeout(() => {
-    if (!document.hidden && !stage.hidden && effectsOn()) {
-      stage.classList.add('has-glitch');
-      setTimeout(() => stage.classList.remove('has-glitch'), 180 + Math.random() * 160);
-    }
-    anomaly();
-  }, delay);
-}
 
 // ---------------------------------------------------------------- effect level
 function applyFx(level) {
@@ -343,24 +276,6 @@ function applyFx(level) {
 // respecting the existing menu sound switch and leaving navigation synchronous.
 function transportClick(rate) {
   if (menuAudible()) menuOutput?.click(rate);
-}
-
-function wireCamera() {
-  const backdrop = stage.querySelector('.stage-bg');
-  const fine = matchMedia('(hover:hover) and (pointer:fine)');
-  let pending = 0;
-  function pan(x = 0, y = 0) {
-    cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(() => {
-      backdrop.style.setProperty('--pan-x', x+'px');
-      backdrop.style.setProperty('--pan-y', y+'px');
-    });
-  }
-  stage.addEventListener('pointermove', e => {
-    if (e.pointerType === 'mouse' && fine.matches && effectsOn() && !document.documentElement.classList.contains('fx-lite'))
-      pan((.5-e.clientX/innerWidth)*22,(.5-e.clientY/innerHeight)*13);
-  });
-  stage.addEventListener('pointerleave', () => pan());
 }
 
 // ---------------------------------------------------------------- lamp hum
@@ -409,7 +324,6 @@ export function initMenu() {
   $('fx-level').onchange = () => applyFx($('fx-level').value);
   $('hum-toggle').onclick = () => setHum(!humWanted);
   $('hum-setting').onchange = () => setHum($('hum-setting').checked);
-  wireCamera();
   wireNavigation();
   applyCopy();
   stage.dataset.ready = '1';
@@ -418,8 +332,6 @@ export function initMenu() {
   tick();
   new MutationObserver(tick).observe($('pause-view'), {attributes:true, attributeFilter:['open']});
   setInterval(tick, 1000);
-  setInterval(cycleFrame, 19000);
-  anomaly();
   // The hum starts only after the first interaction, and only while the menu itself is on screen.
   const unlock = event => {
     if (!event.isTrusted || away || document.hidden) return;

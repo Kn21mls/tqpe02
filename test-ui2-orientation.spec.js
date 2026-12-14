@@ -20,8 +20,6 @@ test('portrait menu is usable, landscape removes the in-game loading cue, and po
     const cue = page.locator('#touch-orientation');
     await expect(cue).toBeHidden();
     await page.locator('#game-lobby[data-ready]').waitFor({state:'attached'});
-    const play = page.locator('#menu-play');
-    if (await play.isVisible()) await play.tap();
     await page.locator('#start-solo').tap();
     await expect(cue.getByText('Turn your phone')).toBeVisible();
     const keepPortrait = cue.getByRole('button',{name:'Keep portrait'});
