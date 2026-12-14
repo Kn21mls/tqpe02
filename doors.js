@@ -1,5 +1,7 @@
 import { Box3, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
 
+import {fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
+
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
 export function splitParts(mesh) {
@@ -54,18 +56,19 @@ function horizontalPanelBounds(part) {
   return {axis, normal, bounds};
 }
 
-export function installDoors(model, {extended = false} = {}) {
+export function installDoors(model, {extended = false, room305 = false} = {}) {
   const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name));
   const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle');
+  const isPane = name => name === 'door_glass' || (room305 && (name === 'door_glass_insert' || name === 'glass' || name === 'f3 • f3_door_poster'));
   model.updateMatrixWorld(true);
   const sources = [];
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
-        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || mesh.material.name === 'door_glass')) sources.push(mesh);
+        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name))) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
   const doors = new Map();
-  const leaves = [];
+  const leaves = [], frames = [], faces = [];
   for (const part of parts) {
     if (!isLeaf(part.mesh.material.name)) continue;
     const height = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).getSize(new Vector3()).y;
@@ -74,7 +77,14 @@ export function installDoors(model, {extended = false} = {}) {
     const width = world.bounds.max.x - world.bounds.min.x;
     const depth = world.bounds.max.z - world.bounds.min.z;
     const oak = part.mesh.material.name === 'door_oak';
-    if (oak ? Math.abs(height - 2.05) > .02
+    if (room305) {
+      const frame = roomFrame(part, world);
+      if (frame) frames.push(frame);
+      if (!isRoomLeaf(world)) {
+        if (part.points.length === 4) faces.push({part, world});
+        continue;
+      }
+    } else if (oak ? Math.abs(height - 2.05) > .02
       : height < 1.8 || height > 2.26 || width < .53 || width > 1.8 || depth > .28) continue;
     const [a, b] = part.points.reduce(([left, right], point) =>
       [point.x < left.x ? point : left, point.x > right.x ? point : right],
@@ -90,7 +100,7 @@ export function installDoors(model, {extended = false} = {}) {
   const projected = new Vector3();
   const attachments = [];
   for (const part of parts) {
-    let leaf = leaves.find(({ part: panel }) => panel === part ||
+    let leaf = room305 && isPane(part.mesh.material.name) ? roomAttachment(part, leaves) : leaves.find(({ part: panel }) => panel === part ||
       (part.mesh.material.name === 'door_glass' &&
         panel.mesh.matrixWorld.equals(part.mesh.matrixWorld) &&
         panel.bounds.clone().expandByScalar(2).containsBox(part.bounds)));
@@ -118,8 +128,17 @@ export function installDoors(model, {extended = false} = {}) {
     if (leaf) attachments.push({part, leaf});
   }
 
+  for (const {part, world} of faces) {
+    const face = roomDoorFace(part, world, leaves);
+    if (face) attachments.push(face);
+  }
+  const align = [];
   for (const leaf of leaves) {
     const handle = attachments.find(entry => entry.leaf === leaf && isHandle(entry.part.mesh.material.name));
+    if (room305) {
+      align.push(fitRoomLeaf(leaf, frames, handle?.part));
+      continue;
+    }
     if (!handle) continue;
     const {axis, normal, bounds} = leaf.world;
     const handleAlong = handle.part.bounds.getCenter(projected).applyMatrix4(handle.part.mesh.matrixWorld).dot(axis);
@@ -131,12 +150,12 @@ export function installDoors(model, {extended = false} = {}) {
   }
 
   const transform = new Matrix4();
-  for (const {part, leaf} of attachments) {
+  for (const {part, leaf, align: fitFace} of attachments) {
     const mesh = part.mesh.clone(false);
     mesh.position.copy(leaf.hinge.position).negate();
     mesh.quaternion.identity();
     mesh.scale.setScalar(1);
-    if (extended) {
+    if (extended || room305) {
       leaf.hinge.updateWorldMatrix(true, false);
       transform.copy(leaf.hinge.matrixWorld).invert().multiply(part.mesh.matrixWorld);
       transform.decompose(mesh.position, mesh.quaternion, mesh.scale);
@@ -150,19 +169,25 @@ export function installDoors(model, {extended = false} = {}) {
     // default sphere scans every position, including all other doors; cull this
     // part with the bounds of the vertices it actually indexes.
     mesh.geometry.boundingSphere = part.bounds.getBoundingSphere(new Sphere());
+    fitFace?.(mesh);
     leaf.hinge.add(mesh);
-    if (part === leaf.part) {
+    if (part === leaf.part && !room305) {
       mesh.updateMatrix();
       leaf.hinge.userData.leafBounds = part.bounds.clone().applyMatrix4(mesh.matrix);
     }
     doors.set(mesh, leaf.hinge);
     part.moved = true;
   }
+  for (const close of align) close();
   const movedMeshes = new Set(parts.filter(part => part.moved).map(part => part.mesh));
   for (const mesh of movedMeshes) {
     mesh.geometry = mesh.geometry.clone();
     mesh.geometry.setIndex(parts.filter(part => part.mesh === mesh && !part.moved)
       .flatMap(part => part.triangles));
+  }
+  if (room305) {
+    mountRoomHandles(leaves, doors, isHandle);
+    seedRoomDoors(roomDoorKeys(doors));
   }
   model.updateMatrixWorld(true);
   return doors;
@@ -181,9 +206,14 @@ export function roomDoorKeys(doors) {
 export class DoorSwings {
   moving = new Map();
 
+  isOpen(hinge) {
+    const swing = this.moving.get(hinge);
+    if (swing) return Boolean(swing.target);
+    return Math.abs(hinge.rotation.y) > (hinge.userData.roomDoor ? .16 : 0);
+  }
+
   toggle(hinge, direction = 1) {
-    const target = this.moving.get(hinge)?.target ?? Number(hinge.rotation.y !== 0);
-    this.setOpen(hinge, !target, false, direction);
+    this.setOpen(hinge, !this.isOpen(hinge), false, direction);
   }
 
   setOpen(hinge, open, immediate = false, direction = 1) {
@@ -195,14 +225,57 @@ export class DoorSwings {
       hinge.updateMatrixWorld(true);
       return;
     }
+    if (hinge.userData.roomDoor) {
+      // A barely ajar door still opens AWAY from the player. Interpolate from
+      // its current signed angle even when that means crossing zero.
+      const from = hinge.rotation.y;
+      const to = target * (Math.sign(direction) || 1) * Math.PI / 2;
+      this.moving.set(hinge, {from, to, target, progress: 0,
+        duration: Math.max(.15, .55 * Math.abs(to - from) / (Math.PI / 2))});
+      return;
+    }
     const progress = this.moving.get(hinge)?.progress ?? (.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.abs(hinge.rotation.y) / (Math.PI / 2))) / 3));
     const side = Math.sign(hinge.rotation.y) || Math.sign(direction) || 1;
     this.moving.set(hinge, {progress, target, side});
   }
 
-  update(seconds, reducedMotion, obstructed, onMove) {
+  update(seconds, reducedMotion, obstructed, onMove, onBlocked) {
     if (!this.moving.size) return false;
     for (const [hinge, swing] of this.moving) {
+      if (hinge.userData.roomDoor) {
+        const p = reducedMotion ? 1 : Math.min(1, swing.progress + seconds / swing.duration);
+        const before = hinge.rotation.y;
+        const next = p === 1 ? swing.to : swing.from + (swing.to - swing.from) * p*p*(3 - 2*p);
+        // Check the whole swept arc, including instant reduced-motion swings.
+        const length = hinge.userData.leafBounds.max.x;
+        const steps = Math.max(1, Math.ceil(length * Math.abs(next - before) / .065));
+        let blocked = false;
+        for (let i = 1; i <= steps; i++) {
+          const previous = hinge.rotation.y;
+          hinge.rotation.y = i === steps ? next : before + (next - before) * i / steps;
+          hinge.updateMatrix();
+          hinge.updateMatrixWorld(true);
+          if (!obstructed?.(hinge, previous)) continue;
+          hinge.rotation.y = before;
+          hinge.updateMatrix();
+          hinge.updateMatrixWorld(true);
+          // A blocked close backs off rather than pinning the player.
+          if (!swing.target && Math.abs(before) < Math.PI / 2) {
+            this.setOpen(hinge, true, false, before);
+          } else this.moving.delete(hinge);
+          onBlocked?.(hinge);
+          blocked = true;
+          break;
+        }
+        if (blocked) continue;
+        swing.progress = p;
+        if (p === 1) this.moving.delete(hinge);
+        if (!swing.moved && Math.abs(next - before) > 1e-6) {
+          swing.moved = true;
+          onMove?.(hinge, Boolean(swing.target));
+        }
+        continue;
+      }
       const step = reducedMotion ? 1 : seconds / 0.55;
       const p = swing.target ? Math.min(1, swing.progress + step) : Math.max(0, swing.progress - step);
       const before = hinge.rotation.y;

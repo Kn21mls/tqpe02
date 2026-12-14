@@ -33,11 +33,8 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     const [a, b] = await Promise.all([host.newPage(), guest.newPage()]);
     const lobby = new URL('/#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
-    await openMenu(a, 'menu-play');
-    await a.locator('#mode-chaos').click();
-    await openMenu(b, 'menu-play');
-    await b.locator('#mode-chaos').click();
     await openMenu(a, 'menu-create');
+    await a.locator('#screen-room [data-proxy="chaos"]').click();
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
     await expect(a.locator('#school-room-mode')).toHaveText('Школьный хаос');
@@ -52,7 +49,13 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
       await expect(page.locator('#school-room-status')).toContainText(/2\/\d+/);
     }
     await expect(a.locator('#school-room-start')).toBeEnabled();
+    await a.locator('#viewport canvas').click({position: {x: 45, y: 85}});
+    await expect.poll(() => a.evaluate(() => Boolean(document.pointerLockElement))).toBe(true);
+    await a.keyboard.press('Escape');
+    await expect.poll(() => a.evaluate(() => Boolean(document.pointerLockElement))).toBe(false);
+    await expect(a.locator('#pause-view')).not.toHaveAttribute('open', '');
     await a.locator('#school-room-start').click();
+    await expect.poll(() => a.evaluate(() => document.pointerLockElement === document.querySelector('#viewport canvas'))).toBe(true);
     for (const page of [a, b]) {
       await page.waitForFunction(() => window.nisRemoteStudents?.()?.some(player => player.clip === 'idle'));
       await expect(page.locator('#school-room .hud-phase')).toBeVisible();

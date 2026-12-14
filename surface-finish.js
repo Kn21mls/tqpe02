@@ -3,9 +3,9 @@
 import * as T from 'three';
 
 export const surfaceFinishSize = 128;
-const glaze = {channel:'g', repeat:[2.6, 2.6], contrast:.28, roughness:.18, relief:.00020};
-const lime = {channel:'r', repeat:[1.4, 1.4], contrast:.11, roughness:.12, relief:.00014};
-const fiber = {channel:'r', repeat:[3.8, 3.8], contrast:.16, roughness:.09, relief:.00023};
+const glaze = {channel:'g', repeat:[2.6, 2.6], contrast:.34, roughness:.19, relief:.00020};
+const lime = {channel:'r', repeat:[1.4, 1.4], contrast:.16, roughness:.14, relief:.00014};
+const fiber = {channel:'r', repeat:[3.8, 3.8], contrast:.25, roughness:.12, relief:.00023};
 const oak = {channel:'b', repeat:[2.45, .52], contrast:.49, roughness:.20, relief:.00016};
 const maple = {channel:'b', repeat:[2.45, .52], contrast:.17, roughness:.20, relief:.00016};
 const brushed = {channel:'a', repeat:[.82, 33], contrast:.23, roughness:.24, relief:.00008};
@@ -14,12 +14,12 @@ const finishes = Object.freeze({lacquer,glaze, lime, fiber, oak, maple, brushed}
 
 export function surfaceFinishProfile(name) {
   if (/^(locker_door(?:_\d+)?|locker_steel|f3_cabinet_blue)$/.test(name)) return 'lacquer';
-  if (/^(floor_f[12]|granite(?:_tile_(?:dark|light))?|85 · Керамика • швы и глазурь|90 · Серый гранит боковых колонн|85 · Серый гранит • полировка)$/.test(name)) return 'glaze';
-  if (/^(wall_int|wall_class|wall_stair|wall_hall_greyblue|77 · Серая штукатурка)$/.test(name)) return 'lime';
-  if (/^(ceiling(?:_diag)?|78 · Минеральные плиты)$/.test(name)) return 'fiber';
-  if (/^(door_oak|cabinet_oak|wood_desk|desk_laminate(?:\.\d{3})?|chair_beech(?:\.\d{3})?|kz_plywood_birch)$/.test(name)) return 'oak';
+  if (/^(floor_f[12]|stair|room_305_floor|f3_lino_light|granite(?:_tile_(?:dark|light))?|85 · Керамика • швы и глазурь|90 · Серый гранит боковых колонн|85 · Серый гранит • полировка)$/.test(name)) return 'glaze';
+  if (/^(wall_int|wall_class|wall_stair|wall_hall_greyblue|wall_305_plaster|V74 • Стенки лестницы по фото|77 · Серая штукатурка)$/.test(name)) return 'lime';
+  if (/^(ceiling(?:_diag)?|V74 • Светлая подшивка марша|78 · Минеральные плиты)$/.test(name)) return 'fiber';
+  if (/^(door_oak|cabinet_oak|wood_desk|V74 • Дерево дверной коробки|desk_laminate_305_(?:sides|top)|desk_laminate(?:\.\d{3})?|chair_beech(?:\.\d{3})?|kz_plywood_birch)$/.test(name)) return 'oak';
   if (/^hall_maple$/.test(name)) return 'maple';
-  if (/^(steel_legs|f3_brass_handle|stainless|aluminium(?:\.\d{3})?|77 · Стальная фурнитура|V54 • Нержавейка поручней|V77 · Полированная сталь перил)$/.test(name)) return 'brushed';
+  if (/^(steel_legs|f3_brass_handle|V74 • Нержавеющие окантовки|stainless|aluminium(?:\.\d{3})?|77 · Стальная фурнитура|V54 • Нержавейка поручней|V77 · Полированная сталь перил)$/.test(name)) return 'brushed';
   return null;
 }
 
@@ -107,6 +107,14 @@ export function createSurfaceFinish(model) {
 function hookFinish(material, profile, type, texture) {
   const compile = material.onBeforeCompile, cache = material.customProgramCacheKey;
   const finishCache = () => cache.call(material) + '-finish-v2-' + type;
+  // Blend a rotated, broader mineral/roller field into ceramic and plaster.
+  // The fields share a single texture; a second scale breaks up the repeating
+  // grain at arm's length without a new sampler, download or larger tile.
+  const strata = type === 'glaze' || type === 'lime' || type === 'fiber' ? `
+      mat2 broad = mat2(.276, -.18, .18, .276);
+      float pores = textureGrad(nisFinishTile, broad * nisFinishUv, broad * nisDx, broad * nisDy).${type === 'glaze' ? 'r' : 'g'} - .5;
+      nisFinishHeight += pores * .53;
+  ` : '';
   const finishCompile = function(shader, renderer) {
     compile.call(this, shader, renderer);
     shader.uniforms.nisFinishTile = {value:texture};
@@ -138,6 +146,7 @@ function hookFinish(material, profile, type, texture) {
       // textureGrad gives stable mip choice even at a face transition.
       vec2 nisDx = dFdx(nisFinishUv), nisDy = dFdy(nisFinishUv);
       float nisFinishHeight = textureGrad(nisFinishTile, nisFinishUv, nisDx, nisDy).${profile.channel} - .5;
+      ${strata}
       diffuseColor.rgb *= 1. + nisFinishHeight * ${profile.contrast.toFixed(4)};
       roughnessFactor = clamp(roughnessFactor + nisFinishHeight * ${profile.roughness.toFixed(4)}, .08, 1.);
     `).replace('#include <normal_fragment_maps>', `

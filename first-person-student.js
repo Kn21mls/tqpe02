@@ -55,10 +55,18 @@ export function maskFirstPersonHead(root) {
   geometry.setIndex(new BufferAttribute(index.array.constructor.from(kept), 1));
   skin.geometry = geometry;
   hair.visible = false;
+  // Only local, independently cloned materials get the near-view treatment.
+  root.traverse(part => {
+    if (part.isSkinnedMesh && ['shoes', 'trousers'].includes(part.material.name)) {
+      finishFirstPersonLegs(part.material, part.matrixWorld.clone());
+    }
+  });
   return () => geometry.dispose();
 }
 
-export const standingBodyRear = .31;
+// Shift the stance under the lens without drawing shoulders over the near plane.
+// This same setback is included in the floor probes for the feet on stairs.
+export const standingBodyRear = .235;
 export function firstPersonBodyRear(crouchWeight, recovering = false) {
   // Leave space between the lens and the jacket even when the camera lowers
   // faster than the crouching articulation. Shoes remain below the viewpoint.
@@ -79,4 +87,48 @@ export function withFirstPersonRecoveryAnchor(root, offset, render) {
     root.position.z = z;
     root.updateMatrixWorld(true);
   }
+}
+
+// Details in the rest pose follow the skinned legs, including on stairs. No
+// external texture downloads, added geometry, draw calls or per-frame updates.
+const trousers = `
+  float seam = abs(abs(p.x) - .095);
+  float crease = exp(-seam * 105.) * (1. - smoothstep(-.054, -.024, p.z));
+  float joint = 1. - smoothstep(.025, .18, abs(p.y - .49));
+  float cuff = 1. - smoothstep(.002, .006 + aa, abs(p.y - .104));
+  float folds = sin(90. * p.y + 33. * p.z + 12. * p.x);
+  float pattern = .17 * joint * folds + .13 * crease - .26 * cuff;
+  diffuseColor.rgb *= 1.05 + pattern + .18 * smoothstep(.08,.6,p.y);
+`;
+const shoes = `
+  float x = abs(p.x) - .095;
+  float t = -p.z;
+  float cap = 1. - smoothstep(.001, .002 + aa, abs(t - .135 + x*x*3.));
+  float vamp = 1. - smoothstep(.019, .026, abs(x));
+  float tongue = vamp * (1. - smoothstep(.03, .041, abs(t - .087)));
+  float leather = smoothstep(.014,.03,p.y);
+  float raised = smoothstep(.049,.08,p.y);
+  vec3 upper = diffuseColor.rgb * (.66 + .28*raised - .29*cap - .24*tongue);
+  // Edge piping and four pairs of crossing, slightly warm grey laces.
+  float trim = 1. - smoothstep(.001, .003 + aa, abs(abs(x) - .024));
+  upper *= 1. + .24 * trim * raised;
+  vec2 lace = fract((t + vec2(x, -x)*.35) / .018) - .5;
+  float crossing = min(abs(lace.x), abs(lace.y)) * .018;
+  float laces = (1. - smoothstep(.001,.0025 + aa,crossing)) * tongue * raised;
+  upper = mix(upper,vec3(.39,.36,.30),laces * (1. - smoothstep(.005,.015,aa)));
+  diffuseColor.rgb = mix(vec3(.23,.22,.20),upper,leather);
+`;
+
+function finishFirstPersonLegs(material, bind) {
+  const key = material.customProgramCacheKey, compile = material.onBeforeCompile;
+  const pattern = material.name === 'shoes' ? shoes : trousers;
+  material.customProgramCacheKey = () => key.call(material) + '-first-person-' + material.name;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.uniforms.legBind = {value:bind};
+    shader.vertexShader = 'varying vec3 legRest; uniform mat4 legBind;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n legRest = (legBind * vec4(position,1.)).xyz;');
+    shader.fragmentShader = 'varying vec3 legRest;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', '#include <color_fragment>\n{ vec3 p = legRest; float aa = max(.0005, fwidth(p.z));' + pattern + '}');
+  };
 }

@@ -267,6 +267,15 @@ export function createNightOutput(renderer, onPassTiming) {
       material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
       if (!material.uniforms.effect.value) tracking.y = 0;
     },
+    warmScene(batch, view, scene) {
+      const previous = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(direct ? null : target);
+        renderer.compile(batch, view, scene);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+    },
     render(scene, view, exposure = 1) {
       const started = onPassTiming ? performance.now() : 0;
       if (direct) {

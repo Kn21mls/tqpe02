@@ -29,6 +29,14 @@
       "release/post-astra-2026-12-13": false
     }
   },
+  "headers": [
+    {"source": "/maps/school-:digest([0-9a-f]{16}).glb", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/room-305/maps/school-:digest([0-9a-f]{16}).glb", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/_build/chunks/:name([A-Za-z0-9-]+-[A-Z0-9]{8}).js", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/room-305/_solo/chunks/:name([A-Za-z0-9-]+-[A-Z0-9]{8}).js", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/room-305/maps/stream-:map([0-9a-f]{16})/core-:digest([0-9a-f]{24}).glb", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
+    {"source": "/room-305/maps/stream-:map([0-9a-f]{16})/image-:digest([0-9a-f]{24}).:format(jpg|png|webp)", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]}
+  ],
   "redirects": [
     {
       "source": "/",

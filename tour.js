@@ -1,3 +1,4 @@
+import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
@@ -53,12 +54,13 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, createStrideCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
+import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
 import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabViews,requestedLightLab} from './school-light-lab.js';
@@ -561,7 +563,12 @@ function updateMultiplayer(time, dt, force = false) {
 }
 let language = 'ru';
 const doorSwings = new DoorSwings();
-const strideCamera = createStrideCamera();
+let roomHinges;
+const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+const strideCamera = createBodyCamera();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && strideCamera.reset()) dirty = true;
+});
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const motionReduced = () => reducedMotion.matches || prefs?.['hud-reduced-motion'] === true;
 reducedMotion.addEventListener?.('change', () => { dirty = true; });
@@ -772,12 +779,43 @@ function afterPaint() {
   });
 }
 
-const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+let classroomLight;
+const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') === '1' &&
+  !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
+// GPU culling and shader pre-linking are a separate opt-in experiment:
+// software rasterizers and mobile drivers can pay more here than they save.
+const streamRender = tryStream && new URLSearchParams(location.search).get('mapStreamRender') === '1';
+let roomStream, streamLoad;
+
+async function coldLoad(spawnId, network) {
+  if (!tryStream) return load(undefined, network);
+  const controller = new AbortController();
+  streamLoad = controller;
+  const state = {signal:controller.signal, spawnId};
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    await Promise.race([load(state, network), new Promise((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
+    })]);
+  } catch (error) {
+    controller.abort();
+    state.stream?.session.dispose();
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (streamLoad === controller) streamLoad = null;
+  }
+}
+
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
   perfDiagnostics?.beginLoad();
-  pending ??= load().catch(error => { pending = null; throw error; });
+  const reenter = Boolean(pending);
+  if (!pending) {
+    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer');
+    work.catch(() => { if (pending === work) pending = null; });
+  }
   const assets = [pending];
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
@@ -795,6 +833,7 @@ export async function prepare(options = {}) {
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
   await Promise.all(assets);
+  if (reenter && roomStream) await roomStream.preload(options.spawnId ?? map.defaultSpawnId);
   if (navigation) {
     const hydrated = await navigation;
     huntArena ??= hydrated;
@@ -837,7 +876,7 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
-async function load(){
+async function load(state, network){
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -855,8 +894,14 @@ async function load(){
     lightInterior(renderer, scene);
     scene.add(camera, player.root);configure(prefs);
   }
-  map = await loadSchoolMap();
-  const adapter = rc07 ? await import('./rc07.js') : null;
+  const [school,adapter,runtime] = await Promise.all([
+    loadSchoolMap(),
+    rc07 ? import('./rc07.js') : null,
+    state ? import('./room-stream.js') : null,
+  ]);
+  state?.signal.throwIfAborted();
+  map = school;
+  const lighting = runtime?.createStreamLighting(state.signal);
   const loader = new GLTFLoader(rc07 ? new T.LoadingManager() : undefined).setMeshoptDecoder(MeshoptDecoder);
   let lastProgress = -1;
   function updateProgress(fraction) {
@@ -866,6 +911,14 @@ async function load(){
     loading(fraction < 1 ? 'geometry' : rc07 ? 'decode' : 'scene', fraction);
   }
   async function loadGeometry() {
+    if (state && adapter) {
+      state.stream = await runtime.loadRoomStream({
+        map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
+        parse:bytes => adapter.parseGeometry(loader, bytes),
+        signal:state.signal, invalidate:() => { dirty = true; },
+      });
+      if (state.stream) return state.stream.gltf;
+    }
     if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress);
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
     if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
@@ -876,14 +929,17 @@ async function load(){
   loading('geometry');
   const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
-    loadSurfaceTextures(renderer),
-    loadSchoolField(map.geometry.sha256),
+    loadSurfaceTextures(renderer, lighting),
+    loadSchoolField(map.geometry.sha256, lighting?.request),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
     adapter?.loadFinishes(),
   ]);
+  state?.signal.throwIfAborted();
+  if (state?.stream) lighting.validate(state.stream.lighting);
   loading('scene');
   await afterPaint();
+  state?.signal.throwIfAborted();
   if (studentModel && !player.skinned) {
     // The skinned student replaces the procedural body; a failed build keeps the old one.
     try {
@@ -894,23 +950,44 @@ async function load(){
       scene.add(player.root);
     } catch {}
   }
+  // The online worker uses the original collision export, not local patches.
+  if (!network) repairStairEntry(g.scene, map.geometry.sha256);
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
-  surfaceFinish = createSurfaceFinish(g.scene);
-  surfaceFinish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  doors = installDoors(g.scene, {extended: true});
+  adapter?.sharpenFinishes(renderer, finishes);
+  const light = adapter?.createRoom305Light(g.scene, map);
+  const finish = createSurfaceFinish(g.scene);
+  finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  const hinges = installDoors(g.scene, {extended: true, room305: rc07});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
-  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
-  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: potatoGeometryProbe});
+  const stream = state?.stream;
+  const yieldFrame = stream && streamRender && renderer.extensions.has('KHR_parallel_shader_compile')
+    ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
+  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
+  state?.signal.throwIfAborted();
+  if (stream) {
+    performance.mark('nis-stream:bvh');
+    loading('upload');
+    await stream.finish(bake,field);
+    state.signal.throwIfAborted();
+    roomStream = stream.session;
+  }
+  // Publish only after the core, full collision BVHs, lighting and local
+  // high-resolution textures are complete. A failed load owns no live meshes.
+  doors = hinges;
+  classroomLight = light;
+  if (rc07) roomHinges = new Set(hinges.values());
+  surfaceFinish = finish;
+  if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
-  if (adapter) {
+  if (adapter && !stream) {
     loading('upload');
     await afterPaint();
     await adapter.upload(renderer, g.scene, bake, field, afterPaint);
@@ -933,7 +1010,22 @@ export function throwPlane() {
 }
 function doorAhead() {
   camera.getWorldDirection(doorDirection);
-  return doors.get(hit(camera.position, doorDirection, 1.9)?.object);
+  const direct = hit(camera.position, doorDirection, rc07 ? 2.1 : 1.9);
+  if (direct || !rc07) return doors.get(direct?.object);
+  // A few degrees of tolerance on a thin edge. Never look through a hit.
+  for (const angle of [-.045, .09]) {
+    doorDirection.applyAxisAngle(up, angle);
+    const hinge = doors.get(hit(camera.position, doorDirection, 2.1)?.object);
+    if (hinge) return hinge;
+  }
+}
+
+function doorAction(hinge, short = false) {
+  if (doorSwings.isOpen(hinge)) return short ? say('Закрыть','Close') : say('Закрыть дверь','Close the door');
+  if (hinge.userData.roomDoor && !doorSwings.moving.has(hinge) && hinge.rotation.y !== 0) {
+    return say('Открыть шире','Open wider');
+  }
+  return short ? say('Открыть','Open') : say('Открыть дверь','Open the door');
 }
 export function networkPanel() {
   const game = multiplayer?.game;
@@ -1121,6 +1213,11 @@ repairPanel.addEventListener('keydown', event => {
   if (!event.repeat && /^[1-3]$/.test(event.key)) repairPanel.querySelector('[data-switch="' + event.key + '"]').click();
 });
 
+function lightAhead() {
+  return classroomLight && solo && !multiplayer && !hunt && !cover && !ragdollActive() &&
+    !sandbox?.heldInfo() && classroomLight.aimed(camera, hit);
+}
+
 export function useDoor(touchInteraction = false, itemPress = null) {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open || coverMotion) return;
   if (multiplayer?.mode === 'hunt' && multiplayer.caught && multiplayer.game?.phase === 'round') {
@@ -1148,6 +1245,13 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   const task = hunt?.taskAt(camera.position) ?? -1;
   if (task >= 0) {
     startLid(task);
+    return;
+  }
+  if (lightAhead()) {
+    classroomLight.toggle();
+    playLampStarter(schoolSoundAt(classroomLight.position, 9));
+    nextDoorCheck = nextPromptCheck = 0;
+    dirty = true;
     return;
   }
   const spot = coverAhead();
@@ -1238,6 +1342,7 @@ function playPanelSpark(point) {
 
 const monitorSwings = new WeakSet();
 function doorDirectionFrom(hinge, position) {
+  if (hinge.userData.roomDoor) return hinge.parent.worldToLocal(position.clone()).z;
   const bounds = hinge.userData.leafBounds;
   const local = hinge.worldToLocal(position.clone());
   const across = bounds?.getSize(new T.Vector3());
@@ -1416,6 +1521,8 @@ function interactPrompt(shoveTarget) {
       : say(`${back} — тяни · ${forward} — толкай · ${lateral} — вбок · ${turn} — поверни`, `${back} pull · ${forward} push · ${lateral} slide · ${turn} turn`)};
   }
   if ((multiplayer && !inSchoolLobby() && !networkSchool()) || hunt?.actionAt(camera.position) || networkPanel() >= 0) return null;
+  if (lightAhead()) return {kind:'light', key:'E', action:classroomLight.on
+    ? say('Выключить свет', 'Turn off the light') : say('Включить свет', 'Turn on the light')};
   if (sandbox?.canCatch()) return {kind:'activity', key:touch ? '' : say('ЛКМ', 'LMB'),
     action:say('Поймай мяч после отскока от стены', 'Catch the rebound off the wall')};
   if (shoveTarget) return {kind:'shove', key:touch ? '' : 'G', action:say('Толкнуть соперника', 'Shove opponent')};
@@ -1427,10 +1534,7 @@ function interactPrompt(shoveTarget) {
   // On a touchscreen Use first drops the held object. Do not promise
   // a door toggle when aiming through the prop would actually release it.
   const hinge = !huntTools() && !(touch && info) && doorAhead();
-  if (hinge) {
-    const open = doorSwings.moving.get(hinge)?.target ?? (hinge.rotation.y !== 0);
-    return {kind:'door', key:'E', action:open ? say('Закрыть дверь','Close the door') : say('Открыть дверь','Open the door')};
-  }
+  if (hinge) return {kind:'door', key:'E', action:doorAction(hinge)};
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
     if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
@@ -1926,7 +2030,7 @@ let lightLab, lightLabActor, lightLabCamera;
 const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
-  const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
     ranges?.begin(view);
@@ -2024,8 +2128,7 @@ function renderFrame() {
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
       {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
-    const stride = prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover
-      && !staggerTime && !ragdollActive() && !riseOffset.lengthSq() && !multiplayer?.spectating;
+    const stride = strideAllowed();
     const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
     const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
@@ -2033,13 +2136,17 @@ function renderFrame() {
       motionReduced() || flying || cover || coverMotion || ragdollActive());
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
-    camera.rotation.z = roll;
-    if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
-        && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
-        && !monitorView && !ragdollActive()) {
-      nameplates.render(camera, id => multiplayer.students.positionOf(id));
-    } else nameplates?.hide();
+    // Keep yaw, pitch and the world ray used for interactions authoritative.
+    // The mount follows turns only during rendering, including the nameplates.
+    const {x:basePitch, y:baseYaw, z:baseRoll} = camera.rotation;
+    camera.rotation.set(basePitch + (stride ? strideCamera.pitch : 0),
+      baseYaw + (stride ? strideCamera.yaw : 0), baseRoll + roll, 'YXZ');
     try {
+      if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
+          && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
+          && !monitorView && !ragdollActive()) {
+        nameplates.render(camera, id => multiplayer.students.positionOf(id));
+      } else nameplates?.hide();
       if (riseOffset.x !== 0 || riseOffset.z !== 0) {
         withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
           renderSchoolView(camera, camera.near < .05 ? .77 : 1));
@@ -2050,9 +2157,10 @@ function renderFrame() {
         });
       }
     } finally {
-      camera.rotation.z = 0;
+      camera.rotation.set(basePitch, baseYaw, baseRoll, 'YXZ');
       camera.position.sub(riseOffset);
       camera.position.y -= visualOffset;
+      camera.updateMatrixWorld();
     }
     return;
   }
@@ -2195,7 +2303,7 @@ function closeRoundDoors() {
   doorSwings.moving.clear();
   for (const hinge of new Set(doors.values())) {
     savedDoors.angles.set(hinge, hinge.rotation.y);
-    hinge.rotation.y = 0;
+    hinge.rotation.y = hinge.userData.defaultAngle ?? 0;
     hinge.updateMatrix();
     hinge.updateMatrixWorld(true);
   }
@@ -2466,6 +2574,7 @@ function noteLocalAchievement(event, evidence) {
 export function enter(spawnId = map.defaultSpawnId, options = {}) {
   perfDiagnostics?.stage('enter');
   potatoGlassSoloFree = options.mode === 'solo';
+  classroomLight?.reset();
   stopLocalMode();
   stopMultiplayer();
   language = options.language || prefs?.language || 'ru';
@@ -2696,6 +2805,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   dirty = false;
   active = true;
   paused = false;
+  mouseDenied = typeof renderer.domElement.requestPointerLock !== 'function';
+  hoverLook = null;
+  syncMouseCapture();
   syncActivityClocks();
   $('pad').hidden = !touch;
   $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
@@ -2716,12 +2828,19 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
 export async function firstSoloFrame() {
   await afterPaint();
   if (!active) return;
-  renderFrame();
+  // enter() already submitted the actual view. Do not replay a second,
+  // identical school/transmission pass if the view has not changed.
+  if (!roomStream || dirty) renderFrame();
   if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
   await afterPaint();
-  if (active) renderer.setAnimationLoop(frame);
+  if (active) {
+    renderer.setAnimationLoop(frame);
+    roomStream?.start(camera);
+  }
 }
 export function leave() {
+  if (streamLoad) { streamLoad.abort(); pending = null; }
+  roomStream?.stop();
   if (localProgress) {
     localProgress = null;
     newestLocalAward = null;
@@ -2731,6 +2850,9 @@ export function leave() {
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
   active = false;
+  resetMouseRequest();
+  hoverLook = null;
+  syncMouseCapture();
   emitPrompt(null);
   updateAudio();
   stopLocalMode();
@@ -2748,6 +2870,7 @@ export function pause() {
   if (!active || hunt?.finished || paused) return;
   stopPerfRoute('interrupted');
   paused = true;
+  hoverLook = null;
   syncActivityClocks();
   solo?.resetCorridor();
   solo?.noteActivity();
@@ -2796,20 +2919,78 @@ $('reset').onclick = () => {
   spawn();
   resume(false);
 };
-// Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
-// (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
+// The browser requires a trusted click or key. A webview can still reject
+// pointer lock entirely; keep a bounded, button-free look fallback in that case.
+const mouseCapture = $('mouse-capture'), mouseStandalone = $('mouse-standalone');
+let mouseDenied = false, mouseRequestPending = false, mouseRequestTimer = 0, hoverLook = null;
 function showingRoundEnd() {
   return multiplayer?.game?.phase === 'final';
 }
-function lock(){
-  if(touch||document.pointerLockElement||showingRoundEnd())return;
-  const el=renderer.domElement;
-  try{
-    const request=el.requestPointerLock?.({unadjustedMovement:true});
-    request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
-  }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
+function syncMouseCapture() {
+  const available = active && !touch && document.pointerLockElement !== renderer?.domElement;
+  mouseCapture.hidden = !available || !renderer?.domElement?.requestPointerLock;
+  mouseCapture.textContent = say('Захватить мышь', 'Capture mouse');
+  mouseStandalone.hidden = !available || !mouseDenied;
+  mouseStandalone.textContent = say('Открыть в браузере ↗', 'Open in browser ↗');
+  mouseStandalone.title = say('Браузер не захватил указатель. В игре мышь всё ещё поворачивает камеру в пределах окна.',
+    'Pointer capture was blocked. You can still look with the mouse within the game window.');
+  mouseStandalone.href = location.href;
 }
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!showingRoundEnd())pause();});
+function canCaptureMouse() {
+  return active && !touch && !paused && !repairPanel.open && !$('panel').open &&
+    !hunt?.finished && !hunt?.capturing && !showingRoundEnd();
+}
+function resetMouseRequest() {
+  clearTimeout(mouseRequestTimer);
+  mouseRequestPending = false;
+}
+function denyMouseCapture() {
+  if (!mouseRequestPending) return;
+  resetMouseRequest();
+  mouseDenied = true;
+  hoverLook = null;
+  syncMouseCapture();
+}
+export function captureMouse() {
+  if (canCaptureMouse()) lock();
+}
+function lock() {
+  if (!canCaptureMouse() || !renderer || document.pointerLockElement || mouseRequestPending) return;
+  const el = renderer.domElement;
+  mouseRequestPending = true;
+  if (typeof el.requestPointerLock !== 'function') {
+    denyMouseCapture();
+    return;
+  }
+  mouseRequestTimer = setTimeout(denyMouseCapture, 1100);
+  try {
+    // No raw-only option: some Linux builds and embedded browsers reject it.
+    el.requestPointerLock()?.catch?.(denyMouseCapture);
+  } catch { denyMouseCapture(); }
+}
+mouseCapture.onclick = captureMouse;
+document.addEventListener('pointerlockerror', denyMouseCapture);
+document.addEventListener('pointerlockchange', () => {
+  resetMouseRequest();
+  hoverLook = null;
+  if (document.pointerLockElement === renderer?.domElement) mouseDenied = false;
+  syncMouseCapture();
+});
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement || !active || paused || repairPanel.open || showingRoundEnd()) return;
+  if (inSchoolLobby()) {
+    // The waiting-room HUD has live controls such as Start round and Invite.
+    // Releasing the mouse must leave those controls outside a modal.
+    keys.clear();
+    velocity.set(0, 0);
+    jumpBuffer = 0;
+    keyboardUseHeld = useHeld = false;
+    cancelItemAction();
+    dirty = true;
+    return;
+  }
+  pause();
+});
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
@@ -2829,7 +3010,7 @@ $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open) return;
   if (event.pointerType !== 'touch' && sandbox) {
     if (event.button === 0 && startItemAction(event)) {
-      lock();
+      if (!mouseDenied) lock();
       return;
     }
     if (event.button === 2 && !cover && sandbox.heldInfo()) {
@@ -2845,14 +3026,24 @@ $('viewport').onpointerdown = event => {
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   try { event.currentTarget.setPointerCapture(event.pointerId); } catch {} // the window still clears the drag on release
   if (prefs['school-audio']) unlockSchoolAudio();
-  if (event.pointerType !== 'touch') lock();
+  if (event.pointerType !== 'touch' && !mouseDenied) lock();
 };
 $('viewport').onpointermove = event => {
+  if (mouseDenied && event.pointerType === 'mouse' && !document.pointerLockElement && canCaptureMouse()) {
+    const previous = hoverLook;
+    hoverLook = {x: event.clientX, y: event.clientY};
+    if (previous && !wheel.open) {
+      const x = event.clientX - previous.x, y = event.clientY - previous.y;
+      if (Math.hypot(x,y) <= 160) rotate(x,y,prefs.sensitivity / 100);
+    }
+    return;
+  }
   if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
   rotate(event.clientX - drag.x, event.clientY - drag.y, (event.pointerType === 'mouse' ? prefs.sensitivity : prefs.touchSensitivity ?? 100) / 100);
   drag.x = event.clientX;
   drag.y = event.clientY;
 };
+$('viewport').addEventListener('pointerleave', () => { hoverLook = null; });
 $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
   if (drag?.id === event.pointerId) drag = null;
   if (event.type === 'lostpointercapture') finishItemAction(event, true);
@@ -2861,7 +3052,7 @@ $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlost
 // is the browser's pointer-lock glitch, so it is dropped instead of turning the view.
 let lastMouseStep=0;
 document.onmousemove=e=>{
-  if(!active||paused||hunt?.finished||!document.pointerLockElement)return;
+  if(!active||paused||hunt?.finished||document.pointerLockElement!==renderer?.domElement)return;
   if (wheel.open) { wheel.move(e.movementX, e.movementY); return; }
   const step=Math.hypot(e.movementX,e.movementY);
   const spike=step>200&&step>lastMouseStep*8+40;
@@ -3043,12 +3234,21 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'Escape') {
     event.preventDefault();
+    // Some browsers dispatch Escape before pointerlockchange, some release it
+    // first. Neither order may open the pause modal in the waiting room.
+    if (inSchoolLobby()) {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      return;
+    }
     pause();
     $('resume').focus({preventScroll:true});
     return;
   }
   if (movementKeys.has(key)) {
     event.preventDefault();
+    // A real movement key supplies the browser gesture, so walking into the
+    // game doesn't require a separate click. Auto-repeat must not re-grab Esc.
+    if (!mouseDenied && !event.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) captureMouse();
     pressMovement(key);
   }
   if (event.repeat) return;
@@ -3104,6 +3304,8 @@ const maxStep = .24;
 const contactSkin = .005;
 const footProbeHeight = .10;
 const sweepOffsets = [-bodyRadius * .8, 0, bodyRadius * .8];
+const narrowRadius = .22;
+const narrowOffsets = [-narrowRadius * .8, 0, narrowRadius * .8];
 
 function floorAt(x, feet, z, drop) {
   return hit(origin.set(x, feet + maxStep + contactSkin, z), down, maxStep + contactSkin + drop);
@@ -3116,6 +3318,7 @@ function footHeight(x,y,z) {
 
 function clearsRiser(contact, feet, heading, footOrigin) {
   if (!grounded) return false;
+  if (shortRiser(contact)) return true;
   // The capsule reaches a riser before its centre reaches the tread. Check
   // for a surface just beyond the contact, then keep the actual feet on the
   // tread under the centre until they cross the edge.
@@ -3133,8 +3336,10 @@ function clearsRiser(contact, feet, heading, footOrigin) {
 
 function sweepBody(position, feet, rise, distance) {
   let nearest = null;
-  for (const offset of sweepOffsets) {
-    const reach = Math.sqrt(bodyRadius ** 2 - offset ** 2);
+  const narrow = rc07 && narrowPassage(roomHinges, position);
+  const radius = narrow ? narrowRadius : bodyRadius;
+  for (const offset of narrow ? narrowOffsets : sweepOffsets) {
+    const reach = Math.sqrt(radius ** 2 - offset ** 2);
     for (const height of [footProbeHeight, eye * .56, eye + .055]) {
       const walkingHeight = height === footProbeHeight ? height : rise + height;
       movementProbe.set(position.x - dir.z * offset, feet + walkingHeight, position.z + dir.x * offset);
@@ -3148,6 +3353,12 @@ function sweepBody(position, feet, rise, distance) {
 }
 
 function move(dx, dz, allowSlide = true, gripping = false) {
+  if (grounded && !flying && dx*dx + dz*dz > .15*.15 && shortFlight(camera.position)) {
+    // Probe support and clearance on each tread, even in a long frame.
+    move(dx*.5, dz*.5, allowSlide, gripping);
+    move(dx*.5, dz*.5, allowSlide, gripping);
+    return;
+  }
   if (gripping) {
     // Rapier's dynamic compound meshes are not part of the static camera BVH.
     // Sweep before both our principal step and our optional wall slide.
@@ -3326,10 +3537,11 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   } else localFootsteps.reset();
 }
 
-function doorObstructed(hinge) {
+function doorObstructed(hinge, previousAngle) {
   if (sandbox?.doorBlocked(hinge)) return true;
   const bounds = hinge.userData.leafBounds;
   if (!active || flying || !bounds) return false;
+  if (hinge.userData.roomDoor) return roomDoorTouches(hinge, camera.position, eye, bodyRadius, previousAngle);
   const centre = movementProbe.copy(camera.position);
   centre.y -= eye * .5;
   const local = hinge.worldToLocal(centre);
@@ -3338,11 +3550,23 @@ function doorObstructed(hinge) {
   return local.y > bounds.min.y && local.y < bounds.max.y && x * x + z * z < bodyRadius ** 2;
 }
 
+function reportBlockedDoor() {
+  nextPromptCheck = performance.now() + 900;
+  emitPrompt({kind:'blocked', key:'', action:say('Двери что-то мешает', 'Door blocked')});
+}
+
 function playGroundStep(strength, contact) {
   if (!schoolAudioRunning()) return;
   const floor = contact ?? hit(movementProbe.copy(camera.position), down, eye + .25);
   const surface = groundStepSurface(groundContactMaterial(floor), Boolean(monitorView));
   playStep(strength, 0, surface);
+}
+
+function strideAllowed() {
+  return prefs['stride-camera'] && !motionReduced() && !paused && !document.hidden &&
+    !flying && !monitorView && !cover && !coverMotion && !staggerTime && !ragdollActive() &&
+    !riseOffset.lengthSq() && !multiplayer?.spectating && !solo?.dancer && !perfRouteRun &&
+    !hunt?.capturing && !hunt?.finished && !networkStopped();
 }
 
 function frame(time) {
@@ -3358,6 +3582,9 @@ function frame(time) {
   perfDiagnostics?.beginFrame(time, paused, perfStartedAt);
   const clockDelta = Math.min(Math.max(0, (time - prev) / 1000), .25);
   const dt = Math.min(clockDelta, .05);
+  // Use the same capped simulation dt as the local gait. An over-budget
+  // frame is not a camera cut; regularly slow devices still need full motion.
+  if (!strideAllowed() && strideCamera.reset()) dirty=true;
   if (solo && nightOutput.advanceTracking(clockDelta,
     paused || document.hidden || motionReduced() || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
@@ -3367,7 +3594,7 @@ function frame(time) {
     if (turnX || turnY) rotate(turnX, turnY, 1);
   }
   if ((!paused || multiplayer) && doorSwings.update(dt, motionReduced(), multiplayer ? undefined : doorObstructed,
-    hearMovedDoor)) dirty = true;
+    hearMovedDoor, reportBlockedDoor)) dirty = true;
   if (itemAction?.kind === 'furniture' && (paused || cover || coverMotion || !grounded || flying ||
       ragdollActive() || networkStopped() || hunt?.capturing || hunt?.finished || !gripFurniture())) endFurnitureGrip();
   if (hunt?.capturing) {
@@ -3386,10 +3613,14 @@ function frame(time) {
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
     updateMovement(dt, source, gripFurniture());
-    if (prefs['stride-camera'] && !motionReduced() && !flying && !monitorView && !cover && !staggerTime && !ragdollActive()) {
+    if (strideAllowed()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
-      if (strideCamera.update(dt, Math.hypot(dx,dz), dx*Math.cos(yaw)-dz*Math.sin(yaw),
-        camera.position.y-eye-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61, eye<standingEye-.08)) dirty=true;
+      const travel=Math.hypot(dx,dz), feet=camera.position.y-eye;
+      const ahead=grounded && travel>.0001 ? .17/travel : 0;
+      const dropAhead=ahead ? feet-footHeight(camera.position.x+dx*ahead,feet,camera.position.z+dz*ahead) : 0;
+      if (strideCamera.update(dt, travel, dx*Math.cos(yaw)-dz*Math.sin(yaw),
+        feet-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
+        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead)) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
@@ -3466,15 +3697,18 @@ function frame(time) {
         : hunt?.actionAt(camera.position);
       showTouchControl(touchHunt, huntUseHold.active || (task && !useDoorHold.active));
       const info = sandbox?.heldInfo();
+      const light = lightAhead();
       const aim = sandbox?.aim();
       const spot = coverAhead();
+      const hinge = !cover && !info && !aim && !spot && doorAhead();
       const usable = gripFurniture() || (!((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) ||
-        task || coverMotion || wheel.open || huntUseHold.active) && (cover || info || aim || doorAhead() || spot));
+        task || coverMotion || wheel.open || huntUseHold.active) && (cover || info || light || aim || hinge || spot));
       if (!useDoorHold.active) showTouchControl(touchDoor, usable, usable && (cover ? say('Выйти', 'Leave')
+        : light ? say('Свет', 'Light')
         : info ? (info.heavy ? say('Держи', 'Holding') : say('Отпустить', 'Drop')) : aim ? (gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'help' ? say('Помочь','Help')
             : gripAccess(aim, multiplayer?.game, multiplayer?.self) === 'busy' ? say('Занято','Busy')
             : aim.heavy ? say('Удерживай', 'Hold') : say('Поднять', 'Pick up'))
-          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : say('Дверь', 'Door')));
+          : spot ? (multiplayer?.game?.role === 'seeker' ? say('Проверить', 'Search') : say('Укрытие', 'Hide')) : hinge && rc07 ? doorAction(hinge, true) : say('Дверь', 'Door')));
     }
     if (solo) {
       camera.updateMatrixWorld();

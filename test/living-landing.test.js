@@ -25,8 +25,9 @@ test('bare root opens Living School, but old invite and game routes retain param
   }
 });
 
-test('3D landing retains the original scene and has a no-JS game link', () => {
-  assert.match(landing, /id="enter-game" href="\/room-305\/index.html#solo"/);
+test('3D landing retains the original scene and both game entries work without JS', () => {
+  assert.match(landing, /id="enter-game" href="\/index.html#play"/);
+  assert.match(landing, /id="open-room305" href="\/room-305\/index.html#solo"/);
   assert.match(landing, /id="launch"/);
   const assets = source => [...source.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/g)].map(m => m[1]);
   assert.deepEqual(assets(landing), assets(preview));
@@ -41,21 +42,26 @@ test('the old title is absent from both game entry documents', async () => {
   }
 });
 
-test('the current selection links directly to play or the room setup', () => {
+test('Play opens the full menu with the selected mode; RC07 remains a separate entry', () => {
   const bind = landing.match(/<script>\s*(\(\(\) => \{\s*const link = document\.getElementById\('enter-game'\)[\s\S]*?)<\/script>/)[1];
-  for (const [mode, expected] of [
-    [0, '/room-305/index.html#solo'],
-    [1, '/index.html#hunt'],
-    [2, '/index.html?entry=create&play-mode=chaos'],
-    [3, '/index.html?entry=create&play-mode=seek'],
-    [4, '/index.html?entry=create&play-mode=operators'],
+  for (const [mode, expected, search = '', stream = ''] of [
+    [0, '/index.html#play'],
+    [1, '/index.html?play-mode=hunt#play'],
+    [2, '/index.html?play-mode=chaos#play'],
+    [3, '/index.html?play-mode=seek#play'],
+    [4, '/index.html?play-mode=operators#play'],
+    [0, '/index.html#play', '?mapStream=1&other=omitted', '?mapStream=1'],
+    [0, '/index.html#play', '?mapStream=0'],
+    [2, '/index.html?play-mode=chaos#play', '?mapStream=1', '?mapStream=1'],
   ]) {
-    const links = {'enter-game': {}, 'open-rooms': {}};
+    const links = {'enter-game': {}, 'open-rooms': {}, 'open-room305': {}};
     vm.runInNewContext(bind, {
       document: {body: {dataset: {mode: String(mode)}}, getElementById: id => links[id]},
+      location: {search}, URLSearchParams,
       MutationObserver: class { observe() {} },
     });
     assert.equal(links['enter-game'].href, expected);
+    assert.equal(links['open-room305'].href, '/room-305/index.html' + stream + '#solo');
     assert.match(links['open-rooms'].href, /^\/index\.html\?entry=join/);
   }
 });

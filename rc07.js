@@ -4,6 +4,8 @@ import {BufferAttribute, Matrix3, Matrix4, RepeatWrapping, SRGBColorSpace, Textu
 import bindings from './rc07-materials.json' with {type:'json'};
 import {readParts} from './rc07-transfer.js';
 import {fieldDigest} from './school-field.js';
+export {createRoom305Light} from './room-305-light.js';
+import {repairRC07Fixtures} from './rc07-fixtures.js';
 
 export async function loadFinishes() {
   const loader = new TextureLoader();
@@ -62,25 +64,44 @@ export function restore(gltf, finishes, bake) {
 
 export async function readGeometry(loader, geometry, report) {
   if (geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
-  // The isolated document permits local fetches only. Use img for the GLB
-  // object URLs, avoiding ImageBitmapLoader's fetch(blob:) under connect-src.
-  let failed = false;
-  const images = new TextureLoader();
-  images.manager = loader.manager;
-  loader.manager.onError = () => { failed = true; };
-  loader.register(parser => {
-    parser.textureLoader = images;
-    return {name:'RC07_embedded_images'};
-  });
   const data = await readParts(geometry.url, geometry.bytes, report);
   if (globalThis.crypto?.subtle) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
     if (hex !== geometry.sha256) throw Error('Room 305 geometry hash mismatch');
   }
-  const gltf = await loader.parseAsync(data.buffer, 'maps/');
+  return parseGeometry(loader, data.buffer);
+}
+
+export async function parseGeometry(loader, bytes) {
+  // Both the full asset and the verified streaming core are self-contained.
+  // Use img for object URLs: the isolated CSP forbids fetch(blob:).
+  let failed = false;
+  loader.manager.onError = () => { failed = true; };
+  loader.register(parser => {
+    if (parser.json.images?.some(image => image.uri) || parser.json.buffers?.some(buffer => buffer.uri)) {
+      throw Error('RC07 geometry must not fetch external resources');
+    }
+    parser.textureLoader = new TextureLoader(loader.manager);
+    return {name:'RC07_embedded_images'};
+  });
+  const gltf = await loader.parseAsync(bytes, 'maps/');
   if (failed) throw Error('RC07 image decode failed');
+  // Before collision trees and static physics so raycasts match the visible fixtures.
+  repairRC07Fixtures(gltf.scene);
   return gltf;
+}
+
+// Sharpen oblique floor/wood surfaces with hardware filtering rather than
+// resampling the existing artwork. Leave packed irradiance/field textures alone.
+export function sharpenFinishes(renderer, finishes) {
+  const samples = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  for (const texture of finishes.values()) {
+    if (texture.anisotropy !== samples) {
+      texture.anisotropy = samples;
+      texture.needsUpdate = true;
+    }
+  }
 }
 
 export async function upload(renderer, root, bake, field, paint) {
