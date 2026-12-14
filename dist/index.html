@@ -16,7 +16,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap" media="print" onload="this.media='all'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" as="image" href="night-corridor-800.webp" media="(max-width: 760px)" fetchpriority="high">
 <link rel="stylesheet" href="style.css?v=uiux-20261213">
 <link rel="stylesheet" href="hud.css?v=uiux-20261213">
 <link rel="stylesheet" href="menu.css?v=uiux2-20261213">
@@ -26,6 +25,7 @@
 <link rel="stylesheet" href="interaction.css?v=1">
 <link rel="stylesheet" href="play-accessibility.css?v=1">
 <link rel="stylesheet" href="mobile-landscape.css?v=1">
+<link rel="stylesheet" href="room-console.css">
 </head>
 <body>
 
@@ -42,64 +42,17 @@
   </div>
 </header>
 
-<main id="game-lobby" class="stage" data-screen="title">
-  <div class="stage-bg" aria-hidden="true">
-    <picture class="bg is-on" data-frame="0">
-      <source media="(max-width: 760px)" srcset="night-corridor-800.webp">
-      <img src="night-corridor.webp" alt="" fetchpriority="high" decoding="async">
-    </picture>
-    <picture class="bg" data-frame="1">
-      <source media="(max-width: 760px)" srcset="night-atrium-800.webp">
-      <img src="night-atrium.webp" alt="" loading="lazy" decoding="async">
-    </picture>
-    <picture class="bg" data-frame="2">
-      <source media="(max-width: 760px)" srcset="night-hall-800.webp">
-      <img src="night-hall.webp" alt="" loading="lazy" decoding="async">
-    </picture>
-    <picture class="bg" data-frame="3">
-      <source media="(max-width: 760px)" srcset="night-gallery-800.webp">
-      <img src="night-gallery.webp" alt="" loading="lazy" decoding="async">
-    </picture>
-  </div>
-  <div class="stage-shade" aria-hidden="true"></div>
-  <i class="stage-track" aria-hidden="true"></i>
-
-  <div class="cam-osd" aria-hidden="true">
-    <span class="cam-rec"><b></b>REC</span>
-    <span class="cam-ch" id="cam-ch">CH 01 · КОРИДОР · 2 ЭТАЖ</span>
-    <span class="cam-clock" id="lobbyDate">--.--.---- --:--:--</span>
-    <span class="cam-corner tl"></span><span class="cam-corner tr"></span><span class="cam-corner bl"></span><span class="cam-corner br"></span>
-    <span class="cam-keys" data-m="keys"></span>
-  </div>
-
-  <div class="menu" id="menu">
-    <header class="menu-head">
-      <svg class="logo-mark" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" focusable="false">
-        <path d="M4 14V4h10M34 4h10v10M44 34v10H34M14 44H4V34" fill="none" stroke="currentColor" stroke-width="2.5"/>
-        <path d="M17 38V11l15 4v23z" fill="currentColor" opacity=".9"/>
-        <path d="M17 38l-5 1V14l5-3z" fill="currentColor" opacity=".35"/>
-        <circle cx="29" cy="26" r="1.6" fill="#070a0b"/>
-      </svg>
-      <h1 class="logo" aria-label="NIS Files"><span class="logo-nis" aria-hidden="true">NIS</span><span class="logo-files" aria-hidden="true">FILES</span></h1>
-      <p class="tagline" data-m="tagline">Школа после уроков</p>
-    </header>
-
-    <nav class="menu-list" aria-label="Главное меню" data-m-label="navLabel">
-      <button class="m-item" type="button" data-go="play" id="menu-play"><span class="n">01</span><span data-m="navPlay">Играть</span></button>
-      <button class="m-item" type="button" data-go="room" data-tab="create" id="menu-create"><span class="n">02</span><span data-m="navCreate">Создать комнату</span></button>
-      <button class="m-item" type="button" data-go="room" data-tab="join" id="menu-join"><span class="n">03</span><span data-m="navJoin">Присоединиться</span></button>
-      <button class="m-item" type="button" data-action="settings" id="menu-settings"><span class="n">04</span><span data-m="navSettings">Настройки</span></button>
-      <button class="m-item" type="button" data-go="about" id="menu-about"><span class="n">05</span><span data-m="navAbout">Об игре</span></button>
-      <button class="m-item" type="button" data-go="help" id="menu-help"><span class="n">06</span><span data-m="navHelp">Помочь проекту</span></button>
-    </nav>
-
-    <div class="menu-foot">
+<main id="game-lobby" class="stage room-console" data-screen="entry">
+  <nav class="room-console__bar" aria-label="NIS Files">
+    <a class="room-console__home" href="/welcome.html">← Living School</a>
+    <div class="room-console__tools">
       <label class="lang" for="game-language"><span class="sr-only">Язык / Language</span>
-        <select id="game-language"><option value="ru">RU · Русский</option><option value="en">EN · English</option></select>
+        <select id="game-language"><option value="ru">RU</option><option value="en">EN</option></select>
       </label>
-      <button class="hum" id="hum-toggle" type="button" aria-pressed="false"><span class="hum-dot" aria-hidden="true"></span><span data-m="sound">Гул ламп</span> <b id="hum-state">выкл</b></button>
+      <button class="hum" id="hum-toggle" type="button" aria-pressed="false"><span data-m="sound">Гул ламп</span> <b id="hum-state">выкл</b></button>
+      <button id="menu-settings" class="hum" type="button" data-action="settings" data-m="navSettings">Настройки</button>
     </div>
-  </div>
+  </nav>
 
   <!-- 01 · Play: mode selector -->
   <section class="screen" id="screen-play" data-screen-id="play" hidden aria-labelledby="modes-title">

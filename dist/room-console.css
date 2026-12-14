@@ -1,0 +1,37 @@
+/* This is the functional game-side panel, not a second title screen. */
+.stage.room-console {
+  min-height: 0;
+  background: #101412;
+  --menu-w: 0px;
+  --edge: clamp(12px, 3vw, 38px);
+}
+.stage.room-console .screen {
+  inset-inline: 0;
+  max-width: 70rem;
+  margin-inline: auto;
+  padding: 4.25rem var(--edge) max(1rem, env(safe-area-inset-bottom));
+  background: none;
+  border: none;
+}
+.room-console__bar {
+  position: absolute;
+  inset: max(.4rem, env(safe-area-inset-top)) var(--edge) auto;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .7rem;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--f-mono, monospace);
+}
+.room-console__home {
+  color: var(--paper, #e4d1a9);
+  text-decoration: none;
+  padding: .5rem 0;
+}
+.room-console__tools {display: flex; align-items: center; flex-wrap: wrap; gap: .3rem;}
+.room-console__tools :is(select,button) {min-height: 37px; margin: 0; font-size: .72rem;}
+.room-console__bar :focus-visible {outline: 2px solid #edce90; outline-offset: 3px;}
+@media (max-width: 430px) {
+  .stage.room-console .screen {padding-top: 6.25rem;}
+}

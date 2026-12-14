@@ -988,12 +988,9 @@ function stopTour() {
   $('tour').hidden = true;
 }
 function leaveTour() {
-  if (gameActive) {
-    location.replace('#play');
-    return;
-  }
+  closeRoom();
   stopTour();
-  entryButton?.focus();
+  location.assign('/welcome.html');
 }
 
 function route() {

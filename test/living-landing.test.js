@@ -31,3 +31,31 @@ test('3D landing retains the original scene and has a no-JS game link', () => {
   const assets = source => [...source.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/g)].map(m => m[1]);
   assert.deepEqual(assets(landing), assets(preview));
 });
+
+test('the old title is absent from both game entry documents', async () => {
+  for (const path of ['../dist/index.html', '../dist/room-305/index.html']) {
+    const shell = await readFile(new URL(path, import.meta.url), 'utf8');
+    assert.doesNotMatch(shell, /class="menu-head"|id="menu-play"|class="cam-osd"/);
+    assert.match(shell, /id="screen-room"/);
+    assert.match(shell, /id="start-solo"/);
+  }
+});
+
+test('the current selection links directly to play or the room setup', () => {
+  const bind = landing.match(/<script>\s*(\(\(\) => \{\s*const link = document\.getElementById\('enter-game'\)[\s\S]*?)<\/script>/)[1];
+  for (const [mode, expected] of [
+    [0, '/room-305/index.html#solo'],
+    [1, '/index.html#hunt'],
+    [2, '/index.html?entry=create&play-mode=chaos'],
+    [3, '/index.html?entry=create&play-mode=seek'],
+    [4, '/index.html?entry=create&play-mode=operators'],
+  ]) {
+    const links = {'enter-game': {}, 'open-rooms': {}};
+    vm.runInNewContext(bind, {
+      document: {body: {dataset: {mode: String(mode)}}, getElementById: id => links[id]},
+      MutationObserver: class { observe() {} },
+    });
+    assert.equal(links['enter-game'].href, expected);
+    assert.match(links['open-rooms'].href, /^\/index\.html\?entry=join/);
+  }
+});

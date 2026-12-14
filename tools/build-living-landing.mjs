@@ -28,14 +28,18 @@ body[data-view=menu][data-loading=true] .topbar button{display:none}
 }
 @media(max-width:350px){.topbar #fullscreen{display:none}}
 </style>`;
-const playLink = `<a id="enter-game" href="/room-305/index.html#solo"><span lang="ru">Играть</span><span lang="en">Play</span></a><a id="open-rooms" href="/index.html"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>`;
+const playLink = `<a id="enter-game" href="/room-305/index.html#solo"><span lang="ru">Играть</span><span lang="en">Play</span></a><a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>`;
 const bind = String.raw`<script>
 (() => {
   const link = document.getElementById('enter-game');
   const modes = ['free', 'hunt', 'chaos', 'seek', 'operators'];
   const sync = () => {
     const mode = modes[Number(document.body.dataset.mode)] || 'free';
-    link.href = mode === 'free' ? '/room-305/index.html#solo' : '/index.html?play-mode=' + mode + '#play';
+    link.href = mode === 'free' ? '/room-305/index.html#solo'
+      : mode === 'hunt' ? '/index.html#hunt'
+      : '/index.html?entry=create&play-mode=' + mode;
+    const rooms = document.getElementById('open-rooms');
+    rooms.href = '/index.html?entry=join' + (mode === 'free' ? '' : '&play-mode=' + mode);
   };
   new MutationObserver(sync).observe(document.body, {attributes: true, attributeFilter: ['data-mode']});
   sync();
