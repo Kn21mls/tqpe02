@@ -1,17 +1,18 @@
 import {lightSchoolMaterial} from './school-field.js';
+import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
-const nightExposure = 0.8;
-const bakedExposure = { value: 0.09 };
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
+const nightExposure = 1.04;
+const bakedExposure = { value: 0.114 };
+if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
 const look = {
-  warmth: .3,          // how much of the baked light keeps its colour (0 = neutral grey light)
+  warmth: .42,         // how much of the baked light keeps its colour (0 = neutral grey light)
   floorRolloff: .34,   // compresses hotspots in the baked floor radiance
-  poolWalls: 3,        // extra light on walls and ceilings under a fixture
+  poolWalls: 3.5,      // extra light on walls and ceilings under a fixture
   poolNear: 3,         // atlas mip bias of the tight pool (3 = ~1.5 m box)
   poolWide: 5,         // atlas mip bias of the wide pool (5 = ~6 m box)
   cornerDark: .5,      // brightness left at the very bottom of a wall
@@ -20,7 +21,7 @@ const look = {
 };
 // Floor reflections of the ceiling panels (night-output.js reflectCeilingPanels).
 const floorReflection = {
-  stone: 1, corridor: .75, rooms: .4,  // gloss per floor finish
+  stone: 1, corridor: .87, rooms: .45,  // gloss per floor finish
   strength: 1.2,        // overall level before Fresnel
   peak: .17,           // cap, so a streak never outshines the lit floor or triggers bloom
   cone: .18,           // blur growth per metre of ray, times roughness
@@ -170,7 +171,15 @@ function bakedAmbient(material, bake, gain) {
         // Metal has little or no diffuse contribution. Return dark reflected room light
         // using the same local bake, with a small neutral minimum for unbaked surfaces.
         vec3 reflectedRoom = vec3(.059, .056, .052) + bounce * coverage * .67;
+        // A feathered reflection of the ceiling on polished hardware.
         float faceReflection = .64 + .36 * max(worldNormal.y, 0.);
+        if (metalnessFactor > .01) {
+          vec3 reflected = reflect(normalize(bakeWorld-cameraPosition),worldNormal);
+          float polish = (1. - roughnessFactor) * metalnessFactor;
+          float seam = reflected.y - .42;
+          faceReflection = .48 + .7 * max(reflected.y, 0.)
+            + polish * (2.6 + 3. * pool) * exp2(-seam*seam*48.);
+        }
         reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
     corridorShade(shader, 'bakeWorld');
@@ -198,20 +207,25 @@ function shadeAtriumCanopy(material) {
   };
 }
 
-// Granite columns: fine mineral grain around the flat colour, as subtle as in the render.
-function stoneGrain(material, stone) {
-  material.customProgramCacheKey = () => 'granite-grain';
-  material.onBeforeCompile = shader => {
+// The main export has no stair albedo. Reuse the mineral map for the
+// columns, landing and risers, but never replace an authored stone finish.
+// Both bake hooks supply world position, even for instanced surfaces.
+function stoneGrain(material, stone, position) {
+  const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
+  const stair = material.name === 'stair';
+  material.customProgramCacheKey = () => key.call(material) + '-grain-' + position;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
     shader.uniforms.stoneGrain = {value: stone};
-    shader.vertexShader = 'varying vec3 surfaceWorld;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      surfaceWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
-      #include <project_vertex>`);
-    shader.fragmentShader = 'varying vec3 surfaceWorld;\nuniform sampler2D stoneGrain;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
-      #include <color_fragment>
-      float grain = texture2D(stoneGrain, vec2(surfaceWorld.x + surfaceWorld.z, surfaceWorld.y + surfaceWorld.z*.13)*2.5).r;
-      diffuseColor.rgb *= mix(.72, 1.3, grain);`);
+    shader.fragmentShader = 'uniform sampler2D stoneGrain;\n' + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      {
+        vec3 p = ${position};
+        vec3 n = inverseTransformDirection(normal,viewMatrix);
+        vec2 uv = abs(n.y) > .7 ? p.xz : vec2(p.x*n.z - p.z*n.x,p.y);
+        float mineral = texture2D(stoneGrain,uv * 1.85).r - .5;
+        diffuseColor.rgb *= 1. + ${stair ? '1.3' : '.58'}*mineral;
+      }
+      #include <normal_fragment_maps>`);
   };
 }
 
@@ -311,6 +325,7 @@ export function finishSurfaces(model, renderer, bake) {
     const surfaces = Array.isArray(object.material) ? object.material : [object.material];
     for (const surface of surfaces) materials.add(surface);
   });
+  const hasStairLanding = [...materials].some(m => m.name === 'V74 • Стенки лестницы по фото');
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -326,10 +341,8 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoat = .08;
       material.clearcoatRoughness = .1;
     }
-    if (material.name === 'granite') {
-      if (!material.map) stoneGrain(material, stone);
-      material.roughness = .45;
-    }
+    if (material.name === 'granite') material.roughness = .45;
+    if (material.name === 'stair') material.roughness = .53;
     if (/^locker_(door|steel)/.test(material.name)) {
       material.roughness = .39;
       material.metalness = .18; // powder coat over steel
@@ -398,6 +411,11 @@ export function finishSurfaces(model, renderer, bake) {
     if (floor) lightSchoolMaterial(material,'surfaceWorld');
     else if (!atriumCanopy && !lamp && !material.transparent) lightSchoolMaterial(material,'bakeWorld');
     else if (/^(rail_glass|door_glass|glass)$/.test(material.name)) lightSchoolMaterial(material,'panelWorld');
+    const worldPosition = floor ? 'surfaceWorld' : 'bakeWorld';
+    if (!material.map && /^(granite|granite_tile_(?:dark|light)|stair)$/.test(material.name)) {
+      stoneGrain(material, stone, worldPosition);
+    }
+    if (hasStairLanding) lightStairLanding(material, worldPosition);
     material.needsUpdate = true;
   }
 }
