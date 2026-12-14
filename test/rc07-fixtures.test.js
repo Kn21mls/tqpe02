@@ -4,6 +4,7 @@ import test from 'node:test';
 import {Matrix4, Raycaster, Vector3} from 'three';
 import {acceleratedRaycast, computeBoundsTree} from 'three-mesh-bvh';
 import {repairRC07Fixtures} from '../rc07-fixtures.js';
+import {splitParts} from '../doors.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 // Exercise the packed, released geometry, including normal seams and instancing.
@@ -25,6 +26,7 @@ test('RC07 displays and radiator repairs preserve every triangle in the packed b
     const {index, attributes: {position}} = mesh.geometry;
     if (position.version === 0) continue;
     const name = mesh.material.name;
+    if (name === '77 · Теннисная разметка') continue; // separately checked below
     const offsets = new Float64Array(position.count);
     for (let i = 0; i < position.count; i++) {
       const dx = position.getX(i) - before.getX(i);
@@ -113,5 +115,53 @@ test('RC07 board braces bridge both steel uprights at each end of the 32 panels'
         new Vector3(0, 0, side).transformDirection(matrix), .24, .33);
       assert.ok(ray.intersectObjects(posts, false).length, 'missing end support: ' + i + '/' + side);
     }
+  }
+});
+
+test('RC07 table net retains all strands and their contact with the sagging tape', () => {
+  const find = name => [...original.keys()].find(m => m.material.name === name);
+  const net = find('77 · Сетка • тёмный шнур');
+  const markings = find('77 · Теннисная разметка');
+  const {index, attributes: {position}} = net.geometry;
+  assert.equal(index.count, 1296 * 3);
+  assert.equal(position.count, original.get(net).count);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3();
+  for (let i = 0; i < index.count; i += 3) {
+    a.fromBufferAttribute(position, index.getX(i));
+    b.fromBufferAttribute(position, index.getX(i + 1));
+    c.fromBufferAttribute(position, index.getX(i + 2));
+    assert.ok(a.sub(c).cross(b.sub(c)).length() > 1e-6, 'collapsed triangle ' + i / 3);
+  }
+  const parts = splitParts(net);
+  const rows = parts.filter(({bounds}) => bounds.max.z - bounds.min.z > 1.6);
+  const columns = parts.filter(({bounds}) => bounds.max.y - bounds.min.y > .13);
+  assert.equal(rows.length, 8);
+  assert.equal(columns.length, 100);
+  const tape = splitParts(markings).find(p => p.bounds.min.y > rows[0].bounds.max.y);
+  const edge = [...new Set(tape.points.map(p => p.z))].sort((x,y) => x-y);
+  assert.equal(edge.length, 17);
+  const lower = z => Math.min(...tape.points.filter(p => p.z === z).map(p => p.y));
+  const header = new Set(tape.triangles);
+  const line = markings.geometry.attributes.position;
+  for (let i = 0; i < line.count; i++) {
+    a.fromBufferAttribute(line, i);
+    b.fromBufferAttribute(original.get(markings), i);
+    if (!header.has(i)) assert.ok(a.equals(b), 'playing surface must not change');
+    else assert.ok(a.y === b.y && a.z === b.z && Math.abs(a.x - b.x) <= .008);
+  }
+  const start = tape.points.find(p => p.z === edge[0]);
+  const end = tape.points.find(p => p.z === edge.at(-1));
+  for (const {bounds} of columns) {
+    const {x,z} = bounds.getCenter(a);
+    const t = (z - start.z) / (end.z - start.z);
+    assert.ok(Math.abs(x - start.x - t * (end.x - start.x)) < .00001);
+    const j = edge.findIndex(v => v >= z - .00001);
+    assert.ok(j >= 0);
+    const left = edge[Math.max(0, j-1)], right = edge[Math.max(1, j)];
+    const y = lower(left) + (z-left) * (lower(right) - lower(left)) / (right-left);
+    assert.ok(Math.abs(y - bounds.max.y) < .00001);
+    assert.ok(rows.every(row => row.bounds.intersectsBox(bounds)));
+    const size = bounds.getSize(b);
+    assert.ok(size.x > .001 && size.x < .0021 && size.z > .001 && size.z < .0021);
   }
 });
