@@ -11,3 +11,6 @@ internet/assets/*.bin.gz
 # Current browser output; tracked top-level JS and historical chunks keep legacy URLs.
 /dist/_build/
 /dist/.nis-build-*/
+
+# Reassembled, hash-verified optional Solo preview geometry.
+/dist/room-305/maps/school-dd9b24c8d628e0aa.glb
