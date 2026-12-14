@@ -1,9 +1,9 @@
 import {pairedRoomLeaf} from './doors.js';
-import {BoxGeometry, BufferAttribute, Matrix4, Mesh, Vector3} from 'three';
+import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vector3} from 'three';
 
 // An art-direction offset in the existing virtual asset, not a measured
 // building dimension. Keep the values panel, stairs and surrounding layout.
-export const lk3RecessDepth = .34;
+export const lk3RecessDepth = .72;
 const wallNames = new Set(['wall_int', 'wall_class', 'wall_stair', 'skirting']);
 const names = new Set([...wallNames, 'door_oak', 'frame_gold']);
 const moved = new WeakSet();
@@ -34,8 +34,10 @@ export function recessLk3Entrance(model, doors) {
   const p = new Vector3(), q = new Vector3(), step = new Vector3();
   const edits = [];
   let wall;
+  const finishes = new Map();
   model.traverse(mesh => {
     const material = mesh.material?.name;
+    if (material === 'tv_black' || material === 'tv_screen') finishes.set(material,mesh.material);
     if (!mesh.isMesh || doors.has(mesh) || mesh.isInstancedMesh || !names.has(material) || !mesh.geometry.index) return;
     if (material === 'wall_int' && !wall) wall = mesh.material;
     const a = mesh.geometry.attributes.position;
@@ -91,6 +93,21 @@ export function recessLk3Entrance(model, doors) {
     mesh.name='RC07 LK3 '+name;
     model.add(mesh);
   }
+  // Recreate the off wall-mounted monitor with the game's own finishes.
+  // The reference's screen is on the side return, beside the jamb, and the
+  // separate hanging monitor in the atrium is deliberately left alone.
+  const bodyMaterial = finishes.get('tv_black') ?? new MeshStandardMaterial({name:'LK3 monitor housing',color:0x17191b,roughness:.49});
+  const screenMaterial = finishes.get('tv_screen') ?? new MeshStandardMaterial({name:'LK3 monitor off screen',color:0x080b0e,roughness:.39});
+  const monitor = (name, u, h, d, width, height, length, material) => {
+    const at = origin.clone().addScaledVector(across,u).addScaledVector(up,h).addScaledVector(inward,d);
+    const geometry = new BoxGeometry(width,height,length).applyMatrix4(basis).translate(at.x,at.y,at.z);
+    const mesh = new Mesh(geometry,material);
+    mesh.name = 'RC07 LK3 '+name;
+    model.add(mesh);
+  };
+  monitor('wall monitor bracket',-2.076,.646,.435,.025,.205,.32,bodyMaterial);
+  monitor('wall monitor case',-2.089,.648,.435,.025,.386,.656,bodyMaterial);
+  monitor('wall monitor screen',-2.105,.653,.435,.008,.352,.621,screenMaterial);
   moved.add(model);
   model.updateMatrixWorld(true);
   return true;

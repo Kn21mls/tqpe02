@@ -26,6 +26,15 @@ test('LK3 recess moves existing doors and adjacent facade, keeps the panel fixed
   const prior=pair.map(h=>h.getWorldPosition(new Vector3()));
   assert.equal(recessLk3Entrance(scene,doors),true);
   assert.equal(recessLk3Entrance(scene,doors),false);
+  const monitor=scene.getObjectByName('RC07 LK3 wall monitor screen');
+  const returnWall=scene.getObjectByName('RC07 LK3 panel return');
+  assert.ok(monitor&&returnWall);
+  monitor.geometry.computeBoundingBox(); returnWall.geometry.computeBoundingBox();
+  const centre=monitor.geometry.boundingBox.getCenter(new Vector3()).sub(origin);
+  assert.ok(centre.dot(across)<-2.10 && centre.y>.59 && centre.dot(inward)>.31 && centre.dot(inward)<.55);
+  const mountDepth=centre.dot(inward);
+  const side=new Raycaster(world(-2.70,centre.y,mountDepth),across,1e-5,1.2);
+  assert.equal(side.intersectObjects([returnWall,monitor],false)[0].object,monitor);
   for(let i=0;i<2;i++){
     const delta=pair[i].getWorldPosition(new Vector3()).sub(prior[i]);
     assert.ok(delta.distanceTo(inward.clone().multiplyScalar(lk3RecessDepth))<1e-7);
@@ -39,7 +48,7 @@ test('LK3 recess moves existing doors and adjacent facade, keeps the panel fixed
   for(const h of [-1.40,-.58,.13,.52,.79,1.15]){
     for(let i=0;i<30;i++){
       const u=-4.7+i*.092;
-      assert.ok(cast(u,h,-.65,1.55),'closed facade has no new hole');
+      assert.ok(cast(u,h,-.65,1.95),'closed facade has no new hole');
     }
   }
   const swing=new DoorSwings(), [a]=pair;
