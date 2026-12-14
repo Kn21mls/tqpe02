@@ -100,3 +100,58 @@ test('Body mount: ease into a lower tread without lifting above the collision ey
   view.reset();cross(0,1);
   assert.ok(view.y>-.01, 'no anticipation over an unwalkable ledge');
 });
+
+test('Body mount: a fast pan through the yaw seam carries past the stop once at all frame rates',()=>{
+  let reference;
+  for(const hz of [20,30,60,120]){
+    const view=createBodyCamera();
+    const face=angle=>view.update(1/hz,0,0,0,true,false,false,false,
+      Math.atan2(Math.sin(angle),Math.cos(angle)));
+    for(let i=0;i<=hz/2;i++) face(2+6*i/hz);
+    assert.ok(view.yaw<-.035 && view.yaw>=-.043);
+    const samples=[view.yaw,view.roll];
+    let peak=0;
+    for(let i=1;i<=hz;i++){
+      face(5);
+      peak=Math.max(peak,view.yaw);
+      if(i>=hz/10) assert.ok(view.yaw>=0,'no oscillation after crossing');
+      if(i>=hz*.3) assert.ok(view.yaw<.001);
+      if(i%(hz/10)===0) samples.push(view.yaw,view.roll);
+    }
+    assert.ok(peak>.003 && peak<.006);
+    assert.equal(face(5),false);
+    assert.deepEqual([view.yaw,view.pitch,view.roll,view.y],[0,0,0,0]);
+    reference??=samples;
+    samples.forEach((value,i)=>assert.ok(Math.abs(value-reference[i])<1e-9));
+  }
+});
+
+test('Body mount: forward and reverse shift weight in opposite directions and brake at a wall',()=>{
+  for(const hz of [20,30,60,120]){
+    for(const sign of [-1,1]){
+      const view=createBodyCamera();
+      const move=d=>view.update(1/hz,d,0,0,true,false,false,false,0,null,0,0,sign*d);
+      for(let i=1;i<=hz/2;i++){
+        move(2.4/hz);
+        if(i===hz/10) assert.ok(sign*view.pitch>.005);
+      }
+      for(let i=1;i<=hz;i++){
+        move(0);
+        if(i===hz/10) assert.ok(sign*view.pitch<-.005);
+      }
+      assert.deepEqual([view.yaw,view.pitch,view.roll,view.y],[0,0,0,0]);
+      assert.equal(move(0),false);
+    }
+  }
+});
+
+test('Body mount: invalid clocks or travel cannot leave a stale impulse across a cut',()=>{
+  const view=createBodyCamera();
+  for(const [dt,forward] of [[Number.MIN_VALUE,0],[1/60,NaN]]){
+    view.update(1/60,0,0,0,true,false,false,false,0);
+    view.update(1/60,0,0,0,true,false,false,false,.1);
+    assert.equal(view.update(dt,0,0,0,true,false,false,false,.2,null,0,0,forward),true);
+    assert.deepEqual([view.yaw,view.pitch,view.roll,view.y],[0,0,0,0]);
+    assert.equal(view.update(1/60,0,0,0,true,false,false,false,1),false);
+  }
+});

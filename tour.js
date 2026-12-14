@@ -3628,7 +3628,8 @@ function frame(time) {
       const dropAhead=ahead ? feet-footHeight(camera.position.x+dx*ahead,feet,camera.position.z+dz*ahead) : 0;
       if (strideCamera.update(dt, travel, dx*Math.cos(yaw)-dz*Math.sin(yaw),
         feet-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
-        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead)) dirty=true;
+        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead,
+        -dx*Math.sin(yaw)-dz*Math.cos(yaw))) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
