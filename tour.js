@@ -103,6 +103,7 @@ let repairTask = -1, repairObjective = null, repairInputs = [], repairCircuit = 
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, keyboardUseHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
+const canFly = () => !multiplayer && (!usesStamina() || (rc07 && solo && !hunt));
 const inSchoolLobby = () => Boolean(multiplayer?.game?.lobbySpawn && multiplayer.game.phase === 'wait');
 const networkSchool = () => multiplayer?.game?.schoolRevision !== undefined;
 const networkStopped = () => {
@@ -2796,7 +2797,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       throw error;
     }
   }
-  $('padFly').hidden = Boolean(usesStamina() || multiplayer);
+  $('padFly').hidden = !canFly();
   if (multiplayer && !multiplayer.arena && options.guest) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
@@ -3271,7 +3272,7 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'KeyB' && !cover) playEmote();
   if (key === 'KeyR') sandbox?.adjustHold({turn: (event.shiftKey ? -1 : 1) * Math.PI / 4});
-  if (key === 'KeyF' && (!usesStamina() || (rc07 && solo && !hunt)) && !multiplayer) setFlying(!flying);
+  if (key === 'KeyF' && canFly()) setFlying(!flying);
   if (key === 'KeyX' && sandbox) toggleFall();
 });
 window.addEventListener('keyup', event => {
@@ -3290,7 +3291,7 @@ window.addEventListener('wheel', event => {
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
   event.preventDefault();
-  if (active && !paused && (!usesStamina() || (rc07 && solo && !hunt)) && !multiplayer) setFlying(!flying);
+  if (active && !paused && canFly()) setFlying(!flying);
 };
 const padMovementHolds = [...document.querySelectorAll('#pad [data-key]')].map(button =>
   bindPointerHold(button, {canStart: canStartTouch, onStart(event) {
