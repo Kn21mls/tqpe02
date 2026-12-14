@@ -79,7 +79,7 @@ export function makeFlightMeshSweep(meshes, radius) {
     }
     return false;
   }
-  return (position, eye, dx, dy, dz, bottomInset = 0) => {
+  const sweep = (position, eye, dx, dy, dz, bottomInset = 0) => {
     const length = Math.hypot(dx,dy,dz);
     if (!length || !Number.isFinite(length)) return 0;
     positionBody(position.x,position.y,position.z,eye,bottomInset);
@@ -104,4 +104,11 @@ export function makeFlightMeshSweep(meshes, radius) {
     }
     return 1;
   };
+  sweep.isClear = (position, eye) => {
+    positionBody(position.x, position.y, position.z, eye, 0);
+    envelope.copy(bounds);
+    collect();
+    return !overlaps(position.x, position.y, position.z, eye, 0);
+  };
+  return sweep;
 }

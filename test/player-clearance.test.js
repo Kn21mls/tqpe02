@@ -75,3 +75,11 @@ test('walking upper-body sweep catches a thin rail without colliding with normal
   assert.ok(makeFlightMeshSweep([upperRail],.28)(start,1.62,.8,0,0,.42) < 1);
   assert.equal(makeFlightMeshSweep([riser],.28)(start,1.62,.8,0,0,.42),1);
 });
+
+test('flight activation requires a clear full capsule, even beside a walkable step', () => {
+  const step = box([.3,.09,0],[.35,.18,1.2]);
+  step.geometry.boundsTree = new MeshBVH(step.geometry);
+  const sweep = makeFlightMeshSweep([step],.28);
+  assert.equal(sweep.isClear(new Vector3(0,1.62,0),1.62),false);
+  assert.equal(sweep.isClear(new Vector3(-.45,1.62,0),1.62),true);
+});

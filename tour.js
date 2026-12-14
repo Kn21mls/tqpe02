@@ -2191,7 +2191,21 @@ const gravity=9.8,jumpSpeed=3.85,up=new T.Vector3(0,1,0);
 let vy=0,grounded=true,airTime=0;
 // Public RC07 free flight keeps the same solid map as walking.
 let flying=false;
-function setFlying(on){flying=on;vy=0;airTime=0;edgeGrace=0;jumpBuffer=0;if(rc07 || !on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
+function setFlying(on) {
+  // Walking allows a toe to overlap the next riser before stepping up. Do not
+  // switch to a full capsule while inside that riser or another solid object.
+  if (on && rc07 && !flightMeshSweep.isClear(camera.position, eye)) {
+    emitPrompt({kind:'blocked', key:'', action:say('Для полёта нужно свободное место', 'Move to a clear spot to fly')});
+    return;
+  }
+  flying = on;
+  vy = 0; airTime = 0; edgeGrace = 0; jumpBuffer = 0;
+  if (rc07 || !on) grounded = false;
+  $('flyBadge').hidden = !on;
+  $('padDown').hidden = !on;
+  $('padFly').classList.toggle('on', on);
+  dirty = true;
+}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
