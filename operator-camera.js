@@ -14,7 +14,7 @@ export function createOperatorCamera(scene, playSound) {
   overlay.add(sky, lamp);
   const wristA = new T.Vector3(), wristB = new T.Vector3();
   let finder, local, remote, step = 0, lift = 0, remoteStep = 0, remoteLift = 0, offer = 0, remoteOffer = 0;
-  let elapsedSinceTap = Infinity, previousHolder, previousRecording = false, time = 0;
+  let elapsedSinceTap = Infinity, previousHolder, previousRecording, time = 0;
   let rendered = 0, remoteVisible = false, state, close = false;
   function hide() {
     if (remote) remote.root.visible = false;
@@ -23,7 +23,7 @@ export function createOperatorCamera(scene, playSound) {
     step = lift = remoteStep = remoteLift = offer = remoteOffer = 0;
     elapsedSinceTap = Infinity;
     previousHolder = state = undefined;
-    previousRecording = false;
+    previousRecording = undefined;
     finder?.sleep();
   }
   return {
@@ -48,12 +48,15 @@ export function createOperatorCamera(scene, playSound) {
         if (!isLocal) step = lift = 0;
         if (own && previousHolder != null) playSound('click');
       }
-      if (previousRecording !== recording) {
-        if (own) playSound(recording ? 'start' : 'stop');
+      if (Boolean(previousRecording) !== recording) {
+        // A handoff seals the sender's take. The recipient only hears the
+        // clasp; an initial or reconnected snapshot is not a camera tap.
+        const author = (state.recording ?? previousRecording)?.owner;
+        if (own && previousHolder === self && author === self) playSound(recording ? 'start' : 'stop');
         elapsedSinceTap = 0;
       }
       previousHolder = holder;
-      previousRecording = recording;
+      previousRecording = state.recording;
       elapsedSinceTap += dt;
       const tap = reduced ? 0 : Math.max(0, 1 - elapsedSinceTap / .24);
       step = T.MathUtils.lerp(step, own && visible ? 1 : 0, amount);

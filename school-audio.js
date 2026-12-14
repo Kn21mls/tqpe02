@@ -1,3 +1,8 @@
+import {fillStudentExhale} from './student-exertion-audio.js';
+import {fillTennisCatch, tennisCatchSeconds} from './tennis-catch-audio.js';
+import {createBallastCue, createBuildingAudio, loadBuildingAir} from './building-audio.js';
+import {readSoundMix, soundFader} from './sound-mix.js';
+import {fillOperatorCue, operatorCueProfile, roundFeedbackProfile} from './operator-sound-cues.js';
 import {loadFoley} from './school-foley.js';
 import {createFurnitureAudioCues, fillFurnitureSample} from './furniture-audio.js';
 import {huntRules} from './hunt-rules.js';
@@ -6,24 +11,85 @@ import {doorSoundSeconds, fillDoorSound} from './door-audio.js';
 import {connectSpatialVoice, createSchoolReverb, setListenerPose} from './audio-spatial.js';
 
 const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
-let context, bus, exterior, hum, humReturn, steps, foley;
+let context, bus, exterior, hum, humReturn, steps, foley, ballastFilter, lampStarterSample;
 const ballastLevel = .021;
-let lampLoss = 0;
+// Voicing of the direct fluorescent sound only, independent of the wet
+// return. Open space, stairs and unknown areas keep the original corridor.
+const corridorBallast = {level: 1, cutoff: 820};
+const ballastProfiles = {
+  room: {level: .88, cutoff: 390},
+  gym: {level: .83, cutoff: 630},
+  atrium: {level: .74, cutoff: 270},
+};
+let lampLoss = 0, ballastTexture, ballastRoomProfile = corridorBallast;
 const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
+const ballastCutoff = amount => ballastRoomProfile.cutoff - (ballastRoomProfile.cutoff - 160) * amount;
+const ballastTextureLevel = () => .88 * ballastRoomProfile.level;
+let channelBuses, soundMix = readSoundMix(), foreground = true, suspendTimer;
 let enabled = false, insideCover = false, enclosed = false, reverb;
 const effects = createVoiceBudget();
 const furnitureCues = createFurnitureAudioCues();
 const furnitureSamples = new Map();
+const lampCue = createBallastCue();
+const canHearBuilding = () => schoolAudioRunning() && !insideCover && soundMix.master > 0 && soundMix.ambience > 0;
+const building = createBuildingAudio({
+  canPlay: canHearBuilding,
+  prepare: () => loadBuildingAir(context),
+  play: sample => playBuffered(sample, .19, .96 + Math.random() * .09, 0, 770, 'lowpass', false, undefined, undefined, false, 'ambience'),
+});
+function syncClock() {
+  clearTimeout(suspendTimer);
+  if (!context) return;
+  if (outputOpen() && soundMix.master > 0) {
+    if (context.state === 'suspended') context.resume?.().catch(() => {});
+  } else if (context.state === 'running' && typeof context.suspend === 'function') {
+    // Leave a short audio-clock window for the mute/cover and shot tails.
+    suspendTimer = setTimeout(() => {
+      if (!outputOpen() || soundMix.master === 0) context.suspend().catch(() => {});
+    }, 360);
+  }
+}
+function syncBuilding() {
+  if (context && outputOpen() && soundMix.master > 0 && soundMix.ambience > 0) building.start();
+  else building.stop();
+}
+
+const outputOpen = () => enabled && foreground;
+const masterLevel = () => outputOpen() ? (insideCover ? .49 : .72) * soundFader(soundMix.master) : 0;
+const fadeParam = (param, value, time, smoothing = .075) => {
+  param.cancelScheduledValues?.(time);
+  param.setTargetAtTime(value, time, smoothing);
+};
+function clearLocalSound() {
+  building.stop();
+  effects.clear();
+  furnitureCues.clear();
+  if (humReturn) fadeParam(humReturn.gain, 1, context.currentTime, .04);
+}
 
 function setup() {
   context = new Audio();
   if (globalThis.location?.protocol.startsWith('http')) loadFoley(context).then(bank => { foley=bank; });
   bus = context.createGain();
-  bus.gain.value = enabled ? (insideCover ? .49 : .72) : 0;
+  foreground = !globalThis.document?.hidden;
+  bus.gain.value = masterLevel();
   exterior = context.createBiquadFilter();
   exterior.type = 'lowpass';
   exterior.frequency.value = insideCover ? 780 : 22000;
-  bus.connect(exterior).connect(context.destination);
+  bus.connect(exterior);
+  if (typeof context.createDynamicsCompressor === 'function') {
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -11;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 7;
+    limiter.attack.value = .008;
+    limiter.release.value = .23;
+    // Compensate Web Audio's compressor make-up gain so quiet pre-existing
+    // feedback and room tone keep roughly their original level.
+    const compensated = context.createGain();
+    compensated.gain.value = .72;
+    exterior.connect(limiter).connect(compensated).connect(context.destination);
+  } else exterior.connect(context.destination);
   const ballast = context.createOscillator();
   ballast.type = 'triangle';
   ballast.frequency.value = 100;
@@ -35,9 +101,41 @@ function setup() {
   overtone.gain.value = 0.12;
   harmonic.connect(overtone).connect(hum);
   humReturn = context.createGain();
-  ballast.connect(hum).connect(humReturn).connect(bus);
+  channelBuses = Object.fromEntries(['ambience','effects','interface','threat'].map(key => {
+    const gain = context.createGain();
+    gain.gain.value = soundFader(soundMix[key]);
+    gain.connect(bus);
+    return [key,gain];
+  }));
+  ballastFilter = context.createBiquadFilter();
+  ballastFilter.type = 'lowpass';
+  ballastFilter.frequency.value = ballastCutoff(lampLoss);
+  // Vary brightness/strength of the ballast, not its pitched 100 Hz carrier.
+  // The two slow clocks are small, start once per game context, and suspend
+  // with it. Their output sits before the corridor and user mute envelopes.
+  ballastTexture = context.createGain();
+  ballastTexture.gain.value = ballastTextureLevel();
+  const textureTime = context.createOscillator(), textureDepth = context.createGain();
+  const textureDrift = context.createOscillator(), driftDepth = context.createGain();
+  textureTime.frequency.value = .078;
+  textureDepth.gain.value = .093;
+  textureDrift.frequency.value = .113;
+  driftDepth.gain.value = .024;
+  textureDrift.connect(driftDepth).connect(textureTime.frequency);
+  textureTime.connect(textureDepth).connect(ballastTexture.gain);
+  ballast.connect(hum).connect(ballastFilter).connect(ballastTexture).connect(humReturn).connect(channelBuses.ambience);
   ballast.start();
   harmonic.start();
+  textureTime.start();
+  textureDrift.start();
+  globalThis.document?.addEventListener('visibilitychange', () => {
+    foreground = !document.hidden;
+    if (!foreground) clearLocalSound();
+    fadeParam(bus.gain, masterLevel(), context.currentTime, .055);
+    syncBuilding();
+    syncClock();
+  });
+  syncBuilding();
 
   steps = Array.from({length: 5}, (_, variant) => {
     const sample = context.createBuffer(1, Math.floor(context.sampleRate * 0.13), context.sampleRate);
@@ -65,21 +163,40 @@ export function unlockSchoolAudio() {
   if (!Audio) return;
   try {
     if (!context) setup();
-    if (context.state !== 'running') context.resume().catch(() => {});
+    if (context.state !== 'running' && soundMix.master > 0) context.resume().catch(() => {});
+    syncClock();
   } catch {}
 }
 
 export function setSchoolAudio(active) {
-  if (enabled && !active) {
-    effects.clear();
-    furnitureCues.clear();
-    if (humReturn) {
-      humReturn.gain.cancelScheduledValues(context.currentTime);
-      humReturn.gain.setTargetAtTime(1, context.currentTime, .04);
+  const next = Boolean(active);
+  if (enabled === next) return;
+  if (!next) clearLocalSound();
+  enabled = next;
+  if (bus) fadeParam(bus.gain, masterLevel(), context.currentTime, .08);
+  syncBuilding();
+  syncClock();
+}
+
+export function setSchoolAudioMix(value) {
+  const next = readSoundMix(value);
+  if (bus) {
+    for (const [key, node] of Object.entries(channelBuses)) {
+      if (next[key] !== soundMix[key]) fadeParam(node.gain, soundFader(next[key]), context.currentTime);
     }
   }
-  enabled = active;
-  bus?.gain.setTargetAtTime(active ? (insideCover ? .49 : .72) : 0, context.currentTime, 0.08);
+  const masterChanged = next.master !== soundMix.master;
+  if (masterChanged && next.master === 0) clearLocalSound();
+  soundMix = next;
+  if (bus && masterChanged) fadeParam(bus.gain, masterLevel(), context.currentTime);
+  syncBuilding();
+  if (masterChanged) syncClock();
+}
+
+export function schoolAudioHorrorIntensity() { return soundMix.intensity / 100; }
+export function schoolAudioOutput(channel = 'threat') {
+  if (!schoolAudioRunning() || !Object.hasOwn(channelBuses, channel) || soundMix[channel] === 0) return null;
+  return {context, destination:channelBuses[channel]};
 }
 
 // The room falls quiet for a beat. Leave voices, navigation sounds and
@@ -96,16 +213,18 @@ export function setCorridorLampLoss(loss) {
   const next = Number.isFinite(loss) ? Math.min(1, Math.max(0, loss)) : 0;
   if (next === lampLoss) return;
   lampLoss = next;
-  if (hum) hum.gain.setTargetAtTime(ballastGain(), context.currentTime, .16);
+  if (!hum) return;
+  hum.gain.setTargetAtTime(ballastGain(), context.currentTime, .16);
+  fadeParam(ballastFilter.frequency, ballastCutoff(lampLoss), context.currentTime, .14);
 }
 
 export function setCoverAudio(covered) {
   insideCover = covered;
   exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
-  if (bus) bus.gain.setTargetAtTime(enabled ? (covered ? .49 : .72) : 0, context.currentTime, .12);
+  if (bus) fadeParam(bus.gain, masterLevel(), context.currentTime, .12);
 }
 
-export function schoolAudioRunning() { return enabled && context?.state === 'running'; }
+export function schoolAudioRunning() { return outputOpen() && soundMix.master > 0 && context?.state === 'running'; }
 export function updateSchoolListener(position, forward) {
   if (schoolAudioRunning()) setListenerPose(context, position, forward);
 }
@@ -113,12 +232,27 @@ export function setSchoolAcoustics(value) {
   if (enclosed === value) return;
   enclosed = value;
   reverb?.setEnclosed(value);
+  const zone = value === true ? 'room' : value;
+  const next = Object.hasOwn(ballastProfiles, zone) ? ballastProfiles[zone] : corridorBallast;
+  if (next === ballastRoomProfile) return;
+  ballastRoomProfile = next;
+  if (!ballastTexture) return; // setup() will use the accepted zone on unlock.
+  const now = context.currentTime;
+  fadeParam(ballastTexture.gain, ballastTextureLevel(), now, .38);
+  fadeParam(ballastFilter.frequency, ballastCutoff(lampLoss), now, .38);
+}
+
+export function groundContactMaterial(contact) {
+  const material = contact?.object?.material;
+  return (Array.isArray(material) ? material[contact.face?.materialIndex ?? 0] : material)?.name;
 }
 
 export function groundStepSurface(material, monitor = false) {
   if (monitor) return 'monitor';
   if (typeof material !== 'string') return 'hard';
-  if (material === 'V15 • спортивное покрытие') return 'sport';
+  // Both paint layers on the shipped gym floor coat the same sports surface.
+  if (material === 'V15 • спортивное покрытие' || material === 'V15 • синяя разметка' ||
+      material === 'court_white') return 'sport';
   if (material === '77 · Антрацитовый ворс' || /carpet|rubber|fabric/i.test(material)) return 'soft';
   if (material === 'hall_maple' || /wood|oak|parquet/i.test(material)) return 'wood';
   return 'hard';
@@ -130,7 +264,7 @@ const stepProfile = Object.freeze({
 });
 
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
-  if (!enabled || context?.state !== 'running') return;
+  if (!schoolAudioRunning()) return;
   const recorded = foley?.(surface === 'monitor' ? 'hard' : surface);
   const sample = recorded || steps[Math.floor(Math.random() * steps.length)];
   const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
@@ -141,7 +275,7 @@ export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
 let sparkSample;
 let breathSample;
 export function playMonitorBreath(strength = 1) {
-  if (!enabled || context?.state !== 'running') return;
+  if (!schoolAudioRunning()) return;
   if (!breathSample) {
     const length = Math.floor(context.sampleRate * 1.15);
     breathSample = context.createBuffer(1, length, context.sampleRate);
@@ -154,6 +288,33 @@ export function playMonitorBreath(strength = 1) {
     }
   }
   playBuffered(breathSample, strength * .11, 1, 0, 460, 'lowpass', true);
+}
+
+// Heard only by this player. Never a source for the Warden, peers, or replay.
+let studentExhale;
+export function playStudentExhale() {
+  if (!schoolAudioRunning()) return;
+  if (!studentExhale) {
+    studentExhale = context.createBuffer(1, Math.round(context.sampleRate * .52), context.sampleRate);
+    fillStudentExhale(studentExhale.getChannelData(0));
+  }
+  playBuffered(studentExhale, .12, 1, 0, 1400, 'lowpass');
+}
+
+// The hand receives the ball only after a verified clean catch. Near-field
+// cloth/ball resonance goes through existing effects and the same voice cap.
+const tennisCatchBuffers = [];
+let catchVariant = 0;
+export function playTennisCatch() {
+  if (!schoolAudioRunning() || soundMix.effects === 0) return;
+  const variant = catchVariant++ & 1;
+  if (!tennisCatchBuffers[variant]) {
+    const rate = context.sampleRate;
+    const sample = context.createBuffer(1, Math.ceil(rate * tennisCatchSeconds), rate);
+    fillTennisCatch(sample.getChannelData(0), rate, variant);
+    tennisCatchBuffers[variant] = sample;
+  }
+  playBuffered(tennisCatchBuffers[variant], .26, 1, .13, 1900, 'lowpass');
 }
 
 export function playSpark(worldSource) {
@@ -172,11 +333,34 @@ export function playSpark(worldSource) {
   playBuffered(sparkSample, .22, 1, 0, 1800, 'highpass', true, worldSource, huntRules.sparkNoise);
 }
 
+export function playLampStarter(source) {
+  if (!source || source.blocked || !canHearBuilding() || !lampCue(context.currentTime)) return;
+  if (!lampStarterSample) {
+    const hz=context.sampleRate, n=Math.floor(.165*hz);
+    lampStarterSample=context.createBuffer(1,n,hz);
+    const data=lampStarterSample.getChannelData(0);
+    let noise=0;
+    for (let i=0;i<n;i++) {
+      const t=i/hz, envelope=Math.min(1,t/.024)*Math.exp(-t*33)*(1-i/n);
+      noise=.78*noise+.22*(Math.random()*2-1);
+      data[i]=envelope*(noise*.53+.46*Math.sin(2*Math.PI*t*(246-36*t)));
+    }
+  }
+  playBuffered(lampStarterSample,.075,.96+Math.random()*.09,0,1150,'lowpass',false,source,9,false,'ambience');
+}
+
 let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
-function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance, reflectLocal = false) {
-  if (!enabled || context?.state !== 'running') return;
+function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance, reflectLocal = false, channel = 'effects') {
+  if (!schoolAudioRunning()) return;
+  const target = Object.hasOwn(channelBuses, channel) ? channel : 'effects';
+  // A zero fader is a hard gate for *new* voices. Chromium can defer an
+  // idle channel's AudioParam ramp until the next audio block is pulled.
+  // Already playing sounds still take the normal short fade.
+  if (soundMix[target] === 0) return;
+  const output = channelBuses[target];
+  const reflectOnEffects = target === 'effects';
   effects.play(important, () => {
     const source = context.createBufferSource();
     source.buffer = sample;
@@ -195,18 +379,21 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
     }
     tail.connect(gain);
     if (worldSource && context.createPanner) {
-      reverb ??= createSchoolReverb(context, bus, enclosed);
-      connectSpatialVoice(context, gain, bus, reverb.input, worldSource.point, worldSource.blocked, nodes, maxDistance);
+      // The one shared school reverb returns on Effects. An ambience voice
+      // must not send a tail around its own slider through that other bus.
+      if (reflectOnEffects) reverb ??= createSchoolReverb(context, output, enclosed);
+      connectSpatialVoice(context, gain, output, reflectOnEffects ? reverb.input : null,
+        worldSource.point, worldSource.blocked, nodes, maxDistance);
     } else if (context.createStereoPanner) {
       const panner = context.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
-      gain.connect(panner).connect(bus);
-      if (reflectLocal && context.createConvolver) {
-        reverb ??= createSchoolReverb(context, bus, enclosed);
+      gain.connect(panner).connect(output);
+      if (reflectLocal && reflectOnEffects && context.createConvolver) {
+        reverb ??= createSchoolReverb(context, channelBuses.effects, enclosed);
         panner.connect(reverb.input);
       }
       nodes.push(panner);
-    } else gain.connect(bus);
+    } else gain.connect(output);
     return {source, nodes};
   });
 }
@@ -236,7 +423,7 @@ export function playFurnitureMotion(id, now, sample, sourceAt, contact) {
 }
 
 export function playDoor(open = true, pan = 0, worldSource, type) {
-  if (!enabled || context?.state !== 'running') return;
+  if (!schoolAudioRunning()) return;
   if (type === 'desk') return playThrow(pan);
   const click = foley?.(type === 'locker' ? (open ? 'unlock' : 'latch') : (open ? 'open' : 'close'));
   if (click) return playBuffered(click,.29,.94+Math.random()*.10,pan,4500,'lowpass',false,worldSource,undefined,!worldSource);
@@ -251,7 +438,7 @@ export function playDoor(open = true, pan = 0, worldSource, type) {
 }
 
 export function playThrow(pan = 0) {
-  if (!enabled || context?.state !== 'running') return;
+  if (!schoolAudioRunning()) return;
   if (foley) return playBuffered(foley('sleeve'),.16,1.35+Math.random()*.15,pan,3800);
   if (!throwSample) {
     throwSample = context.createBuffer(1, Math.floor(context.sampleRate * 0.14), context.sampleRate);
@@ -266,7 +453,7 @@ export function playThrow(pan = 0) {
 }
 
 export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400], worldSource, sound) {
-  if (!enabled || context?.state !== 'running') return;
+  if (!schoolAudioRunning()) return;
   const [pitch, cutoff] = profile;
   const clip = foley?.(sound ?? (pitch === 105 ? 'thump' : null));
   if (clip) return playBuffered(clip,Math.max(.05,Math.min(1,strength))*.35,.93+Math.random()*.16,pan,cutoff*2,'lowpass',false,worldSource);
@@ -286,16 +473,36 @@ export function playImpact(strength = 0.6, pan = 0, profile = [105, 1400], world
   playBuffered(impactSample, s * 0.45, 0.92 + Math.random() * 0.18, pan, cutoff, 'lowpass', false, worldSource);
 }
 
-export function playJump() {
-  if (!enabled || context?.state !== 'running') return;
-  playStep(0.45, 0);
+export function playJump(grounded, findSupport, monitor = false) {
+  // A coyote jump can succeed even with no foot on a surface to make a sound.
+  if (!grounded || !schoolAudioOutput('effects')) return;
+  const support = findSupport();
+  if (support) playStep(.45, 0, groundStepSurface(groundContactMaterial(support), monitor));
 }
 
 // Synthesised shutter detent and ascending/descending confirmation tones.
 // Uses the existing muted/context and output routing, no media permissions.
 const phoneSounds=new Map();
+function playDeskCue(kind, profile) {
+  if (!phoneSounds.has(kind)) {
+    const rate=context.sampleRate;
+    const sample=context.createBuffer(1,Math.ceil(rate*profile.length),rate);
+    fillOperatorCue(sample.getChannelData(0),rate,kind);
+    phoneSounds.set(kind,sample);
+  }
+  playBuffered(phoneSounds.get(kind),profile.gain,1,0,profile.cutoff,'lowpass',false,undefined,undefined,false,'interface');
+}
+
+export function playRoundFeedback(kind) {
+  const profile=roundFeedbackProfile(kind);
+  if (!profile || !schoolAudioRunning() || soundMix.interface===0) return;
+  playDeskCue(kind,profile);
+}
 export function playPhoneSound(action) {
-  if(!schoolAudioRunning()) return;
+  const review=operatorCueProfile(action);
+  if (!review && !['click','start','stop'].includes(action)) return;
+  if (!schoolAudioRunning() || soundMix.interface===0 || soundMix.master===0) return;
+  if (review) return playDeskCue(action, review);
   if(!phoneSounds.has(action)) {
     const hz=context.sampleRate;
     const sample=context.createBuffer(1,Math.floor(hz*.22),hz);
@@ -310,5 +517,5 @@ export function playPhoneSound(action) {
     }
     phoneSounds.set(action,sample);
   }
-  playBuffered(phoneSounds.get(action),.26,1,0,4200,'lowpass',true);
+  playBuffered(phoneSounds.get(action),.26,1,0,4200,'lowpass',true,undefined,undefined,false,'interface');
 }

@@ -2,8 +2,9 @@ import {renderQuality} from './render-quality.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
-import {unlockSchoolAudio} from './school-audio.js';
-import {initMenu} from './menu.js';
+import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
+import {mountSoundMix, readSoundMix} from './sound-mix.js';
+import {initMenu, setMenuSoundMix} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
 import {probeOperatorsCapability, readRoomCode} from './room-service.js';
@@ -20,6 +21,7 @@ import {createRpsHud} from './rps-hud.js';
 import {createOperatorsHud} from './operators-hud.js';
 import {mountGameGuide} from './onboarding.js';
 import {createRoomFeedback, roomFeedbackCopy} from './room-feedback.js';
+import {createModeAudioFeedback} from './mode-audio-feedback.js';
 
 const $ = id => document.getElementById(id);
 const guide = mountGameGuide($('tour'), $('options'));
@@ -36,6 +38,12 @@ prefs.touchSensitivity = Number.isFinite(prefs.touchSensitivity)
 prefs['potato-output'] = resolvePotatoOutput(prefs['potato-output']);
 loadBindings(prefs.keys);
 Object.assign(prefs, readHudPreferences(prefs));
+prefs.soundMix = readSoundMix(prefs.soundMix);
+const localizeSoundMix = mountSoundMix($('options').querySelector('.settings-board'), prefs, () => {
+  setSchoolAudioMix(prefs.soundMix);
+  setMenuSoundMix(prefs.soundMix);
+  try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+});
 const localizeHudPreferences = mountHudPreferences($('options').querySelector('.settings-board'), $('tour'), prefs, () => {
   try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
@@ -56,6 +64,7 @@ let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0, copyFailedUntil = 0;
 let roomAttempt = 0, roomCodeInvalid = false, retryRoomCode = '';
 const roomFeedback = createRoomFeedback(renderRoom);
+const roundAudioFeedback = createModeAudioFeedback();
 const gameLinkNotice = $('room-game-status');
 // The match notice belongs to the game, not to old persistent web chrome.
 $('tour').append(gameLinkNotice);
@@ -75,7 +84,7 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
 }
 const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
-  frame => tour?.setOperatorsReplayFrame(frame));
+  frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound);
 let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
 let serviceReady, serviceState = 'checking';
 function refreshOperatorsCapability() {
@@ -218,6 +227,7 @@ function renderRoom() {
 }
 
 function clearRoomDetails() {
+  roundAudioFeedback.clear();
   cancelSchoolWarmup();
   inviteUrl = '';
   copiedUntil = 0;
@@ -314,7 +324,10 @@ async function startRoom(code) {
     if (room !== next) return;
     roomStatus = status;
     if (status === 'room-reconnecting' || status === 'room-disconnected') tour?.releaseFurnitureGrip?.();
-    if (status === 'room-reconnecting') roomFeedback.reconnecting();
+    if (status === 'room-reconnecting') {
+      roundAudioFeedback.clear();
+      roomFeedback.reconnecting();
+    }
     if (status === 'room-connected') {
       location.hash = 'multiplayer';
     } else if (status !== 'room-reconnecting' && status !== 'room-lan-ready') {
@@ -344,6 +357,12 @@ async function startRoom(code) {
       roomLatency = latency;
       roomMode = snapshot.mode;
       roomFeedback.onSnapshot(snapshot.game);
+      if (area === 'multiplayer') {
+        // Consume confirmed transitions even when muted so unmuting cannot
+        // replay a stale score. This monitor reads only public HUD facts.
+        const audioCue = roundAudioFeedback.update(snapshot, self);
+        if (audioCue) playRoundFeedback(audioCue);
+      } else roundAudioFeedback.clear();
       if (area === 'multiplayer') {
         tour?.remoteSnapshot(snapshot, self);
         updateLanHud(snapshot, self);
@@ -703,6 +722,7 @@ function applyLanguage() {
   $('game-language').value = gameLanguage;
   localizeSettings($('options'), language);
   localizeHudPreferences(language);
+  localizeSoundMix(language);
   $('close').setAttribute('aria-label', language === 'en' ? 'Close' : 'Закрыть');
   $('quality-note').textContent = qualityDescription(language, prefs.quality);
   $('throw-plane').textContent = language === 'en' ? 'Throw' : 'Бросок';
@@ -748,6 +768,8 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
 }
 
 function applySettings() {
+  setSchoolAudioMix(prefs.soundMix);
+  setMenuSoundMix(prefs.soundMix);
   const potato = prefs.quality === 'potato';
   $('potato-output').disabled = !potato;
   $('potato-output-setting').hidden = !potato;

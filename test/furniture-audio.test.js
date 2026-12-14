@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createFurnitureAudioCues, fillFurnitureSample} from '../furniture-audio.js';
-import {groundStepSurface} from '../school-audio.js';
+import {groundContactMaterial, groundStepSurface} from '../school-audio.js';
 
 const sample = {world: [1, 5, 6], speed: 0, effort: 1, mass: 40, surface: 'hard'};
 
@@ -54,6 +54,10 @@ test('verified map surface names distinguish granite, maple, sports and soft, wi
   assert.equal(groundStepSurface('granite'),'hard');
   assert.equal(groundStepSurface('hall_maple'),'wood');
   assert.equal(groundStepSurface('V15 • спортивное покрытие'),'sport');
+  assert.equal(groundStepSurface('V15 • синяя разметка'),'sport');
+  assert.equal(groundStepSurface('court_white'),'sport');
+  const grouped = {object: {material: [{name:'granite'}, {name:'hall_maple'}]}, face: {materialIndex: 1}};
+  assert.equal(groundStepSurface(groundContactMaterial(grouped)), 'wood');
   assert.equal(groundStepSurface('77 · Антрацитовый ворс'),'soft');
   assert.equal(groundStepSurface('77 · label candidate'),'hard');
   assert.equal(groundStepSurface(undefined),'hard');

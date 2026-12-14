@@ -54,6 +54,77 @@ test('only the owner can animate the device; filming, consent and restart remain
   assert.equal(revived.snapshot('a').takeCount,1,'sealed clip survives restart');
 });
 
+// Exercise the real snapshot → handset path without drawing the texture.
+function phoneProbe(t, round) {
+  const previous = globalThis.document;
+  globalThis.document = {createElement: () => ({getContext: () => null})};
+  const sounds = {a: [], b: []};
+  const phones = Object.keys(sounds).map(self =>
+    [self, createOperatorCamera(new Scene(), kind => sounds[self].push(kind))]);
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+    for (const [, phone] of phones) phone.dispose();
+  });
+  return {
+    sounds,
+    update(now, connected = true) {
+      for (const [self, phone] of phones) {
+        const snapshot = connected ? round.snapshot(self) : null;
+        phone.update({snapshot, self, dt:.03, now, reduced:true});
+      }
+    },
+  };
+}
+
+test('accepting a live take clicks once without a stop tone for the new holder', t => {
+  const round = createOperatorsRound(['a','b'], 0, {visible:() => true});
+  const {sounds, update} = phoneProbe(t, round);
+  function pose(at) {
+    round.pose('a', [0,1.62,0,0,0], at);
+    round.pose('b', [0,1.62,-2,0,0], at);
+    round.tick(at);
+  }
+  pose(0);
+  update(0);
+  assert.ok(round.command('a','record',10));
+  update(10);
+  pose(260);
+  pose(600);
+  assert.ok(round.command('a','offer',610,'b'));
+  update(610);
+  assert.deepEqual(sounds, {a:['start'], b:[]});
+  assert.ok(round.command('b','accept',630));
+  update(630);
+  update(660);
+  assert.equal(round.snapshot('b').takeCount, 1);
+  assert.deepEqual(sounds, {a:['start'], b:['click']});
+  assert.ok(round.command('b','record',700));
+  update(700);
+  pose(930);
+  pose(1240);
+  assert.ok(round.command('b','stop',1250));
+  update(1250);
+  update(1280);
+  assert.deepEqual(sounds, {a:['start'], b:['click','start','stop']});
+});
+
+test('resuming on an already recording snapshot is silent until a real change', t => {
+  const round = createOperatorsRound(['a','b'], 0);
+  round.pose('a', [0,1.62,0,0,0], 0);
+  assert.ok(round.command('a','record',0));
+  const {sounds, update} = phoneProbe(t, round);
+  update(20);
+  update(40, false);
+  round.tick(210);
+  update(210);
+  update(240);
+  assert.deepEqual(sounds, {a:[], b:[]});
+  assert.ok(round.command('a','stop',610));
+  update(610);
+  assert.deepEqual(sounds, {a:['stop'], b:[]});
+});
+
 
 test('the shipped v2 sleeve ends reach the handset and release to normal animation', async () => {
   const bytes = await readFile(new URL('../dist/characters/student-v2.glb', import.meta.url));

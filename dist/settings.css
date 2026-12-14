@@ -72,3 +72,14 @@
     animation: none;
   }
 }
+
+/* Compact local sound controls; no loading or network state is exposed here. */
+#options #game-sound-mix label {
+  grid-template-columns: minmax(0, 1fr) 48px;
+  min-height: 49px;
+  align-items: center;
+}
+#game-sound-mix label > span { grid-column: 1 / -1; }
+#game-sound-mix input[type="range"] { min-height: 32px; min-width: 0; width: 100%; margin: 0; }
+#game-sound-mix output { text-align: right; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { #game-sound-mix input[type="range"] { min-height: 44px; } }

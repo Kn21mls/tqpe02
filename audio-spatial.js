@@ -1,8 +1,20 @@
 export const spatialRange = 18;
 export const spatialReference = 1.2;
 const wallCutoff = 780;
-const roomWet = .24;
-const openWet = .08;
+const acousticProfiles = Object.freeze({
+  // Shared short school IR, with individually voiced send, HF damping
+  // and early-space delay. No dual convolvers on phones/low presets.
+  open: [.08, 4200, .012],
+  room: [.24, 1960, .017],
+  corridor: [.20, 3400, .037],
+  stairs: [.265, 2860, .052],
+  atrium: [.28, 4750, .066],
+  gym: [.34, 5550, .085],
+});
+function profileFor(area) {
+  const kind = area === true ? 'room' : area === false ? 'open' : area;
+  return Object.hasOwn(acousticProfiles, kind) ? acousticProfiles[kind] : acousticProfiles.open;
+}
 
 function setPosition(node, point, time) {
   if (node.positionX) {
@@ -49,13 +61,13 @@ export function connectSpatialVoice(context, tail, bus, reverb, point, blocked, 
   setPosition(panner, point, context.currentTime);
   tail.connect(panner);
   panner.connect(bus);
-  panner.connect(reverb);
+  if (reverb) panner.connect(reverb);
   nodes.push(panner);
 }
 
 // One short shared impulse per context. Deterministic noise avoids audio assets and
 // separate convolution for each voice. Nearby surfaces determine the wet mix.
-export function createSchoolReverb(context, bus, enclosed) {
+export function createSchoolReverb(context, bus, area) {
   const frames = Math.floor(context.sampleRate * .49);
   const impulse = context.createBuffer(2, frames, context.sampleRate);
   let seed = 33412;
@@ -68,10 +80,18 @@ export function createSchoolReverb(context, bus, enclosed) {
     }
   }
   const input = context.createConvolver(), wet = context.createGain();
+  const color = context.createBiquadFilter(), early = context.createDelay(.12);
+  const parameters = [wet.gain, color.frequency, early.delayTime];
   input.buffer = impulse;
-  wet.gain.value = enclosed ? roomWet : openWet;
-  input.connect(wet).connect(bus);
+  color.type = 'lowpass';
+  input.connect(wet).connect(color).connect(early).connect(bus);
+  let profile = profileFor(area);
+  profile.forEach((value, i) => { parameters[i].value = value; });
   return {input, setEnclosed(value) {
-    wet.gain.setTargetAtTime(value ? roomWet : openWet, context.currentTime, .16);
+    const next = profileFor(value);
+    if (profile === next) return;
+    profile = next;
+    next.forEach((setting, i) =>
+      parameters[i].setTargetAtTime(setting, context.currentTime, i === 2 ? .26 : .16));
   }};
 }

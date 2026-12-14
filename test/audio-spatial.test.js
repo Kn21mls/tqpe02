@@ -11,6 +11,7 @@ function audio() {
   const ctx = {currentTime: 4, sampleRate: 1000, listener: {...xyz('forward'), ...xyz('position')},
     createBiquadFilter: () => node({frequency: param()}), createPanner: () => node(xyz('position')),
     createGain: () => node({gain: param()}), createConvolver: () => node(),
+    createDelay: () => node({delayTime: param()}),
     createBuffer(channels, frames) {
       const data = Array.from({length: channels}, () => new Float32Array(frames));
       return {numberOfChannels: channels, getChannelData: index => data[index]};
@@ -35,15 +36,21 @@ test('updates world listener and a bounded spatial voice in Three coordinate ord
   assert.deepEqual(panner.connections, [bus, reverb]);
 });
 
-test('occluded voices add a low-pass before the panner and wet mix has two zones', () => {
+test('occluded voices keep their filter and local wet settings roll smoothly', () => {
   const {ctx, node} = audio(), bus = node(), source = node(), nodes = [source];
   const reverb = createSchoolReverb(ctx, bus, false);
   const gain = reverb.input.connections[0];
-  assert.deepEqual(gain.connections, [bus]);
+  const filterWet = gain.connections[0], early = filterWet.connections[0];
+  assert.deepEqual(early.connections, [bus]);
   assert.equal(gain.gain.value, .08);
+  assert.equal(filterWet.type, 'lowpass');
+  assert.equal(filterWet.frequency.value, 4200);
+  assert.equal(early.delayTime.value, .012);
   assert.ok(reverb.input.buffer.getChannelData(0)[13]);
   reverb.setEnclosed(true);
   assert.deepEqual(gain.gain.calls, [[.24, 4, .16]]);
+  assert.deepEqual(filterWet.frequency.calls, [[1960, 4, .16]]);
+  assert.deepEqual(early.delayTime.calls, [[.017, 4, .26]]);
   connectSpatialVoice(ctx, source, bus, reverb.input, {x: 0, y: 1, z: -4}, true, nodes);
   assert.equal(nodes.length, 3);
   const filter = nodes[1], panner = nodes[2];
@@ -75,4 +82,36 @@ test('world sound checks three-dimensional range and follows moving occluder geo
   assert.equal(worldSoundSource(listener, new Vector3(0, 21.8, 0), vector, hit, 20), null);
   door.geometry.dispose();
   door.material.dispose();
+});
+
+test('six wet profiles have distinct sends, damping and delay without replacing the IR', () => {
+  const {ctx, node} = audio(), bus = node();
+  const reverb = createSchoolReverb(ctx, bus, 'open');
+  const impulse = reverb.input.buffer;
+  const gain = reverb.input.connections[0];
+  const filter = gain.connections[0], delay = filter.connections[0];
+  const initial = [gain.gain.value, filter.frequency.value, delay.delayTime.value];
+  const profiles = new Set([initial.join(':')]);
+  for (const zone of ['room','corridor','stairs','atrium','gym']) {
+    reverb.setEnclosed(zone);
+    profiles.add([gain.gain.value, filter.frequency.value, delay.delayTime.value].join(':'));
+    assert.equal(reverb.input.buffer, impulse);
+  }
+  assert.equal(profiles.size, 6);
+  assert.equal(gain.gain.calls.length, 5);
+  reverb.setEnclosed('gym');
+  assert.equal(gain.gain.calls.length, 5, 'same zone does not enqueue automation again');
+  reverb.setEnclosed('toString');
+  assert.deepEqual([gain.gain.value, filter.frequency.value, delay.delayTime.value], initial);
+});
+
+test('dry spatial cues stay on their own channel rather than leaking to a shared effects return', () => {
+  const {ctx, node} = audio();
+  const from = node(), ambienceBus = node(), nodes = [from];
+  connectSpatialVoice(ctx, from, ambienceBus, null, {x: 2, y: 2, z: -4}, true, nodes, 9);
+  const [, wallFilter, panner] = nodes;
+  assert.equal(wallFilter.frequency.value, 780);
+  assert.equal(panner.positionX.value, 2);
+  assert.equal(panner.maxDistance, 9);
+  assert.deepEqual(panner.connections, [ambienceBus]);
 });

@@ -37,7 +37,7 @@ export function createNearestHit(raycaster, meshes) {
     }
     return entry.box;
   }
-  return (origin, heading, far) => {
+  return (origin, heading, far, selectPair) => {
     raycaster.set(origin, heading);
     raycaster.far = far;
     const farSquared = far * far;
@@ -50,7 +50,9 @@ export function createNearestHit(raycaster, meshes) {
         candidates.push(mesh);
       }
       raycaster.intersectObjects(candidates, false, hits);
-      return hits[0];
+      // Allow an acoustic floor probe to inspect the next mesh under paint
+      // without recasting or exposing the reusable hits array.
+      return selectPair ? selectPair(hits[0], hits[1]) : hits[0];
     } finally {
       candidates.length = hits.length = 0;
     }
