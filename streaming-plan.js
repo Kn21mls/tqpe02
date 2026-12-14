@@ -1,0 +1,245 @@
+import {partBytes} from './rc07-transfer.js';
+
+// The core is the entire gameplay mesh, with small native-source previews.
+// These are texture receivers in world metres, not collision/visibility cells.
+// Include adjacent floors and the farthest sampled atrium sightline (~19 m).
+const spawnRadius = 20;
+// Pin the entire receiver table, including lighting, not just the GLB hash:
+// an omitted image or a forged far-away bound must never pass as ready.
+const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
+const rc07Index = '08bf3cd51d4941d17edeff9b49b4c54b5a604c0a46f73962259e3c8788d5653c';
+const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const formats = {'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp'};
+
+function check(ok) {
+  if (!ok) throw Error('Invalid school streaming manifest');
+}
+export function validateStreamingPlan(map, manifest) {
+  const {geometry,version} = map;
+  check(validHash(geometry.sha256) && validHash(version) && Number.isSafeInteger(geometry.bytes)
+    && geometry.bytes > 0 && geometry.bytes <= 32_000_000);
+  check(manifest?.schemaVersion === 1 && manifest.mapVersion === version &&
+    manifest.geometrySha256 === geometry.sha256 && manifest.sourceBytes === geometry.bytes);
+  const {core,chunks,lighting} = manifest;
+  const pin = geometry.sha256.slice(0,16);
+  const folder = 'maps/stream-' + pin + '/';
+  const valid = item => item && validHash(item.sha256) && Number.isSafeInteger(item.bytes)
+    && item.bytes > 0 && item.bytes <= geometry.bytes;
+  check(valid(core) && core.url === folder + 'core-' + core.sha256.slice(0,24) + '.glb');
+  check(Array.isArray(core.parts) && core.parts.length === Math.ceil(core.bytes / partBytes));
+  core.parts.forEach((part,i) => {
+    check(valid(part) && part.url === core.url + '.part' + i &&
+      part.bytes === Math.min(partBytes, core.bytes - i*partBytes));
+  });
+  const lightAssets = new Set(['school-field-' + pin + '-r2.bin','floor-light-f1.png',
+    'floor-light-f2.png','floor-light-f3.png','floor-irradiance.json','night-panels.png']);
+  check(Array.isArray(lighting));
+  for (const light of lighting) check(valid(light) && lightAssets.delete(light.url));
+  check(!lightAssets.size);
+  const ids = new Set(), digests = new Set();
+  let total = core.bytes;
+  check(Array.isArray(chunks) && chunks.length > 0 && chunks.length <= 256);
+  for (const chunk of chunks) {
+    check(valid(chunk) && Object.hasOwn(formats,chunk.mimeType) && !digests.has(chunk.sha256)
+      && chunk.url === folder + 'image-' + chunk.sha256.slice(0,24) + '.' + formats[chunk.mimeType]);
+    digests.add(chunk.sha256);
+    total += chunk.bytes;
+    check(Array.isArray(chunk.images) && chunk.images.length > 0);
+    for (const id of chunk.images) {
+      check(Number.isInteger(id) && id >= 0 && id < 256 && !ids.has(id));
+      ids.add(id);
+    }
+    check(Array.isArray(chunk.bounds) && chunk.bounds.length > 0);
+    for (const box of chunk.bounds) {
+      check(Array.isArray(box) && box.length === 6 && box.every(Number.isFinite)
+        && box[0] <= box[3] && box[1] <= box[4] && box[2] <= box[5]);
+    }
+  }
+  check(total <= geometry.bytes * 1.25);
+  return manifest;
+}
+
+function distance(chunk, point) {
+  const x = point.x ?? point[0], z = point.z ?? point[2];
+  if (!Number.isFinite(x) || !Number.isFinite(z)) throw Error('Invalid streaming position');
+  let min = Infinity;
+  for (const box of chunk.bounds) {
+    const dx = Math.max(0, box[0] - x, x - box[3]);
+    const dz = Math.max(0, box[2] - z, z - box[5]);
+    min = Math.min(min, dx*dx + dz*dz);
+  }
+  return min;
+}
+
+function cancelled(signal) {
+  if (signal?.aborted) throw new DOMException('Loading cancelled','AbortError');
+}
+
+// Scope the timer to a single request, including response-body consumption.
+async function request(url, signal, options, read) {
+  cancelled(signal);
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort',stop,{once:true});
+  const timer = setTimeout(stop,35_000);
+  try {
+    const response = await fetch(url, {...options, signal:controller.signal, redirect:'error'});
+    return await read(response);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',stop);
+    stop();
+  }
+}
+
+async function verify(bytes, sha256) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hex = Array.from(digest,b => b.toString(16).padStart(2,'0')).join('');
+  if (hex !== sha256) throw Error('School asset hash mismatch');
+}
+
+// Resume only a validated byte range. A server may ignore Range; then
+// replace rather than append. Never fetch the legacy GLB after starting.
+async function readAsset(asset, signal, priority, progress = () => {}) {
+  const data = new Uint8Array(asset.bytes);
+  let offset = 0;
+  for (let attempt=0; ;attempt++) {
+    const headers = offset ? {Range:'bytes=' + offset + '-'} : undefined;
+    try {
+      await request(asset.url, signal, {headers,priority,cache:attempt ? 'reload' : 'default'}, async response => {
+        if (response.status === 200) offset = 0;
+        else if (response.status !== 206 || response.headers.get('Content-Range') !==
+          'bytes ' + offset + '-' + (asset.bytes-1) + '/' + asset.bytes) throw Error('Invalid asset response');
+        const reader = response.body.getReader();
+        while (true) {
+          const {value,done} = await reader.read();
+          if (done) break;
+          if (offset + value.length > asset.bytes) throw Error('Oversized school asset');
+          data.set(value,offset);
+          offset += value.length;
+          progress(offset);
+        }
+        if (offset !== asset.bytes) throw Error('Incomplete school asset');
+      });
+      await verify(data,asset.sha256);
+      break;
+    } catch (error) {
+      cancelled(signal);
+      if (attempt >= 2) throw error;
+      // A completed but corrupt response may have come from the HTTP cache.
+      if (offset === asset.bytes) offset = 0;
+    }
+  }
+  cancelled(signal);
+  return data;
+}
+
+async function readCore(core, signal, report) {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort',stop,{once:true});
+  const bytes = new Uint8Array(core.bytes);
+  let loaded = 0, next = 0;
+  async function worker() {
+    while (next < core.parts.length) {
+      const i = next++;
+      let seen = 0;
+      const data = await readAsset(core.parts[i],controller.signal,'high',offset => {
+        loaded += offset - seen;
+        seen = offset;
+        report(loaded/core.bytes);
+      });
+      bytes.set(data,i*partBytes);
+    }
+  }
+  try {
+    cancelled(signal);
+    await Promise.all([worker(),worker(),worker()]);
+    await verify(bytes,core.sha256);
+    cancelled(signal);
+    return bytes.buffer;
+  } finally {
+    signal?.removeEventListener('abort',stop);
+    stop();
+  }
+}
+
+export async function createStreamingPlan(map, spawn, {signal,report = () => {}} = {}) {
+  if (!globalThis.crypto?.subtle) throw Error('Secure context required for streaming');
+  check(validHash(map.geometry.sha256));
+  const url = 'maps/stream-v1-' + map.geometry.sha256.slice(0,16) + '.json';
+  const manifest = await request(url,signal,{cache:'no-cache'}, async response => {
+    if (response.status === 404) throw Object.assign(Error('Streaming manifest unavailable'),{code:'STREAM_UNAVAILABLE'});
+    if (!response.ok) throw Error('Streaming manifest request failed: ' + response.status);
+    const bytes = await response.arrayBuffer();
+    check(bytes.byteLength <= 1_000_000);
+    if (map.geometry.sha256 === rc07Source) await verify(bytes,rc07Index);
+    return validateStreamingPlan(map,JSON.parse(new TextDecoder().decode(bytes)));
+  });
+  const core = await readCore(manifest.core,signal,report);
+  const pending = new Set(manifest.chunks);
+  let controller, disposed = false;
+  function stop() {
+    controller?.abort();
+    controller = null;
+  }
+  async function run(apply, getPosition, background, onError) {
+    stop();
+    if (disposed) throw Error('Streaming plan disposed');
+    const job = controller = new AbortController();
+    const {signal} = job;
+    const queue = [...pending];
+    // Limited read-ahead; only one decoder/upload callback in flight at a time.
+    let tail = Promise.resolve();
+    async function worker() {
+      while (queue.length) {
+        cancelled(signal);
+        const point = getPosition();
+        if (point !== '*') {
+          queue.sort((a,b) => distance(a,point) - distance(b,point));
+          if (!background && distance(queue[0],point) > spawnRadius**2) return;
+        }
+        const chunk = queue.shift();
+        try {
+          const data = await readAsset(chunk,signal,background ? 'low' : 'high');
+          const task = tail.then(async () => {
+            cancelled(signal);
+            await apply(chunk,data.buffer,signal);
+            cancelled(signal);
+            pending.delete(chunk);
+          });
+          tail = task.catch(() => {});
+          await task;
+        } catch (error) {
+          if (signal.aborted || !background) throw error;
+          onError(error,chunk); // Keep the preview; retry on next entry.
+        }
+      }
+    }
+    try {
+      await Promise.all(Array.from({length:background ? 2 : 3},worker));
+    } finally {
+      if (controller === job) stop();
+    }
+  }
+  return {
+    core, manifest, stop,
+    pending: () => pending.size,
+    preload(apply, target = spawn ?? map.defaultSpawnId) {
+      const entry = typeof target === 'string' ? map.spawns.find(item => item.id === target) : target;
+      if (target !== '*' && !entry?.position) throw Error('Unknown streaming spawn');
+      return run(apply, () => target === '*' ? '*' : entry.position,false);
+    },
+    start(apply,getPosition,onError = console.warn) {
+      return run(apply,getPosition,true,onError).catch(error => {
+        if (error.name !== 'AbortError') onError(error);
+      });
+    },
+    dispose() {
+      stop();
+      disposed = true;
+      this.core = null;
+      pending.clear();
+    },
+  };
+}
