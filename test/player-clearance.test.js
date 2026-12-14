@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BoxGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3} from 'three';
+import {BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
 import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from '../player-clearance.js';
 
@@ -82,4 +82,20 @@ test('flight activation requires a clear full capsule, even beside a walkable st
   const sweep = makeFlightMeshSweep([step],.28);
   assert.equal(sweep.isClear(new Vector3(0,1.62,0),1.62),false);
   assert.equal(sweep.isClear(new Vector3(-.45,1.62,0),1.62),true);
+});
+
+test('continuous sweep includes instanced furniture/rails and tracks changed instance transforms', () => {
+  const geometry = new BoxGeometry(.035,.035,.65);
+  geometry.boundsTree = new MeshBVH(geometry);
+  const batch = new InstancedMesh(geometry,new MeshBasicMaterial(),2);
+  batch.setMatrixAt(0,new Matrix4().makeTranslation(.6,.87,0));
+  batch.setMatrixAt(1,new Matrix4().makeTranslation(.6,.87,3));
+  batch.instanceMatrix.needsUpdate = true;
+  batch.updateMatrixWorld(true);
+  const sweep = makeFlightMeshSweep([batch],.28);
+  const start = new Vector3(0,1.62,0);
+  assert.ok(sweep(start,1.62,.85,0,0)<.5);
+  batch.setMatrixAt(0,new Matrix4().makeTranslation(.6,.87,-2));
+  batch.instanceMatrix.needsUpdate = true;
+  assert.equal(sweep(start,1.62,.85,0,0),1);
 });

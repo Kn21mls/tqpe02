@@ -1,10 +1,10 @@
-import {Box3, Line3} from "three";
+import {Box3, Line3, Matrix4} from "three";
 import {ExtendedTriangle} from "three-mesh-bvh";
 
 // RC07's legacy foot/eye rays miss furniture edges and horizontal rail bars.
 export function playerSweepHeights(eye, flight) {
   return flight
-    ? [.07, .22, .40, .57, .72, .78, .92, 1.05, 1.08, 1.18, 1.33, 1.48, eye + .055].filter(y => y <= eye + .055)
+    ? [.07, .40, .72, .78, .92, 1.08, eye + .055].filter(y => y <= eye + .055)
     : [.10, .72, .78, eye * .56, 1.03, 1.08, 1.12, eye + .055].filter(y => y <= eye + .055);
 }
 
@@ -36,7 +36,8 @@ export function makeFlightClearance(probe, up, down, radius, hit) {
 // Continuous-height body check for thin geometry between the horizontal rays.
 // Cache transformed bounds for static BVHs; transform only nearby triangles.
 export function makeFlightMeshSweep(meshes, radius) {
-  const cache = new WeakMap();
+  const cache = new WeakMap(), batches = new WeakMap();
+  const instance = new Matrix4();
   const body = new Line3(), bounds = new Box3(), envelope = new Box3(), local = new Box3();
   const tri = new ExtendedTriangle(), candidates = [];
   const inside = radius - .006;
@@ -49,9 +50,29 @@ export function makeFlightMeshSweep(meshes, radius) {
     candidates.length = 0;
     for (const mesh of meshes) {
       const tree = mesh.geometry?.boundsTree;
-      // Instances are covered by the existing ray path. Don't treat all
-      // instances as a single object at the batching transform.
-      if (!tree || mesh.isInstancedMesh || mesh.isSkinnedMesh || !mesh.layers.isEnabled(0)) continue;
+      if (!tree || mesh.isSkinnedMesh || !mesh.layers.isEnabled(0)) continue;
+      if (mesh.isInstancedMesh) {
+        const version = mesh.instanceMatrix.version;
+        let batch = batches.get(mesh);
+        if (!batch || batch.tree !== tree || batch.version !== version ||
+            batch.count !== mesh.count || !batch.matrix.equals(mesh.matrixWorld)) {
+          batch = {tree,version,count:mesh.count,matrix:mesh.matrixWorld.clone(),box:new Box3(), entries:[]};
+          const geometryBox = tree.getBoundingBox(new Box3());
+          for (let i=0;i<mesh.count;i++) {
+            mesh.getMatrixAt(i,instance);
+            const matrix = batch.matrix.clone().multiply(instance);
+            if (Math.abs(matrix.determinant()) < 1e-10) continue;
+            const box = geometryBox.clone().applyMatrix4(matrix);
+            batch.box.union(box);
+            batch.entries.push({tree,matrix,inverse:matrix.clone().invert(),box});
+          }
+          batches.set(mesh,batch);
+        }
+        if (envelope.intersectsBox(batch.box)) {
+          for (const entry of batch.entries) if (envelope.intersectsBox(entry.box)) candidates.push(entry);
+        }
+        continue;
+      }
       let entry = cache.get(mesh);
       if (!entry || entry.tree !== tree || !entry.matrix.equals(mesh.matrixWorld)) {
         entry = {tree, matrix: mesh.matrixWorld.clone(), inverse: mesh.matrixWorld.clone().invert(),
