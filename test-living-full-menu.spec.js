@@ -17,3 +17,24 @@ test('Living School Play opens the full modes UI and keeps a separate Room 305 s
   await expect(page.locator('#mode-chaos')).toBeVisible();
   await expect(page.locator('#mode-operators')).toBeVisible();
 });
+
+test('Free Play in the full menu loads the current RC07 manifest, keeping menu-only query out', async ({page}) => {
+  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+  await page.goto(new URL('/index.html?play-mode=free&mapStream=1#play', origin).href);
+  await expect(page.locator('#mode-free')).toHaveAttribute('aria-pressed', 'true');
+  const manifest = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/school-map.json'));
+  await page.locator('#start-solo').click();
+  await expect(page).toHaveURL(/\/room-305\/index\.html\?mapStream=1&fromModes=1#solo$/);
+  const response = await manifest;
+  expect(new URL(response.url()).pathname).toBe('/room-305/school-map.json');
+  const bytes = await response.json();
+  expect(bytes.geometry.sha256).toBe('dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da');
+});
+
+test('a legacy Solo bookmark routes to RC07 but Hunt stays in the full game shell', async ({page}) => {
+  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+  await page.goto(new URL('/index.html#solo', origin).href, {waitUntil:'domcontentloaded'});
+  await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#solo$/);
+  await page.goto(new URL('/index.html#hunt', origin).href, {waitUntil:'domcontentloaded'});
+  await expect(page).toHaveURL(/\/index\.html#hunt$/);
+});
