@@ -3325,6 +3325,7 @@ const contactSkin = .005;
 const footProbeHeight = .10;
 const sweepOffsets = [-bodyRadius * .8, 0, bodyRadius * .8];
 const narrowRadius = .22;
+const narrowMeshSweep = makeFlightMeshSweep(meshes, narrowRadius);
 const narrowOffsets = [-narrowRadius * .8, 0, narrowRadius * .8];
 
 function floorAt(x, feet, z, drop) {
@@ -3405,12 +3406,13 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   const block = sweepBody(position, feet, rise, distance);
   const useTorso = rc07 && !multiplayer && eye >= 1.18;
   torsoProbe.copy(position).y += rise;
+  const meshSweep = !flying && useTorso && narrowPassage(roomHinges, position) ? narrowMeshSweep : flightMeshSweep;
   const solidTravel = (flying || useTorso)
-    ? distance * flightMeshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
+    ? distance * meshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
     : distance;
   const travelled = Math.min(solidTravel, block?.travel ?? distance);
-  if (block) {
-    if (!flying) floor = floorAt(position.x + dir.x * travelled, feet, position.z + dir.z * travelled, maxStep);
+  if (!flying && travelled < distance) {
+    floor = floorAt(position.x + dir.x * travelled, feet, position.z + dir.z * travelled, maxStep);
   }
 
   if (travelled > 0) {
