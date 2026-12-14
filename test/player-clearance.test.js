@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3} from 'three';
-import {makeFlightClearance, playerSweepHeights} from '../player-clearance.js';
+import {MeshBVH} from 'three-mesh-bvh';
+import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from '../player-clearance.js';
 
 const up = new Vector3(0,1,0), down = up.clone().negate(), forward = new Vector3(1,0,0);
 const box = (xyz, size) => {
@@ -39,4 +40,29 @@ test('flight catches an overhead tread, a table and a rail off-centre when desce
   assert.ok(clear([edge])(eyeAt,1.62,-.50) > -.15);
   assert.equal(clear([])(eyeAt,1.62,-.5),-.5);
   assert.equal(clear([])(eyeAt,1.62,.5),.5);
+});
+
+test('solid flight cannot cross thin bars between rays, even from shifted elevations', () => {
+  const bars = [.73,.75,.85,1.0,1.06,1.10];
+  for (const height of bars) {
+    const rail = box([.60,height,0],[.035,.035,1.2]);
+    rail.geometry.boundsTree = new MeshBVH(rail.geometry);
+    const sweep = makeFlightMeshSweep([rail], .28);
+    for (let i=0;i<20;i++) {
+      const start = new Vector3(0,1.62+i*.01,0);
+      assert.ok(sweep(start,1.62,.85,0,0) < .48, 'height '+height+' offset '+i);
+      assert.equal(sweep(start,1.62,-.85,0,0),1);
+    }
+  }
+});
+
+test('flight capsule checks recent door/furniture transforms without a rebuild', () => {
+  const blocker = box([.60,.8,0],[.08,1.4,.9]);
+  blocker.geometry.boundsTree = new MeshBVH(blocker.geometry);
+  const sweep = makeFlightMeshSweep([blocker],.28);
+  const start = new Vector3(0,1.62,0);
+  assert.ok(sweep(start,1.62,.7,0,0) < 1);
+  blocker.position.z += 2;
+  blocker.updateMatrixWorld(true);
+  assert.equal(sweep(start,1.62,.7,0,0),1);
 });

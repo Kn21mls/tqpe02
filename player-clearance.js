@@ -1,3 +1,6 @@
+import {Box3, Line3} from "three";
+import {ExtendedTriangle} from "three-mesh-bvh";
+
 // RC07's legacy foot/eye rays miss furniture edges and horizontal rail bars.
 export function playerSweepHeights(eye, flight) {
   return flight
@@ -27,5 +30,63 @@ export function makeFlightClearance(probe, up, down, radius, hit) {
       if (!allowed) break;
     }
     return rising ? allowed : -allowed;
+  };
+}
+
+// Continuous-height body check for thin geometry between the horizontal rays.
+// Cache transformed bounds for static BVHs; transform only nearby triangles.
+export function makeFlightMeshSweep(meshes, radius) {
+  const cache = new WeakMap();
+  const body = new Line3(), bounds = new Box3(), local = new Box3();
+  const tri = new ExtendedTriangle();
+  const inside = radius - .006;
+  function overlaps(x, y, z, eye) {
+    body.start.set(x, y - eye + radius + .035, z);
+    body.end.set(x, Math.max(body.start.y, y + .11 - radius), z);
+    bounds.setFromPoints([body.start, body.end]).expandByScalar(radius);
+    for (const mesh of meshes) {
+      const tree = mesh.geometry?.boundsTree;
+      // Instances are covered by the existing ray path. Don't treat all
+      // instances as a single object at the batching transform.
+      if (!tree || mesh.isInstancedMesh || mesh.isSkinnedMesh || !mesh.layers.isEnabled(0)) continue;
+      let entry = cache.get(mesh);
+      if (!entry || entry.tree !== tree || !entry.matrix.equals(mesh.matrixWorld)) {
+        entry = {tree, matrix: mesh.matrixWorld.clone(), inverse: mesh.matrixWorld.clone().invert(),
+          box: tree.getBoundingBox(new Box3()).applyMatrix4(mesh.matrixWorld)};
+        cache.set(mesh, entry);
+      }
+      if (!bounds.intersectsBox(entry.box)) continue;
+      local.copy(bounds).applyMatrix4(entry.inverse);
+      if (tree.shapecast({
+        intersectsBounds: box => local.intersectsBox(box),
+        intersectsTriangle: source => {
+          tri.a.copy(source.a).applyMatrix4(entry.matrix);
+          tri.b.copy(source.b).applyMatrix4(entry.matrix);
+          tri.c.copy(source.c).applyMatrix4(entry.matrix);
+          tri.needsUpdate = true;
+          return tri.closestPointToSegment(body) < inside;
+        },
+      })) return true;
+    }
+    return false;
+  }
+  return (position, eye, dx, dy, dz) => {
+    const length = Math.hypot(dx,dy,dz);
+    if (!length || !Number.isFinite(length)) return 0;
+    const steps = Math.ceil(length / .14);
+    const blocked = f => overlaps(position.x + dx*f, position.y + dy*f, position.z + dz*f, eye);
+    let safe = 0;
+    for (let i=1;i<=steps;i++) {
+      const next = i/steps;
+      if (!blocked(next)) { safe = next; continue; }
+      let bad = next;
+      for (let j=0;j<5;j++) {
+        const mid = (safe+bad)*.5;
+        if (blocked(mid)) bad = mid;
+        else safe = mid;
+      }
+      return safe;
+    }
+    return 1;
   };
 }
