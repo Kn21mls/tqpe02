@@ -241,6 +241,14 @@ html.game-reduced-motion #tour :is(.hud,.hud *,.tour-center,.tour-center *){anim
 
 
 /* Explicit browser gesture and top-level escape hatch for embedded previews. */
+#mouse-controls{
+  position:absolute;inset-inline-end:var(--film-end);
+  bottom:max(10px,env(safe-area-inset-bottom));z-index:6;
+  display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 24px);
+  pointer-events:none;
+}
+#mouse-controls > :not([hidden]){pointer-events:auto}
+#tour:has(#pause-view[open],#panel[open],.hud-results.is-on) #mouse-controls{visibility:hidden}
 #tour .mouse-capture:not([hidden]){
   display:inline-flex;align-items:center;min-height:36px;padding:5px 9px;color:var(--film-ink);
   background:var(--film-plate);border:1px solid var(--film-line);text-decoration:none;
