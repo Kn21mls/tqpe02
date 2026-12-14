@@ -1,0 +1,83 @@
+/* HUD preferences only affect opted-in readouts. Critical state, focus and action
+   targets are never transparent or suppressed by these preferences. */
+#tour[data-game-hud="minimal"] [data-hud-ambient] { display: none; }
+#tour[data-touch-look="swipe"] #look-stick { display: none; }
+html.game-reduced-motion :is(#tour, #panel, #repair-panel),
+html.game-reduced-motion :is(#tour, #panel, #repair-panel) *,
+html.game-reduced-motion :is(#tour, #panel, #repair-panel) *::before,
+html.game-reduced-motion :is(#tour, #panel, #repair-panel) *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* The glass between buttons is still part of the camera surface. Each action
+   keeps a slot when another appears or disappears; never move a held button. */
+#tour:has(#pad:not([hidden])) {
+  --touch-rows: 3;
+  --touch-reserved-right: calc(var(--pad-stick) + var(--pad-gap));
+  --touch-control-bottom: var(--pad-base);
+}
+#tour[data-touch-look="swipe"]:has(#pad:not([hidden])) { --touch-reserved-right: 0px; }
+#tour #pad .touch-actions {
+  right: calc(var(--pad-edge-right) + var(--touch-reserved-right));
+  bottom: var(--touch-control-bottom);
+  width: min(17rem, calc(100% - var(--pad-edge-left) - var(--pad-edge-right) -
+    var(--pad-stick) - var(--pad-gap) - var(--touch-reserved-right)));
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  grid-template-rows: repeat(var(--touch-rows), var(--pad-target));
+  pointer-events: none;
+}
+#tour #pad button {
+  min-height: 44px;
+  padding: 3px 2px;
+  line-height: 1.15;
+  border-radius: 2px;
+  color: var(--film-ink, #f5f2e5);
+  background: #151a15eb;
+  border-color: #babc9d87;
+  font-weight: 650;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+#tour #pad button:active { background: #3f4637; }
+#tour #pad .touch-actions [data-key="Space"] {
+  grid-area: 3 / 3;
+  background: var(--film-accent, #e2e8b4);
+  color: #192117;
+  box-shadow: none;
+}
+#tour #pad #item-select { grid-area: 3 / 2; }
+#tour #pad :is(#use-door, #hunt-use) { grid-area: 2 / 2; }
+#tour #pad #item-use { grid-area: 2 / 3; }
+#tour #pad #touch-shove { grid-area: 2 / 1; }
+#tour #pad #touch-emote { grid-area: 1 / 3; }
+#tour #pad #hunt-ability { grid-area: 1 / 2; }
+#tour #pad :is(#throw-plane, #padFly) { grid-area: 1 / 1; }
+#tour #pad #padDown { grid-area: 2 / 1; }
+#tour #pad :is(#joystick, #look-stick) > span { box-shadow: none; }
+#tour #pad #joystick > span { background: radial-gradient(circle at 40% 35%, #e2e8b4, #939c71); }
+#tour #pad button:focus-visible {
+  outline: 2px solid var(--film-accent, #e2e8b4);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  #tour[data-touch-look="stick"]:has(#pad:not([hidden])) {
+    --touch-reserved-right: 0px;
+    --touch-control-bottom: calc(var(--pad-base) + var(--pad-stick) + var(--pad-gap));
+  }
+  #tour.live-view:has(#pad:not([hidden])) #interact-hint {
+    bottom: calc(var(--touch-control-bottom) + 3 * (var(--pad-target) + var(--pad-gap)));
+  }
+}
+@media (max-height: 470px) and (orientation: landscape) {
+  #tour.live-view:has(#pad:not([hidden])) #interact-hint {
+    left: calc(var(--pad-edge-left) + var(--pad-stick) + var(--pad-gap));
+    right: auto;
+    bottom: calc(var(--touch-control-bottom) + 3 * (var(--pad-target) + var(--pad-gap)));
+    max-width: calc(100% - var(--pad-edge-right) - var(--pad-edge-left) - var(--pad-stick) - var(--pad-gap));
+  }
+}
+/* Native checkbox still works, but its label has a full-size touch target.
+   Preserve full-opacity copy that remains readable on bright scenes. */
+#options .settings-board #game-hud-settings :is(label, select) { min-height: 44px; }

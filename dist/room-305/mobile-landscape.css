@@ -1,0 +1,43 @@
+/* Rotation is a suggestion in the loading/pause sheet, never a live overlay. */
+#tour #touch-orientation:not([hidden]) {
+  display:grid;gap:5px;min-width:0;width:min(100%,27rem);max-width:100%;
+  padding:8px 10px;text-align:start;grid-column:1/-1;
+  color:var(--film-ink,#f5f2e5);background:var(--film-plate,#0c100de6);
+  border:1px solid var(--film-line,#e9eed83d);border-inline-start:2px solid var(--film-accent,#e2e8b4)
+}
+#touch-orientation strong{font:650 16px/1.25 var(--f-text);color:var(--film-accent,#e2e8b4)}
+#touch-orientation p{margin:0;font:400 14px/1.3 var(--f-text);overflow-wrap:anywhere}
+#tour #pause-view #touch-orientation button{
+  justify-self:start;min-width:44px;min-height:44px;
+  width:auto;padding:5px 8px;line-height:1.15;text-align:start;white-space:normal;
+  color:inherit;background:#242b20;border:1px solid var(--film-line,#e9eed83d)
+}
+#tour #pause-view #touch-orientation button:focus-visible{
+  outline:2px solid var(--film-accent,#e2e8b4);outline-offset:2px
+}
+
+/* Keep the physical finder at mid-screen and the controls in the top lane.
+   If localized actions still do not fit, only that ribbon catches a pan. */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:470px){
+  #tour.live-view:has(#pad:not([hidden])){
+    --pad-base:max(8px,calc(env(safe-area-inset-bottom) + 8px));
+    --pad-stick:clamp(64px,23dvh,94px)
+  }
+  #tour.live-view #school-room:has(#operators-hud[data-finder=raised]:not([hidden])){
+    inset-block-start:max(8px,env(safe-area-inset-top));
+    inset-inline-end:max(64px,calc(env(safe-area-inset-right) + 60px));
+    width:min(24rem,calc(100% - max(108px,calc(env(safe-area-inset-left) + 104px)) -
+      max(64px,calc(env(safe-area-inset-right) + 60px))));
+    max-width:100%;
+  }
+  #operators-hud:is([data-state=rec],[data-state=standby]) .operators-actions{
+    overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;touch-action:pan-x;
+    scroll-snap-type:x proximity;scroll-padding-inline:2px;
+    scrollbar-width:thin;scrollbar-color:var(--film-dim,#c4c7b8) #171d16;
+    align-items:stretch;padding-bottom:2px;
+  }
+  #operators-hud .operators-actions button{
+    scroll-snap-align:start;flex:none;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+    min-height:44px;line-height:1.18;
+  }
+}
