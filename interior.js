@@ -89,8 +89,8 @@ function shadeFloor(material, bake, gain) {
 }
 
 // Walls, ceilings and furniture take their ambient light from the same Cycles bake: the
-// radiance baked on the floor of that part of the building (floor 1 below 3.3 m, floor 2
-// above), scaled by which way the surface faces. Keep some real-time fill: a
+// radiance from the floor below the surface, scaled by which way the surface faces.
+// The third bake covers only part of the upper level. Keep some real-time fill: a
 // floor shadow or missing projection coverage does not make the wall above it black.
 function bakedAmbient(material, bake, gain) {
   const previous = material.onBeforeCompile;
@@ -113,6 +113,16 @@ function bakedAmbient(material, bake, gain) {
       #include <project_vertex>`);
     shader.fragmentShader = `varying vec3 bakeWorld;
       uniform sampler2D ambientLight1;uniform sampler2D ambientLight2;uniform sampler2D ambientLight3;uniform float ambientMax;uniform float ambientGain;uniform sampler2D ambientPanels;
+      // Use the same receiver as the centre sample for all taps. Blending in a
+      // different storey brings its fixture pools into the room above it.
+      vec3 softFloorEnergy(sampler2D receiver, vec2 uv, vec2 stride) {
+        vec4 a = texture2D(receiver, uv + vec2(stride.x, 0.));
+        vec4 b = texture2D(receiver, uv - vec2(stride.x, 0.));
+        vec4 c = texture2D(receiver, uv + vec2(0., stride.y));
+        vec4 d = texture2D(receiver, uv - vec2(0., stride.y));
+        return (a.rgb*a.rgb*a.a + b.rgb*b.rgb*b.a + c.rgb*c.rgb*c.a + d.rgb*d.rgb*d.a)
+             / max(a.a + b.a + c.a + d.a, .001);
+      }
       // Softened fixture footprint of the ceiling above this floor, blurred over a few metres.
       float fixturePool(vec2 xz, vec2 tile) {
         vec2 uv = (xz - vec2(4., 0.)) / vec2(128., 96.);
@@ -132,12 +142,14 @@ function bakedAmbient(material, bake, gain) {
         // behind a cabinet or wall, outside the floor receiver.
         vec2 uv = (bakeWorld.xz + worldNormal.xz * .24 - vec2(4.,0.)) / vec2(128.,96.);
         vec4 area = vec4(0.);
+        bool upperReceiver = false;
         if (all(greaterThan(uv, vec2(0.))) && all(lessThan(uv, vec2(1.)))) {
           area = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv) : texture2D(ambientLight2, uv);
           if (bakeWorld.y >= 7.4) {
             // Tall rooms use the second floor where there is no third-floor receiver.
             vec4 upper = texture2D(ambientLight3, uv);
-            if (upper.a > .25) area = upper;
+            upperReceiver = upper.a > .25;
+            if (upperReceiver) area = upper;
           }
         }
         vec3 energy = area.rgb * area.rgb * ambientMax;
@@ -145,11 +157,9 @@ function bakedAmbient(material, bake, gain) {
         // average it over about a metre so lamp pools read as soft light, not as spots.
         if (worldNormal.y > .5 && area.a > .25) {
           vec2 stride = vec2(${(look.floorSoften / 128).toFixed(4)}, ${(look.floorSoften / 96).toFixed(4)});
-          vec4 a = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(stride.x, 0.)) : texture2D(ambientLight2, uv + vec2(stride.x, 0.));
-          vec4 b = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(stride.x, 0.)) : texture2D(ambientLight2, uv - vec2(stride.x, 0.));
-          vec4 c = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv + vec2(0., stride.y)) : texture2D(ambientLight2, uv + vec2(0., stride.y));
-          vec4 d = bakeWorld.y < 3.3 ? texture2D(ambientLight1, uv - vec2(0., stride.y)) : texture2D(ambientLight2, uv - vec2(0., stride.y));
-          vec3 around = (a.rgb*a.rgb*a.a + b.rgb*b.rgb*b.a + c.rgb*c.rgb*c.a + d.rgb*d.rgb*d.a) / max(a.a + b.a + c.a + d.a, .001);
+          vec3 around = upperReceiver ? softFloorEnergy(ambientLight3, uv, stride)
+            : bakeWorld.y < 3.3 ? softFloorEnergy(ambientLight1, uv, stride)
+            : softFloorEnergy(ambientLight2, uv, stride);
           energy = mix(energy, around * ambientMax, .6);
         }
         float luminance = dot(energy, vec3(.2126,.7152,.0722));
