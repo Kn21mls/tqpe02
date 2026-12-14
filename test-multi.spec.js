@@ -55,6 +55,7 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await expect.poll(() => a.evaluate(() => Boolean(document.pointerLockElement))).toBe(false);
     await expect(a.locator('#pause-view')).not.toHaveAttribute('open', '');
     await a.locator('#school-room-start').click();
+    await expect.poll(() => a.evaluate(() => document.pointerLockElement === document.querySelector('#viewport canvas'))).toBe(true);
     for (const page of [a, b]) {
       await page.waitForFunction(() => window.nisRemoteStudents?.()?.some(player => player.clip === 'idle'));
       await expect(page.locator('#school-room .hud-phase')).toBeVisible();

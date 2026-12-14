@@ -459,7 +459,11 @@ $('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
 $('cancel-room').onclick = joinCancel.onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
-$('school-room-start').onclick = enterLan;
+$('school-room-start').onclick = () => {
+  // Reuse this click for the camera; the later server snapshot has no gesture.
+  if (!$('school-room-start').disabled) tour?.captureMouse();
+  enterLan();
+};
 $('room-code').addEventListener('paste', event => {
   const code = readRoomCode(event.clipboardData?.getData('text/plain'));
   if (!code) return;

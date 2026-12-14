@@ -5,6 +5,24 @@ const url = new URL('/room-305/?debug=1#solo', process.env.NIS_TEST_ORIGIN || 'h
 const local = ['localhost', '127.0.0.1'].includes(url.hostname);
 test.skip(!local || process.env.NIS_TEST_ROOM305 !== '1', 'requires the local Room 305 build and review hooks');
 
+test('305: first movement key captures the mouse; looking needs no click or hold', async ({page, isMobile, browserName}) => {
+  test.skip(isMobile || browserName !== 'chromium', 'desktop Chromium pointer lock regression');
+  test.setTimeout(120000);
+  await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato', effects:false})));
+  await page.setViewportSize({width:760, height:425});
+  const streamingUrl = new URL(url);
+  streamingUrl.searchParams.set('mapStream', '1');
+  await page.goto(streamingUrl.href, {waitUntil:'domcontentloaded'});
+  await page.waitForSelector('#tour.live-view', {timeout:110000});
+  expect(await page.evaluate(() => document.pointerLockElement)).toBe(null);
+  await page.mouse.move(200, 200);
+  await page.keyboard.press('KeyW');
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement === document.querySelector('#viewport canvas'))).toBe(true);
+  const yaw = await page.evaluate(() => window.nisScene().camera.rotation.y);
+  await page.mouse.move(255, 200, {steps:5});
+  await expect.poll(() => page.evaluate(() => window.nisScene().camera.rotation.y)).not.toBeCloseTo(yaw, 3);
+});
+
 test('305: both rockers control the same lights, including touch and key repeat', async ({page, isMobile}) => {
   test.setTimeout(180000);
   const errors = [];

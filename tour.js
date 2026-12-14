@@ -2907,8 +2907,11 @@ $('reset').onclick = () => {
 function showingRoundEnd() {
   return multiplayer?.game?.phase === 'final';
 }
+export function captureMouse() {
+  if (active && !paused && !repairPanel.open && !$('panel').open && !hunt?.finished && !hunt?.capturing) lock();
+}
 function lock(){
-  if(touch||document.pointerLockElement||showingRoundEnd())return;
+  if(touch||!renderer||document.pointerLockElement||showingRoundEnd())return;
   const el=renderer.domElement;
   try{
     const request=el.requestPointerLock?.({unadjustedMovement:true});
@@ -3175,6 +3178,9 @@ window.addEventListener('keydown', event => {
   }
   if (movementKeys.has(key)) {
     event.preventDefault();
+    // A real movement key supplies the browser gesture, so walking into the
+    // game doesn't require a separate click. Auto-repeat must not re-grab Esc.
+    if (!event.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) captureMouse();
     pressMovement(key);
   }
   if (event.repeat) return;
