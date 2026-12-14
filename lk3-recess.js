@@ -105,9 +105,9 @@ export function recessLk3Entrance(model, doors) {
     mesh.name = 'RC07 LK3 '+name;
     model.add(mesh);
   };
-  monitor('wall monitor bracket',-2.076,.756,.435,.025,.205,.32,bodyMaterial);
-  monitor('wall monitor case',-2.089,.758,.435,.025,.386,.656,bodyMaterial);
-  monitor('wall monitor screen',-2.105,.763,.435,.008,.352,.621,screenMaterial);
+  monitor('wall monitor bracket',-2.076,.646,.435,.025,.205,.32,bodyMaterial);
+  monitor('wall monitor case',-2.089,.648,.435,.025,.386,.656,bodyMaterial);
+  monitor('wall monitor screen',-2.105,.653,.435,.008,.352,.621,screenMaterial);
   moved.add(model);
   model.updateMatrixWorld(true);
   return true;
