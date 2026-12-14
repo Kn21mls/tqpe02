@@ -58,3 +58,30 @@ test('Enter activates the real link on the selected mode or bare menu, not in ot
   press();
   assert.equal(clicks, 2);
 });
+
+test('only explicit language changes carry into the game and blocked storage is safe', () => {
+  const script = landing.match(/<script id="living-language">([\s\S]*?)<\/script>/)[1];
+  let click;
+  const document = {
+    documentElement: {lang: 'ru'},
+    getElementById(id) {
+      assert.equal(id, 'settings');
+      return {addEventListener(name, fn) { assert.equal(name, 'click'); click = fn; }};
+    },
+  };
+  const changes = [];
+  const localStorage = {setItem: (key, value) => changes.push([key, value])};
+  vm.runInNewContext(script, {document, localStorage});
+  click({target: {closest: () => null}});
+  assert.deepEqual(changes, []);
+  const choose = lang => {
+    document.documentElement.lang = lang;
+    click({target: {closest: query => query === '#language'}});
+  };
+  choose('en');
+  choose('ru');
+  choose('unknown');
+  assert.deepEqual(changes, [['nisLanguage', 'en'], ['nisLanguage', 'ru']]);
+  localStorage.setItem = () => { throw new Error('storage disabled'); };
+  assert.doesNotThrow(() => choose('en'));
+});

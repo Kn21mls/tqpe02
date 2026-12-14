@@ -40,6 +40,16 @@ document.addEventListener('keydown', event => {
   document.getElementById('enter-game').click();
 }, true);
 </script>`;
+// The preview owns its preference and updates <html lang> on the target.
+// Mirror only explicit changes as the click bubbles, never on page load.
+const languageBridge = String.raw`<script id="living-language">
+document.getElementById('settings').addEventListener('click', event => {
+  if (!event.target.closest('#language')) return;
+  const {lang} = document.documentElement;
+  if (lang !== 'ru' && lang !== 'en') return;
+  try { localStorage.setItem('nisLanguage', lang); } catch {}
+});
+</script>`;
 const bind = String.raw`<script>
 (() => {
   const link = document.getElementById('enter-game');
@@ -66,7 +76,7 @@ export function renderLivingLanding(preview) {
   const rail = insert(header, '<div class="action">', playLink, false);
   const actions = insert(rail, '<span>Осмотр от первого лица</span>', previewLabel)
     .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
-  return insert(actions, '</body>', bind + shortcuts);
+  return insert(actions, '</body>', bind + shortcuts + languageBridge);
 }
 async function main() {
   const output = new URL('welcome.html', dist);
