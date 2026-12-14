@@ -14,3 +14,6 @@ internet/assets/*.bin.gz
 
 # Reassembled, hash-verified optional Solo preview geometry.
 /dist/room-305/maps/school-dd9b24c8d628e0aa.glb
+
+# Generated Living School entry page (the source preview stays unchanged).
+/dist/welcome.html

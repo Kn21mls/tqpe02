@@ -60,7 +60,9 @@ const gameplayOrientation = mountGameplayOrientation($('touch-orientation'), {
 });
 let room, roomStatus = '', roomGuest = false;
 let roomService, roomMax, inviteUrl = '', roomCode = '', roomSnapshot, roomSelf, roomLatency, roomMode, preparingRoom = false;
-let selectedMode = 'free', discoveryRequest, discoveryStatus = '';
+const linkedMode = new URLSearchParams(location.search).get('play-mode');
+let selectedMode = Object.hasOwn(modeCards, linkedMode) ? linkedMode : 'free';
+let discoveryRequest, discoveryStatus = '';
 let copiedUntil = 0, copyFailedUntil = 0;
 let roomAttempt = 0, roomCodeInvalid = false, retryRoomCode = '';
 const roomFeedback = createRoomFeedback(renderRoom);

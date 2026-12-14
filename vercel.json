@@ -29,6 +29,14 @@
       "release/post-astra-2026-12-13": false
     }
   },
+  "redirects": [
+    {
+      "source": "/",
+      "missing": [{"type": "query", "key": "room"}],
+      "destination": "/welcome.html",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
