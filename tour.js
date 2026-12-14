@@ -1,3 +1,4 @@
+import {recessLk3Entrance} from './lk3-recess.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
@@ -962,6 +963,7 @@ async function load(state, network){
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
+  if (rc07) recessLk3Entrance(g.scene, hinges);
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
