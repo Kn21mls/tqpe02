@@ -52,6 +52,7 @@ const localizeHudPreferences = mountHudPreferences($('options').querySelector('.
 
 let tour, entryButton, entryPlace;
 let session = 0, schoolPrepared = false;
+let preparedScene;
 let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
@@ -931,6 +932,7 @@ async function openTour(button, mode) {
         : {decode:'Decoding map', physics:'Loading physics', upload:'Textures and lighting', shaders:'Preparing graphics', frame:'First frame'});
       resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
     }
+    preparedScene = multiplayer ? 'network' : 'local';
     await tour.prepare({...options, spawnId, onLoading});
     schoolPrepared = true;
     if (current !== session) return;
@@ -1017,6 +1019,15 @@ function route() {
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
+  // A hash/back navigation can bypass leaveTour. Local geometry differs
+  // from the worker's; never reuse a prepared scene across that boundary.
+  // Keep network -> lobby -> network intact for reconnect and retry codes.
+  const localRoute = hash === '#solo' || hash === '#hunt';
+  if (!rc07 && ((preparedScene === 'local' && !localRoute) || (preparedScene === 'network' && localRoute))) {
+    if (!localRoute) history.replaceState(null, '', '/index.html' + location.search + '#play');
+    location.reload();
+    return;
+  }
   if (hash === '#multiplayer' && ['room-connected','room-lan-ready','room-reconnecting'].includes(roomStatus) && room) area = 'multiplayer';
   else {
     if (previous === 'multiplayer' || hash === '#solo' || hash === '#hunt') closeRoom();

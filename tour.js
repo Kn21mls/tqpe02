@@ -1,3 +1,4 @@
+import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
@@ -786,14 +787,14 @@ const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') 
 const streamRender = tryStream && new URLSearchParams(location.search).get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
-async function coldLoad(spawnId) {
-  if (!tryStream) return load();
+async function coldLoad(spawnId, network) {
+  if (!tryStream) return load(undefined, network);
   const controller = new AbortController();
   streamLoad = controller;
   const state = {signal:controller.signal, spawnId};
   const timeout = setTimeout(() => controller.abort(), 120000);
   try {
-    await Promise.race([load(state), new Promise((_, reject) => {
+    await Promise.race([load(state, network), new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
@@ -812,7 +813,7 @@ export async function prepare(options = {}) {
   perfDiagnostics?.beginLoad();
   const reenter = Boolean(pending);
   if (!pending) {
-    const work = pending = coldLoad(options.spawnId);
+    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer');
     work.catch(() => { if (pending === work) pending = null; });
   }
   const assets = [pending];
@@ -875,7 +876,7 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
-async function load(state){
+async function load(state, network){
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -949,6 +950,8 @@ async function load(state){
       scene.add(player.root);
     } catch {}
   }
+  // The online worker uses the original collision export, not local patches.
+  if (!network) repairStairEntry(g.scene, map.geometry.sha256);
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.sharpenFinishes(renderer, finishes);
@@ -3315,6 +3318,7 @@ function footHeight(x,y,z) {
 
 function clearsRiser(contact, feet, heading, footOrigin) {
   if (!grounded) return false;
+  if (shortRiser(contact)) return true;
   // The capsule reaches a riser before its centre reaches the tread. Check
   // for a surface just beyond the contact, then keep the actual feet on the
   // tread under the centre until they cross the edge.
@@ -3349,6 +3353,12 @@ function sweepBody(position, feet, rise, distance) {
 }
 
 function move(dx, dz, allowSlide = true, gripping = false) {
+  if (grounded && !flying && dx*dx + dz*dz > .15*.15 && shortFlight(camera.position)) {
+    // Probe support and clearance on each tread, even in a long frame.
+    move(dx*.5, dz*.5, allowSlide, gripping);
+    move(dx*.5, dz*.5, allowSlide, gripping);
+    return;
+  }
   if (gripping) {
     // Rapier's dynamic compound meshes are not part of the static camera BVH.
     // Sweep before both our principal step and our optional wall slide.
