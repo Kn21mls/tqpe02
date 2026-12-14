@@ -1011,11 +1011,28 @@ function stopTour() {
 function leaveTour() {
   closeRoom();
   stopTour();
-  location.assign('/welcome.html');
+  const params = new URLSearchParams(location.search);
+  if (rc07 && params.get('fromModes') === '1') {
+    params.delete('fromModes');
+    const query = params.toString();
+    location.assign('/index.html' + (query ? '?' + query : '') + '#play');
+  } else location.assign('/welcome.html');
+}
+
+function enterCurrentSoloMap(replace = false) {
+  const params = new URLSearchParams(location.search);
+  // A public room invitation or menu entry choice is never forwarded to Solo.
+  for (const key of ['room', 'entry', 'play-mode']) params.delete(key);
+  params.set('fromModes', '1');
+  const url = '/room-305/index.html?' + params + '#solo';
+  if (replace) location.replace(url);
+  else location.assign(url);
 }
 
 function route() {
   const hash = location.hash;
+  // Old bookmarks and links should load the same current map as the Free Play button.
+  if (!rc07 && hash === '#solo') return enterCurrentSoloMap(true);
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
@@ -1061,6 +1078,7 @@ function startSelectedMode() {
   const solo = modeCards[selectedMode].solo;
   if (!solo) return;
   if (prefs['school-audio']) unlockSchoolAudio();
+  if (!rc07 && solo === 'solo') return enterCurrentSoloMap();
   location.hash = solo;
 }
 for (const [mode, card] of Object.entries(modeCards)) {
