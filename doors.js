@@ -56,6 +56,34 @@ function horizontalPanelBounds(part) {
   return {axis, normal, bounds};
 }
 
+// Only the verified RC07 twin-leaf assembly adjoining the Values panel.
+const pairedLeaves = new WeakMap();
+export const pairedRoomLeaf = hinge => pairedLeaves.get(hinge);
+function fitPairedAtriumAssembly(model, leaves) {
+  const panels = [];
+  model.traverse(mesh => {
+    if (mesh.isMesh && mesh.material?.name === 'values_panel') panels.push(mesh);
+  });
+  if (panels.length !== 1) return;
+  panels[0].geometry.computeBoundingBox();
+  const panel = panels[0].geometry.boundingBox.getCenter(new Vector3()).applyMatrix4(panels[0].matrixWorld);
+  const candidates = leaves.map(({hinge}) => hinge).filter(hinge => {
+    const bounds = hinge.userData.leafBounds;
+    if (!bounds || bounds.max.x < .61 || bounds.max.x > .71) return false;
+    const centre = hinge.localToWorld(bounds.getCenter(new Vector3()));
+    return Math.abs(centre.y - panel.y) < .7 && centre.distanceTo(panel) < 3.45;
+  });
+  if (candidates.length !== 2) return;
+  const [a,b] = candidates;
+  const axis = hinge => new Vector3(1,0,0).transformDirection(hinge.matrixWorld);
+  const common = axis(a);
+  const delta = b.getWorldPosition(new Vector3()).sub(a.getWorldPosition(new Vector3()));
+  if (common.dot(axis(b)) > -.98 || Math.abs(delta.y) > .04 || delta.length() < .98 || delta.length() > 1.55
+      || Math.abs(delta.dot(common) - delta.length()) > .10) return;
+  pairedLeaves.set(a,b);
+  pairedLeaves.set(b,a);
+}
+
 export function installDoors(model, {extended = false, room305 = false} = {}) {
   const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name));
   const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle');
@@ -224,6 +252,8 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   }
   if (room305) {
     mountRoomHandles(leaves, doors, isHandle);
+    model.updateMatrixWorld(true);
+    fitPairedAtriumAssembly(model, leaves);
     seedRoomDoors(roomDoorKeys(doors));
   }
   model.updateMatrixWorld(true);
@@ -250,7 +280,12 @@ export class DoorSwings {
   }
 
   toggle(hinge, direction = 1) {
-    this.setOpen(hinge, !this.isOpen(hinge), false, direction);
+    const other = pairedRoomLeaf(hinge);
+    const openingOrClear = leaf => this.moving.has(leaf)
+      ? this.isOpen(leaf) : Math.abs(leaf.rotation.y) >= 1.35;
+    const open = other ? !(openingOrClear(hinge) && openingOrClear(other)) : !this.isOpen(hinge);
+    this.setOpen(hinge, open, false, direction);
+    if (other) this.setOpen(other, open, false, -direction);
   }
 
   setOpen(hinge, open, immediate = false, direction = 1) {
@@ -266,7 +301,7 @@ export class DoorSwings {
       // A barely ajar door still opens AWAY from the player. Interpolate from
       // its current signed angle even when that means crossing zero.
       const from = hinge.rotation.y;
-      const to = target * (Math.sign(direction) || 1) * Math.PI / 2;
+      const to = target ? (Math.sign(direction) || 1) * Math.PI / 2 : 0;
       this.moving.set(hinge, {from, to, target, progress: 0,
         duration: Math.max(.15, .55 * Math.abs(to - from) / (Math.PI / 2))});
       return;
