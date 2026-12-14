@@ -3325,7 +3325,6 @@ const contactSkin = .005;
 const footProbeHeight = .10;
 const sweepOffsets = [-bodyRadius * .8, 0, bodyRadius * .8];
 const narrowRadius = .22;
-const narrowMeshSweep = makeFlightMeshSweep(meshes, narrowRadius);
 const narrowOffsets = [-narrowRadius * .8, 0, narrowRadius * .8];
 
 function floorAt(x, feet, z, drop) {
@@ -3404,11 +3403,12 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   if (rise > contactSkin && (!headClearance(rise) || !headClearance(rise, dx, dz))) return;
   dir.set(dx / distance, 0, dz / distance);
   const block = sweepBody(position, feet, rise, distance);
-  const useTorso = rc07 && !multiplayer && eye >= 1.18;
+  // Keep the calibrated narrow-door probes: a rounded torso brushes the
+  // fully open leaf on some oblique, physically passable game doorways.
+  const useTorso = rc07 && !multiplayer && eye >= 1.18 && !narrowPassage(roomHinges, position);
   torsoProbe.copy(position).y += rise;
-  const meshSweep = !flying && useTorso && narrowPassage(roomHinges, position) ? narrowMeshSweep : flightMeshSweep;
   const solidTravel = (flying || useTorso)
-    ? distance * meshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
+    ? distance * flightMeshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
     : distance;
   const travelled = Math.min(solidTravel, block?.travel ?? distance);
   if (!flying && travelled < distance) {
