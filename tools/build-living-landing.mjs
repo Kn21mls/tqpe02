@@ -24,7 +24,8 @@ html[lang=en] :is(#enter-game,#open-rooms,#open-room305) [lang=en]{display:inlin
 body[data-view=menu][data-loading=true] .topbar{opacity:1;visibility:visible;z-index:10}
 body[data-view=menu][data-loading=true] .topbar button{display:none}
 @media(max-width:420px){#enter-game,#open-rooms,#open-room305{min-width:44px;padding-inline:.34rem;font-size:13px}
-  .topbar{inset-inline-end:max(8px,env(safe-area-inset-right))}
+  .topbar{inset-inline-end:max(8px,env(safe-area-inset-right));max-width:calc(100vw - 16px)}
+  .topbar .controls{flex-wrap:wrap;justify-content:flex-end}
 }
 @media(max-width:350px){.topbar #fullscreen{display:none}}
 </style>`;
