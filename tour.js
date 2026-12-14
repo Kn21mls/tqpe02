@@ -2795,6 +2795,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   dirty = false;
   active = true;
   paused = false;
+  mouseDenied = typeof renderer.domElement.requestPointerLock !== 'function';
+  hoverLook = null;
+  syncMouseCapture();
   syncActivityClocks();
   $('pad').hidden = !touch;
   $('touch-crouch').hidden = !usesStamina() || Boolean(monitorView);
@@ -2837,6 +2840,9 @@ export function leave() {
   stopPerfRoute('interrupted');
   perfDiagnostics?.setupRoute(null, false);
   active = false;
+  resetMouseRequest();
+  hoverLook = null;
+  syncMouseCapture();
   emitPrompt(null);
   updateAudio();
   stopLocalMode();
@@ -2854,6 +2860,7 @@ export function pause() {
   if (!active || hunt?.finished || paused) return;
   stopPerfRoute('interrupted');
   paused = true;
+  hoverLook = null;
   syncActivityClocks();
   solo?.resetCorridor();
   solo?.noteActivity();
@@ -2902,22 +2909,63 @@ $('reset').onclick = () => {
   spawn();
   resume(false);
 };
-// Raw mouse input: with OS acceleration Chrome on Windows sometimes reports one huge jump after a long frame
-// (e.g. while sliding along walls), which spun the camera. Browsers without the option get a plain lock.
+// The browser requires a trusted click or key. A webview can still reject
+// pointer lock entirely; keep a bounded, button-free look fallback in that case.
+const mouseCapture = $('mouse-capture'), mouseStandalone = $('mouse-standalone');
+let mouseDenied = false, mouseRequestPending = false, mouseRequestTimer = 0, hoverLook = null;
 function showingRoundEnd() {
   return multiplayer?.game?.phase === 'final';
 }
+function syncMouseCapture() {
+  const available = active && !touch && document.pointerLockElement !== renderer?.domElement;
+  mouseCapture.hidden = !available || !renderer?.domElement?.requestPointerLock;
+  mouseCapture.textContent = say('Захватить мышь', 'Capture mouse');
+  mouseStandalone.hidden = !available || !mouseDenied;
+  mouseStandalone.textContent = say('Открыть в браузере ↗', 'Open in browser ↗');
+  mouseStandalone.title = say('Браузер не захватил указатель. В игре мышь всё ещё поворачивает камеру в пределах окна.',
+    'Pointer capture was blocked. You can still look with the mouse within the game window.');
+  mouseStandalone.href = location.href;
+}
+function canCaptureMouse() {
+  return active && !touch && !paused && !repairPanel.open && !$('panel').open &&
+    !hunt?.finished && !hunt?.capturing && !showingRoundEnd();
+}
+function resetMouseRequest() {
+  clearTimeout(mouseRequestTimer);
+  mouseRequestPending = false;
+}
+function denyMouseCapture() {
+  if (!mouseRequestPending) return;
+  resetMouseRequest();
+  mouseDenied = true;
+  hoverLook = null;
+  syncMouseCapture();
+}
 export function captureMouse() {
-  if (active && !paused && !repairPanel.open && !$('panel').open && !hunt?.finished && !hunt?.capturing) lock();
+  if (canCaptureMouse()) lock();
 }
-function lock(){
-  if(touch||!renderer||document.pointerLockElement||showingRoundEnd())return;
-  const el=renderer.domElement;
-  try{
-    const request=el.requestPointerLock?.({unadjustedMovement:true});
-    request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
-  }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
+function lock() {
+  if (!canCaptureMouse() || !renderer || document.pointerLockElement || mouseRequestPending) return;
+  const el = renderer.domElement;
+  mouseRequestPending = true;
+  if (typeof el.requestPointerLock !== 'function') {
+    denyMouseCapture();
+    return;
+  }
+  mouseRequestTimer = setTimeout(denyMouseCapture, 1100);
+  try {
+    // No raw-only option: some Linux builds and embedded browsers reject it.
+    el.requestPointerLock()?.catch?.(denyMouseCapture);
+  } catch { denyMouseCapture(); }
 }
+mouseCapture.onclick = captureMouse;
+document.addEventListener('pointerlockerror', denyMouseCapture);
+document.addEventListener('pointerlockchange', () => {
+  resetMouseRequest();
+  hoverLook = null;
+  if (document.pointerLockElement === renderer?.domElement) mouseDenied = false;
+  syncMouseCapture();
+});
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement || !active || paused || repairPanel.open || showingRoundEnd()) return;
   if (inSchoolLobby()) {
@@ -2952,7 +3000,7 @@ $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open) return;
   if (event.pointerType !== 'touch' && sandbox) {
     if (event.button === 0 && startItemAction(event)) {
-      lock();
+      if (!mouseDenied) lock();
       return;
     }
     if (event.button === 2 && !cover && sandbox.heldInfo()) {
@@ -2968,14 +3016,24 @@ $('viewport').onpointerdown = event => {
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   try { event.currentTarget.setPointerCapture(event.pointerId); } catch {} // the window still clears the drag on release
   if (prefs['school-audio']) unlockSchoolAudio();
-  if (event.pointerType !== 'touch') lock();
+  if (event.pointerType !== 'touch' && !mouseDenied) lock();
 };
 $('viewport').onpointermove = event => {
+  if (mouseDenied && event.pointerType === 'mouse' && !document.pointerLockElement && canCaptureMouse()) {
+    const previous = hoverLook;
+    hoverLook = {x: event.clientX, y: event.clientY};
+    if (previous && !wheel.open) {
+      const x = event.clientX - previous.x, y = event.clientY - previous.y;
+      if (Math.hypot(x,y) <= 160) rotate(x,y,prefs.sensitivity / 100);
+    }
+    return;
+  }
   if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
   rotate(event.clientX - drag.x, event.clientY - drag.y, (event.pointerType === 'mouse' ? prefs.sensitivity : prefs.touchSensitivity ?? 100) / 100);
   drag.x = event.clientX;
   drag.y = event.clientY;
 };
+$('viewport').addEventListener('pointerleave', () => { hoverLook = null; });
 $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
   if (drag?.id === event.pointerId) drag = null;
   if (event.type === 'lostpointercapture') finishItemAction(event, true);
@@ -2984,7 +3042,7 @@ $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlost
 // is the browser's pointer-lock glitch, so it is dropped instead of turning the view.
 let lastMouseStep=0;
 document.onmousemove=e=>{
-  if(!active||paused||hunt?.finished||!document.pointerLockElement)return;
+  if(!active||paused||hunt?.finished||document.pointerLockElement!==renderer?.domElement)return;
   if (wheel.open) { wheel.move(e.movementX, e.movementY); return; }
   const step=Math.hypot(e.movementX,e.movementY);
   const spike=step>200&&step>lastMouseStep*8+40;
@@ -3180,7 +3238,7 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     // A real movement key supplies the browser gesture, so walking into the
     // game doesn't require a separate click. Auto-repeat must not re-grab Esc.
-    if (!event.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) captureMouse();
+    if (!mouseDenied && !event.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) captureMouse();
     pressMovement(key);
   }
   if (event.repeat) return;

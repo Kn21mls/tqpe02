@@ -13,22 +13,22 @@ const gamePaths = String.raw`<script>
 })();
 </script>`;
 const style = `<style>
-#enter-game,#open-rooms{display:inline-flex;min-width:5.4rem;min-height:44px;align-items:center;justify-content:center;
+#enter-game,#open-rooms,#open-room305{display:inline-flex;min-width:5.4rem;min-height:44px;align-items:center;justify-content:center;
   padding:0 .75rem;background:var(--paper,#ecd1ad);color:#131913;border:1px solid currentColor;
   text-decoration:none;font:700 clamp(14px,1.2vw,19px)/1 var(--px,monospace);letter-spacing:.04em;text-transform:uppercase}
-#open-rooms{min-width:auto;background:#111817;color:#e6d4af}
-#enter-game:hover,#enter-game:focus-visible,#open-rooms:hover,#open-rooms:focus-visible{background:#fff0cc;color:#131913}
-#enter-game:focus-visible,#open-rooms:focus-visible{outline:2px solid #fff0cc;outline-offset:3px}
-:is(#enter-game,#open-rooms) [lang=en],html[lang=en] :is(#enter-game,#open-rooms) [lang=ru]{display:none}
-html[lang=en] :is(#enter-game,#open-rooms) [lang=en]{display:inline}
+:is(#open-rooms,#open-room305){min-width:auto;background:#111817;color:#e6d4af}
+#enter-game:hover,#enter-game:focus-visible,:is(#open-rooms,#open-room305):hover,:is(#open-rooms,#open-room305):focus-visible{background:#fff0cc;color:#131913}
+:is(#enter-game,#open-rooms,#open-room305):focus-visible{outline:2px solid #fff0cc;outline-offset:3px}
+:is(#enter-game,#open-rooms,#open-room305) [lang=en],html[lang=en] :is(#enter-game,#open-rooms,#open-room305) [lang=ru]{display:none}
+html[lang=en] :is(#enter-game,#open-rooms,#open-room305) [lang=en]{display:inline}
 body[data-view=menu][data-loading=true] .topbar{opacity:1;visibility:visible;z-index:10}
 body[data-view=menu][data-loading=true] .topbar button{display:none}
-@media(max-width:420px){#enter-game,#open-rooms{min-width:44px;padding-inline:.34rem;font-size:13px}
+@media(max-width:420px){#enter-game,#open-rooms,#open-room305{min-width:44px;padding-inline:.34rem;font-size:13px}
   .topbar{inset-inline-end:max(8px,env(safe-area-inset-right))}
 }
 @media(max-width:350px){.topbar #fullscreen{display:none}}
 </style>`;
-const playLink = `<a id="enter-game" href="/room-305/index.html#solo"><span lang="ru">Играть</span><span lang="en">Play</span></a><a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>`;
+const playLink = `<a id="enter-game" href="/index.html#play"><span lang="ru">Играть</span><span lang="en">Play</span></a><a id="open-room305" href="/room-305/index.html#solo"><span lang="ru">Каб. 305</span><span lang="en">Room 305</span></a><a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>`;
 const bind = String.raw`<script>
 (() => {
   const link = document.getElementById('enter-game');
@@ -36,9 +36,8 @@ const bind = String.raw`<script>
   const modes = ['free', 'hunt', 'chaos', 'seek', 'operators'];
   const sync = () => {
     const mode = modes[Number(document.body.dataset.mode)] || 'free';
-    link.href = mode === 'free' ? '/room-305/index.html' + stream + '#solo'
-      : mode === 'hunt' ? '/index.html#hunt'
-      : '/index.html?entry=create&play-mode=' + mode;
+    link.href = mode === 'free' ? '/index.html#play' : '/index.html?play-mode=' + mode + '#play';
+    document.getElementById('open-room305').href = '/room-305/index.html' + stream + '#solo';
     const rooms = document.getElementById('open-rooms');
     rooms.href = '/index.html?entry=join' + (mode === 'free' ? '' : '&play-mode=' + mode);
   };

@@ -238,3 +238,12 @@ body:has(#tour:not([hidden])) #panel .dialog-head{background:#1c2019;border-bott
 @keyframes film-open{from{opacity:.15}to{opacity:1}}
 html #tour #pause-view,html #tour .pause-menu{animation:none}
 html.game-reduced-motion #tour :is(.hud,.hud *,.tour-center,.tour-center *){animation:none!important;transition:none!important}
+
+
+/* Explicit browser gesture and top-level escape hatch for embedded previews. */
+#tour .mouse-capture:not([hidden]){
+  display:inline-flex;align-items:center;min-height:36px;padding:5px 9px;color:var(--film-ink);
+  background:var(--film-plate);border:1px solid var(--film-line);text-decoration:none;
+  font:500 12px/1.1 var(--film-sans);
+}
+#tour .mouse-capture:focus-visible{outline:2px solid var(--film-accent);outline-offset:2px}

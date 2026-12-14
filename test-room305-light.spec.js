@@ -26,6 +26,28 @@ test('305: first movement key captures the mouse; looking needs no click or hold
   await expect.poll(() => page.evaluate(() => window.nisScene().camera.rotation.y)).not.toBeCloseTo(yaw, 3);
 });
 
+test('305: a browser that blocks Pointer Lock still supports looking without dragging', async ({page, isMobile}) => {
+  test.skip(isMobile, 'desktop mouse fallback');
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato', effects:false}));
+    HTMLElement.prototype.requestPointerLock = function () { throw new DOMException('Embedded browser', 'SecurityError'); };
+  });
+  await page.setViewportSize({width:760, height:425});
+  const streamingUrl = new URL(url);
+  streamingUrl.searchParams.set('mapStream', '1');
+  await page.goto(streamingUrl.href, {waitUntil:'domcontentloaded'});
+  await page.waitForSelector('#tour.live-view', {timeout:110000});
+  await page.locator('#mouse-capture').click();
+  await expect(page.locator('#mouse-standalone')).toHaveAttribute('href', streamingUrl.href);
+  await expect(page.locator('#mouse-standalone')).toBeVisible();
+  const yaw = await page.evaluate(() => window.nisScene().camera.rotation.y);
+  await page.mouse.move(290, 200, {steps:12});
+  await page.mouse.move(330, 200, {steps:5});
+  await expect.poll(() => page.evaluate(() => window.nisScene().camera.rotation.y)).not.toBeCloseTo(yaw, 3);
+  expect(await page.evaluate(() => document.pointerLockElement)).toBe(null);
+});
+
 test('305: both rockers control the same lights, including touch and key repeat', async ({page, isMobile}) => {
   test.setTimeout(180000);
   const errors = [];
