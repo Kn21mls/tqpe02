@@ -12,24 +12,34 @@ const gamePaths = String.raw`<script>
   }
 })();
 </script>`;
-const style = `<style>
-#enter-game,#open-rooms,#open-room305{display:inline-flex;min-width:5.4rem;min-height:44px;align-items:center;justify-content:center;
-  padding:0 .75rem;background:var(--paper,#ecd1ad);color:#131913;border:1px solid currentColor;
-  text-decoration:none;font:700 clamp(14px,1.2vw,19px)/1 var(--px,monospace);letter-spacing:.04em;text-transform:uppercase}
-:is(#open-rooms,#open-room305){min-width:auto;background:#111817;color:#e6d4af}
-#enter-game:hover,#enter-game:focus-visible,:is(#open-rooms,#open-room305):hover,:is(#open-rooms,#open-room305):focus-visible{background:#fff0cc;color:#131913}
-:is(#enter-game,#open-rooms,#open-room305):focus-visible{outline:2px solid #fff0cc;outline-offset:3px}
-:is(#enter-game,#open-rooms,#open-room305) [lang=en],html[lang=en] :is(#enter-game,#open-rooms,#open-room305) [lang=ru]{display:none}
-html[lang=en] :is(#enter-game,#open-rooms,#open-room305) [lang=en]{display:inline}
-body[data-view=menu][data-loading=true] .topbar{opacity:1;visibility:visible;z-index:10}
-body[data-view=menu][data-loading=true] .topbar button{display:none}
-@media(max-width:420px){#enter-game,#open-rooms,#open-room305{min-width:44px;padding-inline:.34rem;font-size:13px}
-  .topbar{inset-inline-end:max(8px,env(safe-area-inset-right));max-width:calc(100vw - 16px)}
-  .topbar .controls{flex-wrap:wrap;justify-content:flex-end}
-}
-@media(max-width:350px){.topbar #fullscreen{display:none}}
-</style>`;
-const playLink = `<a id="enter-game" href="/room-305/index.html#solo"><span lang="ru">Играть</span><span lang="en">Play</span></a><a id="open-room305" href="/room-305/index.html#solo"><span lang="ru">Каб. 305</span><span lang="en">Room 305</span></a><a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>`;
+const controls = await readFile(new URL('./living-controls.css', import.meta.url), 'utf8');
+const style = `<style id="living-controls">${controls}</style>`;
+const playLink = `<a id="enter-game" href="/room-305/index.html#solo" aria-keyshortcuts="Enter">
+  <span lang="ru">Играть</span><span lang="en">Play</span>
+  <kbd aria-hidden="true">Enter <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 1v7H2m4-4L2 8l4 3.5"/></svg></kbd>
+</a>`;
+const roomLinks = `<div class="room-links">
+  <a id="open-room305" href="/room-305/index.html#solo"><span lang="ru">Каб. 305</span><span lang="en">Room 305</span></a>
+  <a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>
+</div>`;
+const previewLabel = `<svg class="preview-eye" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+</svg><strong id="preview-label"><b lang="ru">Осмотреться</b><b lang="en">Look around</b></strong>`;
+// The standalone scene uses Enter for preview. On the game landing it follows
+// the selected mode's real link. Leave buttons, dialogs and native links alone.
+const shortcuts = String.raw`<script id="living-shortcuts">
+document.addEventListener('keydown', event => {
+  const {body} = document;
+  if (event.key !== 'Enter' || event.defaultPrevented ||
+      body.dataset.view !== 'menu' || document.querySelector('dialog[open]')) return;
+  if (event.target !== body && !event.target.closest?.('#modes .mode[aria-pressed=true]')) return;
+  event.stopPropagation();
+  if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  if (event.repeat || ['enter', 'exit'].includes(body.dataset.transition)) return;
+  document.getElementById('enter-game').click();
+}, true);
+</script>`;
 const bind = String.raw`<script>
 (() => {
   const link = document.getElementById('enter-game');
@@ -52,7 +62,11 @@ function insert(source, marker, fragment, before = true) {
 }
 export function renderLivingLanding(preview) {
   const head = insert(insert(preview, '<head>', gamePaths, false), '</head>', style);
-  return insert(insert(head, '<div class="controls" role="group" aria-label="Настройки просмотра">', playLink, false), '</body>', bind);
+  const header = insert(head, '<header class="topbar">', roomLinks, false);
+  const rail = insert(header, '<div class="action">', playLink, false);
+  const actions = insert(rail, '<span>Осмотр от первого лица</span>', previewLabel)
+    .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
+  return insert(actions, '</body>', bind + shortcuts);
 }
 async function main() {
   const output = new URL('welcome.html', dist);
