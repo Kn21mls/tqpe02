@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Vector3} from 'three';
 import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched, poseDown} from '../room-snapshots.js';
+import {createModeAudioFeedback} from '../mode-audio-feedback.js';
 import {createRoomHub, reconnectGrace, roomCapacity} from '../room-hub.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolInteractions} from '../room-school.js';
@@ -65,6 +66,50 @@ function begin(context, ownerOptions, guestOptions = ownerOptions) {
   assert.equal(owner.snapshot.game.phase, 'prep');
   return [owner, guest];
 }
+
+test('authoritative Chaos snapshots cue the credited team and the actual result only', () => {
+  const server = arenaContext('chaos');
+  const peers = begin(server);
+  const trackers = peers.map(() => createModeAudioFeedback());
+  const heard = () => peers.map((peer, i) => trackers[i].update(peer.snapshot, peer.welcome.id));
+  const tick = (ms = 50) => { server.tick(ms); return heard(); };
+  heard();
+  for (let i = 0; i < 3; i++) assert.deepEqual(tick(1001), [undefined, undefined]);
+  assert.equal(peers[0].snapshot.game.phase, 'round');
+
+  const red = peers.findIndex(peer => peer.snapshot.game.team === 'red');
+  peers[red].send('panel', {round: 1, index: 0});
+  const cues = tick();
+  assert.equal(peers[0].snapshot.game.red, 1);
+  assert.equal(cues[red], 'chaos-score');
+  assert.equal(cues[1 - red], undefined);
+  assert.deepEqual(heard(), [undefined, undefined]);
+
+  for (let i = 0; i < 59; i++) assert.deepEqual(tick(1000), [undefined, undefined]);
+  assert.deepEqual(tick(1000), ['round-end', 'round-end']);
+  assert.equal(peers[0].snapshot.game.winner, 'red');
+  assert.deepEqual(heard(), [undefined, undefined]);
+});
+
+test('authoritative Seek snapshots cue release for seeker while preserving the actual hidden pose', () => {
+  const server = arenaContext('seek');
+  const [seeker, hider] = begin(server);
+  const peers = [seeker, hider];
+  const trackers = peers.map(() => createModeAudioFeedback());
+  const heard = () => peers.map((peer, i) => trackers[i].update(peer.snapshot, peer.welcome.id));
+  assert.equal(seeker.snapshot.game.role, 'seeker');
+  assert.equal(hider.snapshot.game.role, 'hider');
+  assert.deepEqual(heard(), [undefined, undefined]);
+  for (let i = 0; i < 14; i++) {
+    server.tick(1000);
+    assert.deepEqual(heard(), [undefined, undefined]);
+  }
+  server.tick(1000);
+  assert.equal(seeker.snapshot.game.phase, 'round');
+  assert.equal(seeker.snapshot.players.find(peer => peer.id === hider.welcome.id).pose, null);
+  assert.deepEqual(heard(), ['seek-start', undefined]);
+  assert.deepEqual(heard(), [undefined, undefined]);
+});
 
 test('12 players can join, migrate lobby ownership and recover their own session', () => {
   const context = setup('free', createFreeRoomRules(new Map()));

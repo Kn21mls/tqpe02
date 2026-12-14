@@ -7,11 +7,11 @@ const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;
 const obstructionPollInterval = .24;
 const humRadius = 9;
 
-export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true, onLampLoss) {
+export function createCorridorLightCue(findFixture, output = corridorFade, corridorAt = () => true, segmentClear = () => true, onLampLoss, onLampRestore) {
   const trail = [];
   const gaze = new Vector3(), probe = new Vector3(), origin = new Vector3(), last = new Vector3();
   const midpoint = new Vector3();
-  const audible = [];
+  const audible = [], restoreAnnounced = [];
   let lampLoss = 0, audioCheckAt = 0;
   function soundLoss(value) {
     const band = Math.round(value * 16) / 16;
@@ -24,6 +24,7 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
     const changed = Boolean(event);
     event = null;
     audible.length = 0;
+    restoreAnnounced.length = 0;
     soundLoss(0);
     hasLast = false;
     trail.length = 0;
@@ -81,9 +82,14 @@ export function createCorridorLightCue(findFixture, output = corridorFade, corri
         const t = Math.max(0, Math.min(1, elapsed / fadeOut, (recoverAt + fadeIn - elapsed) / fadeIn));
         const dim = t * t * (3 - 2 * t);
         output.value[i].w = dim;
+        const restoring = onLampRestore && !restoreAnnounced[i] && elapsed >= recoverAt + .48;
+        if (restoring) restoreAnnounced[i] = true;
         if (audible[i]) {
           const distance = Math.hypot(camera.position.x - event[i].x, camera.position.z - event[i].z);
           nearbyLoss = Math.max(nearbyLoss, dim * Math.max(0, 1 - distance / humRadius));
+          // The selected fixture, not listener distance or reset, owns this
+          // one shot. Consume it when it crosses phase even if unheard.
+          if (restoring && distance < humRadius && elapsed < recoverAt + fadeIn) onLampRestore(event[i]);
         }
         active ||= elapsed < recoverAt + fadeIn;
       }

@@ -1,6 +1,8 @@
+import {soundFader} from './sound-mix.js';
+
 // Send the slow ballast wobble through the fading output rather than into its
 // gain parameter. The output can then go completely quiet on hide or mute.
-export function createMenuHum(audio) {
+export function createMenuHum(audio, level = 1) {
   const master = audio.createGain();
   master.gain.value = 0;
   const wobble = audio.createGain();
@@ -24,8 +26,58 @@ export function createMenuHum(audio) {
   lfo.connect(lfoGain).connect(wobble.gain);
   lfo.start();
   filter.connect(wobble).connect(master).connect(audio.destination);
-  master.gain.setTargetAtTime(.03, audio.currentTime, 1.4);
+  master.gain.setTargetAtTime(.03 * level, audio.currentTime, 1.4);
   return {master, wobble, filter, sources, lfo, lfoGain};
+}
+
+// The menu owns a single, reusable audio graph. Freeze it during loading,
+// gameplay and backgrounding rather than layering new lamps over old tails.
+export function createMenuOutput(audio, transport) {
+  let lamp, tape, ambience = 0, clicks = 0;
+  // Element.volume is not a reliable attenuator on mobile Safari. If Web
+  // Audio cannot route the clip, keep the lamp but never play it unscaled.
+  try {
+    const output = audio.createGain();
+    output.gain.value = 0;
+    audio.createMediaElementSource(transport).connect(output).connect(audio.destination);
+    tape = output;
+  } catch {}
+
+  function update(open, mix) {
+    const master = open ? soundFader(mix.master) : 0;
+    const nextLamp = master * soundFader(mix.ambience);
+    const nextClick = tape ? master * soundFader(mix.interface) : 0;
+    const wasOn = ambience > 0 || clicks > 0;
+    const now = audio.currentTime;
+    if (nextLamp && !lamp) lamp = createMenuHum(audio, nextLamp);
+    else if (lamp && nextLamp !== ambience) {
+      const gain = lamp.master.gain;
+      gain.cancelScheduledValues(now);
+      // On an immediate resume the audio clock might not have advanced:
+      // cancelling events at "now" can also cancel the previous zero.
+      if (!nextLamp || !ambience) gain.setValueAtTime(0, now);
+      if (nextLamp) gain.setTargetAtTime(.03 * nextLamp, now, ambience ? .075 : 1.4);
+    }
+    if (tape && nextClick !== clicks) {
+      if (!nextClick) transport.pause();
+      tape.gain.setValueAtTime(.27 * nextClick, now);
+    }
+    ambience = nextLamp;
+    clicks = nextClick;
+    // Request the opposite transition even if the previous one hasn't
+    // settled yet, e.g. a fast back/forward through the loading screen.
+    if (ambience || clicks) {
+      if (!wasOn || audio.state !== 'running') audio.resume().catch(() => {});
+    } else if (wasOn || audio.state === 'running') audio.suspend().catch(() => {});
+  }
+
+  function click(rate) {
+    if (!clicks) return;
+    transport.currentTime = 0;
+    transport.playbackRate = rate;
+    transport.play().catch(() => {});
+  }
+  return {update, click};
 }
 
 export function stopMenuHum(audio, {master, wobble, filter, sources, lfo, lfoGain}) {

@@ -1,4 +1,5 @@
 import {lightSchoolMaterial} from './school-field.js';
+import {createCaptureFraming} from './capture-framing.js';
 import {Group, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -62,9 +63,11 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   // One alternating gait for the posed skeleton, with a wider stride during pursuit.
   const rotation = root.quaternion.clone();
   let phase = 0, breath = 0, effort = 0, glance = 0;
+  let frameCapture, captureReach = 0;
   return {
     root,
     walk(dt, distance, angle, running = false) {
+      captureReach = 0;
       const turn = Math.atan2(Math.sin(angle - root.rotation.y), Math.cos(angle - root.rotation.y));
       root.rotation.y += turn * (1 - Math.exp(-dt * (running ? 24 : 11)));
       phase = (phase + distance * (running ? 8 : 6.5)) % (2 * Math.PI);
@@ -94,6 +97,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       }
     },
     capture(target, reach, locker = false) {
+      captureReach = reach;
       root.rotation.y = Math.atan2(root.position.x - target.x, root.position.z - target.z);
       model.position.y = -(locker ? .26 : .08) * reach;
       bend('head', -.20 * reach);
@@ -107,6 +111,10 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
         bend('shin.' + side, .43 * reach);
       }
       root.updateMatrixWorld(true);
+    },
+    withCaptureFraming(eye, draw) {
+      frameCapture ??= createCaptureFraming(root, bones);
+      return frameCapture(eye, captureReach, draw);
     },
     focus(point) {
       const head = bones.get('head')?.bone;

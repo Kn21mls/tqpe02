@@ -1,3 +1,5 @@
+import {createBodyContact} from './body-contact-foley.js';
+
 // Layout of tools/bake-school-foley.py. The original synth is the immediate
 // fallback during download, on offline devices and on decode errors.
 const banks = {hard:[0,4], wood:[4,4], soft:[8,4], sport:[12,4],
@@ -15,12 +17,18 @@ export function splitFoley(context, decoded, random = Math.random) {
     return clip;
   });
   const last = new Map();
+  const bodyClips = [];
   return name => {
-    if (!Object.hasOwn(banks,name)) return null;
-    const [start,n] = banks[name];
+    // Body contact has its own alternation, never a draw from either bank.
+    const bank = name === 'body' ? 'thump' : name;
+    if (!Object.hasOwn(banks,bank)) return null;
+    const [start,n] = banks[bank];
     const prev = last.get(name);
     const choice = prev === undefined ? Math.floor(random()*n) : (prev+1+Math.floor(random()*(n-1)))%n;
     last.set(name,choice);
+    if (name === 'body') {
+      return bodyClips[choice] ??= createBodyContact(context, clips[start+choice], clips[banks.sleeve[0]+choice]);
+    }
     return clips[start+choice];
   };
 }

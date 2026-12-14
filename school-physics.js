@@ -17,6 +17,7 @@ import {crossedBasket} from './basket-scoring.js';
 import {createGripLink, furnitureSurfaceFriction, gripImpulse, gripReach, moveGripGoal, requestTurn, stepTurn} from './grip-link.js';
 import {createGripSurfaceProbe} from './grip-surface.js';
 import {createRagdollClearance} from './ragdoll-clearance.js';
+import {createRagdollContact} from './ragdoll-contact.js';
 
 const timestep = 1 / 60;
 const down = new Vector3(0, -1, 0);
@@ -99,7 +100,7 @@ export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
 
-export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onBinPrecision, onImpact, onHit, onThrow, onPlane, onTennis, onTennisVolley, bottleBest, onBottleFlip}) {
+export function createSchoolPhysics({scene, meshes, doors, camera, hit, activities = true, mapVersion, getChalkStorage = () => globalThis.localStorage, cleanupAfter = 120000, clock = () => performance.now(), onBasket, onBin, onBinPrecision, onImpact, onRagdollContact, onHit, onThrow, onPlane, onTennis, onTennisVolley, bottleBest, onBottleFlip}) {
   const world = new RAPIER.World({x: 0, y: -9.81, z: 0});
   world.timestep = timestep;
   const props = new Map(), sources = new Map(), propOf = new Map();
@@ -1509,7 +1510,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   let ragdoll = null;
   const rig = {quaternion: new Quaternion(), turn: new Quaternion(), head: new Vector3(), forward: new Vector3()};
 
-  function startRagdoll({feet, yaw = 0, velocity: carried = null, impulse = null} = {}) {
+  function startRagdoll({feet, yaw = 0, velocity: carried = null, impulse = null, quiet = false} = {}) {
     if (ragdoll) return false;
     cancelNetworkCoast();
     release('drop');
@@ -1531,13 +1532,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         collider = RAPIER.ColliderDesc.capsule(shape[1], shape[2]);
         geometry = new CapsuleGeometry(shape[2], shape[1] * 2, 3, 8);
       }
-      world.createCollider(collider.setMass(mass).setFriction(.9).setRestitution(.05), body);
+      const shapeCollider = world.createCollider(collider.setMass(mass).setFriction(.9).setRestitution(.05), body);
       const mesh = new Mesh(geometry, new MeshStandardMaterial({color: colour, roughness: .85}));
       mesh.visible = name !== 'head';
       mesh.position.copy(place);
       mesh.quaternion.copy(facing);
       scene.add(mesh);
-      segments.set(name, {body, mesh});
+      segments.set(name, {body, mesh, collider: shapeCollider});
       visuals.push(mesh);
     }
     for (const [a, b, anchorA, anchorB] of jointSpec) {
@@ -1556,6 +1557,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     }
     player.setEnabled(false);
     ragdoll = {segments, visuals, feet: feet.clone(), yaw, time: 0, calm: 0, startedAt: clock(), quaternion: new Quaternion(), ready: false};
+    if (onRagdollContact && !quiet) ragdoll.contact = createRagdollContact(world, segments, onRagdollContact);
     return true;
   }
 
@@ -1563,6 +1565,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   // anchor without running contact physics through nearby furniture.
   function moveRagdollAnchor(feet, carrying) {
     if (!ragdoll) return false;
+    ragdoll.contact?.cancel();
     const entering = carrying && !ragdoll.carrying;
     if (!carrying && ragdoll.carrying) ragdoll.afterCarry = true;
     const dx = feet[0] - ragdoll.feet.x, dy = feet[1] - ragdoll.feet.y, dz = feet[2] - ragdoll.feet.z;
@@ -1601,6 +1604,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     const settled = ragdoll.time > .9 && (ragdoll.calm > .5 || ragdoll.time > 3.2);
     const watchdog = ragdoll.time >= .10 && clock() - ragdoll.startedAt >= 4500;
     ragdoll.ready = settled || watchdog;
+    // The elapsed-time watchdog enables the recovery UI even in mid-air on
+    // a slow renderer. Only physically settled falls retire this contact probe.
+    if (settled) ragdoll.contact?.cancel();
     dirty = true;
   }
 
@@ -1969,7 +1975,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         const beforeBasket = ball && rim && held !== ball && ball.body.translation();
         const binAttempt = binPrecision?.item;
         const beforeBin = binAttempt?.body.translation();
+        const fallContact = ragdoll?.contact;
+        fallContact?.beforeStep(timestep);
         world.step();
+        fallContact?.afterStep();
         if (binAttempt) {
           let touched = false;
           world.contactPairsWith(binAttempt.collider, other => {

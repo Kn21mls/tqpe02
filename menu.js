@@ -3,7 +3,8 @@
 // (is-locked / is-active) and clicks the existing controls (#settings, #help).
 import {gameModes} from './game-modes.js';
 import {menuCopy, menuFrames} from './menu-copy.js';
-import {createMenuHum, stopMenuHum} from './menu-hum.js';
+import {createMenuOutput} from './menu-hum.js';
+import {readSoundMix} from './sound-mix.js';
 import {readRoomCode} from './room-service.js';
 
 const $ = id => document.getElementById(id);
@@ -338,12 +339,8 @@ function applyFx(level) {
 
 // A cut from the project's tape transport recording. One transient at a time,
 // respecting the existing menu sound switch and leaving navigation synchronous.
-let transport;
 function transportClick(rate) {
-  if (!gestured || !humWanted || stage.hidden || document.hidden || !transport) return;
-  transport.currentTime = 0;
-  transport.playbackRate = rate;
-  transport.play().catch(() => {});
+  if (menuAudible()) menuOutput?.click(rate);
 }
 
 function wireCamera() {
@@ -365,23 +362,27 @@ function wireCamera() {
 }
 
 // ---------------------------------------------------------------- lamp hum
-let audio, humNodes, humWanted = stored('nisHum', 'on') !== 'off', gestured = false;
+let menuOutput, menuMix = readSoundMix(), humWanted = stored('nisHum', 'on') !== 'off';
+let gestured = false, away = false;
+const menuAudible = () => gestured && humWanted && !away && !stage.hidden && !document.hidden;
 
-function startHum() {
-  if (!humWanted || !gestured || stage.hidden || document.hidden) return stopHum();
-  const AudioContext = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContext) return;
-  audio ??= new AudioContext();
-  audio.resume?.();
-  if (humNodes) return;
-  humNodes = createMenuHum(audio);
+function syncMenuAudio() {
+  const open = menuAudible();
+  if (!menuOutput && open && menuMix.master && (menuMix.ambience || menuMix.interface)) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    try {
+      menuOutput = createMenuOutput(new AudioContext(), new Audio('audio/transport.mp3'));
+    } catch { return; }
+  }
+  menuOutput?.update(open, menuMix);
 }
 
-function stopHum() {
-  transport?.pause();
-  if (!humNodes) return;
-  stopMenuHum(audio, humNodes);
-  humNodes = null;
+// app.js applies saved preferences before initMenu and during gameplay.
+// Mixer changes must never imply an audio unlock or change the menu switch.
+export function setMenuSoundMix(value) {
+  menuMix = readSoundMix(value);
+  syncMenuAudio();
 }
 
 function renderHum() {
@@ -395,8 +396,7 @@ function renderHum() {
 function setHum(wanted) {
   humWanted = wanted;
   store('nisHum', wanted ? 'on' : 'off');
-  gestured = true;
-  wanted ? startHum() : stopHum();
+  syncMenuAudio();
   renderHum();
 }
 
@@ -407,8 +407,6 @@ export function initMenu() {
   $('fx-level').onchange = () => applyFx($('fx-level').value);
   $('hum-toggle').onclick = () => setHum(!humWanted);
   $('hum-setting').onchange = () => setHum($('hum-setting').checked);
-  transport = new Audio('audio/transport.mp3');
-  transport.volume = .27;
   wireCamera();
   wireNavigation();
   applyCopy();
@@ -421,9 +419,14 @@ export function initMenu() {
   setInterval(cycleFrame, 19000);
   anomaly();
   // The hum starts only after the first interaction, and only while the menu itself is on screen.
-  const unlock = () => { gestured = true; startHum(); };
-  addEventListener('pointerdown', unlock, {once: true});
-  addEventListener('keydown', unlock, {once: true});
-  new MutationObserver(() => { tick(); stage.hidden ? stopHum() : startHum(); }).observe(stage, {attributes: true, attributeFilter: ['hidden']});
-  document.addEventListener('visibilitychange', () => document.hidden ? stopHum() : startHum());
+  const unlock = event => {
+    if (!event.isTrusted || away || document.hidden) return;
+    gestured = true;
+    if (!stage.hidden) syncMenuAudio();
+  };
+  for (const type of ['pointerdown', 'keydown', 'click']) window.addEventListener(type, unlock, {capture:true});
+  new MutationObserver(() => { tick(); syncMenuAudio(); }).observe(stage, {attributes: true, attributeFilter: ['hidden']});
+  document.addEventListener('visibilitychange', syncMenuAudio);
+  window.addEventListener('pagehide', () => { away = true; syncMenuAudio(); });
+  window.addEventListener('pageshow', () => { away = false; syncMenuAudio(); });
 }

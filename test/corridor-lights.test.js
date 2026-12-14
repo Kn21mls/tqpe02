@@ -4,7 +4,7 @@ import {PerspectiveCamera, Scene, Vector3, Vector4} from 'three';
 import {createSoloSession, directorMode} from '../solo.js';
 import {corridorFixtureMaterial, corridorShade, createCorridorLightCue} from '../corridor-lights.js';
 
-function setup(segmentClear, onLampLoss) {
+function setup(segmentClear, onLampLoss, onLampRestore) {
   const out = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
   const camera = new PerspectiveCamera();
   function move(x, y = 1.6, z = 0, dir = 1) {
@@ -13,7 +13,7 @@ function setup(segmentClear, onLampLoss) {
     camera.updateMatrixWorld(true);
   }
   move(0);
-  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out, undefined, segmentClear, onLampLoss);
+  const cue = createCorridorLightCue(p => p.x > 6 ? null : new Vector3(p.x, p.y+1.35, p.z), out, undefined, segmentClear, onLampLoss, onLampRestore);
   function walk(y, z = 0) {
     for (const x of [0, 2.3, 4.6, 6.9]) {
       move(x, y, z);
@@ -180,4 +180,30 @@ test('occlusion from the current listener restores the hum without sharing acros
   cue.update(.25, camera, false, false);
   assert.equal(reports.at(-1), 0);
   assert.ok(out.value.some(slot => slot.w > 0), 'the original corridor still has the visual cue');
+});
+
+test('starter belongs to the visible fixture restoration, not distance or cue teardown', () => {
+  const restored = [];
+  const {cue,camera,out,move,walk} = setup(undefined,()=>{}, point => restored.push(point.x));
+  walk(); move(7); assert.equal(cue.tryCue(camera),true);
+  cue.update(2,camera,false,false);
+  move(11.5); cue.update(.25,camera,false,false);
+  assert.equal(out.value[0].w,1,'the fixture is still dark when the listener walks away');
+  assert.deepEqual(restored,[]);
+  cue.reset(); assert.deepEqual(restored,[],'cleanup does not play a starter');
+  walk(); move(7); assert.equal(cue.tryCue(camera),true);
+  cue.update(4.51,camera,false,false);
+  assert.deepEqual(restored,[4.6]);
+  cue.update(.1,camera,false,false);
+  assert.deepEqual(restored,[4.6],'one event per fixture');
+});
+
+test('a closed corridor door cannot reveal a fixture by playing its starter', () => {
+  let blocked=false;
+  const heard=[];
+  const {cue,camera,move,walk} = setup(()=>!blocked,()=>{},p=>heard.push(p.x));
+  walk();move(7);assert.equal(cue.tryCue(camera),true);
+  cue.update(4.32,camera,false,false);
+  blocked=true;cue.update(.40,camera,false,false);
+  assert.deepEqual(heard,[]);
 });

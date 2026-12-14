@@ -100,7 +100,9 @@ test('the World Hunt spark drives a positioned, occluded WebAudio voice', async 
   await expect.poll(() => page.evaluate(() => window.nisAudio.schoolAudioRunning())).toBe(true);
   const direct = {point:[4, 1.3, -3], range:20, model:'linear'};
   expect(await page.evaluate(() => window.sampleSparkAudio())).toEqual({
-    panners:[direct, direct], filters:[['lowpass', 22000], ['highpass', 1800], ['highpass', 1800], ['lowpass', 780]],
+    panners:[direct, direct],
+    // Master cover LP and independent ballast filter, followed by the original spark, room and wall paths.
+    filters:[['lowpass', 22000], ['lowpass', 820], ['highpass', 1800], ['lowpass', 4200], ['highpass', 1800], ['lowpass', 780]],
   });
 });
 
@@ -157,7 +159,8 @@ test('floor timbres differ, and furniture occlusion follows the wall instead of 
   await page.getByRole('button',{name:'Enable audio'}).click();
   await expect.poll(()=>page.evaluate(()=>window.nisAudio.schoolAudioRunning())).toBe(true);
   expect(await page.evaluate(()=>window.samplePolishAudio())).toEqual({
-    footsteps:[3100,1350,1950,580],resistance:[1763],wallOnly:[1763,780],sounds:2,quiet:0
+    // The first step initializes one shared room-return damper.
+    footsteps:[3100,4200,1350,1950,580],resistance:[1763],wallOnly:[1763,780],sounds:2,quiet:0
   });
 });
 

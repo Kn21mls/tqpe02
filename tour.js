@@ -3,6 +3,7 @@ import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {loadSchoolField} from './school-field.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
+import {observeTennisCatch} from './tennis-catch-audio.js';
 import {carryLocomotion} from './carry-locomotion.js';
 import {createBottleChallenge, bottlePracticeGoal, bottlePracticeLimit} from './bottle-challenge.js';
 import {createBallActivityRecords} from './ball-activity-records.js';
@@ -33,9 +34,13 @@ import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectiv
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
+import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.js';
+import {shouldPlayStudentExhale} from './student-exertion-audio.js';
+import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playMonitorBreath, playPhoneSound, playSpark, playStep, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundContactMaterial, groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
+import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
@@ -87,6 +92,8 @@ export function setGameGuide(next) {
 const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
 
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+const huntAudio = createHuntAudio({output: schoolAudioOutput, intensity: schoolAudioHorrorIntensity});
+let huntOutcome = '';
 let monitorTemplate, captureView, monitorView;
 const monitorEye = 1.89;
 let repairTask = -1, repairObjective = null, repairInputs = [], repairCircuit = 0, repairRound = null;
@@ -218,7 +225,9 @@ export function remoteSnapshot(snapshot, self) {
     const recovery = multiplayer.shoveRecovery ??= createShoveRecovery();
     recovery.reset(game.round);
     if (game.myShove) {
-      receiveShove(game.myShove);
+      // A restored down state isn't a new impact. Live fall events still use
+      // the ordinary contact probe; the recovery/pose behavior is identical.
+      receiveShove(game.myShove, {quiet: true});
       if (recovery.followCarry(game.myShove, game.round, typeof game.carriedBy === 'string',
         (feet, carrying) => sandbox?.moveRagdollAnchor(feet, carrying))) dirty = true;
     }
@@ -601,8 +610,10 @@ function updateTouchOrientation() {
 }
 touchOrientation.addEventListener?.('change', updateTouchOrientation);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) huntAudio.stop();
   if (active && touch && document.hidden) cancelTouchGesture();
 });
+window.addEventListener('pagehide', huntAudio.stop);
 window.addEventListener('pagehide', () => { if (active && touch) cancelTouchGesture(); });
 
 function showTouchControl(button, visible, label) {
@@ -1181,24 +1192,22 @@ const emoteFocus = new T.Vector3();
 const emoteOffset = new T.Vector3();
 
 function updateAudio() {
-  setSchoolAudio(Boolean(active && !paused && prefs?.['school-audio']));
+  const enabled = Boolean(active && !paused && prefs?.['school-audio']);
+  if (!enabled) huntAudio.stop();
+  setSchoolAudio(enabled);
 }
 
 const audioRay = new T.Vector3(), audioForward = new T.Vector3(), soundPoint = new T.Vector3();
 const audioUp = new T.Vector3(0, 1, 0);
-const acousticDirections = [new T.Vector3(1, 0, 0), new T.Vector3(-1, 0, 0),
-  new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)];
+const acousticZone = createAcousticZoneTracker();
 let nextAcousticCheck = 0;
 
 function updateAudioPose(time) {
   if (!schoolAudioRunning()) return;
   updateSchoolListener(camera.position, camera.getWorldDirection(audioForward));
   if (time < nextAcousticCheck) return;
-  nextAcousticCheck = time + 500;
-  // Derive the acoustic area from the actual scene, not room/material IDs that can change in Blender.
-  let walls = 0;
-  for (const direction of acousticDirections) if (hit(camera.position, direction, 3.8)) walls++;
-  setSchoolAcoustics(walls >= 3);
+  nextAcousticCheck = time + acousticProbeInterval;
+  setSchoolAcoustics(acousticZone.update(schoolAcousticZone(camera.position, eye, nearestMeshHit)));
 }
 
 function schoolSoundAt(point, limit) {
@@ -1251,6 +1260,7 @@ function playWorldDoor(hinge, open) {
 
 function playBotStep(position, chasing = false) {
   const source = schoolSoundAt(soundPoint.copy(position).addScaledVector(audioUp, .2), 15);
+  if (chasing && source && !source.blocked && camera.position.distanceToSquared(position) < 36) huntAudio.nearStep();
   if (source) playStep(chasing ? .77 : .45, 0, 'monitor', source);
 }
 
@@ -1672,7 +1682,7 @@ function fallOver(strength = .6) {
   dirty = true;
   return true;
 }
-function receiveShove(message) {
+function receiveShove(message, {quiet = false} = {}) {
   const game = multiplayer?.game;
   if (!active || !sandbox || multiplayer.mode !== 'chaos' || game?.phase !== 'round' ||
       multiplayer.caught || (message.round != null && message.round !== game.round)) return false;
@@ -1682,7 +1692,7 @@ function receiveShove(message) {
     repairPanel.close();
     wheel.close(false);
     if (ragdollActive()) sandbox.endRagdoll();
-    const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw, impulse: new T.Vector3(...impulse)});
+    const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw, impulse: new T.Vector3(...impulse), quiet});
     if (started) {
       lastHead.copy(camera.position);
       multiplayer.driftSince = null;
@@ -1694,7 +1704,7 @@ function receiveShove(message) {
 function adoptSelfFall({feet, yaw}) {
   if (!active || !sandbox || networkStopped()) return false;
   if (ragdollActive()) return true;
-  const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw});
+  const started = sandbox.startRagdoll({feet: new T.Vector3(...feet), yaw, quiet: true});
   if (started) lastHead.copy(camera.position);
   return started;
 }
@@ -1988,11 +1998,13 @@ function renderFrame() {
     nameplates?.hide();
     const {rotation, monitor, shot} = captureView;
     emoteCamera.copy(camera, false);
-    monitor.focus(emoteFocus);
-    if (shot.spot) emoteFocus.y = Math.min(emoteFocus.y, shot.spot.threshold.y + .24);
-    emoteCamera.lookAt(emoteFocus);
-    emoteCamera.quaternion.slerp(rotation, 1 - T.MathUtils.smoothstep(shot.progress, 0, shot.gentle ? .85 : .42));
-    renderSchoolView(emoteCamera, camera.near < .05 ? .77 : 1);
+    monitor.withCaptureFraming(emoteCamera.position, () => {
+      monitor.focus(emoteFocus);
+      if (shot.spot) emoteFocus.y = Math.min(emoteFocus.y, shot.spot.threshold.y + .24);
+      emoteCamera.lookAt(emoteFocus);
+      emoteCamera.quaternion.slerp(rotation, 1 - T.MathUtils.smoothstep(shot.progress, 0, shot.gentle ? .85 : .42));
+      renderSchoolView(emoteCamera, camera.near < .05 ? .77 : 1);
+    });
     return;
   }
   const dancer = solo?.dancer;
@@ -2368,6 +2380,8 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
+  huntOutcome = '';
+  huntAudio.stop();
   if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
   hoopChallenge = bottleChallenge = tennisVolley = null;
   showTennisVolley();
@@ -2454,7 +2468,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     const corridorCue = directed ? createCorridorLightCue(position => {
       const ceiling = hit(position, up, 2.1);
       if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
-    }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss) : null;
+    }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss, point => playLampStarter(schoolSoundAt(point, 9))) : null;
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
@@ -2566,7 +2580,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         noteLocalAchievement('binPrecision', meters);
         showScore();
       } : undefined,
-      onTennisVolley: tennisVolley ? event => { if (tennisVolley?.observe(event)) showTennisVolley(); } : undefined,
+      onTennisVolley: tennisVolley ? event => {
+        if (observeTennisCatch(tennisVolley, event, playTennisCatch)) showTennisVolley();
+      } : undefined,
       onTennis: ({streak, phase}) => {
         tennisStreak = streak;
         tennisPhase = phase;
@@ -2578,6 +2594,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source, sound);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
+      },
+      onRagdollContact: strength => {
+        if (active && !paused && !document.hidden && !captureView && !hunt?.capturing && !perfRouteRun)
+          playImpact(.38 * strength, 0, [105, 960], undefined, 'body');
       },
       onThrow: ({pan}) => {
         if (hoopChallenge?.state().phase === 'ready' && sandbox.heldInfo()?.name === 'ball') {
@@ -2636,7 +2656,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
         scene, arena: huntArena, layout: pickSchoolPanels(schoolPanelSites ??= findSchoolPanelSites(map.spawns, hit)), hit, monitor,
-        onStatus: options.onStatus,
+        onStatus: state => {
+          huntOutcome = state.result;
+          options.onStatus?.(state);
+        },
         onCapture: shot => showCapture(monitor, shot),
         reducedCapture: () => prefs['reduced-capture'] || motionReduced(),
         openDoor: openHuntDoor,
@@ -3170,7 +3193,7 @@ function vertical(dt,sprint){
   }
   if (jumpBuffer > 0 && (grounded || edgeGrace > 0)) {
     solo?.cancelEmote();
-    playJump();
+    playJump(grounded, () => hit(origin.set(p.x, p.y - eye + .04, p.z), down, .13), Boolean(monitorView));
     vy = eye < 1.18 ? 2.7 : jumpSpeed;
     jumpBuffer = edgeGrace = 0;
     grounded = false;
@@ -3186,8 +3209,14 @@ function vertical(dt,sprint){
   airTime+=dt;vy-=gravity*dt;const dy=vy*dt;dirty=true;
   if(dy>0){if(headClearance(dy))p.y+=dy;else vy=0;return;}
   origin.set(p.x,p.y-eye+.05,p.z);const floor=hit(origin,down,-dy+.06);
-  if(floor){p.y=floor.point.y+eye;vy=0;grounded=true;}
-  else{p.y+=dy;if(airTime>4)spawn();}
+  if (floor) {
+    p.y = floor.point.y + eye;
+    vy = 0;
+    grounded = true;
+    return floor;
+  }
+  p.y += dy;
+  if (airTime > 4) spawn();
 }
 function updateMovement(dt, {forward, strafe}, gripping) {
   if ($('repair-panel').open || cover || ragdollActive()) { localFootsteps.reset(); return; }
@@ -3234,11 +3263,15 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   move(velocity.x * dt, velocity.y * dt, true, Boolean(gripping));
   const dx = camera.position.x - beforeX, dz = camera.position.z - beforeZ;
   const distance = Math.hypot(dx, dz);
-  if (!grounded || flying || distance || jumpBuffer > 0) vertical(dt, sprint);
+  const landing = !grounded || flying || distance || jumpBuffer > 0 ? vertical(dt, sprint) : null;
   if (usesStamina()) {
     if (sprint && distance > .003) {
       recoveryDelay = 1;
+      const beforeStamina = stamina;
       stamina = Math.max(0, stamina - 100 * dt / 6);
+      if (shouldPlayStudentExhale(beforeStamina, stamina, distance, {
+        sprint, studentOnFoot: !monitorRole && !monitorView && !flying && (grounded || wasGrounded),
+      })) playStudentExhale();
     } else {
       const recoveryTime = Math.max(0, dt - recoveryDelay);
       recoveryDelay = Math.max(0, recoveryDelay - dt);
@@ -3264,7 +3297,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     if (!grounded) localFootsteps.reset();
     else if (!wasGrounded) {
       localFootsteps.reset();
-      playGroundStep(.95);
+      if (landing) playGroundStep(.95, landing);
     } else if (localFootsteps.update(dt, distance, monitorView ? null : player.footstepAction,
       monitorView ? .93 : sprint ? .88 : .68)) {
       playGroundStep(crouched ? .34 : sprint ? .96 : .69);
@@ -3284,11 +3317,10 @@ function doorObstructed(hinge) {
   return local.y > bounds.min.y && local.y < bounds.max.y && x * x + z * z < bodyRadius ** 2;
 }
 
-function playGroundStep(strength) {
+function playGroundStep(strength, contact) {
   if (!schoolAudioRunning()) return;
-  const floor = hit(movementProbe.copy(camera.position), down, eye + .25);
-  const material = floor?.object?.material?.name ?? '';
-  const surface = groundStepSurface(material, Boolean(monitorView));
+  const floor = contact ?? hit(movementProbe.copy(camera.position), down, eye + .25);
+  const surface = groundStepSurface(groundContactMaterial(floor), Boolean(monitorView));
   playStep(strength, 0, surface);
 }
 
@@ -3454,6 +3486,10 @@ function frame(time) {
     monitorView.distance = 0;
   }
   if (captureView?.network) advanceNetworkCapture(time);
+  if ((hunt || multiplayer?.mode === 'hunt') && active && !paused && !document.hidden) {
+    const signal = hunt ? soloHuntSignal(hunt, huntOutcome) : networkHuntSignal(multiplayer.game, multiplayer.caught);
+    huntAudio.update(signal, prefs['reduced-capture'] || motionReduced());
+  }
   if (dirty) {
     const adaptive = adaptiveResolution;
     if (adaptive) {

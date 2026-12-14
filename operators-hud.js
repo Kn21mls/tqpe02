@@ -2,13 +2,14 @@
 import {operatorsRules, sampleOperatorsClip} from './operators-round.js';
 import {resolve, keyHint} from './key-bindings.js';
 import {createOperatorsReviewClock} from './operators-review-clock.js';
+import {createOperatorsReplayAudio} from './operators-replay-audio.js';
 
 function tapeTime(milliseconds) {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-export function createOperatorsHud(parent, command, onFrame) {
+export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
   const root = document.createElement('details');
   root.id = 'operators-hud';
   root.hidden = true;
@@ -49,6 +50,10 @@ export function createOperatorsHud(parent, command, onFrame) {
   parent.append(root);
   let room, own, labels = 'ru', state, key, currentClip, request, animation;
   const reviewClock = createOperatorsReviewClock();
+  const reviewAudio = onReviewCue ? createOperatorsReplayAudio() : null;
+  if (reviewAudio) document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reviewAudio.silence();
+  });
   const say = (ru, en) => labels === 'en' ? en : ru;
   const category = kind => ({
     stunt:say('Прыжок','Jump'), comedy:say('Эмоция','Emote'), door:say('Дверь','Door'),
@@ -130,6 +135,8 @@ export function createOperatorsHud(parent, command, onFrame) {
     const frame = sampleOperatorsClip(currentClip, position);
     if (!frame || state.view.clip !== currentClip.id) return;
     onFrame?.(frame);
+    const cue = reviewAudio?.advance(currentClip, frame.at, stamp, !document.hidden);
+    if (cue) onReviewCue(cue);
     if (progress.hidden) progress.hidden = false;
     if (progress.max !== currentClip.duration) progress.max = currentClip.duration;
     // The scene still receives every sampled frame. Only the small transport
@@ -160,6 +167,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         progress.hidden = true;
         room = own = state = key = currentClip = request = null;
         reviewClock.clear();
+        reviewAudio?.clear();
         playback.textContent = '';
         result.hidden = true;
         target.hidden = true;
@@ -174,6 +182,7 @@ export function createOperatorsHud(parent, command, onFrame) {
         onFrame?.(null);
         currentClip = request = null;
         reviewClock.clear();
+        reviewAudio?.clear();
         playback.textContent = '';
         result.hidden = true;
         if (animation) cancelAnimationFrame(animation);
@@ -186,6 +195,8 @@ export function createOperatorsHud(parent, command, onFrame) {
       state = room.game?.operators;
       const clock = performance.now();
       const newPlayback = reviewClock.observe(state.view, state.now, clock);
+      if (!state.view) reviewAudio?.clear();
+      else if (newPlayback) reviewAudio?.observe(state.view, state.now);
       const review = state.phase === 'review';
       const take = state.takeCount ?? 0;
       const tapeFull = take >= operatorsRules.maxClips;
