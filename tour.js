@@ -2915,7 +2915,21 @@ function lock(){
     request?.catch?.(()=>{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}});
   }catch{try{el.requestPointerLock?.()?.catch?.(()=>{});}catch{}}
 }
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&active&&!repairPanel.open&&!showingRoundEnd())pause();});
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement || !active || paused || repairPanel.open || showingRoundEnd()) return;
+  if (inSchoolLobby()) {
+    // The waiting-room HUD has live controls such as Start round and Invite.
+    // Releasing the mouse must leave those controls outside a modal.
+    keys.clear();
+    velocity.set(0, 0);
+    jumpBuffer = 0;
+    keyboardUseHeld = useHeld = false;
+    cancelItemAction();
+    dirty = true;
+    return;
+  }
+  pause();
+});
 function rotate(x,y,scale=1){
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
@@ -3149,6 +3163,12 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'Escape') {
     event.preventDefault();
+    // Some browsers dispatch Escape before pointerlockchange, some release it
+    // first. Neither order may open the pause modal in the waiting room.
+    if (inSchoolLobby()) {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      return;
+    }
     pause();
     $('resume').focus({preventScroll:true});
     return;
