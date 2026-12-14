@@ -57,6 +57,38 @@ function warmup(model, camera, spawn, compile, signal) {
   };
 }
 
+// Fetch each baked input once. Hash those same bytes (including the compressed
+// irradiance field) before handing the scene to the player; a stale lightmap
+// during a release rollover must not silently bind to a different map.
+export function createStreamLighting(signal) {
+  const proofs = new Map();
+  async function read(url) {
+    const response = await fetch(url, {signal, redirect:'error'});
+    if (!response.ok) throw Error('School lighting unavailable: ' + url);
+    const data = await response.arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    const sha256 = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
+    proofs.set(url, {sha256, bytes:data.byteLength});
+    return data;
+  }
+  return {
+    request: async url => new Response(await read(url)),
+    metadata: async url => JSON.parse(new TextDecoder().decode(await read(url))),
+    async texture(url,loader) {
+      const blob = new Blob([await read(url)], {type:'image/png'});
+      const src = URL.createObjectURL(blob);
+      try { return await loader.loadAsync(src); }
+      finally { URL.revokeObjectURL(src); }
+    },
+    validate(assets) {
+      for (const {url,sha256,bytes} of assets) {
+        const proof = proofs.get(url);
+        if (proof?.sha256 !== sha256 || proof?.bytes !== bytes) throw Error('School lighting mismatch: ' + url);
+      }
+    },
+  };
+}
+
 async function decode(chunk, bytes, signal) {
   cancelled(signal);
   const url = URL.createObjectURL(new Blob([bytes], {type:chunk.mimeType}));
@@ -169,6 +201,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
     const [gltf] = await Promise.all([decoded, bindings]);
     return {
       gltf,
+      lighting:plan.manifest.lighting,
       warmup(camera, compile) {
         return warmup(gltf.scene, camera, map.spawns.find(s => s.id === spawn), compile, signal);
       },
@@ -198,6 +231,9 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         }
         cancelled(signal);
         priority.clear();
+        // restore() already consumed the last parser associations. The live
+        // stream needs the slot registry, not a second copy of the GLB.
+        gltf.parser = null;
         prepared = true;
         signal.removeEventListener('abort', stop);
         mark('upload');

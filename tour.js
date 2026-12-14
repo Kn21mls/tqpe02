@@ -775,6 +775,9 @@ function afterPaint() {
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') === '1' &&
   !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
+// GPU culling and shader pre-linking are a separate opt-in experiment:
+// software rasterizers and mobile drivers can pay more here than they save.
+const streamRender = tryStream && new URLSearchParams(location.search).get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
 async function coldLoad(spawnId) {
@@ -884,9 +887,14 @@ async function load(state){
     lightInterior(renderer, scene);
     scene.add(camera, player.root);configure(prefs);
   }
-  map = await loadSchoolMap();
+  const [school,adapter,runtime] = await Promise.all([
+    loadSchoolMap(),
+    rc07 ? import('./rc07.js') : null,
+    state ? import('./room-stream.js') : null,
+  ]);
   state?.signal.throwIfAborted();
-  const adapter = rc07 ? await import('./rc07.js') : null;
+  map = school;
+  const lighting = runtime?.createStreamLighting(state.signal);
   const loader = new GLTFLoader(rc07 ? new T.LoadingManager() : undefined).setMeshoptDecoder(MeshoptDecoder);
   let lastProgress = -1;
   function updateProgress(fraction) {
@@ -897,8 +905,7 @@ async function load(state){
   }
   async function loadGeometry() {
     if (state && adapter) {
-      const {loadRoomStream} = await import('./room-stream.js');
-      state.stream = await loadRoomStream({
+      state.stream = await runtime.loadRoomStream({
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
         parse:bytes => adapter.parseGeometry(loader, bytes),
         signal:state.signal, invalidate:() => { dirty = true; },
@@ -915,13 +922,14 @@ async function load(state){
   loading('geometry');
   const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
-    loadSurfaceTextures(renderer),
-    loadSchoolField(map.geometry.sha256),
+    loadSurfaceTextures(renderer, lighting),
+    loadSchoolField(map.geometry.sha256, lighting?.request),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
     adapter?.loadFinishes(),
   ]);
   state?.signal.throwIfAborted();
+  if (state?.stream) lighting.validate(state.stream.lighting);
   loading('scene');
   await afterPaint();
   state?.signal.throwIfAborted();
@@ -947,7 +955,7 @@ async function load(state){
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
   const stream = state?.stream;
-  const yieldFrame = stream && renderer.extensions.has('KHR_parallel_shader_compile')
+  const yieldFrame = stream && streamRender && renderer.extensions.has('KHR_parallel_shader_compile')
     ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
   await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
   state?.signal.throwIfAborted();
@@ -962,7 +970,7 @@ async function load(state){
   // high-resolution textures are complete. A failed load owns no live meshes.
   doors = hinges;
   surfaceFinish = finish;
-  if (stream || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
+  if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
@@ -1982,7 +1990,7 @@ let lightLab, lightLabActor, lightLabCamera;
 const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
-  const ranges = (roomStream || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
     ranges?.begin(view);

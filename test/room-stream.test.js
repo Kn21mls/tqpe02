@@ -76,3 +76,29 @@ test('a partial upload failure leaves every original use and retry binding intac
 test('a missing image receiver fails closed rather than claiming an empty zone is ready', () => {
   assert.throws(() => bindStreamTextures(fixture().gltf,[{images:[6]}]), /Missing school texture receiver/);
 });
+
+test('lighting proofs cover the bytes actually consumed and detect a stale release without a second fetch', async t => {
+  const {createHash} = await import('node:crypto');
+  const {createStreamLighting} = await import('../room-stream.js');
+  const files = {'field.bin':'field bytes', 'atlas.png':'panel pixels', 'tiles.json':'{"max":2}'};
+  const pins = Object.entries(files).map(([url,body]) => ({
+    url, bytes:body.length, sha256:createHash('sha256').update(body).digest('hex'),
+  }));
+  const fetched = [];
+  t.mock.method(globalThis,'fetch',async url => {
+    fetched.push(url);
+    return new Response(files[url]);
+  });
+  const inputs = createStreamLighting(new AbortController().signal);
+  assert.equal(await (await inputs.request('field.bin')).text(), files['field.bin']);
+  assert.equal((await inputs.metadata('tiles.json')).max, 2);
+  assert.throws(() => inputs.validate(pins), /mismatch/);
+  const pixels = await inputs.texture('atlas.png', {loadAsync: async src => {
+    assert.ok(src.startsWith('blob:'));
+    return 'ok';
+  }});
+  assert.equal(pixels,'ok');
+  inputs.validate(pins);
+  assert.throws(() => inputs.validate([{...pins[0], sha256:pins[1].sha256}]), /mismatch/);
+  assert.equal(fetched.length,3);
+});

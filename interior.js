@@ -236,10 +236,11 @@ function gridCeiling(material) {
   };
 }
 
-export async function loadSurfaceTextures(renderer) {
+export async function loadSurfaceTextures(renderer, lighting) {
   const loader = new T.TextureLoader();
+  const bakedImage = file => lighting ? lighting.texture(file,loader) : loader.loadAsync(file);
   const lights = Promise.all(['floor-light-f1.png', 'floor-light-f2.png', 'floor-light-f3.png'].map(async file => {
-    const map = await loader.loadAsync(file);
+    const map = await bakedImage(file);
     map.flipY = false;
     map.colorSpace = T.NoColorSpace;
     map.premultiplyAlpha = false;
@@ -248,7 +249,8 @@ export async function loadSurfaceTextures(renderer) {
     map.needsUpdate = true;
     return map;
   }));
-  const metadata = new T.FileLoader().setResponseType('json').loadAsync('floor-irradiance.json');
+  const metadata = lighting ? lighting.metadata('floor-irradiance.json')
+    : new T.FileLoader().setResponseType('json').loadAsync('floor-irradiance.json');
   const tiles = metadata.then(meta => Promise.all(Object.entries(meta.albedo).map(async ([name, tile]) => {
     const map = await loader.loadAsync(`albedo-${name}.jpg`);
     map.colorSpace = T.SRGBColorSpace;
@@ -257,7 +259,7 @@ export async function loadSurfaceTextures(renderer) {
     map.needsUpdate = true;
     return [name, {map, tile}];
   })));
-  const panels = loader.loadAsync('night-panels.png');
+  const panels = bakedImage('night-panels.png');
   const [[light1, light2, light3], meta, entries, panelAtlas] = await Promise.all([lights, metadata, tiles, panels]);
   panelAtlas.flipY = false;
   panelAtlas.colorSpace = T.NoColorSpace;
