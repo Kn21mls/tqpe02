@@ -17,3 +17,8 @@ internet/assets/*.bin.gz
 
 # Generated Living School entry page (the source preview stays unchanged).
 /dist/welcome.html
+/dist/room-305/_solo/
+
+# Generated transport pieces for the isolated Solo build.
+/dist/room-305/maps/school-dd9b24c8d628e0aa.glb.part*
+/dist/room-305/maps/solo-physics-*.wasm.part*
