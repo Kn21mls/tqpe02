@@ -261,7 +261,9 @@ function wireNavigation() {
   });
   // Invitation link: open straight on the join tab.
   renderRoomTabs();
-  if (readRoomCode(new URLSearchParams(location.search).get('room'))) show('room', {tab: 'join', push: false});
+  const entry = new URLSearchParams(location.search);
+  if (readRoomCode(entry.get('room'))) show('room', {tab: 'join', push: false});
+  else if (Object.hasOwn(gameModes, entry.get('play-mode'))) show('play', {push: false});
 }
 
 function renderKeys() {

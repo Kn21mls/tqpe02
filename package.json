@@ -2,8 +2,8 @@
   "name": "tape-02",
   "private": true,
   "scripts": {
-    "build": "node tools/build-site.mjs && node tools/build-room305-preview.mjs",
-    "check:dist": "node tools/build-site.mjs --check && node tools/build-room305-preview.mjs --check",
+    "build": "node tools/build-site.mjs && node tools/build-room305-preview.mjs && node tools/build-living-landing.mjs",
+    "check:dist": "node tools/build-site.mjs --check && node tools/build-room305-preview.mjs --check && node tools/build-living-landing.mjs --check",
     "start": "python3 server.py",
     "test:api": "node test/api.test.js",
     "check:map": "node tools/school_map.js verify",
