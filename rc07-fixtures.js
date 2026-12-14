@@ -1,5 +1,6 @@
 import {BoxGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3} from 'three';
 import {splitParts} from './doors.js';
+import {restoreTableNet} from './rc07-net.js';
 
 // For the digest-pinned RC07 mesh only. Blender packs unrelated objects by
 // material; these static batches store world positions. In the 45° classroom
@@ -108,12 +109,16 @@ const repaired = new WeakSet();
 export function repairRC07Fixtures(root) {
   if (repaired.has(root)) return;
   const braces = [];
+  let net, markings;
   root.traverse(mesh => {
     if (!mesh.isMesh) return;
     if (mesh.isInstancedMesh) return extendSeatBases(mesh);
+    if (mesh.material.name === '77 · Сетка • тёмный шнур') net = mesh;
+    if (mesh.material.name === '77 · Теннисная разметка') markings = mesh;
     repositionFixtures(mesh);
     collectBraces(mesh, braces);
   });
+  restoreTableNet(net, markings);
   if (braces.length) {
     const steel = new MeshStandardMaterial({color: 0x36393b, roughness: .6, metalness: .35});
     steel.name = 'rc07_board_brace';
