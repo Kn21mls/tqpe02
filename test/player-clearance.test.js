@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {BoxGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3} from 'three';
+import {makeFlightClearance, playerSweepHeights} from '../player-clearance.js';
+
+const up = new Vector3(0,1,0), down = up.clone().negate(), forward = new Vector3(1,0,0);
+const box = (xyz, size) => {
+  const obj = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial());
+  obj.position.set(...xyz);
+  obj.updateMatrixWorld(true);
+  return obj;
+};
+const ray = (objects, origin, direction, far) =>
+  new Raycaster(origin, direction, 0, far).intersectObjects(objects, false)[0];
+
+test('RC07 profile reaches thin horizontal desk/rail edges previously missed by legacy rays', () => {
+  const legacy = [.10, 1.62 * .56, 1.62 + .055];
+  const heightCases = [.73,.78,1.06,1.10];
+  for (const height of heightCases) {
+    const targets = [box([.42,height,0],[.06,.046,1])];
+    const intersects = heights => heights.some(y => ray(targets, new Vector3(0,y,0), forward, .55));
+    assert.equal(intersects(legacy), false);
+    assert.equal(intersects(playerSweepHeights(1.62,false)), true, 'walking '+height);
+    assert.equal(intersects(playerSweepHeights(1.62,true)), true, 'flight '+height);
+  }
+  assert.ok(playerSweepHeights(.92,true).every(y => y <= .92 + .055));
+});
+
+test('flight catches an overhead tread, a table and a rail off-centre when descending', () => {
+  const clear = objects => makeFlightClearance(new Vector3(),up,down,.27, (...args) => ray(objects,...args));
+  const table = box([0,.73,0],[1.2,.06,.8]);
+  const eyeAt = new Vector3(0,2.54,0);
+  const descent = clear([table])(eyeAt,1.62,-.50);
+  assert.ok(descent > -.15 && descent < -.10, descent);
+  const underside = box([0,2.22,0],[.95,.18,1]);
+  const ascent = clear([underside])(new Vector3(0,1.85,0),1.62,.6);
+  assert.ok(Math.abs(ascent - .16)<.01, ascent);
+  const edge = box([.27,.73,0],[.09,.06,.40]);
+  assert.ok(clear([edge])(eyeAt,1.62,-.50) > -.15);
+  assert.equal(clear([])(eyeAt,1.62,-.5),-.5);
+  assert.equal(clear([])(eyeAt,1.62,.5),.5);
+});

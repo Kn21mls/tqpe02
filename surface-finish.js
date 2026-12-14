@@ -3,6 +3,7 @@
 import * as T from 'three';
 
 export const surfaceFinishSize = 128;
+export const rc07FinishSize = 256;
 const glaze = {channel:'g', repeat:[2.6, 2.6], contrast:.34, roughness:.19, relief:.00020};
 const lime = {channel:'r', repeat:[1.4, 1.4], contrast:.16, roughness:.14, relief:.00014};
 const fiber = {channel:'r', repeat:[3.8, 3.8], contrast:.25, roughness:.12, relief:.00023};
@@ -11,8 +12,16 @@ const maple = {channel:'b', repeat:[2.45, .52], contrast:.17, roughness:.20, rel
 const brushed = {channel:'a', repeat:[.82, 33], contrast:.23, roughness:.24, relief:.00008};
 const lacquer = {channel:'g', repeat:[1.45,1.45], contrast:.12, roughness:.27, relief:.00014};
 const finishes = Object.freeze({lacquer,glaze, lime, fiber, oak, maple, brushed});
+const hallFinishes = new Map([
+  ['Oral • Керамогранит','glaze'], ['Oral • Плитка у стола','glaze'],
+  ['Oral • Известняк','glaze'], ['Oral • Терракота','glaze'], ['Oral • Синий сланец','glaze'],
+  ['Oral • Гипс','lime'],
+  ['Oral • Медовый дуб','oak'], ['Oral • Шпон','oak'],
+  ['Oral • Экокожа • овсяная','fiber'], ['Oral • Сатин','brushed'],
+]);
 
-export function surfaceFinishProfile(name) {
+export function surfaceFinishProfile(name, rc07 = false) {
+  if (rc07 && hallFinishes.has(name)) return hallFinishes.get(name);
   if (/^(locker_door(?:_\d+)?|locker_steel|f3_cabinet_blue)$/.test(name)) return 'lacquer';
   if (/^(floor_f[12]|stair|room_305_floor|f3_lino_light|granite(?:_tile_(?:dark|light))?|85 · Керамика • швы и глазурь|90 · Серый гранит боковых колонн|85 · Серый гранит • полировка)$/.test(name)) return 'glaze';
   if (/^(wall_int|wall_class|wall_stair|wall_hall_greyblue|wall_305_plaster|V74 • Стенки лестницы по фото|77 · Серая штукатурка)$/.test(name)) return 'lime';
@@ -42,8 +51,8 @@ function field(u,v, nx,ny, seed) {
 }
 const byte = n => Math.round(255*Math.max(0, Math.min(1,n)));
 
-export function makeSurfaceFinishTile() {
-  const n = surfaceFinishSize, data = new Uint8Array(n*n*4);
+export function makeSurfaceFinishTile(n = surfaceFinishSize) {
+  const data = new Uint8Array(n*n*4);
   for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
     const u=(x+.5)/n, v=(y+.5)/n, grain = lattice(x,y,4139)-.5;
     const chip = field(u,v,47,39,8159);
@@ -72,9 +81,10 @@ export function makeSurfaceFinishTile() {
   return data;
 }
 
-export function createSurfaceFinish(model) {
-  const data = makeSurfaceFinishTile();
-  const texture = new T.DataTexture(data,surfaceFinishSize,surfaceFinishSize,T.RGBAFormat);
+export function createSurfaceFinish(model, {rc07 = false} = {}) {
+  const size = rc07 ? rc07FinishSize : surfaceFinishSize;
+  const data = makeSurfaceFinishTile(size);
+  const texture = new T.DataTexture(data,size,size,T.RGBAFormat);
   texture.name = 'nis-surface-finish';
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   texture.magFilter = T.LinearFilter;
@@ -85,7 +95,7 @@ export function createSurfaceFinish(model) {
   model.traverse(mesh => {
     if (!mesh.isMesh || mesh.isSkinnedMesh) return;
     for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
-      const type = surfaceFinishProfile(m?.name);
+      const type = surfaceFinishProfile(m?.name, rc07);
       if (!type || seen.has(m) || !m.isMeshStandardMaterial || m.transparent ||
           m.transmission > 0 || m.normalMap || m.bumpMap || m.flatShading) continue;
       seen.add(m);

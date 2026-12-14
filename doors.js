@@ -64,7 +64,8 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   const sources = [];
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
-        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name))) sources.push(mesh);
+        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name)
+         || (room305 && ['paper_notice', 'V54 • Печать на памятках'].includes(mesh.material.name)))) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
   const doors = new Map();
@@ -150,7 +151,7 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   }
 
   const transform = new Matrix4();
-  for (const {part, leaf, align: fitFace} of attachments) {
+  function attach({part, leaf, align: fitFace}) {
     const mesh = part.mesh.clone(false);
     mesh.position.copy(leaf.hinge.position).negate();
     mesh.quaternion.identity();
@@ -178,7 +179,43 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     doors.set(mesh, leaf.hinge);
     part.moved = true;
   }
+  for (const entry of attachments) attach(entry);
   for (const close of align) close();
+  if (room305) {
+    model.updateMatrixWorld(true);
+    const ink = parts.filter(part => part.mesh.material.name === 'V54 • Печать на памятках');
+    // Recover an authored notice exported perpendicular to its closed leaf.
+    // Require a unique geometric match; do not reparent nearby wall signs.
+    for (const part of parts) {
+      if (part.mesh.material.name !== 'paper_notice') continue;
+      const vertices = part.points.map(point => point.clone().applyMatrix4(part.mesh.matrixWorld));
+      const matches = [];
+      for (const leaf of leaves) {
+        const hinge = leaf.hinge, b = hinge.userData.leafBounds;
+        if (!b || b.max.z - b.min.z > .15) continue;
+        const local = new Box3().setFromPoints(vertices.map(point => hinge.worldToLocal(point.clone())));
+        const c = local.getCenter(new Vector3()), width = local.max.z - local.min.z;
+        if (local.min.y <= b.min.y + .003 || local.max.y >= b.max.y - .003
+          || local.max.x - local.min.x > .011 || width < .18 || width > .26
+          || c.x - width/2 <= b.min.x + .003 || c.x + width/2 >= b.max.x - .003
+          || Math.abs(c.z) > .035) continue;
+        matches.push({leaf, c, z:b.max.z});
+      }
+      if (matches.length !== 1) continue;
+      const {leaf, c, z} = matches[0];
+      const transform = new Matrix4().makeTranslation(c.x,c.y,z+.004)
+        .multiply(new Matrix4().makeRotationY(Math.PI/2))
+        .multiply(new Matrix4().makeTranslation(-c.x,-c.y,-c.z));
+      const align = mesh => mesh.applyMatrix4(transform);
+      const original = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).expandByScalar(.008);
+      attach({part, leaf, align});
+      for (const line of ink) {
+        if (!line.moved && original.containsBox(line.bounds.clone().applyMatrix4(line.mesh.matrixWorld))) {
+          attach({part:line, leaf, align});
+        }
+      }
+    }
+  }
   const movedMeshes = new Set(parts.filter(part => part.moved).map(part => part.mesh));
   for (const mesh of movedMeshes) {
     mesh.geometry = mesh.geometry.clone();
@@ -256,12 +293,19 @@ export class DoorSwings {
           hinge.updateMatrix();
           hinge.updateMatrixWorld(true);
           if (!obstructed?.(hinge, previous)) continue;
-          hinge.rotation.y = before;
+          // Keep the last collision-free substep. Resetting to the start of
+          // the frame makes a blocked leaf jump back, especially when reduced
+          // motion attempts the full arc in a single update.
+          hinge.rotation.y = previous;
           hinge.updateMatrix();
           hinge.updateMatrixWorld(true);
-          // A blocked close backs off rather than pinning the player.
-          if (!swing.target && Math.abs(before) < Math.PI / 2) {
-            this.setOpen(hinge, true, false, before);
+          if (!swing.moved && Math.abs(previous - before) > 1e-6) {
+            swing.moved = true;
+            onMove?.(hinge, Boolean(swing.target));
+          }
+          // A blocked close backs off on its original side.
+          if (!swing.target && Math.abs(previous) < Math.PI / 2) {
+            this.setOpen(hinge, true, false, previous || swing.from);
           } else this.moving.delete(hinge);
           onBlocked?.(hinge);
           blocked = true;

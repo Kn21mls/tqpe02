@@ -74,3 +74,14 @@ test('composes with existing bake hook on shared opaque materials; no material, 
   assert.equal(stock.uniforms.stockBake.value,3);
   assert.equal(stock.uniforms.nisFinishTile,undefined);
 });
+
+test('RC07 adds local, higher-resolution detail for opaque Oral hall materials only',()=>{
+  const model = new Group();
+  const materials = ['Oral • Керамогранит','Oral • Медовый дуб','Oral • Экокожа • овсяная','Oral • Экран'].map(name => new MeshStandardMaterial({name}));
+  for (const material of materials) model.add(new Mesh(new BoxGeometry(), material));
+  assert.deepEqual(createSurfaceFinish(model).counts,{});
+  const active = createSurfaceFinish(model,{rc07:true});
+  assert.equal(active.bytes,256*256*4);
+  assert.deepEqual(active.counts,{glaze:1,oak:1,fiber:1});
+  assert.equal(surfaceFinishProfile('Oral • Экран',true),null);
+});
