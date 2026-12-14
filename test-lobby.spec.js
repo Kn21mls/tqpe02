@@ -40,7 +40,7 @@ test('Operators rechecks availability after an upgrade and rollback', async ({pa
   await expect.poll(() => requests).toBe(1);
   const operators = page.locator('#mode-operators');
   await operators.click();
-  await expect(page.locator('#solo-intro')).toContainText('недоступны');
+  await expect(page.locator('#solo-intro')).toContainText('версия не поддерживает «Операторов»');
   await expect(page.locator('#start-room')).toBeHidden();
   await page.locator('#mode-chaos').click();
   await expect(page.locator('#start-room')).toBeVisible();
@@ -58,7 +58,7 @@ test('Operators rechecks availability after an upgrade and rollback', async ({pa
     return requests;
   }, {intervals: [250, 500, 1000], timeout: 6000}).toBe(3);
   await expect(page.locator('#start-room')).toBeHidden();
-  await expect(page.locator('#solo-intro')).toContainText('недоступны');
+  await expect(page.locator('#solo-intro')).toContainText('версия не поддерживает «Операторов»');
   await page.locator('#mode-chaos').click();
   await expect(page.locator('#start-room')).toBeVisible();
   expect(requests).toBe(3);
