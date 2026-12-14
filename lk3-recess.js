@@ -2,8 +2,10 @@ import {pairedRoomLeaf} from './doors.js';
 import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vector3} from 'three';
 
 // An art-direction offset in the existing virtual asset, not a measured
-// building dimension. Keep the values panel, stairs and surrounding layout.
+// building dimension. Keep the existing stair, supports and cinema sightline.
 export const lk3RecessDepth = .72;
+export const lk3PanelProjection = 2.65;
+export const lk3PanelWidthRatio = 1.19;
 const wallNames = new Set(['wall_int', 'wall_class', 'wall_stair', 'skirting']);
 const names = new Set([...wallNames, 'door_oak', 'frame_gold']);
 const moved = new WeakSet();
@@ -20,7 +22,7 @@ export function lk3Frame(model) {
   if (Math.abs(size.x - 2.617) > .04 || Math.abs(size.y - 2.65) > .04) return null;
   const q = Math.SQRT1_2;
   return {origin: panel.geometry.boundingBox.getCenter(new Vector3()).applyMatrix4(panel.matrixWorld),
-    across: new Vector3(q, 0, -q), inward: new Vector3(-q, 0, -q)};
+    across: new Vector3(q, 0, -q), inward: new Vector3(-q, 0, -q), panel};
 }
 
 export function recessLk3Entrance(model, doors) {
@@ -33,10 +35,13 @@ export function recessLk3Entrance(model, doors) {
   const {origin, across, inward} = frame;
   const p = new Vector3(), q = new Vector3(), step = new Vector3();
   const edits = [];
-  let wall;
+  let wall, floor;
+  const trim = [];
   const finishes = new Map();
   model.traverse(mesh => {
     const material = mesh.material?.name;
+    if (material === 'floor_f2' && !floor) floor = mesh.material;
+    if (material === 'led_rim' && mesh.isMesh && mesh.geometry.index) trim.push(mesh);
     if (material === 'tv_black' || material === 'tv_screen') finishes.set(material,mesh.material);
     if (!mesh.isMesh || doors.has(mesh) || mesh.isInstancedMesh || !names.has(material) || !mesh.geometry.index) return;
     if (material === 'wall_int' && !wall) wall = mesh.material;
@@ -49,7 +54,8 @@ export function recessLk3Entrance(model, doors) {
       const u=q.dot(across), d=q.dot(inward), h=q.y;
       // Exact packed RC07 jamb, its return wall, finish strips and inlay.
       // The existing room/stair surfaces behind this shallow band are fixed.
-      if (u < -4.775 || u > -2.078 || d < -.049 || d > .265 || h < -1.545 || h > 1.982) continue;
+      const left = wallNames.has(material) ? -5.76 : -4.775;
+      if (u < left || u > -2.078 || d < -.049 || d > .265 || h < -1.545 || h > 1.982) continue;
       if (material === 'frame_gold' && (u < -3.20 || u > -3.12 || h < .115 || h > .19)) continue;
       points.push(id);
     }
@@ -77,22 +83,51 @@ export function recessLk3Entrance(model, doors) {
     rest.updateMatrix();
     rest.updateMatrixWorld(true);
   }
-  // Solid short returns tie the relocated wall into the untouched panel
-  // corner and neighboring wall without placing colliders across the opening.
+  // Pull the panel-bearing foreground face up to (but behind) the existing
+  // right column. Deepen the reveal in the foreground instead of shifting
+  // the back door into the protected stair landing.
+  for (const mesh of [frame.panel,...trim]) {
+    const geometry = mesh.geometry.clone(), a = geometry.attributes.position;
+    const inverse=mesh.matrixWorld.clone().invert();
+    for (const i of new Set(geometry.index.array)) {
+      p.fromBufferAttribute(a,i).applyMatrix4(mesh.matrixWorld);
+      q.copy(p).sub(origin);
+      const u=q.dot(across),d=q.dot(inward);
+      if (mesh !== frame.panel && (u < -2 || u > 1.98 || Math.abs(d) > .045 || Math.abs(q.y) > 1.43)) continue;
+      p.addScaledVector(inward,-lk3PanelProjection)
+       .addScaledVector(across,(u+1.85)*(lk3PanelWidthRatio-1)).applyMatrix4(inverse);
+      a.setXYZ(i,p.x,p.y,p.z);
+    }
+    a.needsUpdate=true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    mesh.geometry=geometry;
+  }
   const up = new Vector3(0,1,0);
   const basis = new Matrix4().makeBasis(across, up, inward.clone().negate());
-  for (const [name,u,width] of [['panel return',-2.02,.14],['wall return',-4.776,.11]]) {
-    const mid = origin.clone().addScaledVector(across,u).addScaledVector(inward,lk3RecessDepth*.5+.085).addScaledVector(up,-.065);
-    const g = new BoxGeometry(width,2.94,lk3RecessDepth+.13).applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
-    if (wall.vertexColors) {
+  function solid(name,u,h,d,width,height,length,material) {
+    const mid=origin.clone().addScaledVector(across,u).addScaledVector(inward,d).addScaledVector(up,h);
+    const g=new BoxGeometry(width,height,length).applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
+    if (material.vertexColors) {
       const color = new Uint8Array(g.attributes.position.count*4);
       for (let i=0;i<color.length;i+=4) color.set([218,218,218,255],i);
       g.setAttribute('color',new BufferAttribute(color,4,true));
     }
-    const mesh = new Mesh(g,wall);
-    mesh.name='RC07 LK3 '+name;
+    const mesh = new Mesh(g,material);
+    mesh.name = 'RC07 LK3 '+name;
     model.add(mesh);
+    return mesh;
   }
+  const rightOuter = -lk3PanelProjection+.014, rightInner = lk3RecessDepth+.055;
+  solid('panel return',-2.02,-.056,(rightOuter+rightInner)*.5,.14,2.94,rightInner-rightOuter,wall);
+  const panelRight=-1.85+3.7*lk3PanelWidthRatio+.075;
+  const panelLeft=-1.956, panelBack=.104, panelFront=-lk3PanelProjection+.018;
+  solid('panel backing',(panelLeft+panelRight)*.5,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,wall);
+  // Continue the rear seating wall to the left before closing its hidden end.
+  // No near-jamb left wing protrudes into the long approach.
+  solid('left continuation',-5.34,-.056,lk3RecessDepth+.134,1.17,2.94,.16,wall);
+  solid('remote wall closure',-5.94,-.056,(lk3RecessDepth+.18)*.5,.12,2.94,lk3RecessDepth+.16,wall);
+  if(floor) solid('threshold floor',-3.79,-1.532,(lk3RecessDepth-.12)*.5,3.46,.022,lk3RecessDepth+.12,floor);
   // Recreate the off wall-mounted monitor with the game's own finishes.
   // The reference's screen is on the side return, beside the jamb, and the
   // separate hanging monitor in the atrium is deliberately left alone.
@@ -105,9 +140,9 @@ export function recessLk3Entrance(model, doors) {
     mesh.name = 'RC07 LK3 '+name;
     model.add(mesh);
   };
-  monitor('wall monitor bracket',-2.076,.646,.435,.025,.205,.32,bodyMaterial);
-  monitor('wall monitor case',-2.089,.648,.435,.025,.386,.656,bodyMaterial);
-  monitor('wall monitor screen',-2.105,.653,.435,.008,.352,.621,screenMaterial);
+  monitor('wall monitor bracket',-2.076,.646,-1.08,.025,.205,.32,bodyMaterial);
+  monitor('wall monitor case',-2.089,.648,-1.08,.025,.386,.656,bodyMaterial);
+  monitor('wall monitor screen',-2.105,.653,-1.08,.008,.352,.621,screenMaterial);
   moved.add(model);
   model.updateMatrixWorld(true);
   return true;
