@@ -3301,6 +3301,7 @@ const padMovementHolds = [...document.querySelectorAll('#pad [data-key]')].map(b
 const movementNormal = new T.Matrix3();
 const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
+const torsoProbe = new T.Vector3();
 const headroom = createHeadroomProbe(movementProbe, up, bodyRadius, hit);
 const flightClearance = makeFlightClearance(movementProbe, up, down, bodyRadius * .9, hit);
 const flightMeshSweep = makeFlightMeshSweep(meshes, bodyRadius * .92);
@@ -3388,7 +3389,11 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   if (rise > contactSkin && (!headClearance(rise) || !headClearance(rise, dx, dz))) return;
   dir.set(dx / distance, 0, dz / distance);
   const block = sweepBody(position, feet, rise, distance);
-  const solidTravel = flying ? distance * flightMeshSweep(position, eye, dx, 0, dz) : distance;
+  const useTorso = rc07 && !multiplayer && eye >= 1.18;
+  torsoProbe.copy(position).y += rise;
+  const solidTravel = (flying || useTorso)
+    ? distance * flightMeshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
+    : distance;
   const travelled = Math.min(solidTravel, block?.travel ?? distance);
   if (block) {
     if (!flying) floor = floorAt(position.x + dir.x * travelled, feet, position.z + dir.z * travelled, maxStep);
@@ -3407,7 +3412,7 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dirty = true;
   }
 
-  if (allowSlide && flying && solidTravel < (block?.travel ?? distance)) {
+  if (allowSlide && solidTravel < (block?.travel ?? distance)) {
     // Preserve tangential motion when the capsule, not a single ray, hits.
     const remain = 1 - travelled / distance;
     if (Math.abs(dx) > .001 && Math.abs(dz) > .001) {

@@ -66,3 +66,12 @@ test('flight capsule checks recent door/furniture transforms without a rebuild',
   blocker.updateMatrixWorld(true);
   assert.equal(sweep(start,1.62,.7,0,0),1);
 });
+
+test('walking upper-body sweep catches a thin rail without colliding with normal risers', () => {
+  const upperRail = box([.61,.85,0],[.045,.045,1.2]);
+  const riser = box([.61,.09,0],[.35,.18,1.2]);
+  for (const mesh of [upperRail,riser]) mesh.geometry.boundsTree = new MeshBVH(mesh.geometry);
+  const start = new Vector3(0,1.62,0);
+  assert.ok(makeFlightMeshSweep([upperRail],.28)(start,1.62,.8,0,0,.42) < 1);
+  assert.equal(makeFlightMeshSweep([riser],.28)(start,1.62,.8,0,0,.42),1);
+});

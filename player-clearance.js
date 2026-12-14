@@ -37,13 +37,16 @@ export function makeFlightClearance(probe, up, down, radius, hit) {
 // Cache transformed bounds for static BVHs; transform only nearby triangles.
 export function makeFlightMeshSweep(meshes, radius) {
   const cache = new WeakMap();
-  const body = new Line3(), bounds = new Box3(), local = new Box3();
-  const tri = new ExtendedTriangle();
+  const body = new Line3(), bounds = new Box3(), envelope = new Box3(), local = new Box3();
+  const tri = new ExtendedTriangle(), candidates = [];
   const inside = radius - .006;
-  function overlaps(x, y, z, eye) {
-    body.start.set(x, y - eye + radius + .035, z);
+  function positionBody(x, y, z, eye, bottomInset) {
+    body.start.set(x, y - eye + radius + .035 + bottomInset, z);
     body.end.set(x, Math.max(body.start.y, y + .11 - radius), z);
     bounds.setFromPoints([body.start, body.end]).expandByScalar(radius);
+  }
+  function collect() {
+    candidates.length = 0;
     for (const mesh of meshes) {
       const tree = mesh.geometry?.boundsTree;
       // Instances are covered by the existing ray path. Don't treat all
@@ -55,9 +58,15 @@ export function makeFlightMeshSweep(meshes, radius) {
           box: tree.getBoundingBox(new Box3()).applyMatrix4(mesh.matrixWorld)};
         cache.set(mesh, entry);
       }
+      if (envelope.intersectsBox(entry.box)) candidates.push(entry);
+    }
+  }
+  function overlaps(x, y, z, eye, bottomInset) {
+    positionBody(x, y, z, eye, bottomInset);
+    for (const entry of candidates) {
       if (!bounds.intersectsBox(entry.box)) continue;
       local.copy(bounds).applyMatrix4(entry.inverse);
-      if (tree.shapecast({
+      if (entry.tree.shapecast({
         intersectsBounds: box => local.intersectsBox(box),
         intersectsTriangle: source => {
           tri.a.copy(source.a).applyMatrix4(entry.matrix);
@@ -70,11 +79,17 @@ export function makeFlightMeshSweep(meshes, radius) {
     }
     return false;
   }
-  return (position, eye, dx, dy, dz) => {
+  return (position, eye, dx, dy, dz, bottomInset = 0) => {
     const length = Math.hypot(dx,dy,dz);
     if (!length || !Number.isFinite(length)) return 0;
+    positionBody(position.x,position.y,position.z,eye,bottomInset);
+    envelope.copy(bounds);
+    positionBody(position.x+dx,position.y+dy,position.z+dz,eye,bottomInset);
+    envelope.union(bounds);
+    collect();
+    if (!candidates.length) return 1;
     const steps = Math.ceil(length / .14);
-    const blocked = f => overlaps(position.x + dx*f, position.y + dy*f, position.z + dz*f, eye);
+    const blocked = f => overlaps(position.x + dx*f, position.y + dy*f, position.z + dz*f, eye, bottomInset);
     let safe = 0;
     for (let i=1;i<=steps;i++) {
       const next = i/steps;
