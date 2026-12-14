@@ -954,6 +954,7 @@ async function load(state, network){
   if (!network) repairStairEntry(g.scene, map.geometry.sha256);
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
+  adapter?.lightOralHall(g.scene);
   adapter?.sharpenFinishes(renderer, finishes);
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene);

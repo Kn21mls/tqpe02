@@ -6,6 +6,8 @@ import {readParts} from './rc07-transfer.js';
 import {fieldDigest} from './school-field.js';
 export {createRoom305Light} from './room-305-light.js';
 import {repairRC07Fixtures} from './rc07-fixtures.js';
+export {lightOralHall} from './oral-hall.js';
+import {restoreOralHall} from './oral-hall.js';
 
 export async function loadFinishes() {
   const loader = new TextureLoader();
@@ -89,6 +91,7 @@ export async function parseGeometry(loader, bytes) {
   if (failed) throw Error('RC07 image decode failed');
   // Before collision trees and static physics so raycasts match the visible fixtures.
   repairRC07Fixtures(gltf.scene);
+  restoreOralHall(gltf.scene);
   return gltf;
 }
 
