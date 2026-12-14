@@ -56,6 +56,34 @@ function horizontalPanelBounds(part) {
   return {axis, normal, bounds};
 }
 
+// Only the verified RC07 twin-leaf assembly adjoining the Values panel.
+const pairedLeaves = new WeakMap();
+export const pairedRoomLeaf = hinge => pairedLeaves.get(hinge);
+function fitPairedAtriumAssembly(model, leaves) {
+  const panels = [];
+  model.traverse(mesh => {
+    if (mesh.isMesh && mesh.material?.name === 'values_panel') panels.push(mesh);
+  });
+  if (panels.length !== 1) return;
+  panels[0].geometry.computeBoundingBox();
+  const panel = panels[0].geometry.boundingBox.getCenter(new Vector3()).applyMatrix4(panels[0].matrixWorld);
+  const candidates = leaves.map(({hinge}) => hinge).filter(hinge => {
+    const bounds = hinge.userData.leafBounds;
+    if (!bounds || bounds.max.x < .61 || bounds.max.x > .71) return false;
+    const centre = hinge.localToWorld(bounds.getCenter(new Vector3()));
+    return Math.abs(centre.y - panel.y) < .7 && centre.distanceTo(panel) < 3.45;
+  });
+  if (candidates.length !== 2) return;
+  const [a,b] = candidates;
+  const axis = hinge => new Vector3(1,0,0).transformDirection(hinge.matrixWorld);
+  const common = axis(a);
+  const delta = b.getWorldPosition(new Vector3()).sub(a.getWorldPosition(new Vector3()));
+  if (common.dot(axis(b)) > -.98 || Math.abs(delta.y) > .04 || delta.length() < .98 || delta.length() > 1.55
+      || Math.abs(delta.dot(common) - delta.length()) > .10) return;
+  pairedLeaves.set(a,b);
+  pairedLeaves.set(b,a);
+}
+
 export function installDoors(model, {extended = false, room305 = false} = {}) {
   const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name));
   const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle');
@@ -64,7 +92,8 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   const sources = [];
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
-        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name))) sources.push(mesh);
+        (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name)
+         || (room305 && ['paper_notice', 'V54 • Печать на памятках'].includes(mesh.material.name)))) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
   const doors = new Map();
@@ -150,7 +179,7 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   }
 
   const transform = new Matrix4();
-  for (const {part, leaf, align: fitFace} of attachments) {
+  function attach({part, leaf, align: fitFace}) {
     const mesh = part.mesh.clone(false);
     mesh.position.copy(leaf.hinge.position).negate();
     mesh.quaternion.identity();
@@ -178,7 +207,43 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     doors.set(mesh, leaf.hinge);
     part.moved = true;
   }
+  for (const entry of attachments) attach(entry);
   for (const close of align) close();
+  if (room305) {
+    model.updateMatrixWorld(true);
+    const ink = parts.filter(part => part.mesh.material.name === 'V54 • Печать на памятках');
+    // Recover an authored notice exported perpendicular to its closed leaf.
+    // Require a unique geometric match; do not reparent nearby wall signs.
+    for (const part of parts) {
+      if (part.mesh.material.name !== 'paper_notice') continue;
+      const vertices = part.points.map(point => point.clone().applyMatrix4(part.mesh.matrixWorld));
+      const matches = [];
+      for (const leaf of leaves) {
+        const hinge = leaf.hinge, b = hinge.userData.leafBounds;
+        if (!b || b.max.z - b.min.z > .15) continue;
+        const local = new Box3().setFromPoints(vertices.map(point => hinge.worldToLocal(point.clone())));
+        const c = local.getCenter(new Vector3()), width = local.max.z - local.min.z;
+        if (local.min.y <= b.min.y + .003 || local.max.y >= b.max.y - .003
+          || local.max.x - local.min.x > .011 || width < .18 || width > .26
+          || c.x - width/2 <= b.min.x + .003 || c.x + width/2 >= b.max.x - .003
+          || Math.abs(c.z) > .035) continue;
+        matches.push({leaf, c, z:b.max.z});
+      }
+      if (matches.length !== 1) continue;
+      const {leaf, c, z} = matches[0];
+      const transform = new Matrix4().makeTranslation(c.x,c.y,z+.004)
+        .multiply(new Matrix4().makeRotationY(Math.PI/2))
+        .multiply(new Matrix4().makeTranslation(-c.x,-c.y,-c.z));
+      const align = mesh => mesh.applyMatrix4(transform);
+      const original = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).expandByScalar(.008);
+      attach({part, leaf, align});
+      for (const line of ink) {
+        if (!line.moved && original.containsBox(line.bounds.clone().applyMatrix4(line.mesh.matrixWorld))) {
+          attach({part:line, leaf, align});
+        }
+      }
+    }
+  }
   const movedMeshes = new Set(parts.filter(part => part.moved).map(part => part.mesh));
   for (const mesh of movedMeshes) {
     mesh.geometry = mesh.geometry.clone();
@@ -187,6 +252,8 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   }
   if (room305) {
     mountRoomHandles(leaves, doors, isHandle);
+    model.updateMatrixWorld(true);
+    fitPairedAtriumAssembly(model, leaves);
     seedRoomDoors(roomDoorKeys(doors));
   }
   model.updateMatrixWorld(true);
@@ -207,13 +274,20 @@ export class DoorSwings {
   moving = new Map();
 
   isOpen(hinge) {
-    const swing = this.moving.get(hinge);
-    if (swing) return Boolean(swing.target);
-    return Math.abs(hinge.rotation.y) > (hinge.userData.roomDoor ? .16 : 0);
+    const other = pairedRoomLeaf(hinge);
+    const leafOpen = (leaf, threshold) => {
+      const swing = this.moving.get(leaf);
+      return swing ? Boolean(swing.target) : Math.abs(leaf.rotation.y) > threshold;
+    };
+    if (other) return leafOpen(hinge, 1.35) && leafOpen(other, 1.35);
+    return leafOpen(hinge, hinge.userData.roomDoor ? .16 : 0);
   }
 
   toggle(hinge, direction = 1) {
-    this.setOpen(hinge, !this.isOpen(hinge), false, direction);
+    const other = pairedRoomLeaf(hinge);
+    const open = !this.isOpen(hinge);
+    this.setOpen(hinge, open, false, direction);
+    if (other) this.setOpen(other, open, false, -direction);
   }
 
   setOpen(hinge, open, immediate = false, direction = 1) {
@@ -229,7 +303,7 @@ export class DoorSwings {
       // A barely ajar door still opens AWAY from the player. Interpolate from
       // its current signed angle even when that means crossing zero.
       const from = hinge.rotation.y;
-      const to = target * (Math.sign(direction) || 1) * Math.PI / 2;
+      const to = target ? (Math.sign(direction) || 1) * Math.PI / 2 : 0;
       this.moving.set(hinge, {from, to, target, progress: 0,
         duration: Math.max(.15, .55 * Math.abs(to - from) / (Math.PI / 2))});
       return;
@@ -256,12 +330,19 @@ export class DoorSwings {
           hinge.updateMatrix();
           hinge.updateMatrixWorld(true);
           if (!obstructed?.(hinge, previous)) continue;
-          hinge.rotation.y = before;
+          // Keep the last collision-free substep. Resetting to the start of
+          // the frame makes a blocked leaf jump back, especially when reduced
+          // motion attempts the full arc in a single update.
+          hinge.rotation.y = previous;
           hinge.updateMatrix();
           hinge.updateMatrixWorld(true);
-          // A blocked close backs off rather than pinning the player.
-          if (!swing.target && Math.abs(before) < Math.PI / 2) {
-            this.setOpen(hinge, true, false, before);
+          if (!swing.moved && Math.abs(previous - before) > 1e-6) {
+            swing.moved = true;
+            onMove?.(hinge, Boolean(swing.target));
+          }
+          // A blocked close backs off on its original side.
+          if (!swing.target && Math.abs(previous) < Math.PI / 2) {
+            this.setOpen(hinge, true, false, previous || swing.from);
           } else this.moving.delete(hinge);
           onBlocked?.(hinge);
           blocked = true;

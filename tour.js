@@ -1,3 +1,4 @@
+import {recessLk3Entrance} from './lk3-recess.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
@@ -58,6 +59,7 @@ import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecover
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
+import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './player-clearance.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
 import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
@@ -102,6 +104,7 @@ let repairTask = -1, repairObjective = null, repairInputs = [], repairCircuit = 
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, keyboardUseHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
+const canFly = () => !multiplayer && (!usesStamina() || (rc07 && solo && !hunt));
 const inSchoolLobby = () => Boolean(multiplayer?.game?.lobbySpawn && multiplayer.game.phase === 'wait');
 const networkSchool = () => multiplayer?.game?.schoolRevision !== undefined;
 const networkStopped = () => {
@@ -957,9 +960,10 @@ async function load(state, network){
   adapter?.lightOralHall(g.scene);
   adapter?.sharpenFinishes(renderer, finishes);
   const light = adapter?.createRoom305Light(g.scene, map);
-  const finish = createSurfaceFinish(g.scene);
+  const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
+  if (rc07) recessLk3Entrance(g.scene, hinges);
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
@@ -2187,9 +2191,23 @@ const bodyRadius=0.30;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
 const gravity=9.8,jumpSpeed=3.85,up=new T.Vector3(0,1,0);
 let vy=0,grounded=true,airTime=0;
-// Flight bypasses collisions so the model can be inspected from either side of a wall.
+// Public RC07 free flight keeps the same solid map as walking.
 let flying=false;
-function setFlying(on){flying=on;vy=0;airTime=0;edgeGrace=0;if(!on)grounded=false;$('flyBadge').hidden=!on;$('padDown').hidden=!on;$('padFly').classList.toggle('on',on);dirty=true;}
+function setFlying(on) {
+  // Walking allows a toe to overlap the next riser before stepping up. Do not
+  // switch to a full capsule while inside that riser or another solid object.
+  if (on && rc07 && !flightMeshSweep.isClear(camera.position, eye)) {
+    emitPrompt({kind:'blocked', key:'', action:say('Для полёта нужно свободное место', 'Move to a clear spot to fly')});
+    return;
+  }
+  flying = on;
+  vy = 0; airTime = 0; edgeGrace = 0; jumpBuffer = 0;
+  if (rc07 || !on) grounded = false;
+  $('flyBadge').hidden = !on;
+  $('padDown').hidden = !on;
+  $('padFly').classList.toggle('on', on);
+  dirty = true;
+}
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
@@ -2795,7 +2813,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       throw error;
     }
   }
-  $('padFly').hidden = Boolean(usesStamina() || multiplayer);
+  $('padFly').hidden = !canFly();
   if (multiplayer && !multiplayer.arena && options.guest) {
     for (let step = 0; step < 7; step++) move(0.2 * Math.cos(yaw), -0.2 * Math.sin(yaw));
     syncPlayer();
@@ -3216,7 +3234,7 @@ touchHunt.onclick = event => { if (!event.detail) useDoor(); };
 const padKeys = new Set();
 const movementHeld = key => keys.has(key) || padKeys.has(key);
 function pressMovement(key, held = keys) {
-  if (key === 'Space' && !movementHeld(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
+  if (key === 'Space' && !flying && !movementHeld(key) && !gripFurniture() && carryLocomotion(multiplayer?.game) === null) jumpBuffer = .09;
   held.add(key);
 }
 window.addEventListener('keydown', event => {
@@ -3270,7 +3288,7 @@ window.addEventListener('keydown', event => {
   }
   if (key === 'KeyB' && !cover) playEmote();
   if (key === 'KeyR') sandbox?.adjustHold({turn: (event.shiftKey ? -1 : 1) * Math.PI / 4});
-  if (key === 'KeyF' && !usesStamina() && !multiplayer) setFlying(!flying);
+  if (key === 'KeyF' && canFly()) setFlying(!flying);
   if (key === 'KeyX' && sandbox) toggleFall();
 });
 window.addEventListener('keyup', event => {
@@ -3289,7 +3307,7 @@ window.addEventListener('wheel', event => {
 window.addEventListener('blur', () => { if (active) pause(); });
 $('padFly').onpointerdown = event => {
   event.preventDefault();
-  if (active && !paused && !usesStamina() && !multiplayer) setFlying(!flying);
+  if (active && !paused && canFly()) setFlying(!flying);
 };
 const padMovementHolds = [...document.querySelectorAll('#pad [data-key]')].map(button =>
   bindPointerHold(button, {canStart: canStartTouch, onStart(event) {
@@ -3299,7 +3317,10 @@ const padMovementHolds = [...document.querySelectorAll('#pad [data-key]')].map(b
 const movementNormal = new T.Matrix3();
 const contactNormal = new T.Vector3();
 const movementProbe = new T.Vector3();
+const torsoProbe = new T.Vector3();
 const headroom = createHeadroomProbe(movementProbe, up, bodyRadius, hit);
+const flightClearance = makeFlightClearance(movementProbe, up, down, bodyRadius * .9, hit);
+const flightMeshSweep = makeFlightMeshSweep(meshes, bodyRadius * .92);
 const stepProbe = new T.Vector3();
 const maxStep = .24;
 const contactSkin = .005;
@@ -3339,13 +3360,14 @@ function sweepBody(position, feet, rise, distance) {
   let nearest = null;
   const narrow = rc07 && narrowPassage(roomHinges, position);
   const radius = narrow ? narrowRadius : bodyRadius;
+  const heights = rc07 ? playerSweepHeights(eye, flying) : [footProbeHeight, eye * .56, eye + .055];
   for (const offset of narrow ? narrowOffsets : sweepOffsets) {
     const reach = Math.sqrt(radius ** 2 - offset ** 2);
-    for (const height of [footProbeHeight, eye * .56, eye + .055]) {
+    for (const height of heights) {
       const walkingHeight = height === footProbeHeight ? height : rise + height;
       movementProbe.set(position.x - dir.z * offset, feet + walkingHeight, position.z + dir.x * offset);
       const contact = hit(movementProbe, dir, (nearest?.travel ?? distance) + reach);
-      if (!contact || (height === footProbeHeight && clearsRiser(contact, feet, dir, movementProbe))) continue;
+      if (!contact || (!flying && height === footProbeHeight && clearsRiser(contact, feet, dir, movementProbe))) continue;
       const travel = Math.max(0, contact.distance - reach - contactSkin);
       if (travel < (nearest?.travel ?? distance)) nearest = {contact, travel};
     }
@@ -3354,38 +3376,44 @@ function sweepBody(position, feet, rise, distance) {
 }
 
 function move(dx, dz, allowSlide = true, gripping = false) {
-  if (grounded && !flying && dx*dx + dz*dz > .15*.15 && shortFlight(camera.position)) {
+  if (dx*dx + dz*dz > .15*.15 && grounded && !flying && shortFlight(camera.position)) {
     // Probe support and clearance on each tread, even in a long frame.
     move(dx*.5, dz*.5, allowSlide, gripping);
     move(dx*.5, dz*.5, allowSlide, gripping);
     return;
   }
-  if (gripping) {
+  if (gripping || (rc07 && sandbox && !multiplayer)) {
     // Rapier's dynamic compound meshes are not part of the static camera BVH.
     // Sweep before both our principal step and our optional wall slide.
-    const fraction = sandbox.limitGripTravel(dx, dz, eye);
+    const fraction = sandbox.limitGripTravel(dx, dz, eye, rc07 && !multiplayer);
     dx *= fraction;
     dz *= fraction;
   }
   const position = camera.position;
   const distance = Math.hypot(dx, dz);
   if (distance < .00001) return;
-  if (flying) {
+  if (flying && !rc07) {
     position.x += dx; position.z += dz; dirty = true;
     return;
   }
   const feet = position.y - eye;
   const x = position.x + dx, z = position.z + dz;
-  let floor = floorAt(x, feet, z, grounded ? maxStep : 1.45);
+  let floor = flying ? null : floorAt(x, feet, z, grounded ? maxStep : 1.45);
   if (multiplayer?.arena && !inSchoolLobby() && (!floor || !multiplayer.arena.contains(x, z, floor.point.y))) return;
 
   const rise = grounded && floor ? Math.max(0, floor.point.y - feet) : 0;
   if (rise > contactSkin && (!headClearance(rise) || !headClearance(rise, dx, dz))) return;
   dir.set(dx / distance, 0, dz / distance);
   const block = sweepBody(position, feet, rise, distance);
-  let travelled = distance;
-  if (block) {
-    travelled = block.travel;
+  // Keep the calibrated narrow-door probes: a rounded torso brushes the
+  // fully open leaf on some oblique, physically passable game doorways.
+  const useTorso = rc07 && !multiplayer && eye >= 1.18 && !narrowPassage(roomHinges, position);
+  torsoProbe.copy(position).y += rise;
+  const solidTravel = (flying || useTorso)
+    ? distance * flightMeshSweep(torsoProbe, eye, dx, 0, dz, flying ? 0 : .42)
+    : distance;
+  const travelled = Math.min(solidTravel, block?.travel ?? distance);
+  if (!flying && travelled < distance) {
     floor = floorAt(position.x + dir.x * travelled, feet, position.z + dir.z * travelled, maxStep);
   }
 
@@ -3402,7 +3430,14 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dirty = true;
   }
 
-  if (allowSlide && block?.contact.face) {
+  if (allowSlide && solidTravel < (block?.travel ?? distance)) {
+    // Preserve tangential motion when the capsule, not a single ray, hits.
+    const remain = 1 - travelled / distance;
+    if (Math.abs(dx) > .001 && Math.abs(dz) > .001) {
+      move(dx * remain, 0, false, gripping);
+      move(0, dz * remain, false, gripping);
+    }
+  } else if (allowSlide && block?.contact.face) {
     const {contact} = block;
     contactNormal.copy(contact.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(contact.object.matrixWorld));
     const length = Math.hypot(contactNormal.x, contactNormal.z);
@@ -3421,7 +3456,12 @@ function vertical(dt,sprint){
   const p=camera.position;
   if(flying){
     const v=Number(movementHeld('Space'))-Number(movementHeld('KeyC'));if(!v)return;
-    p.y+=v*(sprint?10:2.8)*dt;dirty=true;
+    const wish = v * (sprint ? 10 : 2.8) * dt;
+    const limited = rc07 ? flightClearance(p, eye, wish) : wish;
+    const furniture = rc07 && sandbox ? sandbox.limitGripTravel(0, 0, eye, true, limited) : 1;
+    const travel = limited * furniture;
+    p.y += rc07 ? travel * flightMeshSweep(p, eye, 0, travel, 0) : travel;
+    dirty = true;
     return;
   }
   if (jumpBuffer > 0 && (grounded || edgeGrace > 0)) {
@@ -3462,7 +3502,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   }
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const wantsCrouch = usesStamina() && !monitorView && (touchCrouch || movementHeld('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const wantsCrouch = !flying && usesStamina() && !monitorView && (touchCrouch || movementHeld('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
   if (usesStamina()) {
     const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
@@ -3541,7 +3581,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
 function doorObstructed(hinge, previousAngle) {
   if (sandbox?.doorBlocked(hinge)) return true;
   const bounds = hinge.userData.leafBounds;
-  if (!active || flying || !bounds) return false;
+  if (!active || (flying && !rc07) || !bounds) return false;
   if (hinge.userData.roomDoor) return roomDoorTouches(hinge, camera.position, eye, bodyRadius, previousAngle);
   const centre = movementProbe.copy(camera.position);
   centre.y -= eye * .5;
@@ -3621,7 +3661,8 @@ function frame(time) {
       const dropAhead=ahead ? feet-footHeight(camera.position.x+dx*ahead,feet,camera.position.z+dz*ahead) : 0;
       if (strideCamera.update(dt, travel, dx*Math.cos(yaw)-dz*Math.sin(yaw),
         feet-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
-        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead)) dirty=true;
+        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead,
+        -dx*Math.sin(yaw)-dz*Math.cos(yaw))) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.

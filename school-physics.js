@@ -1345,11 +1345,11 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       helper: pushing.helper, crew: pushing.crewCount ?? 1};
   }
 
-  function limitGripTravel(dx, dz, eye) {
-    if (!pushing || !Number.isFinite(eye) || !Number.isFinite(dx) || !Number.isFinite(dz)) return 1;
-    if (Math.hypot(dx, dz) < .00001) return 1;
+  function limitGripTravel(dx, dz, eye, flight = false, dy = 0) {
+    if ((!pushing && !flight) || ![eye, dx, dy, dz].every(Number.isFinite)) return 1;
+    if (Math.hypot(dx, dy, dz) < .00001) return 1;
     gripOrigin.copy(camera.position).y -= eye * .46;
-    gripMotion.set(dx, 0, dz);
+    gripMotion.set(dx, dy, dz);
     // The walking camera is kinematic. Sweep its actual body envelope against
     // dynamic and parked furniture, while normal locomotion handles the map.
     const contact = world.castShape(gripOrigin, capsuleRotation, gripMotion, gripCapsule, .005, 1, false,
