@@ -274,16 +274,18 @@ export class DoorSwings {
   moving = new Map();
 
   isOpen(hinge) {
-    const swing = this.moving.get(hinge);
-    if (swing) return Boolean(swing.target);
-    return Math.abs(hinge.rotation.y) > (hinge.userData.roomDoor ? .16 : 0);
+    const other = pairedRoomLeaf(hinge);
+    const leafOpen = (leaf, threshold) => {
+      const swing = this.moving.get(leaf);
+      return swing ? Boolean(swing.target) : Math.abs(leaf.rotation.y) > threshold;
+    };
+    if (other) return leafOpen(hinge, 1.35) && leafOpen(other, 1.35);
+    return leafOpen(hinge, hinge.userData.roomDoor ? .16 : 0);
   }
 
   toggle(hinge, direction = 1) {
     const other = pairedRoomLeaf(hinge);
-    const openingOrClear = leaf => this.moving.has(leaf)
-      ? this.isOpen(leaf) : Math.abs(leaf.rotation.y) >= 1.35;
-    const open = other ? !(openingOrClear(hinge) && openingOrClear(other)) : !this.isOpen(hinge);
+    const open = !this.isOpen(hinge);
     this.setOpen(hinge, open, false, direction);
     if (other) this.setOpen(other, open, false, -direction);
   }
