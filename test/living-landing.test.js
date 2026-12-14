@@ -43,16 +43,21 @@ test('the old title is absent from both game entry documents', async () => {
 
 test('the current selection links directly to play or the room setup', () => {
   const bind = landing.match(/<script>\s*(\(\(\) => \{\s*const link = document\.getElementById\('enter-game'\)[\s\S]*?)<\/script>/)[1];
-  for (const [mode, expected] of [
+  for (const [mode, expected, search = ''] of [
     [0, '/room-305/index.html#solo'],
     [1, '/index.html#hunt'],
     [2, '/index.html?entry=create&play-mode=chaos'],
     [3, '/index.html?entry=create&play-mode=seek'],
     [4, '/index.html?entry=create&play-mode=operators'],
+    [0, '/room-305/index.html?mapStream=1#solo', '?mapStream=1&other=omitted'],
+    [0, '/room-305/index.html#solo', '?mapStream=0'],
+    [1, '/index.html#hunt', '?mapStream=1'],
+    [2, '/index.html?entry=create&play-mode=chaos', '?mapStream=1'],
   ]) {
     const links = {'enter-game': {}, 'open-rooms': {}};
     vm.runInNewContext(bind, {
       document: {body: {dataset: {mode: String(mode)}}, getElementById: id => links[id]},
+      location: {search}, URLSearchParams,
       MutationObserver: class { observe() {} },
     });
     assert.equal(links['enter-game'].href, expected);

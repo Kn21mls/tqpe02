@@ -32,10 +32,11 @@ const playLink = `<a id="enter-game" href="/room-305/index.html#solo"><span lang
 const bind = String.raw`<script>
 (() => {
   const link = document.getElementById('enter-game');
+  const stream = new URLSearchParams(location.search).get('mapStream') === '1' ? '?mapStream=1' : '';
   const modes = ['free', 'hunt', 'chaos', 'seek', 'operators'];
   const sync = () => {
     const mode = modes[Number(document.body.dataset.mode)] || 'free';
-    link.href = mode === 'free' ? '/room-305/index.html#solo'
+    link.href = mode === 'free' ? '/room-305/index.html' + stream + '#solo'
       : mode === 'hunt' ? '/index.html#hunt'
       : '/index.html?entry=create&play-mode=' + mode;
     const rooms = document.getElementById('open-rooms');
