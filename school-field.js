@@ -1,7 +1,9 @@
 import {Data3DTexture, LinearFilter, RGBAFormat} from 'three';
 import {corridorShade} from './corridor-lights.js';
 
-export const fieldDigest = 'd61c2ff1fe8ce791fad3e165a74e39bf0a0a3c1cb1df8f81c4e3c0f63e8d0e66';
+export const fieldDigest = typeof NIS_RC07 !== 'undefined' && NIS_RC07
+  ? 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da'
+  : 'd61c2ff1fe8ce791fad3e165a74e39bf0a0a3c1cb1df8f81c4e3c0f63e8d0e66';
 const field = {value:null};
 const actors = new WeakSet();
 
@@ -10,7 +12,7 @@ const actors = new WeakSet();
 export async function loadSchoolField(hash, request = fetch) {
   if (hash !== fieldDigest || typeof DecompressionStream !== 'function') return null;
   try {
-    const response = await request('school-field-' + hash.slice(0,16) + '.bin');
+    const response = await request('school-field-' + hash.slice(0,16) + (typeof NIS_RC07 !== 'undefined' && NIS_RC07 ? '-r2' : '') + '.bin');
     if (!response.ok) return null;
     const stream = response.body.pipeThrough(new DecompressionStream('deflate'));
     const raw = new Uint8Array(await new Response(stream).arrayBuffer());

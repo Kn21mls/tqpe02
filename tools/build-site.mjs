@@ -56,7 +56,7 @@ function buildIdentity() {
 export async function compileSiteBundles(identity = buildIdentity()) {
   const common = {absWorkingDir: root, bundle: true, format: 'esm', legalComments: 'eof',
     minify: true, outdir: target, write: false, metafile: true,
-    define: {NIS_BUILD_IDENTITY: JSON.stringify(identity)}};
+    define: {NIS_RC07: 'false', NIS_BUILD_IDENTITY: JSON.stringify(identity)}};
   const bundles = await Promise.all([
     build({...common, entryPoints: ['app.js', 'mod.js'], external: ['./room-qr.js'],
       splitting: true, chunkNames: 'chunks/[name]-[hash]'}),

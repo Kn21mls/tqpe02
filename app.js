@@ -23,6 +23,7 @@ import {mountGameGuide} from './onboarding.js';
 import {createRoomFeedback, roomFeedbackCopy} from './room-feedback.js';
 import {createModeAudioFeedback} from './mode-audio-feedback.js';
 
+const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const $ = id => document.getElementById(id);
 const guide = mountGameGuide($('tour'), $('options'));
 const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
@@ -70,7 +71,7 @@ const roundAudioFeedback = createModeAudioFeedback();
 const gameLinkNotice = $('room-game-status');
 // The match notice belongs to the game, not to old persistent web chrome.
 $('tour').append(gameLinkNotice);
-const initialRoomCode = readRoomCode(new URLSearchParams(location.search).get('room'));
+const initialRoomCode = rc07 ? null : readRoomCode(new URLSearchParams(location.search).get('room'));
 if (initialRoomCode) {
   $('room-code').value = initialRoomCode;
   roomStatus = 'room-invited';
@@ -88,7 +89,7 @@ const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
   frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound);
 let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
-let serviceReady, serviceState = 'checking';
+let serviceReady, serviceState = rc07 ? 'missing' : 'checking';
 function refreshOperatorsCapability() {
   const info = roomService;
   if (info?.kind !== 'online' || !info.listingURL || room || preparingRoom ||
@@ -114,6 +115,7 @@ function refreshOperatorsCapability() {
   renderRoom();
 }
 function findRoomService(retry = false) {
+  if (rc07) return Promise.resolve(null);
   if (serviceReady && !(retry && serviceState === 'missing')) return serviceReady;
   serviceState = 'checking';
   serviceReady = discoverRoomService().then(info => {
@@ -266,6 +268,7 @@ function enterLanView() {
 }
 
 async function startRoom(code) {
+  if (rc07) return;
   if (room || preparingRoom) return;
   resetDiscovery();
   retryRoomCode = '';
@@ -407,6 +410,7 @@ function resetDiscovery() {
 }
 
 async function findRooms(quick) {
+  if (rc07) return;
   if (!roomService?.listingURL || room || preparingRoom) return;
   resetDiscovery();
   const request = new AbortController();
@@ -913,10 +917,14 @@ async function openTour(button, mode) {
     function onLoading(stage, fraction) {
       if (current !== session) return;
       $('tour').dataset.loadingStage = stage;
+      if (rc07 && stage !== 'geometry') performance.mark('solo:' + stage);
       const determinate = stage === 'geometry' && Number.isFinite(fraction);
       if (determinate) meter.value = fraction;
       else meter.removeAttribute('value');
       const descriptions = {geometry: copy.model, scene: copy.roomEntryScene, arena: copy.roomEntryArena, spawn: copy.roomEntrySpawn};
+      if (rc07) Object.assign(descriptions, gameLanguage === 'ru'
+        ? {decode:'Распаковка карты', physics:'Загрузка физики', upload:'Текстуры и свет', shaders:'Подготовка графики', frame:'Первый кадр'}
+        : {decode:'Decoding map', physics:'Loading physics', upload:'Textures and lighting', shaders:'Preparing graphics', frame:'First frame'});
       resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
     }
     await tour.prepare({...options, onLoading});
@@ -942,6 +950,12 @@ async function openTour(button, mode) {
     guide.begin();
     tour.setGameGuide(guide);
     entryPlace = tour.enter(spawnId, options);
+    if (rc07) {
+      onLoading('frame');
+      await tour.firstSoloFrame();
+      if (current !== session) return;
+      performance.mark('solo:ready');
+    }
     if (multiplayer && roomSnapshot) {
       tour.remoteSnapshot(roomSnapshot, roomSelf);
       updateLanHud(roomSnapshot, roomSelf);
@@ -970,7 +984,8 @@ async function openTour(button, mode) {
     console.error(error);
     resume.textContent = gameActive ? copy.retry : 'Не удалось открыть 3D · Повторить';
     resume.disabled = false;
-    resume.onclick = () => openTour(button, mode);
+    // A failed dynamic import is cached for the lifetime of the document.
+    resume.onclick = rc07 ? () => location.reload() : () => openTour(button, mode);
   }
 }
 function stopTour() {

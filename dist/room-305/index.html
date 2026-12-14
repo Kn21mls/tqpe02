@@ -347,6 +347,18 @@
     <p>На телефоне — стрелки для ходьбы, ⤒ — прыжок, ✈ — полёт, проведи пальцем по сцене для обзора.</p>
   </div>
 </dialog>
-<script type="module" src="_build/app.js"></script>
+<div id="boot" style="position:fixed;inset:45% 0 auto;text-align:center;z-index:9999">
+  <span>Загрузка игры… / Loading…</span>
+  <button hidden onclick="location.reload()">Повторить / Retry</button>
+  <a href="/welcome.html">Выход / Exit</a>
+</div>
+<script type="module">
+  const boot = document.getElementById('boot');
+  import('./_solo/app.js').then(() => boot.remove()).catch(error => {
+    console.error(error);
+    boot.querySelector('span').textContent = 'Ошибка загрузки / Load failed';
+    boot.querySelector('button').hidden = false;
+  });
+</script>
 </body>
 </html>

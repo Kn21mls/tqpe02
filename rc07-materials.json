@@ -1,0 +1,178 @@
+{
+  "door_oak": {
+    "texture": "vertical_oak.webp",
+    "scale": [
+      3.5,
+      3.5,
+      0.78
+    ],
+    "rotation": 45.0,
+    "index": 0,
+    "primitives": 1
+  },
+  "wall_int": {
+    "texture": "paint_cream.webp",
+    "scale": [
+      2.0,
+      2.0,
+      2.0
+    ],
+    "rotation": 0.0,
+    "index": 3,
+    "primitives": 2
+  },
+  "wood_desk": {
+    "texture": "desk_beech.webp",
+    "scale": [
+      1.2,
+      3.4,
+      1.4
+    ],
+    "rotation": 45.0,
+    "index": 7,
+    "primitives": 2
+  },
+  "granite": {
+    "texture": "column_granite.webp",
+    "scale": [
+      5.4,
+      5.4,
+      4.1
+    ],
+    "rotation": 0.0,
+    "index": 20,
+    "primitives": 2
+  },
+  "room_it": {
+    "texture": "classroom_floor.webp",
+    "scale": [
+      1.4,
+      1.4,
+      1.4
+    ],
+    "rotation": 0.0,
+    "index": 29,
+    "primitives": 1
+  },
+  "floor_f2": {
+    "texture": "corridor_aggregate.webp",
+    "scale": [
+      2.5,
+      2.5,
+      2.5
+    ],
+    "rotation": 0.0,
+    "index": 30,
+    "primitives": 1
+  },
+  "cabinet_oak": {
+    "texture": "vertical_oak.webp",
+    "scale": [
+      2.7,
+      2.7,
+      0.8
+    ],
+    "rotation": 45.0,
+    "index": 54,
+    "primitives": 2
+  },
+  "chair_beech.001": {
+    "texture": "desk_beech.webp",
+    "scale": [
+      1.2,
+      3.4,
+      1.4
+    ],
+    "rotation": 45.0,
+    "index": 55,
+    "primitives": 2
+  },
+  "desk_laminate.001": {
+    "texture": "desk_beech.webp",
+    "scale": [
+      1.2,
+      3.4,
+      1.4
+    ],
+    "rotation": 45.0,
+    "index": 60,
+    "primitives": 2
+  },
+  "wall_stair": {
+    "texture": "paint_stair.webp",
+    "scale": [
+      2.0,
+      2.0,
+      2.0
+    ],
+    "rotation": 0.0,
+    "index": 69,
+    "primitives": 2
+  },
+  "room_admin": {
+    "texture": "corridor_aggregate.webp",
+    "scale": [
+      2.5,
+      2.5,
+      2.5
+    ],
+    "rotation": 0.0,
+    "index": 146,
+    "primitives": 1
+  },
+  "room_lab": {
+    "texture": "classroom_floor.webp",
+    "scale": [
+      1.4,
+      1.4,
+      1.4
+    ],
+    "rotation": 0.0,
+    "index": 147,
+    "primitives": 1
+  },
+  "NiS \u2022 InfoCenter terrazzo": {
+    "texture": "corridor_aggregate.webp",
+    "scale": [
+      2.5,
+      2.5,
+      2.5
+    ],
+    "rotation": 0.0,
+    "index": 148,
+    "primitives": 1
+  },
+  "stair": {
+    "texture": "stair_granite.webp",
+    "scale": [
+      3.1,
+      3.1,
+      3.1
+    ],
+    "rotation": 0.0,
+    "index": 151,
+    "primitives": 1
+  },
+  "desk_laminate": {
+    "texture": "desk_beech.webp",
+    "scale": [
+      1.2,
+      3.4,
+      1.4
+    ],
+    "rotation": 45.0,
+    "index": 361,
+    "primitives": 2
+  },
+  "chair_beech": {
+    "texture": "desk_beech.webp",
+    "scale": [
+      1.2,
+      3.4,
+      1.4
+    ],
+    "rotation": 45.0,
+    "index": 420,
+    "primitives": 3
+  }
+}

@@ -772,6 +772,7 @@ function afterPaint() {
   });
 }
 
+const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
@@ -792,6 +793,7 @@ export async function prepare(options = {}) {
   const navigation = !huntArena && (options.mode === 'hunt' || arenaMode)
     ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast)).catch(() => null)
     : null;
+  if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
   await Promise.all(assets);
   if (navigation) {
     const hydrated = await navigation;
@@ -854,15 +856,17 @@ async function load(){
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const adapter = rc07 ? await import('./rc07.js') : null;
+  const loader = new GLTFLoader(rc07 ? new T.LoadingManager() : undefined).setMeshoptDecoder(MeshoptDecoder);
   let lastProgress = -1;
   function updateProgress(fraction) {
     const percent = Math.floor(fraction * 100);
     if (percent === lastProgress) return;
     lastProgress = percent;
-    loading(fraction < 1 ? 'geometry' : 'scene', fraction);
+    loading(fraction < 1 ? 'geometry' : rc07 ? 'decode' : 'scene', fraction);
   }
   async function loadGeometry() {
+    if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress);
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
     if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
     return loader.loadAsync(map.geometry.url, event => {
@@ -870,12 +874,13 @@ async function load(){
     });
   }
   loading('geometry');
-  const [g,bake]=await Promise.all([
+  const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer),
     loadSchoolField(map.geometry.sha256),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
+    adapter?.loadFinishes(),
   ]);
   loading('scene');
   await afterPaint();
@@ -889,6 +894,7 @@ async function load(){
       scene.add(player.root);
     } catch {}
   }
+  adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   surfaceFinish = createSurfaceFinish(g.scene);
   surfaceFinish.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -904,6 +910,13 @@ async function load(){
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
+  if (adapter) {
+    loading('upload');
+    await afterPaint();
+    await adapter.upload(renderer, g.scene, bake, field, afterPaint);
+    // Shader compilation runs on the first real frame. Polling the whole
+    // scene here stalls some Safari/Metal drivers.
+  }
   if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked',locker:lightLabRequest === 'locker-baked'});
 }
 export function throwPlane() {
@@ -2697,8 +2710,16 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     perfDiagnostics.ready(options.networkMode ?? options.mode ?? 'walk');
     preparePerfRoute(options.mode);
   }
-  renderer.setAnimationLoop(frame);
+  if (!rc07) renderer.setAnimationLoop(frame);
   return selected.name;
+}
+export async function firstSoloFrame() {
+  await afterPaint();
+  if (!active) return;
+  renderFrame();
+  if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
+  await afterPaint();
+  if (active) renderer.setAnimationLoop(frame);
 }
 export function leave() {
   if (localProgress) {

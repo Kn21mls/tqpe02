@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 
+import {partBytes} from '../rc07-transfer.js';
+
 const root = new URL('../', import.meta.url);
 const at = path => new URL(path, root);
 const mapDir = 'dist/room-305/';
@@ -23,15 +25,71 @@ if (manifest.geometry.url !== asset ||
   throw new Error('Room 305 Solo manifest does not match its geometry pin');
 }
 
+let glb;
 if (process.argv.includes('--check')) {
-  checkGeometry(await readFile(target));
+  glb = await readFile(target);
+  checkGeometry(glb);
 } else {
   // Assembly has no network inputs. Parts keep individually transferred Git
   // objects below the transport limit; only the verified full GLB is served.
   const parts = await Promise.all([0, 1].map(i =>
     readFile(at('preview-assets/room-305/school.glb.part' + i))));
-  const glb = Buffer.concat(parts);
+  glb = Buffer.concat(parts);
   checkGeometry(glb);
   await writeFile(target, glb);
 }
 console.log('Verified optional Room 305 Solo GLB (' + expected.slice(0, 16) + ').');
+
+// Rebuild Solo from source, keeping the frozen _build available for rollback.
+import {build} from 'esbuild';
+import {mkdir} from 'node:fs/promises';
+import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const check = process.argv.includes('--check');
+async function emit(path, bytes) {
+  if (check) {
+    if (!bytes.equals(await readFile(path))) throw Error('Stale asset: ' + path);
+  } else {
+    await writeFile(path, bytes);
+  }
+}
+async function emitParts(path, bytes) {
+  await Promise.all(Array.from({length:Math.ceil(bytes.length/partBytes)}, (_,i) =>
+    emit(at(mapDir + path + '.part' + i),bytes.subarray(i*partBytes,(i+1)*partBytes))));
+}
+await emitParts(asset,glb);
+
+// Keep Rapier's JS and the identical WASM in small separate resources.
+// Guard the pinned upstream initializer so a package upgrade cannot silently alter it.
+const rapier = await readFile(at('node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs'),'utf8');
+const inline = /oC\.toByteArray\("(AGFzbQ[A-Za-z0-9+/=]+)"\)\.buffer/;
+const embedded = rapier.match(inline);
+if (!embedded) throw Error('Unexpected Rapier initializer');
+const wasm = Buffer.from(embedded[1],'base64');
+const wasmUrl = 'maps/solo-physics-' + createHash('sha256').update(wasm).digest('hex').slice(0,16) + '.wasm';
+await emitParts(wasmUrl,wasm);
+const rapierPlugin = {
+  name:'room-305-rapier',
+  setup(bundle) {
+    bundle.onLoad({filter:/[/\\]rapier3d-compat[/\\]dist[/\\]rapier[.]mjs$/}, () => ({
+      contents:"import {readParts} from './rc07-transfer.js';\n" +
+        rapier.replace(inline, '(yield readParts(' + JSON.stringify(wasmUrl) + ',' + wasm.length + ')).buffer'),
+      resolveDir:fileURLToPath(root),
+      loader:'js',
+    }));
+  },
+};
+const result = await build({
+  plugins:[rapierPlugin],
+  absWorkingDir:fileURLToPath(root), entryPoints:['app.js'], outdir:mapDir+'_solo',
+  bundle:true, splitting:true, format:'esm', minify:true, write:false,
+  chunkNames:'chunks/[name]-[hash]', define:{NIS_RC07:'true', NIS_BUILD_IDENTITY:'null'}
+});
+for (const file of result.outputFiles) {
+  if (process.argv.includes('--check')) {
+    if (!(await readFile(file.path)).equals(file.contents)) throw Error('Stale Solo bundle: '+file.path);
+  } else {
+    await mkdir(dirname(file.path), {recursive:true});
+    await writeFile(file.path,file.contents);
+  }
+}

@@ -325,7 +325,7 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoatRoughness = .1;
     }
     if (material.name === 'granite') {
-      stoneGrain(material, stone);
+      if (!material.map) stoneGrain(material, stone);
       material.roughness = .45;
     }
     if (/^locker_(door|steel)/.test(material.name)) {

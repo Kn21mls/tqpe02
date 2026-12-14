@@ -8,7 +8,8 @@ import {MeshBVH} from 'three-mesh-bvh';
 import {loadMapCollision} from './check_map_geometry.js';
 import {corridorFixtureMaterial} from '../corridor-lights.js';
 
-const dist = new URL('../dist/', import.meta.url);
+const rc07 = process.argv.includes('--rc07');
+const dist = new URL(rc07 ? '../dist/room-305/' : '../dist/', import.meta.url);
 const {geometry} = JSON.parse(await readFile(new URL('school-map.json',dist)));
 const bytes = await readFile(new URL(geometry.url, dist));
 if (createHash('sha256').update(bytes).digest('hex') !== geometry.sha256) throw Error('Unexpected map digest');
@@ -86,7 +87,7 @@ for(let z=0;z<height;z++) for(let x=0;x<width;x++){
 // Empty samples carry a neutral direction too, to avoid tinting silhouettes along a cell boundary.
 for(let i=0;i<out.length;i+=4) if(!out[i]&&!out[i+1]) out[i+2]=out[i+3]=128;
 const packed=deflateSync(out,{level:9});
-const file=new URL('school-field-'+geometry.sha256.slice(0,16)+'.bin',dist);
+const file=new URL('school-field-'+geometry.sha256.slice(0,16)+(rc07 ? '-r2' : '')+'.bin',dist);
 if(process.argv.includes('--check')) {
   if(!packed.equals(await readFile(file)))throw Error('Stale light field');
 } else await writeFile(file,packed);
