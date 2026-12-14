@@ -31,10 +31,16 @@ test('LK3 recess moves existing doors and adjacent facade, keeps the panel fixed
   assert.ok(monitor&&returnWall);
   monitor.geometry.computeBoundingBox(); returnWall.geometry.computeBoundingBox();
   const centre=monitor.geometry.boundingBox.getCenter(new Vector3()).sub(origin);
-  assert.ok(centre.dot(across)<-2.10 && centre.y>.59 && centre.dot(inward)>.31 && centre.dot(inward)<.55);
+  assert.ok(centre.dot(across)<-2.10 && centre.y>.72 && centre.dot(inward)>.31 && centre.dot(inward)<.55);
   const mountDepth=centre.dot(inward);
   const side=new Raycaster(world(-2.70,centre.y,mountDepth),across,1e-5,1.2);
   assert.equal(side.intersectObjects([returnWall,monitor],false)[0].object,monitor);
+  const maxDoorY=Math.max(...pair.map(leaf=>leaf.localToWorld(new Vector3(0,leaf.userData.leafBounds.max.y,0)).y));
+  for(const name of ['wall monitor bracket','wall monitor case','wall monitor screen']){
+    const part=scene.getObjectByName('RC07 LK3 '+name);
+    part.geometry.computeBoundingBox();
+    assert.ok(part.geometry.boundingBox.min.y>maxDoorY+.035,'monitor clears the complete swing envelope');
+  }
   for(let i=0;i<2;i++){
     const delta=pair[i].getWorldPosition(new Vector3()).sub(prior[i]);
     assert.ok(delta.distanceTo(inward.clone().multiplyScalar(lk3RecessDepth))<1e-7);
