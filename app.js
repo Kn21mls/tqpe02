@@ -927,7 +927,7 @@ async function openTour(button, mode) {
         : {decode:'Decoding map', physics:'Loading physics', upload:'Textures and lighting', shaders:'Preparing graphics', frame:'First frame'});
       resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
     }
-    await tour.prepare({...options, onLoading});
+    await tour.prepare({...options, spawnId, onLoading});
     schoolPrepared = true;
     if (current !== session) return;
     onLoading('spawn');

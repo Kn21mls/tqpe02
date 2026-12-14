@@ -773,11 +773,39 @@ function afterPaint() {
 }
 
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') === '1' &&
+  !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
+let roomStream, streamLoad;
+
+async function coldLoad(spawnId) {
+  if (!tryStream) return load();
+  const controller = new AbortController();
+  streamLoad = controller;
+  const state = {signal:controller.signal, spawnId};
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    await Promise.race([load(state), new Promise((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
+    })]);
+  } catch (error) {
+    controller.abort();
+    state.stream?.session.dispose();
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (streamLoad === controller) streamLoad = null;
+  }
+}
+
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
   perfDiagnostics?.beginLoad();
-  pending ??= load().catch(error => { pending = null; throw error; });
+  const reenter = Boolean(pending);
+  if (!pending) {
+    const work = pending = coldLoad(options.spawnId);
+    work.catch(() => { if (pending === work) pending = null; });
+  }
   const assets = [pending];
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
@@ -795,6 +823,7 @@ export async function prepare(options = {}) {
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
   await Promise.all(assets);
+  if (reenter && roomStream) await roomStream.preload(options.spawnId ?? map.defaultSpawnId);
   if (navigation) {
     const hydrated = await navigation;
     huntArena ??= hydrated;
@@ -837,7 +866,7 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
-async function load(){
+async function load(state){
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -856,6 +885,7 @@ async function load(){
     scene.add(camera, player.root);configure(prefs);
   }
   map = await loadSchoolMap();
+  state?.signal.throwIfAborted();
   const adapter = rc07 ? await import('./rc07.js') : null;
   const loader = new GLTFLoader(rc07 ? new T.LoadingManager() : undefined).setMeshoptDecoder(MeshoptDecoder);
   let lastProgress = -1;
@@ -866,6 +896,15 @@ async function load(){
     loading(fraction < 1 ? 'geometry' : rc07 ? 'decode' : 'scene', fraction);
   }
   async function loadGeometry() {
+    if (state && adapter) {
+      const {loadRoomStream} = await import('./room-stream.js');
+      state.stream = await loadRoomStream({
+        map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
+        parse:bytes => adapter.parseGeometry(loader, bytes),
+        signal:state.signal, invalidate:() => { dirty = true; },
+      });
+      if (state.stream) return state.stream.gltf;
+    }
     if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress);
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
     if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
@@ -882,8 +921,10 @@ async function load(){
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
     adapter?.loadFinishes(),
   ]);
+  state?.signal.throwIfAborted();
   loading('scene');
   await afterPaint();
+  state?.signal.throwIfAborted();
   if (studentModel && !player.skinned) {
     // The skinned student replaces the procedural body; a failed build keeps the old one.
     try {
@@ -896,21 +937,36 @@ async function load(){
   }
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
-  surfaceFinish = createSurfaceFinish(g.scene);
-  surfaceFinish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  doors = installDoors(g.scene, {extended: true});
+  const finish = createSurfaceFinish(g.scene);
+  finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  const hinges = installDoors(g.scene, {extended: true});
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
-  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree);
-  if (map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: potatoGeometryProbe});
+  const stream = state?.stream;
+  const yieldFrame = stream && renderer.extensions.has('KHR_parallel_shader_compile')
+    ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
+  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
+  state?.signal.throwIfAborted();
+  if (stream) {
+    performance.mark('nis-stream:bvh');
+    loading('upload');
+    await stream.finish(bake,field);
+    state.signal.throwIfAborted();
+    roomStream = stream.session;
+  }
+  // Publish only after the core, full collision BVHs, lighting and local
+  // high-resolution textures are complete. A failed load owns no live meshes.
+  doors = hinges;
+  surfaceFinish = finish;
+  if (stream || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
-  if (adapter) {
+  if (adapter && !stream) {
     loading('upload');
     await afterPaint();
     await adapter.upload(renderer, g.scene, bake, field, afterPaint);
@@ -1926,7 +1982,7 @@ let lightLab, lightLabActor, lightLabCamera;
 const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
-  const ranges = prefs?.quality === 'potato' && !renderer.shadowMap.enabled ? mapRenderRanges : null;
+  const ranges = (roomStream || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
     ranges?.begin(view);
@@ -2716,12 +2772,19 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
 export async function firstSoloFrame() {
   await afterPaint();
   if (!active) return;
-  renderFrame();
+  // enter() already submitted the actual view. Do not replay a second,
+  // identical school/transmission pass if the view has not changed.
+  if (!roomStream || dirty) renderFrame();
   if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
   await afterPaint();
-  if (active) renderer.setAnimationLoop(frame);
+  if (active) {
+    renderer.setAnimationLoop(frame);
+    roomStream?.start(camera);
+  }
 }
 export function leave() {
+  if (streamLoad) { streamLoad.abort(); pending = null; }
+  roomStream?.stop();
   if (localProgress) {
     localProgress = null;
     newestLocalAward = null;
