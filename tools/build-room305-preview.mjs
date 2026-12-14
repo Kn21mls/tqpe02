@@ -93,3 +93,7 @@ for (const file of result.outputFiles) {
     await writeFile(file.path,file.contents);
   }
 }
+
+// Optional streamed view of the same verified RC07 source.
+const {buildRC07Stream} = await import('./build-map-stream.mjs');
+await buildRC07Stream(fileURLToPath(root), {check});

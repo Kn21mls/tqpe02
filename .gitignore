@@ -22,3 +22,7 @@ internet/assets/*.bin.gz
 # Generated transport pieces for the isolated Solo build.
 /dist/room-305/maps/school-dd9b24c8d628e0aa.glb.part*
 /dist/room-305/maps/solo-physics-*.wasm.part*
+
+# Generated from content-pinned experimental stream inputs.
+/dist/room-305/maps/stream-v1-*.json
+/dist/room-305/maps/stream-*/
