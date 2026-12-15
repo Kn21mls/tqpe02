@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry, Group, Mesh, MeshStandardMaterial, ShaderLib, Texture} from 'three';
 import {finishSurfaces} from '../interior.js';
+import {landingPanel} from '../stair-daylight.js';
 import {createSurfaceFinish, surfaceFinishProfile} from '../surface-finish.js';
 
 function sceneFor(names) {
@@ -68,4 +69,23 @@ test('RC07 textures are not replaced; unrelated walls and transparent materials 
   assert.deepEqual(['wall_305_plaster','room_305_floor','V74 • Дерево дверной коробки',
     'V74 • Нержавеющие окантовки','screen_305_lcd'].map(surfaceFinishProfile),
     ['lime','glaze','oak','brushed',null]);
+});
+
+test('flight 17: only the facing blind receives the non-emissive evening finish', () => {
+  const {scene,materials:[wall,tread,rail,other]} =
+    sceneFor(['wall_stair','stair','stainless','wall_int',partition]);
+  prepare(scene);
+  const [blind,stone,steel,plain] = [wall,tread,rail,other].map(m => compile(m).fragmentShader);
+  assert.match(blind,/abs\(p.z-4.745\) < .024 && n.z < -.8/);
+  assert.doesNotMatch(blind,/totalEmissiveRadiance\s*\+=/);
+  assert.match(blind,/finish, surround/);
+  for (const shader of [blind,stone,steel]) {
+    assert.ok(shader.includes('vec3 toLight = vec3(' + landingPanel.join(', ') + ') - p;'));
+    const patch = shader.slice(shader.indexOf('const mat3 basis'),shader.indexOf('#include <aomap_fragment>'));
+    assert.match(patch,/abs\(p.x\)<1.31/);
+    assert.doesNotMatch(patch,/texture|sampler|uniform|discard/);
+  }
+  assert.match(stone,/toLight.xz .*r.y \/ toLight.y/);
+  for (const shader of [stone,steel,plain]) assert.doesNotMatch(shader,/vec3 slats/);
+  assert.doesNotMatch(plain,/vec3 panelLight/);
 });

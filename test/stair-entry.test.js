@@ -5,6 +5,7 @@ import test from 'node:test';
 import {Raycaster, Vector3} from 'three';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 import {repairStairEntry, shortFlight, shortRiser} from '../stair-entry.js';
+import {landingPanel} from '../stair-daylight.js';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const maps = {
@@ -26,16 +27,25 @@ for (const [key, readMap] of Object.entries(maps)) {
     assert.ok(repairStairEntry(scene, digest));
     assert.equal(repairStairEntry(scene, digest), false);
     scene.updateMatrixWorld(true);
-    const meshes = [], stairs = [];
+    const meshes = [], stairs = [], panels = [];
     scene.traverse(m => {
       if (!m.isMesh || m.isInstancedMesh) return;
       if (m.material.name === 'stair') stairs.push(m);
+      if (m.material.name === 'led_panel') panels.push(m);
       if (m.name.startsWith('StairEntry17-') && m.material.vertexColors) {
         assert.equal(m.geometry.attributes.color.count, m.geometry.attributes.position.count);
       }
       if (/^V74|^(skirting|wall_int|wall_stair|stair|stainless)$/.test(m.material.name)) meshes.push(m);
     });
     const cast = (p,dir,length,targets = meshes) => new Raycaster(p, dir, 0, length).intersectObjects(targets,false)[0];
+    // The rendered spill must follow a real fixture, not the window. Probe
+    // its centre and both diagonals in the actual packed gameplay assets.
+    const [uLight,hLight,dLight] = landingPanel;
+    for (const dx of [-.26,0,.26]) for (const dz of [-.26,0,.26]) {
+      const probe = point(uLight+dx,hLight-.3,dLight+dz);
+      const panel = cast(probe,new Vector3(0,1,0),.4,panels);
+      assert.ok(panel && Math.abs(panel.distance-.3) < .01, 'flight 17 panel at '+[dx,dz]);
+    }
     for (const u of [-.6,-.4,-.25,0,.25,.4,.6]) {
       for (const h of [.035,.1,1,1.72,2.1]) {
         assert.equal(cast(point(u,h,-2),forward,3.5), undefined, 'open path through jamb at '+[u,h]);

@@ -15,7 +15,11 @@ const receivers = new Map([
   ['room_service', 'return']
 ]);
 
-// Opaque diffusing glass and vertical blinds on the inside face only.
+// The same 60 cm LED sits over flight 17 on both packed exports. Local
+// coordinates relative to the existing threshold (right, up, into stair).
+export const landingPanel = Object.freeze([-.38, 7.418, 2.856]);
+
+// The closed blind reflects room light; it is not a daylight emitter.
 // Analytic pixel coverage lets the slats merge into an even glow at distance.
 const diffuser = `
   if (abs(p.z-4.745) < .024 && n.z < -.8) {
@@ -28,10 +32,13 @@ const diffuser = `
     float seam = mix(fold,.82,smoothstep(.008,.055,aa));
     float middle = smoothstep(.009-aa,.023+aa,abs(p.x));
     float top = smoothstep(2.4,3.74,p.y);
-    vec3 sky = mix(vec3(1.32,1.29,1.15),vec3(1.96,2.26,2.64),top);
-    float glow = (.74+.48*seam) * (.35+.65*middle);
-    totalEmissiveRadiance += vec3(.22,.205,.175)*surround + sky*glass*glow;
-    reflectedLight.indirectDiffuse *= 1. - .45*surround;
+    // Closed folds retain reflected fabric colour in the shallow seams.
+    // Leave the cool glazing behind them dark, without making black bars.
+    vec3 fabric = mix(vec3(.11,.084,.060), vec3(.33,.28,.214), top);
+    vec3 slats = mix(vec3(.016,.027,.042), fabric, mix(.43,1.,seam));
+    vec3 trim = vec3(.083,.075,.065);
+    vec3 finish = mix(trim, slats, glass*middle);
+    reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, finish, surround);
   }
 `;
 
@@ -45,20 +52,20 @@ const stone = `
                  * (1. - smoothstep(.012,.054,aa)) * (1. - abs(n.y));
     reflectedLight.indirectSpecular += vec3(.24,.27,.30)*nosing*visible;
   } else if (n.y > .85 && p.z > -1.19) {
-    // Sparse grout joints and a broad, view-dependent window reflection.
+    // Sparse grout joints and the overhead panel reflected in the landing.
     vec2 edge = (.5 - abs(fract(p.xz/.6)-.5))*.6;
     float grout = .29 * (1.-smoothstep(0.,.002+aa,min(edge.x,edge.y)))
                 * (1.-smoothstep(.012,.08,aa));
     reflectedLight.indirectDiffuse *= 1.-grout;
     vec3 r = reflect(-eye,n);
-    vec2 deviation = (r.xy*toLight.z - toLight.xy*r.z) / max(.65,toLight.z);
-    float lobe = exp2(-dot(deviation*vec2(7.,3.),deviation))*max(0.,r.z);
-    reflectedLight.indirectSpecular += vec3(.117,.142,.17)*lobe*visible*(1.-grout);
+    vec2 deviation = r.xz - toLight.xz * (r.y / toLight.y);
+    float lobe = exp2(-dot(deviation,deviation)*10.) * max(0.,r.y);
+    reflectedLight.indirectSpecular += vec3(.105,.109,.109)*lobe*visible*(1.-grout);
   }
 `;
 
 const rail = `
-  // Reflected bands of bright window, shaded wall and darker stone wrap
+  // Reflected bands of ceiling, shaded wall and darker stone wrap
   // around the curved steel, so the highlight travels as the eye moves.
   vec3 r = reflect(-eye,n);
   float stripe = exp2(-45.*(r.y-.21)*(r.y-.21));
@@ -84,7 +91,7 @@ export function lightStairLanding(material, position) {
         if (abs(p.x)<1.31 && p.z > -1.32 && p.z < 4.8 && p.y > -.04 && p.y < 4.06) {
           vec3 n = basis*inverseTransformDirection(normal,viewMatrix);
           vec3 eye = basis*normalize(cameraPosition-${position});
-          vec3 toLight = vec3(0.,3.075,4.74)-p;
+          vec3 toLight = vec3(${landingPanel.join(', ')}) - p;
           float dist2 = dot(toLight,toLight);
           float direct = max(0.,dot(n,toLight)*inversesqrt(dist2+.04));
           float reach = 1./(1.+dist2*.15);
@@ -97,9 +104,11 @@ export function lightStairLanding(material, position) {
           float contact = mix(.42,1.,max(smoothstep(0.,.19,p.y),n.y));
           float corner = min(1.19-abs(p.x),4.745-p.z);
           contact *= 1. - .42*max(n.y,0.)*(1.-smoothstep(0.,.19,corner));
-          vec3 bounce = vec3(.32,.29,.24) * (.33 + reach);
-          vec3 skyLight = vec3(1.05,1.19,1.38) * (.24 + direct) * reach;
-          reflectedLight.indirectDiffuse += material.diffuseColor*(bounce+skyLight)*visible*contact;
+          // Keep the warmer corridor return in the shadow of the upper
+          // flight; the neutral overhead source picks out the treads.
+          vec3 bounce = vec3(.255,.222,.178) * (.30 + reach);
+          vec3 panelLight = vec3(.92,.93,.915) * (.15 + direct) * reach;
+          reflectedLight.indirectDiffuse += material.diffuseColor*(bounce+panelLight)*visible*contact;
           ${detail}
         }
       }

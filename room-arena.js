@@ -847,7 +847,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
       if (schoolInteraction !== null) {
-        if (schoolInteraction && (isSeek || game.chaosCircuit) && message.type === 'cover-enter') items.release(game, player.id, time, room);
+        if (schoolInteraction && (isSeek || isHunt || game.chaosCircuit) && message.type === 'cover-enter') items.release(game, player.id, time, room);
         if (schoolInteraction && game.seekSearch && message.type === 'cover-leave')
           game.seekPulse?.muted?.delete(player.id);
         if (schoolInteraction && isHunt && game.phase === 'round') {
@@ -1002,7 +1002,19 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         extra.seekDecoy = self.seekDecoyRound !== game.round && !game.caught.has(self.id) &&
           !ownFall && !school.ownCover(game, self.id) && time < game.until - 3200;
       }
-      if (seeker || (isHunt && self.id === game.hunter)) delete extra.busyCovers;
+      const monitor = isHunt && self.id === game.hunter;
+      if (seeker || monitor) delete extra.busyCovers;
+      if (monitor && extra.coverMotions) {
+        // Only actual witnessed entries reveal containership motion.
+        const witnessed = new Set();
+        for (const id of game.witnessed?.keys() ?? []) {
+          const key = school.ownCover(game, id);
+          if (key) witnessed.add(key);
+        }
+        const motions = extra.coverMotions.filter(([key]) => witnessed.has(key));
+        if (motions.length) extra.coverMotions = motions;
+        else delete extra.coverMotions;
+      }
       if (seeker) {
         const inspected = game.seekInspection;
         delete extra.coverMotions;
