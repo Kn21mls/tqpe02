@@ -13,6 +13,11 @@ const labels = {
   hum: ['Гул ламп в меню', 'Menu fluorescent hum'], stride: [
     'Качание камеры при ходьбе и приземлении', 'Camera sway while walking and landing',
   ],
+  strideIntensity: ['Интенсивность качания камеры', 'Camera sway intensity'],
+  gameTape: ['Плёнка в Свободной игре', 'Tape texture in Free Play'],
+  gameTapeOff: ['Выключена', 'Off'],
+  gameTapeLite: ['Лёгкое зерно', 'Subtle grain'],
+  gameTapeNote: ['Только в одиночной Свободной игре; отключено на Potato и при уменьшении движения.', 'Solo Free Play only; off in Potato or with reduced motion.'],
   effects: ['Эффекты VHS', 'VHS effects'], schoolAudio: ['Звуки школы', 'School sounds'],
   capture: ['Снизить интенсивность сцен поимки', 'Lower capture scene intensity'],
   playerNames: ['Показывать ники игроков', 'Show player names'], keys: ['Клавиши', 'Key bindings'],

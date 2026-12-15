@@ -232,6 +232,10 @@ function shadeAtriumCanopy(material) {
       vec3 toChandelier = canopyWorld - vec3(70.86, 5.2, 44.76);
       float bounce = 1. / (1. + dot(toChandelier, toChandelier) * .034);
       vec3 ceilingLight = vec3(.126, .116, .105) + bounce * vec3(.28, .245, .20);
+      ${rc07Lighting ? `
+      // Concentrate the warm return above the pendants. Reuse the existing
+      // falloff so the far end of the slatted canopy stays quiet.
+      ceilingLight += vec3(.58,.34,.14) * bounce * bounce * bounce;` : ''}
       reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight${rc07Lighting ? ' * .88' : ''};`);
   };
 }
@@ -442,10 +446,14 @@ export function finishSurfaces(model, renderer, bake) {
       } else if (rc07Lighting && material.name === 'V77 · Тёплая нить 2900 K') {
         // The chandelier's glass and filament are separate parts. Do not
         // clip the filament to the white of the fluorescent panels.
-        material.emissive.setRGB(1.,.53,.17);
-        material.emissiveIntensity = 2.2;
+        material.emissive.setRGB(1.,.61,.24);
+        material.emissiveIntensity = 2.38;
       } else if (rc07Lighting && material.name === 'V77 · Стекло подвесок') {
-        material.emissiveIntensity *= .41;
+        // The thin filament often falls between pixels at play distance.
+        // Let the existing translucent shade carry its light too; preserve
+        // the authored opacity, depth and separation between pendants.
+        material.emissive.setRGB(1.,.56,.19);
+        material.emissiveIntensity = 1.48;
       } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
         material.emissiveIntensity *= .025;
       } else if (/^(led_rim|values_panel)/.test(material.name)) {

@@ -1,0 +1,22 @@
+/* Optional compositor-only emulsion. Never resizes or re-renders the scene. */
+#tour.live-view[data-game-tape="lite"] #viewport::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  opacity: .40;
+  background-image: radial-gradient(ellipse at 50% 47%, transparent 62%, rgba(9,11,10,.22) 100%), url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAE0klEQVR42l2XiQ7kKAxEyX2TO6ST///OWZx5NULbEmpCwJTLZUOcc2778+fPEdsS+1dsVezb2MXzY//xeY+tiS3E5za20tbGNsQxe/bx38YObMyxFWY7PjexFbGd8Xm1tayx/r9NOzMS22v92IbYz3humTezeLc1AFsAlAHiBuho/TiW81zh1Bjbzrvexc7DZmaoBu0D8o2+3tWx7wF4sUnFHNvgBeTxGf/rsdkwAFP8DwAqYTQ3AIbIXuZQYotyJhgw26RmM/PUAUZhKbHxwmQNOxUhMbA/AwYDL+vC5zSUXcmmhvaBzhavFvunGRtT/M+g0cJ2YNxsnbQGNl7e77BsbAVA2Zi7mWD/HbH+JfEf8L7D0xEB3gB+EVYgnAFR6/2DEyP2JxzcCLMzpdrgjJhe/nsmGRMLRloElBOemk1WNDARrowMmAB4oYOc0JwwbSx9FOZCZQMI5sUTB10BCk/6nvcFNgZirlTzpJ5n8wqPQyL42yGiG89KqC5A24O0gJEXqlvC9EPxJ9QrpSucUuoq5yuBg0Wz51biNBH/gf4B/ebVIADoIGdODzsNXo7SDbEuYXQmG26YkD0b/5RYIKyXhQ1UzxjeEVAgrgbA4ZHHk41UHtFFRzVcUb50Y2xlOGggPqM58Tl4XqH9xaMnUe6JyB6JTiEgowqoX0Q/WvE498LgV6odmy+km038MTYSK4+38mRKvGiVinhkm2Y44BK9rIRAYp8ZmxwDJW3BkxqjZeLdiGc5VbCizL6MvZwTordETx6N7LCl1M6+jADAxcSFtGt1OhLDmZj2CHUnRDvp1KKHCT1d9Gf6G0JUSVfl9S6JXZMIZyIcDamZQ2FASD+A1zBTELKVdhCCARs3IAv2WgA/KQvapMgMeLwQv1k5D+09DITkKK+Te0MH4C3Jrg7vHeFYKPXfr1MtQMEVXj3yBIMjNOpI1Tkx4+lDxgRCWFInLhwMvCsAV3/MoHqPpz0AbGJPGHLGOvTww5OR1H14vwH2BrBqQM/5cJK6DhGeXwgpOj9iqENkRv0VtWHjXYvSPdQOeOgVGqitqHQDYj45EyrdumD9dgzeeFQCIMM7HaOBInIBdkgALWykYrMmG74w+G8tNu/kDPqMX0waCUngjqhCdeFRDXU92mnQ0U6qVejiYY2oL3CggsGNbJsVs391m8NlBMAGOw8LnYoQ43NizLO2lZiZr3vmyZnyAOiSk4rnnRy3OYY9bDzKbwyeCeAeozXCFdAf7JxUyjapiJ4wli6Np27IsFIkItSN6RAg5ufJadcAYtflFXADQq8Q+sH6FWDfxAz1SgcOTXTJ+T3h4Q0LgfeeQ6lRWPBSzPTUhIxS3wFyIwE+qgbiUSc3VkepPIh/B+VzUpwWvNDlYgKcbj1NUqYf0vSA8b+nLGqdktuvzvkLlDNFJgAqw8hIf+XklBMHbGwJqxnvT8q2rvHfrfgm1oqzLh4qlx2q3lC9vg1bfS2xUWCedFGj+hEwHlsDYAoxvegmCzp9XrnkHvgmHx4tC3UXUOxvHdWA6RnTJ1lI6F+T+8Q3aSC2O6FokrTZCE2GGIf/fcg8xLjTxRbReby/EKk+dovkW2TXt2FAODfHsJcnLGwR4YH4HAz0qL1mPCPdLm2WXHA7TtGa58+h/wCzkQFmpqYFJgAAAABJRU5ErkJggg==");
+  background-size: 100% 100%, 32px 32px;
+  animation: game-tape-grain 1.2s steps(1,end) infinite;
+}
+@keyframes game-tape-grain {
+  0%, 100% { transform: translate(0,0); }
+  20% { transform: translate(2px,-1px); }
+  40% { transform: translate(-1px,2px); }
+  60% { transform: translate(2px,1px); }
+  80% { transform: translate(-2px,-2px); }
+}
+html.game-reduced-motion #tour.live-view[data-game-tape="lite"] #viewport::before { display: none; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  #tour.live-view[data-game-tape="lite"] #viewport::before { display: none; animation: none; }
+}

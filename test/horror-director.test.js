@@ -62,7 +62,7 @@ test('solo director owns appearance, preserves the 0.2s gaze rule and resets on 
   camera.position.y = 1.52;
   camera.updateMatrixWorld();
   const game = () => createSoloSession({
-    scene, directorRandom: () => 0, onRecognized: line => lines.push(line),
+    scene, observer: true, directorRandom: () => 0, onRecognized: line => lines.push(line),
     hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
   });
   const play = game();
@@ -98,7 +98,7 @@ test('a background render cannot spend a foreground opportunity or emit an anoma
   camera.updateMatrixWorld();
   let lightSteps = 0, lightResets = 0;
   const play = createSoloSession({
-    scene, directorRandom: () => 0,
+    scene, observer: true, directorRandom: () => 0,
     corridorCue: {update() { lightSteps++; return false; }, tryCue: () => false, reset() { lightResets++; return true; }},
     hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
   });
@@ -117,4 +117,23 @@ test('a background render cannot spend a foreground opportunity or emit an anoma
   play.update(.02, camera, 1.52, .02);
   assert.equal(play.observer.visible, true);
   play.dispose();
+});
+
+test('ordinary free exploration never arms the local watcher or the corridor blackout', () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(72, 16 / 9, .1, 100);
+  camera.position.y = 1.62;
+  camera.updateMatrixWorld();
+  const forbidden = () => assert.fail('no local horror trigger in an ordinary visit');
+  const play = createSoloSession({
+    scene, hit:forbidden, directorRandom:forbidden, onObserverStep:forbidden,
+    onRecognized:forbidden, corridorCue:{update:forbidden, tryCue:forbidden, reset:forbidden},
+  });
+  assert.equal(play.observer, undefined);
+  for (let i = 0; i < 2400; i++) {
+    assert.equal(play.update(.05, camera, 1.62, .25, true, i % 16 === 0), false);
+  }
+  assert.equal(play.observer, undefined);
+  play.dispose();
+  assert.equal(scene.children.length, 0);
 });

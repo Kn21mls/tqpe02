@@ -55,18 +55,23 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         vec2 energy = sampleLight.rg * sampleLight.rg * 1.23;
         vec2 moment = (sampleLight.ba * 255. - 128.) / 126.;
         vec3 incident = normalize(vec3(moment.x, .68, moment.y));
-        vec3 radiance = energy.x * ${evening ? 'vec3(1.,.988,.962)' : 'vec3(.80,.96,1.16)'} + energy.y * vec3(1.45,1.,.58);
+        vec3 radiance = energy.x * ${evening ? 'vec3(.93,.99,1.065)' : 'vec3(.80,.96,1.16)'} + energy.y * vec3(1.45,1.,.58);
         // A broad source, a much weaker floor return and a grazing reflection.
         vec3 flux = radiance / (vec3(.39)+radiance);
         float key = max(0., dot(nw,incident));
-        float returnLight = .18 + .02 * nw.y;
+        ${evening ? `
+        // The Cycles receiver already carries the broad pool under each
+        // lamp. Retain more of that gradient on floors; on walls favour
+        // the direction of the measured source over a flat fill.
+        float response = .147 - .012 * nw.y + key * (.50 - .11 * max(0., nw.y));` : `
+        float response = .18 + .02 * nw.y + key*.44;`}
         vec3 eyeRay = normalize(cameraPosition - ${position});
         float sheen = max(dot(reflect(-eyeRay,nw),incident),0.);
         float gloss = 1. - roughnessFactor;
         float lobe = pow(sheen, 5.+gloss*gloss*45.);
         float rim = pow(1.-clamp(dot(nw,eyeRay),0.,1.),4.);
         reflectedLight.indirectDiffuse *= ${evening ? 'vec3(1.08,1.09,1.10)' : 'vec3(.90,.96,1.02)'};
-        reflectedLight.indirectDiffuse += material.diffuseColor * flux * (returnLight + key*.44);
+        reflectedLight.indirectDiffuse += material.diffuseColor * flux * response;
         reflectedLight.indirectSpecular += flux * (material.specularColor * (.23 + lobe*(.48+gloss)) + rim*.075*gloss);
       }
       #include <aomap_fragment>`);

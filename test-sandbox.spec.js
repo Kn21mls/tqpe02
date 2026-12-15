@@ -350,30 +350,20 @@ for (const witnessed of [true, false]) {
   });
 }
 
-test('the Unknown Student appears at the edge of the school view and vanishes under a direct look', async ({page}, testInfo) => {
+test('ordinary Free Play has no local observer, even before the first opportunity', async ({page}, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   await page.addInitScript(() => {
-    Math.random = () => .025;
     localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false}));
   });
-  await page.goto(gameUrl);
-  await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
-  await openMenu(page, 'menu-play');
+  await page.goto(new URL('/index.html?debug=1#play', gameUrl).href);
+  await page.locator('#game-lobby[data-ready]').waitFor({state: 'attached'});
   await page.click('#start-solo');
-  await page.waitForFunction(() => window.nisObserver?.()?.visible, null, {timeout: 65000});
-  const edge = await page.evaluate(() => {
-    const observer = window.nisObserver(), {camera} = window.nisScene();
-    const face = observer.position.clone();
-    face.y += 1.28;
-    const projected = face.clone().project(camera);
-    camera.lookAt(face);
-    camera.updateMatrixWorld(true);
-    return Math.abs(projected.x);
-  });
-  expect(edge).toBeGreaterThanOrEqual(.70);
-  expect(edge).toBeLessThanOrEqual(1.09);
-  await page.waitForFunction(() => !window.nisObserver().visible, null, {timeout: 2500});
+  await page.waitForFunction(() => window.__nisDebug?.()?.bodies > 0, null, {timeout:120000});
+  // An invisible actor merely waiting for a good opportunity still fails.
+  // The isolated director's placement and gaze are tested in horror-director.test.js.
+  expect(await page.evaluate(() => window.nisObserver())).toBeUndefined();
+  expect(await page.evaluate(() => window.nisHallMonitor())).toBeUndefined();
 });
 
 test('the loading plane runs while the school download is pending', async ({page}, testInfo) => {

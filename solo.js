@@ -9,8 +9,8 @@ const forward = new Vector3(0, 0, -1);
 export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
   mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom, corridorCue}) {
-  const lights = directed ? corridorCue : null;
+export function createSoloSession({scene, hit, onStatus, observer = false, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom, corridorCue}) {
+  const lights = observer && directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
   // The emote dancer uses the skinned student when it has loaded, the procedural rig otherwise.
@@ -144,6 +144,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
         else dancer.emote(dance, danceElapsed);
         changed = true;
       }
+      if (!presence) return changed;
       if (!observerActive) {
         // Hidden-frame races cannot spend opportunities or count as quiet,
         // even when the browser delivers a frame before pausing.

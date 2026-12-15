@@ -61,7 +61,12 @@ test('authored 305 rockers share a circuit and respect reach, aim and occlusion'
     assert.equal(wall.version, version, 'no recompilation on toggle');
   }
   check(false);
+  const inside = new Vector3(37.62515,9.27,41.37282);
+  assert.equal(light.unlitAt(inside), true);
+  assert.equal(light.unlitAt(new Vector3(36.1,9.27,42.9)), false, 'hall stays powered inside the AABB');
+  assert.equal(light.unlitAt(new Vector3(37.62515,5.2,41.37282)), false, 'different floor');
   light.toggle(); check(true);
+  assert.equal(light.unlitAt(inside), false);
   light.toggle(); check(false);
   light.toggle(); light.reset(); check(false);
 });

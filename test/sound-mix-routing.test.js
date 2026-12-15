@@ -48,6 +48,7 @@ test('the real mixer routes lamp starter only to ambience, while impacts keep sp
 
     audio.setSchoolAudioMix({ambience: 0, effects: 0, interface: 0, threat: 0});
     const before = starts;
+    audio.playLightSwitch(itemLocation, true);
     audio.playLampStarter(itemLocation);
     audio.playStudentExhale();
     audio.playImpact(.5, 0, [105, 1800], itemLocation);
@@ -75,6 +76,23 @@ test('the real mixer routes lamp starter only to ambience, while impacts keep sp
     audio.setSchoolAudioMix({effects: 0});
     audio.playJump(true, floor);
     assert.equal(probes, 2, 'explicit mute adds no support probe');
+
+    audio.setSchoolAudioMix({effects: 75, ambience: 80});
+    audio.schoolAudioOutput('effects').context.currentTime = 26;
+    const prior = starts;
+    audio.playLightSwitch(null, true);
+    audio.playLightSwitch({...itemLocation, blocked:true}, true);
+    assert.equal(starts, prior);
+    audio.playLightSwitch(itemLocation, false);
+    assert.equal(starts, prior + 1, 'off has a detent, never a lamp strike');
+    assert.equal(panners.at(-1).outputs[0], audio.schoolAudioOutput('effects').destination);
+    audio.playLightSwitch(itemLocation, true);
+    assert.equal(starts, prior + 3, 'power-on strikes once in addition to the switch');
+    assert.equal(panners.at(-1).outputs[0], audio.schoolAudioOutput('ambience').destination);
+    audio.playLightSwitch(itemLocation, false);
+    audio.playLightSwitch(itemLocation, true);
+    assert.equal(starts, prior + 5, 'a fast reversal never loses the mechanical click');
+
   } finally {
     audio.setSchoolAudio(false);
     delete globalThis.AudioContext;

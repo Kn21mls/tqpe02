@@ -124,7 +124,13 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         floorRough = clamp(roughnessFactor, .05, 1.);
         vec2 view = panelWorld.xz - cameraPosition.xz;
         floorAlong = length(view) > .001 ? normalize(view) : vec2(0., 1.);
-        floorStretch = 1. + 3. * pow(1. - cosView, 2.);`}
+        ${rc07Lighting ? `
+        // Keep neighbouring lobes within one filtered footprint. The old
+        // grazing stretch separated the two low-cost taps by up to 4.64
+        // footprints, drawing two white ghosts for every diffuser.
+        float rake = 1. - cosView;
+        floorStretch = (rc07FastReflection ? .55 : .91) * (1. + .42 * rake * rake);` : `
+        floorStretch = 1. + 3. * pow(1. - cosView, 2.);`}`}
       float panel = 0.;
       if (panelWorld.y < 2.95) {
         panel = ceilingPanel(reflected, 3., vec2(0.,0.));
@@ -143,8 +149,9 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         diffuseColor.a = mix(clearAlpha,.923+.045*grazing,topPane);
         // A faint, broad return from the room prevents near-black glass
         // between luminaires without lifting the shadows on any other finish.
-        vec3 roomReturn = vec3(.0078,.0076,.0073)*(1.+.24*grazing);
-        outgoingLight = mix(outgoingLight,outgoingLight*.77+roomReturn,topPane);
+        // Cool frosted glass, not a blue grade on the surrounding wall.
+        vec3 roomReturn = vec3(.0055,.0095,.014)*(1.+.24*grazing);
+        outgoingLight = mix(outgoingLight,outgoingLight*vec3(.63,.78,.90)+roomReturn,topPane);
         outgoingLight += vec3(1.,.98,.95)*panel*mix(.22+.2*grazing,.085+.12*grazing,topPane);
       ` : glass ? `
         diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);
@@ -158,7 +165,11 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
                          / max(.001,dot(material.diffuseColor,vec3(1.)));
         panel *= smoothstep(.045,.145,localLight);` : ''}
         float fresnel = .092 + .908 * pow(1. - cosView, 5.);
-        outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
+        ${rc07Lighting ? `
+        // A soft shoulder keeps the tile texture visible under a streak.
+        float glint = panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)};
+        outgoingLight += vec3(.96,.99,1.03) * glint / (1. + glint * ${(1/(floor.peak || .08)).toFixed(3)});` : `
+        outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}`}
       #include <opaque_fragment>`);
   };
 }

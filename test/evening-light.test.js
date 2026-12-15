@@ -90,3 +90,50 @@ test('Soft RC07 lighting lifts exposure without distance fog and preserves lamp 
   assert.ok(filament.emissive.b < filament.emissive.g && filament.emissive.g < filament.emissive.r);
   assert.ok(filament.emissiveIntensity < led.emissiveIntensity);
 });
+
+test('RC07: both floor reflection kernels keep adjacent lobes within one footprint, without extra taps', () => {
+  const floor = new MeshStandardMaterial({name:'floor_f2'});
+  prepare(floor);
+  const {fragmentShader: fs} = compile(floor);
+  assert.equal(fs.match(/textureLod\(panelPool,/g)?.length, 1);
+  assert.match(fs, /int taps = rc07FastReflection \? 2 : 4/);
+  const [, fast, high, stretch] = fs.match(
+    /floorStretch = \(rc07FastReflection \? ([.\d]+) : ([.\d]+)\) \* \(1\. \+ ([.\d]+) \* rake \* rake\)/
+  );
+  // Worst case is a grazing view. Distances are in roughness-cone widths.
+  const grazing = 1 + Number(stretch);
+  assert.ok(2 * .58 * Number(fast) * grazing <= 1);
+  assert.ok(2 / 3 * Number(high) * grazing <= 1);
+  assert.match(fs, /glint \/ \(1\. \+ glint \*/);
+  assert.match(fs, /panelLit\(footprint/);
+});
+
+test('RC07: material response does not alter actor lighting or add a second volume fetch', async () => {
+  const {lightSchoolMaterial} = await import('../school-field.js');
+  const field = await loadSchoolField(fieldDigest, async path =>
+    new Response(await readFile(new URL('../dist/room-305/' + path, import.meta.url))));
+  const actor = new MeshStandardMaterial(), wall = new MeshStandardMaterial({name:'wall_int'});
+  lightSchoolMaterial(actor);
+  prepare(wall);
+  const body = compile(actor), plaster = compile(wall);
+  for (const shader of [body, plaster]) {
+    assert.equal(shader.uniforms.schoolIrradiance.value, field);
+    assert.equal(shader.fragmentShader.match(/texture\(schoolIrradiance/g)?.length, 1);
+  }
+  assert.match(body.fragmentShader, /\.18 \+ \.02 \* nw\.y \+ key\*\.44/);
+  assert.match(plaster.fragmentShader, /key \* \(\.50 - \.11 \* max\(0\., nw\.y\)\)/);
+  assert.ok(plaster.uniforms.ambientLight1 && plaster.uniforms.ambientLight3);
+});
+
+test('RC07 pendant shades retain translucency with a warmer, local return on the canopy only', () => {
+  const shade = new MeshStandardMaterial({name:'V77 · Стекло подвесок', transparent:true, opacity:.36});
+  const bulb = new MeshStandardMaterial({name:'V77 · Тёплая нить 2900 K'});
+  const canopy = new MeshStandardMaterial({name:'grid_bronze'});
+  const plaster = new MeshStandardMaterial({name:'wall_int'});
+  prepare(shade, bulb, canopy, plaster);
+  assert.equal(shade.opacity, .36);
+  assert.ok(shade.transparent && shade.emissive.r > shade.emissive.g && shade.emissive.g > shade.emissive.b);
+  assert.ok(shade.emissiveIntensity > 1 && shade.emissiveIntensity < bulb.emissiveIntensity);
+  assert.match(compile(canopy).fragmentShader, /ceilingLight \+= .*bounce \* bounce \* bounce/);
+  assert.doesNotMatch(compile(plaster).fragmentShader, /toChandelier/);
+});
