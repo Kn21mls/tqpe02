@@ -71,6 +71,14 @@ export function createRoom305Light(model, map) {
   return {
     position,
     get on() { return !!power.value; },
+    // Same stepped footprint as the lighting shader, not the world AABB.
+    // The hall and the floor below keep their own acoustics.
+    unlitAt(point) {
+      if (power.value || !bounds.containsPoint(point)) return false;
+      const u = (point.x + point.z) * k, w = (point.z - point.x) * k;
+      const edge = u < 52.26 ? 3.115 : u > 58.06 ? 3.475 : 3.86;
+      return u >= 51.34 && u <= 58.50 && w >= -3.35 && w <= edge;
+    },
     toggle() { set(!power.value); },
     reset() { set(false); },
     aimed(camera, hit) {

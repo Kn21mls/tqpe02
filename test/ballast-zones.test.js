@@ -77,9 +77,21 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     assert.deepEqual(master.gain.targets, [[.72, 1, .08]]);
     assert.deepEqual(oscillators.map(tone => tone.frequency.value), [100, 200.6, .078, .113]);
     assert.ok(oscillators.every(tone => !tone.frequency.targets.length), 'no new notes or pitch bends');
+    audio.setClassroomUnlit(true);
+    assert.deepEqual(lamp.gain.targets.at(-1), [0, 5, .085]);
+    const count = lamp.gain.targets.length;
+    clock.currentTime = 5.5;
+    audio.setClassroomUnlit(true);
+    assert.equal(lamp.gain.targets.length, count, 'listener updates do not renew a fade');
+    setCorridorLampLoss(.5);
+    assert.equal(lamp.gain.targets.at(-1)[0], 0, 'no light through a muted local circuit');
+    audio.setClassroomUnlit(false);
+    assert.deepEqual(lamp.gain.targets.at(-1), [.021 * .85, 5.5, .14]);
+    assert.deepEqual(ambience.gain.targets, []);
+    assert.deepEqual(master.gain.targets, [[.72, 1, .08]]);
     setSchoolAudio(false);
     setSchoolAcoustics('room');
-    assert.deepEqual(master.gain.targets.at(-1), [0, 5, .08]);
+    assert.deepEqual(master.gain.targets.at(-1), [0, 5.5, .08]);
   } finally {
     audio?.setSchoolAudio(false);
     delete globalThis.AudioContext;

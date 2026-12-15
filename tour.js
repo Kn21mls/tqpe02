@@ -42,7 +42,7 @@ import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.j
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
 import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLightSwitch, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setClassroomUnlit, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
@@ -1275,7 +1275,8 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   }
   if (lightAhead()) {
     classroomLight.toggle();
-    playLampStarter(schoolSoundAt(classroomLight.position, 9));
+    setClassroomUnlit(classroomLight.unlitAt(camera.position));
+    playLightSwitch(schoolSoundAt(classroomLight.position, 9), classroomLight.on);
     nextDoorCheck = nextPromptCheck = 0;
     dirty = true;
     return;
@@ -1348,6 +1349,7 @@ let nextAcousticCheck = 0;
 function updateAudioPose(time) {
   if (!schoolAudioRunning()) return;
   updateSchoolListener(camera.position, camera.getWorldDirection(audioForward));
+  if (classroomLight) setClassroomUnlit(classroomLight.unlitAt(camera.position));
   if (time < nextAcousticCheck) return;
   nextAcousticCheck = time + acousticProbeInterval;
   setSchoolAcoustics(acousticZone.update(schoolAcousticZone(camera.position, eye, nearestMeshHit)));
@@ -2538,6 +2540,9 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
+  setClassroomUnlit(false);
+  acousticZone.clear();
+  nextAcousticCheck = 0;
   huntOutcome = '';
   huntAudio.stop();
   if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);

@@ -21,8 +21,8 @@ const ballastProfiles = {
   gym: {level: .83, cutoff: 630},
   atrium: {level: .74, cutoff: 270},
 };
-let lampLoss = 0, ballastTexture, ballastRoomProfile = corridorBallast;
-const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
+let classroomUnlit = false, lampLoss = 0, ballastTexture, ballastRoomProfile = corridorBallast;
+const ballastGain = () => classroomUnlit ? 0 : ballastLevel * (1 - .30 * lampLoss);
 const ballastCutoff = amount => ballastRoomProfile.cutoff - (ballastRoomProfile.cutoff - 160) * amount;
 const ballastTextureLevel = () => .88 * ballastRoomProfile.level;
 let channelBuses, soundMix = readSoundMix(), foreground = true, suspendTimer;
@@ -218,6 +218,14 @@ export function setCorridorLampLoss(loss) {
   fadeParam(ballastFilter.frequency, ballastCutoff(lampLoss), context.currentTime, .14);
 }
 
+// Only the 100/200 Hz lamp circuit follows its switch. Do not duck
+// ventilation, steps, the room return or any of the control faders.
+export function setClassroomUnlit(unlit) {
+  if (classroomUnlit === unlit) return;
+  classroomUnlit = unlit;
+  if (hum) fadeParam(hum.gain, ballastGain(), context.currentTime, unlit ? .085 : .14);
+}
+
 export function setCoverAudio(covered) {
   insideCover = covered;
   exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
@@ -331,6 +339,30 @@ export function playSpark(worldSource) {
     }
   }
   playBuffered(sparkSample, .22, 1, 0, 1800, 'highpass', true, worldSource, huntRules.sparkNoise);
+}
+
+// A mechanical detent on each actual rocker change. Distinct from a lamp
+// strike, which belongs only to power-on and still observes its cooldown.
+const rockerSamples = [];
+export function playLightSwitch(source, on) {
+  if (!source || source.blocked || !schoolAudioRunning()) return;
+  if (soundMix.effects > 0) {
+    const index = on ? 1 : 0;
+    if (!rockerSamples[index]) {
+      const hz = context.sampleRate;
+      const sample = context.createBuffer(1, Math.ceil(.065 * hz), hz);
+      const data = sample.getChannelData(0);
+      const contact = t => t < 0 ? 0 : Math.min(1, t * 4600) * Math.exp(-t * 168) *
+        (.46 * Math.sin(2 * Math.PI * (on ? 972 : 818) * t) + .32 * Math.sin(2 * Math.PI * 2350 * t));
+      for (let i = 0; i < data.length; i++) {
+        const t = i / hz;
+        data[i] = contact(t) + .56 * contact(t - (on ? .014 : .019));
+      }
+      rockerSamples[index] = sample;
+    }
+    playBuffered(rockerSamples[index], .16, 1, 0, 3850, 'lowpass', false, source, 9);
+  }
+  if (on) playLampStarter(source);
 }
 
 export function playLampStarter(source) {
