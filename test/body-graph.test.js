@@ -39,3 +39,20 @@ test('a reach lasts a third of a second and then lets go; running mid-air does n
   run(graph, {...still, grounded: false, wasGrounded: false, running: true}, .6);
   assert.equal(graph.weights.run, 0);
 });
+
+test('leaving cover retires a deferred reach without disturbing other weights or the next interaction', () => {
+  const graph = createBodyGraph();
+  graph.reach();
+  graph.update(.08, {...still, carrying: true});
+  const carry = graph.weights.carry;
+  assert.ok(carry > 0 && graph.weights.reach > 0);
+  graph.reach();
+  graph.cancelReach();
+  assert.equal(graph.weights.reach, 0);
+  assert.equal(graph.weights.carry, carry);
+  graph.update(1 / 60, still);
+  assert.equal(graph.weights.reach, 0);
+  graph.reach();
+  graph.update(.08, still);
+  assert.ok(graph.weights.reach > .5);
+});

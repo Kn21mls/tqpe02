@@ -16,6 +16,7 @@ export function createBodyGraph() {
     weights,
     // A short reach of the right arm: opening a door, picking something up.
     reach() { reaching = reachTime; },
+    cancelReach() { reaching = weights.reach = 0; },
     reset() {
       for (const key of Object.keys(weights)) weights[key] = 0;
       landing = reaching = 0;

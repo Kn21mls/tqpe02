@@ -64,7 +64,7 @@ import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './player-clearance.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
-import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
+import {DoorSwings,installDoors,roomDoorKeys,syncSchoolDoorAngles} from './doors.js';
 import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -1635,14 +1635,8 @@ function prepareSchoolCovers() {
 
 function syncSchoolInteractions(game, serverTime, now, ownPose) {
   if (game.schoolRevision !== multiplayer.schoolRevision || game.round !== multiplayer.schoolRound) {
-    const next = new Map(game.doorsOpen ?? []);
-    const first = multiplayer.schoolRevision === undefined;
-    for (const key of new Set([...next.keys(), ...multiplayer.openDoors])) {
-      const hinge = multiplayer.doorKeys.get(key);
-      if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
-      doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
-    }
-    multiplayer.openDoors = new Set(next.keys());
+    multiplayer.schoolDoorAngles = syncSchoolDoorAngles(multiplayer.doorKeys, doorSwings,
+      multiplayer.schoolDoorAngles, game.doorsOpen);
     multiplayer.schoolRevision = game.schoolRevision;
     multiplayer.schoolRound = game.round;
     dirty = true;
@@ -1738,6 +1732,7 @@ function leaveCover() {
 }
 
 function clearCover() {
+  if (cover) bodyGraph.cancelReach();
   setCoverDoor(cover, 0);
   cover = coverMotion = null;
   setCoverAudio(false);
