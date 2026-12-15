@@ -637,7 +637,7 @@ $('touch-crouch').onclick = () => {
   touchCrouch = !touchCrouch;
   $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
 };
-let prefs, adaptiveResolution;
+let prefs, adaptiveResolution, refreshTextureFiltering;
 const qualityPosition = new T.Vector3();
 let qualityYaw, qualityPitch, qualityLastRender, adaptiveCpuMs, qualitySampling = false;
 const viewportSize = new T.Vector2();
@@ -656,7 +656,9 @@ export function configure(settings){
     qualitySampling = false;
     adaptiveCpuMs = undefined;
   }
+  const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
+  if (qualityChanged) refreshTextureFiltering?.();
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -958,7 +960,8 @@ async function load(state, network){
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
-  adapter?.sharpenFinishes(renderer, finishes);
+  refreshTextureFiltering = adapter ? () => adapter.sharpenFinishes(renderer, finishes, g.scene, prefs.quality) : undefined;
+  refreshTextureFiltering?.();
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));

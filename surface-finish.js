@@ -83,14 +83,14 @@ export function makeSurfaceFinishTile(n = surfaceFinishSize) {
 
 export function createSurfaceFinish(model, {rc07 = false} = {}) {
   const size = rc07 ? rc07FinishSize : surfaceFinishSize;
-  const data = makeSurfaceFinishTile(size);
+  const data = rc07 ? null : makeSurfaceFinishTile(size);
   const texture = new T.DataTexture(data,size,size,T.RGBAFormat);
   texture.name = 'nis-surface-finish';
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   texture.magFilter = T.LinearFilter;
   texture.minFilter = T.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.needsUpdate = true;
+  if (data) texture.needsUpdate = true;
   const seen = new Set(), counts = {}, hooks = [];
   model.traverse(mesh => {
     if (!mesh.isMesh || mesh.isSkinnedMesh) return;
@@ -108,10 +108,14 @@ export function createSurfaceFinish(model, {rc07 = false} = {}) {
     if (state === enabled) return;
     enabled = state;
     for (const hook of hooks) hook(state);
-    if (!enabled) texture.dispose();
-    else texture.needsUpdate = true;
+    if (!enabled) {
+      if (texture.image.data) texture.dispose();
+    } else {
+      texture.image.data ??= makeSurfaceFinishTile(size);
+      texture.needsUpdate = true;
+    }
   };
-  return {setEnabled, counts, bytes:data.byteLength};
+  return {setEnabled, counts, bytes:size*size*4};
 }
 
 function hookFinish(material, profile, type, texture) {

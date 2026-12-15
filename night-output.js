@@ -3,6 +3,8 @@ import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
 import * as T from 'three';
 
+const rc07FastReflection = {value: false};
+
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
 // samples the corresponding ceiling plane. Glass reads the sharp footprint. Floors read a
 // mipmapped copy: the blur grows with roughness and ray length, the taps stretch toward the
@@ -19,6 +21,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
     if (!glass) {
       shader.uniforms.panelPool = {value: floor.pool};
       shader.uniforms.floorGloss = {value: floor.gloss ?? 1};
+      if (rc07Lighting) shader.uniforms.rc07FastReflection = rc07FastReflection;
     }
     // RC07 batches the glazing above the lockers with tall windows. Classify
     // vertices (not pixels): full-height panes then interpolate smoothly
@@ -66,6 +69,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
     const floorPanel = `
       uniform sampler2D panelPool;
       uniform float floorGloss;
+      ${rc07Lighting ? 'uniform bool rc07FastReflection;' : ''}
       float floorRough;
       vec2 floorAlong;
       float floorStretch;
@@ -78,15 +82,17 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         float spread = max(travel * floorRough * ${(floor.cone ?? .35).toFixed(2)}, .25);
         float lod = log2(spread * 5.);
         float sum = 0.;
+        ${rc07Lighting ? 'int taps = rc07FastReflection ? 2 : 4;' : 'const int taps = 4;'}
         for (int i = 0; i < 4; i++) {
-          float t = (float(i) - 1.5) / 1.5;
+          if (i >= taps) break;
+          float t = taps == 2 ? (float(i) * 2. - 1.) * .58 : (float(i) - 1.5) / 1.5;
           vec2 footprint = hit + floorAlong * t * spread * floorStretch;
           vec2 uv = (footprint - vec2(4., 0.)) / vec2(128., 96.);
           float inside = step(0., uv.x) * step(uv.x, 1.) * step(0., uv.y) * step(uv.y, 1.);
           float energy = textureLod(panelPool, (clamp(uv, .002, .998) + tile) / vec2(3., 2.), lod).g * inside;
           sum += energy * panelLit(footprint, tile.x + tile.y * 3., spread, energy) * (1. - .4 * abs(t));
         }
-        return sum / 2.93 * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
+        return sum / (taps == 2 ? 1.536 : 2.93) * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
       }
     `;
     const glassPanel = `
@@ -158,7 +164,12 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
 }
 
 // Optional CPU-side render submission breakdown; does not wait for the GPU.
-export function createNightOutput(renderer, onPassTiming) {
+export function rc07ClaritySettings(quality, samples) {
+  const weak = quality === 'low' || quality === 'adaptive' || quality === 'potato';
+  return {fastReflection: weak, edgeAA: quality !== 'potato' && samples === 0};
+}
+
+export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const size = new T.Vector2();
   const target = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
@@ -195,6 +206,28 @@ export function createNightOutput(renderer, onPassTiming) {
         return min(sampleColor, vec3(5.)) * smoothstep(.84, 1.25, min(sampleColor.r, min(sampleColor.g, sampleColor.b)));
       }
 
+      #ifdef EDGE_AA
+        float aaLuma(vec3 color) {
+          float x = dot(color, vec3(.2126, .7152, .0722));
+          return x / (x + .16); // HDR lamps do not dominate the edge decision.
+        }
+        vec3 edgeAA(vec2 uv, vec3 center) {
+          vec3 west = texture2D(image, uv - vec2(pixel.x, 0.)).rgb;
+          vec3 east = texture2D(image, uv + vec2(pixel.x, 0.)).rgb;
+          vec3 north = texture2D(image, uv + vec2(0., pixel.y)).rgb;
+          vec3 south = texture2D(image, uv - vec2(0., pixel.y)).rgb;
+          float c = aaLuma(center);
+          float w = aaLuma(west), e = aaLuma(east), n = aaLuma(north), s = aaLuma(south);
+          float gx = e - w, gy = n - s;
+          float contrast = max(max(abs(w-c),abs(e-c)),max(abs(n-c),abs(s-c)));
+          float gradient = max(abs(gx),abs(gy));
+          // Keep flat areas, single-axis edges and narrow/cancelling detail sharp.
+          if (contrast < .055 || gradient < .035 || min(abs(gx),abs(gy)) < gradient * .18) return center;
+          vec2 tangent = vec2(-gy,gx) / gradient * pixel * .5;
+          vec3 blend = .5 * (texture2D(image,uv-tangent).rgb + texture2D(image,uv+tangent).rgb);
+          return mix(center, blend, .60 * smoothstep(.055,.145,contrast));
+        }
+      #endif
       #ifdef CONTACT
         uniform highp sampler2D sceneDepth;
         uniform vec3 depthCamera; // near, far, half-height at unit depth
@@ -241,6 +274,9 @@ export function createNightOutput(renderer, onPassTiming) {
           sourceUv.x += damage * (.0075 + .009 * wobble);
         }
         vec3 color = texture2D(image, sourceUv).rgb;
+        #ifdef EDGE_AA
+          if (damage <= 0.) color = edgeAA(sourceUv,color);
+        #endif
         #ifdef CONTACT
           color *= contact();
         #endif
@@ -289,11 +325,14 @@ export function createNightOutput(renderer, onPassTiming) {
       const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType;
       const contact = quality === 'medium' || quality === 'high';
       const changeDepth = contact !== Boolean(target.depthTexture);
-      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth) {
-        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {})};
+      const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
+      const clarity = rc07 && rc07ClaritySettings(quality, samples);
+      if (rc07) rc07FastReflection.value = clarity.fastReflection;
+      const aa = Boolean(clarity?.edgeAA);
+      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth || aa !== Boolean(material.defines.EDGE_AA)) {
+        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {}), ...(aa ? {EDGE_AA:1} : {})};
         material.needsUpdate = true;
       }
-      const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
       if (releaseTarget || target.samples !== samples || changeDepth) {
         target.dispose();
         target.depthTexture = contact ? depth : null;
