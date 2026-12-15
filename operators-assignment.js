@@ -33,7 +33,22 @@ export function createShotLedger(seed, team) {
   const featured = seed % 2 ? 'stunt' : 'comedy';
   const types = new Set(), artists = new Set(), seen = new Set();
   const target = {kind:'simulatedViews', amount:100 * (team.length + 2)};
-  let score = 0;
+  let score = 0, firstShot, angles = 0;
+  const moved = camera => firstShot && camera &&
+    Math.hypot(firstShot.x-camera[0],firstShot.z-camera[2]) >= 3;
+  function sightline(event, frames, owner) {
+    if (event.kind === 'creature' || angles === 2) return;
+    const frame = frames.findLast(f => f.at <= event.at);
+    if (!frame) return;
+    if (!firstShot) {
+      firstShot = {owner,x:frame.camera[0],z:frame.camera[2]};
+      angles = 1;
+    } else if ((owner !== firstShot.owner && event.actor === firstShot.owner) || moved(frame.camera)) {
+      // A second framing can rescue a poorly staged sequence. Repeating
+      // the same action still never adds points or generates views.
+      angles = 2;
+    }
+  }
   function scoreTake(events, frames, owner) {
     let points = 0;
     for (const event of events) {
@@ -42,8 +57,9 @@ export function createShotLedger(seed, team) {
       event.original = false;
       if (!Object.hasOwn(base,event.kind)) event.reason = 'ambient';
       else if (!framed(event, frames)) event.reason = 'short';
-      else if (seen.has(key)) event.reason = 'repeat';
       else {
+        sightline(event,frames,owner);
+        if (seen.has(key)) { event.reason = 'repeat'; continue; }
         const first = !types.has(event.kind);
         event.points = base[event.kind];
         if (first && types.size) { event.variety = true; event.points++; }
@@ -61,8 +77,9 @@ export function createShotLedger(seed, team) {
   }
   return {
     target, scoreTake,
-    snapshot: () => ({v:1, featured, kinds:[...types], required:2, views:score * 100}),
-    met: () => types.size >= 2 && score * 100 >= target.amount,
+    snapshot: (camera, holder) => ({v:1, featured, kinds:[...types], required:2, views:score * 100, angles,
+      ...(angles === 1 && {angleCue:moved(camera) ? 'ready' : holder && holder !== firstShot.owner ? 'reverse' : 'move'})}),
+    met: () => angles === 2 && types.size >= 2 && score * 100 >= target.amount,
   };
 }
 

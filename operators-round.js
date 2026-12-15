@@ -200,6 +200,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     // The optional anomaly follows an action, not AFK framing. A side
     // passage and subject clearance must exist in the real simulation.
     const delay = ledger ? 2600 + (assignment.seed % 5) * 300 : 3000;
+    if (ledger && relative(time) < 12000 + (assignment.seed % 13)*1000) return;
     if (ledger && !active.events.some(e => e.actor === active.subject &&
         (e.kind === 'stunt' || e.kind === 'comedy') && e.at >= active.since &&
         elapsed - e.at >= 500 && elapsed - e.at < 7000)) return;
@@ -399,7 +400,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         device: holder ? device : 'stowed', passing: !!handoff,
         lensPitch: holder && device !== 'stowed' ? livePose(holder)?.[4] ?? 0 : 0,
         takeCount: clips.length,
-        ...(ledger && {assignment:ledger.snapshot()}),
+        ...(ledger && {assignment:ledger.snapshot(livePose(holder),holder)}),
         ...(clips.length >= 2 && reverseShots() && {duet:true}),
         ...(active && findWitness && {framed:active.frames.at(-1)?.actors.length ?? 0,
           locked:!!active.subject && active.lastFrame - active.since >= 3000}),

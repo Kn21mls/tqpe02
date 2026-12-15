@@ -281,6 +281,13 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
           else hint.textContent = say('Сними прыжок и эмоцию. Удерживай кадр от 0,5 с. Передача: ',
             'Film a jump and an emote. Hold each shot for 0.5 s. Pass: ') + range + say(' м',' m') + keySuffix(pass);
         }
+        if (brief?.angleCue && hold && !review && !tapeFull && !offer) {
+          hint.textContent = brief.angleCue === 'move' ? say(
+            'Второй ракурс: отойди на 3 м от первого кадра или передай телефон и поменяйтесь ролями.',
+            'Second angle: move 3 m from shot one or pass the phone and swap roles.') :
+            brief.angleCue === 'reverse' ? say('Сними первого оператора в ответ.', 'Film the first operator in return.') :
+              say('Новый ракурс! Сними действие напарника.', 'New angle! Film your partner in action.');
+        }
         if (brief && review && take) hint.textContent = (seat ? say('Каб. 305 · ', 'Room 305 · ') : '') +
           say('Выбери дубль для всех. 1 очко = 100 просмотров. Повторы не считаются.',
             'Pick a take for everyone. 1 pt = 100 views. Repeats do not count.');
@@ -311,9 +318,11 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
             (state.duet ? say(' · ✓ Дуэт',' · ✓ Duet') : take && !tapeFull && !state.recording ?
               say(' · Дуэт: снимите трюки друг друга, передав камеру',' · Duet: swap cameras and film each other’s stunts') : '');
         }
+        const subjects = brief && (brief.kinds.length >= brief.required ? '✓' : brief.kinds.length + '/' + brief.required);
+        const angles = brief && (say(' · Ракурсы ', ' · Angles ') + brief.angles + '/2');
         if (brief && !review) target.textContent =
           brief.views + '/' + state.target.amount + say(' просм. · Сюжеты ', ' views · Subjects ') +
-          brief.kinds.length + '/' + brief.required + (brief.kinds.length ? ': ' + brief.kinds.map(category).join(' + ') : '') +
+          subjects + angles + (brief.kinds.length ? ': ' + brief.kinds.map(category).join(' + ') : '') +
           (brief.kinds.includes(brief.featured) ? '' : say(' · Бонус: ',' · Bonus: ') + category(brief.featured)) +
           (brief.kinds.length >= brief.required && brief.views < state.target.amount
             ? say(' · Смените оператора и снимите его трюк', ' · Swap the phone and film the first operator') : '');
@@ -325,7 +334,7 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
             stats.score + say(' очк. · ', ' pt · ') + say('События ', 'Events ') + stats.originalEvents +
             say(' · Открыли ', ' · Opened by ') + stats.teamRequesters + ' · ' +
             (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed')) +
-            (brief ? say(' · Разные сюжеты: ', ' · Different subjects: ') + brief.kinds.length + '/' + brief.required : '');
+            (brief ? say(' · Разные сюжеты: ', ' · Different subjects: ') + subjects + angles : '');
         }
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {
           button(actions,'rematch-button',state.result?.targetReached === false

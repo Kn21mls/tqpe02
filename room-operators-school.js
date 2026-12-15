@@ -43,6 +43,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, recove
     },
     school: {
       findWitness(room, camera, subject) {
+        if (room.game.operatorsWave4 && starts.some(p => Math.hypot(camera[0]-p.x,camera[2]-p.z)<4)) return;
         const dx = subject[0]-camera[0], dz = subject[2]-camera[2], distance = Math.hypot(dx,dz);
         if (distance < .65) return;
         const x = dx/distance, z = dz/distance;

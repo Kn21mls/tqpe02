@@ -55,7 +55,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school, recoveryW
       room.game.phase = rounds.get(room).phase === 'review' ? 'final' : 'filming';
       return true;
     },
-    rejoinAllowed: ({game}, options) => !game.operatorsWave4 || options.recoveryWave4 === true,
+    rejoinAllowed: ({game}, options, player) => !game.operatorsWave4 ||
+      (options.recoveryWave4 === true && game.members.includes(player?.id)),
     joinAllowed: ({game, players}) => game.phase === 'wait' && players.size < operatorsRules.maxPlayers,
     command(room, player, message, at) {
       if (room.game.operatorsWave4 && message.round !== room.game.round) return false;

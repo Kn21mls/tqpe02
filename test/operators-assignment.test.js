@@ -36,29 +36,30 @@ test('shot list rejects idle framing, out-of-lens cues and blocked actors; no sc
 
 test('post-action anomaly is optional, recorded with an actual subject and requires a sustained shot',()=>{
   const r=create({findWitness:()=>[.8,0,-5]});
-  cast(r,0);
-  r.command('a','record',0);
+  cast(r,24000);
+  r.command('a','record',24000);
   for(let t=125;t<=4500;t+=125) {
-    cast(r,t);
-    if(t===500) assert.ok(gesture(r,t));
+    cast(r,24000+t);
+    if(t===500) assert.ok(gesture(r,24000+t));
   }
   assert.equal(r.snapshot('a').clips.length,0);
-  r.finish(4600);
+  r.finish(28600);
   const clip=r.clip('b',1);
   assert.deepEqual(clip.events.map(e=>e.kind),['comedy','creature']);
   assert.equal(clip.score,7);
   assert.deepEqual(clip.events.map(e=>e.id),['1:1:1','1:1:2']);
   assert.equal(sampleOperatorsClip(clip,2000).witness,undefined);
   assert.ok(sampleOperatorsClip(clip,4000).witness);
-  assert.equal(r.snapshot('b').result.targetReached,true);
+  assert.equal(r.snapshot('b').result.targetReached,false,'two subjects still need two angles');
+  assert.equal(r.snapshot('b').assignment.angles,1);
   assert.equal(clip.manifest,map.version);
   const cut=create({findWitness:()=>[.8,0,-5]});
-  cast(cut,0); cut.command('a','record',0);
+  cast(cut,24000); cut.command('a','record',24000);
   for(let t=125;t<=4000;t+=125) {
-    cast(cut,t,{yaw:t>3250 ? Math.PI : 0});
-    if(t===500) gesture(cut,t);
+    cast(cut,t+24000,{yaw:t>3250 ? Math.PI : 0});
+    if(t===500) gesture(cut,t+24000);
   }
-  cut.finish(4100);
+  cut.finish(28100);
   assert.equal(cut.clip('a',1).events.at(-1).reason,'short');
   assert.equal(cut.snapshot('b').result.targetReached,false);
 });
@@ -87,7 +88,8 @@ test('shot ledger credits supported landing, prevents position/emote farming acr
   const stats=restored.snapshot('a');
   assert.deepEqual(stats.assignment.kinds,['comedy','stunt']);
   assert.equal(stats.result.repeatedEvents,1);
-  assert.equal(stats.result.targetReached,true);
+  assert.equal(stats.result.targetReached,false,'one camera angle despite a jump');
+  assert.equal(stats.assignment.angles,1);
   assert.equal(stats.result.simulatedViews,500);
   assert.deepEqual(stats.clips[1].notes,{points:[['stunt',2]],reasons:['repeat']});
   assert.ok(!JSON.stringify(stats.clips).includes('position'));
@@ -99,7 +101,8 @@ test('room: opt-in round, real pose arcs, private seats, host control, restore a
   const hit=(p,d,r)=>d.y===-1 && p.y<r ? {point:new Vector3(p.x,0,p.z)} : null;
   const rules=createSchoolOperatorsRoomRules({arena,hit,map,interactions:{doors:[]},recoveryWave4:true});
   const a={id:'a',socket:true,recoveryWave4:true},b={id:'b',socket:true,recoveryWave4:true};
-  const room={owner:'a',players:new Map([['a',a],['b',b]]),game:rules.create(),broadcast(){}};
+  const c={id:'c',socket:null,recoveryWave4:true};
+  const room={owner:'a',players:new Map([['a',a],['b',b],['c',c]]),game:rules.create(),broadcast(){}};
   const snap=(p,time)=>rules.snapshotFor(room,p,{players:[a,b],game:{}},time).game;
   const cmd=(player,type,t,data={})=>rules.command(room,player,{type,round:room.game.round,...data},t);
   const pose=(p,t,up=0)=>{
@@ -110,7 +113,8 @@ test('room: opt-in round, real pose arcs, private seats, host control, restore a
   };
   assert.ok(cmd(a,'start',0));
   assert.equal(rules.rejoinAllowed(room,{}),false);
-  assert.equal(rules.rejoinAllowed(room,{recoveryWave4:true}),true);
+  assert.equal(rules.rejoinAllowed(room,{recoveryWave4:true},a),true);
+  assert.equal(rules.rejoinAllowed(room,{recoveryWave4:true},c),false,'lobby-only slot cannot join mid-take');
   pose(a,0);pose(b,0);
   assert.ok(cmd(a,'operators-record',0));
   for(let t=125;t<=2250;t+=125) {
@@ -126,7 +130,7 @@ test('room: opt-in round, real pose arcs, private seats, host control, restore a
   assert.equal(cmd(b,'operators-review',2450),false);
   assert.ok(cmd(a,'operators-review',2500));
   const state=snap(a,2500);
-  assert.equal(state.operators.result.targetReached,true);
+  assert.equal(state.operators.result.targetReached,false,'handoff without actually filming is not an angle');
   assert.deepEqual(state.operators.assignment.kinds,['comedy','stunt']);
   assert.notEqual(state.screeningSeat,snap(b,2500).screeningSeat);
   assert.ok(map.operatorsReview.seats.some(s=>s.id===state.screeningSeat));
