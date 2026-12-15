@@ -250,6 +250,7 @@ export function groundContactMaterial(contact) {
 export function groundStepSurface(material, monitor = false) {
   if (monitor) return 'monitor';
   if (typeof material !== 'string') return 'hard';
+  if (material === 'f3_lino_light') return 'lino';
   // Both paint layers on the shipped gym floor coat the same sports surface.
   if (material === 'V15 • спортивное покрытие' || material === 'V15 • синяя разметка' ||
       material === 'court_white') return 'sport';
@@ -260,12 +261,14 @@ export function groundStepSurface(material, monitor = false) {
 
 const stepProfile = Object.freeze({
   hard: [.91, 3100, .34], wood: [.91, 1350, .34], soft: [.91, 580, .34],
+  // The same shoe and stride as tile, with a softer edge on resilient flooring.
+  lino: [.91, 1500, .34 * .90],
   sport: [.87, 1950, .34 * .88], monitor: [.68, 1000, .34],
 });
 
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!schoolAudioRunning()) return;
-  const recorded = foley?.(surface === 'monitor' ? 'hard' : surface);
+  const recorded = foley?.(surface === 'monitor' || surface === 'lino' ? 'hard' : surface);
   const sample = recorded || steps[Math.floor(Math.random() * steps.length)];
   const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
   playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, recorded ? frequency*1.55 : frequency, 'lowpass', false, worldSource, undefined, !worldSource);
