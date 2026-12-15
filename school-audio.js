@@ -227,6 +227,7 @@ export function setClassroomUnlit(unlit) {
 }
 
 export function setCoverAudio(covered) {
+  if (covered === insideCover) return;
   insideCover = covered;
   exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
   if (bus) fadeParam(bus.gain, masterLevel(), context.currentTime, .12);

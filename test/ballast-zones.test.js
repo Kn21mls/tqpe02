@@ -89,9 +89,17 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     assert.deepEqual(lamp.gain.targets.at(-1), [.021 * .85, 5.5, .14]);
     assert.deepEqual(ambience.gain.targets, []);
     assert.deepEqual(master.gain.targets, [[.72, 1, .08]]);
+    audio.setCoverAudio(true);
+    const closedEvents = master.gain.targets.length;
+    assert.deepEqual(master.gain.targets.at(-1), [.49, 5.5, .12]);
+    clock.currentTime = 5.6;
+    audio.setCoverAudio(true);
+    assert.equal(master.gain.targets.length, closedEvents, 'one fade per acoustic seal change');
+    audio.setCoverAudio(false);
+    assert.deepEqual(master.gain.targets.at(-1), [.72, 5.6, .12]);
     setSchoolAudio(false);
     setSchoolAcoustics('room');
-    assert.deepEqual(master.gain.targets.at(-1), [0, 5.5, .08]);
+    assert.deepEqual(master.gain.targets.at(-1), [0, 5.6, .08]);
   } finally {
     audio?.setSchoolAudio(false);
     delete globalThis.AudioContext;

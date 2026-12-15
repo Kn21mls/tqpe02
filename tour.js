@@ -1751,12 +1751,18 @@ function advanceCover(dt) {
   const motion = coverMotion;
   const progress = Math.min(1, (motion.elapsed += dt) / (motionReduced() ? .48 : .98));
   const ease = (value, start, end) => T.MathUtils.smoothstep(value, start, end);
-  setCoverDoor(cover, ease(progress, 0, .26) * (1 - ease(progress, .80, 1)));
+  const aperture = ease(progress, 0, .26) * (1 - ease(progress, .80, 1));
+  setCoverDoor(cover, aperture);
   if (progress >= .26 && !motion.checked) {
     motion.checked = true;
     if (!clearCoverPassage(cover, hit, motion.outside)) {
       camera.position.copy(motion.from);
-      if (motion.leaving) { setCoverDoor(cover, 0); coverMotion = null; }
+      if (cover.type !== 'desk') playDoor(false, 0, undefined, cover.type);
+      if (motion.leaving) {
+        setCoverDoor(cover, 0);
+        setCoverAudio(cover.type !== 'desk');
+        coverMotion = null;
+      }
       else { sendCoverExit(cover, motion.outside); clearCover(); }
       look();
       nextPromptCheck = performance.now() + 900;
@@ -1779,9 +1785,13 @@ function advanceCover(dt) {
   }
   const enclosed = motion.leaving ? progress < .49 : progress > .54;
   const near = enclosed ? .035 : .1;
-  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
+  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+  // The near plane follows the body. The acoustic seal follows the actual
+  // leaf, so a fully open locker never sounds closed. Local listener only.
+  setCoverAudio(enclosed && cover.type !== 'desk' && aperture < .5);
   if (progress === 1) {
     if (motion.leaving) {
+      if (cover.type !== 'desk') playDoor(false, 0, undefined, cover.type);
       sendCoverExit(cover, motion.outside);
       clearCover();
     }
@@ -2042,10 +2052,12 @@ function showCapture(monitor, shot) {
     if (!shot.gentle) playImpact(.4, 0);
   }
   if (shot.spot && shot.spot.type !== 'desk') {
-    setCoverDoor(shot.spot, T.MathUtils.smoothstep(shot.progress, .07, .34));
+    const aperture = T.MathUtils.smoothstep(shot.progress, .07, .34);
+    setCoverDoor(shot.spot, aperture);
+    if (aperture >= .5) setCoverAudio(false);
     if (shot.progress > .07 && !captureView.opened) {
       captureView.opened = true;
-      playDoor();
+      playDoor(true, 0, undefined, shot.spot.type);
     }
   }
   dirty = true;
