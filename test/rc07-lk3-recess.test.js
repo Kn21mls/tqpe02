@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {Raycaster, Vector3} from 'three';
+import {MeshBVH} from 'three-mesh-bvh';
+import {makeFlightMeshSweep} from '../player-clearance.js';
 import {DoorSwings, installDoors, pairedRoomLeaf} from '../doors.js';
 import {lk3Frame, lk3EntranceLateralShift, lk3PanelLateralShift, lk3PanelProjection, lk3PanelWidthRatio, lk3RecessDepth, recessLk3Entrance} from '../lk3-recess.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
@@ -91,6 +93,14 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
     const ray=new Raycaster(world(-2.28+lk3EntranceLateralShift,-1.46,d),across,0,.3);
     assert.ok(ray.intersectObject(skirting,false).length,'wall base is sealed along the return');
   }
+  const rail=scene.getObjectsByProperty('isMesh',true).find(m=>m.material?.name.includes('Нержавейка поручней'));
+  assert.ok(rail,'packed handrail exists');
+  rail.geometry.boundsTree=new MeshBVH(rail.geometry);
+  const railSweep=makeFlightMeshSweep([rail],.28);
+  const step=inward.clone().multiplyScalar(2.4);
+  const clearAt=u=>railSweep(world(u, .1, .94),1.62,step.x,0,step.z,.40);
+  assert.ok(clearAt(-2.80-1.44)<1,'regression control: previously shifted opening runs into the handrail');
+  assert.equal(clearAt(-2.80+lk3EntranceLateralShift),1,'doorway aligns with the walkable side of the landing');
   const swing=new DoorSwings(), [a]=pair;
   const from=world(-2.80+lk3EntranceLateralShift,-.4,-1.3);
   swing.toggle(a,a.parent.worldToLocal(from).z);
