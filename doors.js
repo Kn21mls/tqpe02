@@ -269,6 +269,18 @@ export function roomDoorKeys(doors) {
   }));
 }
 
+// A close and a reopen from the other side can fit between two snapshots.
+// Preserve each authoritative sign, including the mirrored leaf of a pair.
+export function syncSchoolDoorAngles(keys, swings, previous, doorsOpen) {
+  const next = new Map(doorsOpen ?? []);
+  for (const key of new Set([...next.keys(), ...(previous?.keys() ?? [])])) {
+    const hinge = keys.get(key);
+    if (!hinge || previous?.get(key) === next.get(key)) continue;
+    swings.setOpen(hinge, next.has(key), !previous, next.get(key));
+  }
+  return next;
+}
+
 // Keep the visible door and the raycast geometry on the same hinge throughout a swing.
 export class DoorSwings {
   moving = new Map();
