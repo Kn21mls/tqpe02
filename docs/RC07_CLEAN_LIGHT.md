@@ -16,3 +16,20 @@ the same current map as Free Play.
   without changing map geometry or controls.
 - Existing progressive texture loading continues on supported devices. This
   release targets per-frame work separately; loading time is not FPS.
+
+## Controlled comparison
+
+Identical RC07 geometry, Medium at 800×450, same camera and software WebGL
+Chromium/SwiftShader. After three warmup draws, the median of six draws per view,
+including a pixel read to wait for rendering:
+
+| View | Previous ms | Clean ms |
+| --- | ---: | ---: |
+| Gallery | 631.9 | 558.9 |
+| Lounge | 726.6 | 528.7 |
+| Lockers | 989.5 | 793.2 |
+| Landing | 471.0 | 441.2 |
+
+No WebGL errors. These are software frame-work comparisons, not gameplay FPS
+on physical school laptops. Stock Chromium also reached play via the original
+`/index.html#hunt` link and loaded RC07 through the progressive route on Low.
