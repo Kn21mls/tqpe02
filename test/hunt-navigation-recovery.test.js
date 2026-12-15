@@ -146,3 +146,25 @@ test('the graph edge does not protect a student or witnessed locker in reach, or
     assert.ok(trail.every(p => arena.contains(p.x, p.z, p.y)), 'every step remains supported');
   }
 });
+
+test('a mounted station steers patrol to its approach but only guides a player along known links', t => {
+  const start = {position: new Vector3()}, approach = {position: new Vector3(1, 0, 0)};
+  const goals = [];
+  const arena = {first: start, hunterStart: start, taskNodes: [start], nearestNode: () => start,
+    route: (from, to) => { goals.push(to); return [to]; }};
+  let next = approach, status;
+  const hunt = createHuntSession({
+    scene: new Scene(), arena, headStart: 0, hit: () => null,
+    layout: [{mounted: true, position: new Vector3(0, 1.25, -4), yaw: 0, approach, toward: () => next}],
+    monitor: {root: new Group(), walk() {}, dispose() {}}, onStatus: state => { status = state; },
+  });
+  t.after(() => hunt.dispose());
+  const tick = () => hunt.update(.05, .05, new Vector3(0, 1.62, 0), 1.62, 0, 0, true);
+  tick();
+  assert.equal(goals[0], approach);
+  assert.equal(status.stations[0].arrow, '→');
+  next = undefined;
+  for (let i = 0; i < 5; i++) tick();
+  assert.equal(status.stations[0].arrow, '');
+  assert.equal(status.stations[0].distance, 4);
+});

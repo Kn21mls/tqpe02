@@ -99,12 +99,16 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       const done = state.done.includes(index);
       let arrow = '';
       if (!done && index !== nearTask && !state.result) {
-        const next = (tasks[index].mounted
-          ? tasks[index].toward?.(from)
-          : arena.route(from, tasks[index])[0])?.position ?? box.position;
-        const bearing = Math.atan2(next.x - position.x, position.z - next.z) + facing;
-        const sector = Math.round(bearing / (Math.PI / 4)) % arrows.length;
-        arrow = arrows[(sector + arrows.length) % arrows.length];
+        const task = tasks[index];
+        // A guided station can deliberately return no next hop at its
+        // approach or off the checked route. Never draw through the wall.
+        const next = task.toward ? task.toward(from)?.position
+          : task.mounted ? box.position : arena.route(from, task)[0]?.position ?? box.position;
+        if (next) {
+          const bearing = Math.atan2(next.x - position.x, position.z - next.z) + facing;
+          const sector = Math.round(bearing / (Math.PI / 4)) % arrows.length;
+          arrow = arrows[(sector + arrows.length) % arrows.length];
+        }
       }
       return {index, distance: Math.round(box.position.distanceTo(position)), arrow, done};
     });
