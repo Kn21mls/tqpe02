@@ -34,3 +34,17 @@ export function createDetailBudget(load, abort) {
     },
   };
 }
+
+// Start with weak desktop Chromium clients, tested independently. Explicit
+// ?mapStream=1 remains a preview on other engines; ?mapStream=0 is a rollback.
+export function roomStreamMode({rc07, capable, requested, quality, userAgent = ''}) {
+  if (!rc07 || !capable || requested === '0') return 'full';
+  if (requested === '1') return 'explicit';
+  if (!['low','adaptive','potato'].includes(quality)) return 'full';
+  if (!/Chrome\/\d+/.test(userAgent) || /Mobile|Android|CriOS|FxiOS/.test(userAgent)) return 'full';
+  return 'automatic';
+}
+
+export function canRetryFullMap(mode, signal, published, contextLost) {
+  return mode === 'automatic' && !signal.aborted && !published && !contextLost;
+}

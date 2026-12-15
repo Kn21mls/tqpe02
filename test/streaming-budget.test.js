@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDetailBudget,streamDetailsAllowed} from '../streaming-budget.js';
+import {canRetryFullMap,createDetailBudget,roomStreamMode,streamDetailsAllowed} from '../streaming-budget.js';
 
 const position={x:10,z:20}, standing={x:0,z:0}, walking={x:2.5,y:0};
 
@@ -59,4 +59,21 @@ test('visibility/pause suspension immediately aborts only one job and no next la
   tick(6500);
   assert.equal(launches,2);
   assert.equal(aborts,2);
+});
+
+test('auto RC07 streaming is limited to weak desktop Chromium, overrideable, with safe stock fallback', () => {
+  const recipe = {rc07:true,capable:true,quality:'low',userAgent:'X11 Chrome/153.0.0'};
+  assert.equal(roomStreamMode(recipe), 'automatic');
+  assert.equal(roomStreamMode({...recipe,quality:'high'}), 'full');
+  assert.equal(roomStreamMode({...recipe,requested:'0'}), 'full');
+  assert.equal(roomStreamMode({...recipe,requested:'1',userAgent:'Safari/153'}), 'explicit');
+  assert.equal(roomStreamMode({...recipe,userAgent:'Android Chrome/153 Mobile'}), 'full');
+  assert.equal(roomStreamMode({...recipe,userAgent:'Safari/153'}), 'full');
+  assert.equal(roomStreamMode({...recipe,capable:false,requested:'1'}), 'full');
+  assert.equal(roomStreamMode({...recipe,rc07:false,requested:'1'}), 'full');
+  assert.equal(canRetryFullMap('automatic',{aborted:false},false,false),true);
+  assert.equal(canRetryFullMap('automatic',{aborted:true},false,false),false);
+  assert.equal(canRetryFullMap('automatic',{aborted:false},true,false),false);
+  assert.equal(canRetryFullMap('automatic',{aborted:false},false,true),false);
+  assert.equal(canRetryFullMap('explicit',{aborted:false},false,false),false);
 });
