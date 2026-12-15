@@ -77,6 +77,14 @@ function mountAxis(fastRate, slowRate, strap, torso, limit) {
   };
 }
 
+// Only the displayed mount moves. Never scale the world ray, FOV, inputs,
+// movement, clip timing or the coordinates published to a room.
+export function strideGain(prefs) {
+  if (!prefs?.['stride-camera']) return 0;
+  const percent = prefs['stride-intensity'];
+  return Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) / 100 : .65;
+}
+
 export function createBodyCamera() {
   let strideAction=null, phaseOffset=0;
   let phase=0, weight=0, lean=0, turn=0, land=0, step=0, descent=0;

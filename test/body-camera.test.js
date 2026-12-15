@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createBodyCamera} from '../camera-stagger.js';
+import {createBodyCamera, strideGain} from '../camera-stagger.js';
 
 test('Body mount: identical time and corrected travel give the same response at 30/60/120 Hz',()=>{
   const poses=[30,60,120].map(hz=>{
@@ -154,4 +154,16 @@ test('Body mount: invalid clocks or travel cannot leave a stale impulse across a
     assert.deepEqual([view.yaw,view.pitch,view.roll,view.y],[0,0,0,0]);
     assert.equal(view.update(1/60,0,0,0,true,false,false,false,1),false);
   }
+});
+
+test('stride strength is visual only, bounded and backwards compatible with the master switch',()=>{
+  const gain = value => strideGain({'stride-camera': true, 'stride-intensity': value});
+  assert.equal(strideGain({'stride-camera': false, 'stride-intensity': 100}), 0);
+  assert.equal(gain(undefined), .65);
+  assert.equal(gain(NaN), .65);
+  assert.equal(gain(-50), 0);
+  assert.equal(gain(0), 0);
+  assert.equal(gain(35), .35);
+  assert.equal(gain(100), 1);
+  assert.equal(gain(120), 1);
 });

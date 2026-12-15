@@ -58,7 +58,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset, strideGain} from './camera-stagger.js';
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
@@ -572,6 +572,7 @@ const doorSwings = new DoorSwings();
 let roomHinges;
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const strideCamera = createBodyCamera();
+let strideAmount = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && strideCamera.reset()) dirty = true;
 });
@@ -662,7 +663,8 @@ export function configure(settings){
   const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
   if (qualityChanged) refreshTextureFiltering?.(prefs.quality);
-  if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
+  strideAmount = strideGain(prefs);
+  if (!strideAmount || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   nightOutput?.configure(prefs.quality, potatoOutput());
@@ -2152,10 +2154,10 @@ function renderFrame() {
   const dancer = solo?.dancer;
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
-      {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
-    const stride = strideAllowed();
-    const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
-    const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
+      {reducedMotion: motionReduced(), flying, monitorBob: monitorView ? monitorView.bob * strideAmount : null});
+    const stride = strideAllowed() ? strideAmount : 0;
+    const visualOffset = staggerView.y + stride * strideCamera.y;
+    const roll = staggerView.roll + stride * strideCamera.roll;
     // Cancel a residual glide if the live space closes or the comfort setting changes.
     const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
       motionReduced() || flying || cover || coverMotion || ragdollActive());
@@ -2164,8 +2166,8 @@ function renderFrame() {
     // Keep yaw, pitch and the world ray used for interactions authoritative.
     // The mount follows turns only during rendering, including the nameplates.
     const {x:basePitch, y:baseYaw, z:baseRoll} = camera.rotation;
-    camera.rotation.set(basePitch + (stride ? strideCamera.pitch : 0),
-      baseYaw + (stride ? strideCamera.yaw : 0), baseRoll + roll, 'YXZ');
+    camera.rotation.set(basePitch + stride * strideCamera.pitch,
+      baseYaw + stride * strideCamera.yaw, baseRoll + roll, 'YXZ');
     try {
       if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
           && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
@@ -3625,7 +3627,7 @@ function playGroundStep(strength, contact) {
 }
 
 function strideAllowed() {
-  return prefs['stride-camera'] && !motionReduced() && !paused && !document.hidden &&
+  return strideAmount > 0 && !motionReduced() && !paused && !document.hidden &&
     !flying && !monitorView && !cover && !coverMotion && !staggerTime && !ragdollActive() &&
     !riseOffset.lengthSq() && !multiplayer?.spectating && !solo?.dancer && !perfRouteRun &&
     !hunt?.capturing && !hunt?.finished && !networkStopped();
