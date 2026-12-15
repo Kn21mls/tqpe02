@@ -148,9 +148,13 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
       summary.focus({preventScroll:true});
     }
     root.classList.toggle('playing', frame.at < currentClip.duration);
+    const notes = currentClip.shots === 1 && frame.at === currentClip.duration ?
+      currentClip.events.filter(e => e.points > 0).map(e => category(e.kind) + ' +' + e.points +
+        (e.featured ? say(' · тема',' · theme') : '') + (e.variety ? say(' · разнообразие',' · variety') : '') +
+        (e.relay ? say(' · смена оператора',' · new operator') : '')).join(' / ') : '';
     const text = (state.view.cut ? say('Дуэт ', 'Duet ') + state.view.cut + '/2 · ' : '') + 'VHS ' + currentClip.id + ' · ' + seconds(frame.at) + ' / ' +
       seconds(currentClip.duration) + '  ' +
-      frame.events.filter(event => frame.at - event.at < 1200).map(event => category(event.kind)).join(' · ');
+      (notes || frame.events.filter(event => frame.at - event.at < 1200).map(event => category(event.kind)).join(' · '));
     if (playback.textContent !== text) playback.textContent = text;
     if (frame.at < currentClip.duration) animation = requestAnimationFrame(draw);
   }
@@ -198,6 +202,8 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
       if (!state.view) reviewAudio?.clear();
       else if (newPlayback) reviewAudio?.observe(state.view, state.now);
       const review = state.phase === 'review';
+      const brief = state.assignment;
+      const seat = room.game.screeningSeat;
       const take = state.takeCount ?? 0;
       const tapeFull = take >= operatorsRules.maxClips;
       const offer = state.handoff;
@@ -227,7 +233,7 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
       const pass = shortcut('H'), accept = shortcut('J'), finish = shortcut('P');
       const record = touch ? '' : keyHint('V', labels), emote = touch ? '' : keyHint('B', labels);
       const nextKey = JSON.stringify([self, language, pass, accept, finish, record, emote, room.game?.round, room.owner, room.players.map(({id,name}) => [id,name]),
-        state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.device, state.passing, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result]);
+        state.phase, take, state.duet, state.framed, state.locked, state.holder, state.recording?.owner, state.device, state.passing, state.view?.clip, state?.handoff?.to, state?.clips?.map(clip=>[clip.id,clip.reviewers]), state?.target, state?.result, brief, seat]);
       if (key !== nextKey) {
         key = nextKey;
         const {button, sync} = controls();
@@ -263,6 +269,21 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
             say(' м, без преград', ' m, with a clear view')
           : state.holder === null ? say('Возьми телефон, чтобы начать съёмку', 'Claim the phone to start filming')
           : say('Попади в кадр: прыгни или покажи эмоцию', 'Step into shot: jump or emote') + keySuffix(emote);
+        if (brief && !review && !tapeFull && !offer && state.holder) {
+          if (hold && state.recording) hint.textContent = !state.framed ?
+            say('Направь телефон на напарника с 2–4 м.', 'Frame your partner from 2–4 m away.') :
+            say('Сними прыжок или эмоцию. Не уводи камеру: проверь фон на повторе.',
+              'Film a jump or emote. Hold the shot and check the background on replay.');
+          else if (!hold) hint.textContent = (state.recording
+            ? say('В кадре: прыгни или покажи эмоцию', 'On camera: jump or emote')
+            : say('Встань в 2–4 м. По сигналу REC прыгни или покажи эмоцию',
+              'Stand 2–4 m away. On REC, jump or emote')) + keySuffix(emote);
+          else hint.textContent = say('Сними прыжок и эмоцию. Удерживай кадр от 0,5 с. Передача: ',
+            'Film a jump and an emote. Hold each shot for 0.5 s. Pass: ') + range + say(' м',' m') + keySuffix(pass);
+        }
+        if (brief && review && take) hint.textContent = (seat ? say('Каб. 305 · ', 'Room 305 · ') : '') +
+          say('Выбери дубль для всех. 1 очко = 100 просмотров. Повторы не считаются.',
+            'Pick a take for everyone. 1 pt = 100 views. Repeats do not count.');
         hint.hidden = !hint.textContent;
         if (state?.phase === 'filming') {
           if (!tapeFull && (hold || state.holder === null)) {
@@ -290,6 +311,12 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
             (state.duet ? say(' · ✓ Дуэт',' · ✓ Duet') : take && !tapeFull && !state.recording ?
               say(' · Дуэт: снимите трюки друг друга, передав камеру',' · Duet: swap cameras and film each other’s stunts') : '');
         }
+        if (brief && !review) target.textContent =
+          brief.views + '/' + state.target.amount + say(' просм. · Сюжеты ', ' views · Subjects ') +
+          brief.kinds.length + '/' + brief.required + (brief.kinds.length ? ': ' + brief.kinds.map(category).join(' + ') : '') +
+          (brief.kinds.includes(brief.featured) ? '' : say(' · Бонус: ',' · Bonus: ') + category(brief.featured)) +
+          (brief.kinds.length >= brief.required && brief.views < state.target.amount
+            ? say(' · Смените оператора и снимите его трюк', ' · Swap the phone and film the first operator') : '');
         result.hidden = !state?.result;
         if (state?.result) {
           const stats = state.result;
@@ -297,7 +324,8 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
           result.textContent = stats.simulatedViews + '/' + state.target.amount + say(' усл. просмотров · ', ' simulated views · ') +
             stats.score + say(' очк. · ', ' pt · ') + say('События ', 'Events ') + stats.originalEvents +
             say(' · Открыли ', ' · Opened by ') + stats.teamRequesters + ' · ' +
-            (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed'));
+            (stats.targetReached ? say('цель достигнута', 'target reached') : say('цель не достигнута', 'target missed')) +
+            (brief ? say(' · Разные сюжеты: ', ' · Different subjects: ') + brief.kinds.length + '/' + brief.required : '');
         }
         if (state?.phase === 'review' && room.owner === self && room.players.length >= 2) {
           button(actions,'rematch-button',state.result?.targetReached === false
@@ -312,7 +340,15 @@ export function createOperatorsHud(parent, command, onFrame, onReviewCue) {
         }
         for (const clip of state?.clips ?? []) {
           const best = state.result?.bestClip === clip.id && clip.score > 0;
-          const kinds = (clip.kinds ?? []).map(category).join(' + ');
+          const reason = key => ({
+            short:say('слишком короткий кадр','not held long enough'),
+            repeat:say('повтор','repeat'),
+            ambient:say('фон','ambience'),
+          })[key] ?? key;
+          const kinds = clip.notes ? [
+            ...clip.notes.points.map(([kind,points]) => category(kind) + ' +' + points),
+            ...clip.notes.reasons.map(reason),
+          ].join(' · ') || say('нет действия в кадре','no action in shot') : (clip.kinds ?? []).map(category).join(' + ');
           const takeButton = button(clips, 'clip-' + clip.id, (best ? '★ ' : '') + '#' + clip.id + ' · ' +
             clip.score + ' · ' + clip.views + say(' просм.', ' views') + ' · ' + seconds(clip.duration) + (kinds ? ' / ' + kinds : ''),
             () => fire('play', {clip:clip.id}));
