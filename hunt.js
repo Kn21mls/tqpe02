@@ -1,7 +1,7 @@
 import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
-import {bypassHuntObstruction, freshHuntBranch} from './hunt-search.js';
+import {bypassHuntObstruction, createHuntPath, freshHuntBranch} from './hunt-search.js';
 import {huntRules, huntSoundAudible, panelCount} from './hunt-rules.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
@@ -29,7 +29,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, monitor, headStart, onCapture, onNavigation, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -43,7 +43,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   const origin = new Vector3(), target = new Vector3(), ray = new Vector3(), playerFeet = new Vector3();
   const facingVector = new Vector3();
-  const patrol = [...tasks.map(task => arena.nearestNode(task.position)), arena.first, arena.hunterStart];
+  const patrol = [...tasks.map(task => task.approach ?? arena.nearestNode(task.position)), arena.first, arena.hunterStart];
   let current = arena.hunterStart, destination = null, patrolIndex = 0, steps = 0;
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
   let searchOrigin = null, searchReached = false;
@@ -51,7 +51,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   const searchInspected = new Set();
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
-  let watchedCover, capture;
+  let watchedCover, capture, coverStall = 0, closestCover = Infinity;
+  const coverFeet = new Vector3();
+  const path = createHuntPath(arena.route, searchEdgeClear, onNavigation);
   let heading = 0, scanBearing = 0, scanTime = 0;
   let stepDelay = 0, heardDoor = null;
   const latch = new Vector3();
@@ -76,6 +78,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       mode = next;
       modeTime = 0;
       destination = null;
+      path.reset();
       searchOrigin = next === 'search' ? node : null;
       searchReached = false;
       searchRoute = [];
@@ -88,6 +91,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function report(position) {
+    if (!onStatus) return;
     const state = round.state;
     const nearTask = state.phase === 'round' ? nearbyStation(position, state) : -1;
     const from = arena.nearestNode(position);
@@ -95,7 +99,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       const done = state.done.includes(index);
       let arrow = '';
       if (!done && index !== nearTask && !state.result) {
-        const next = tasks[index].mounted ? box.position : arena.route(from, tasks[index])[0]?.position ?? box.position;
+        const next = (tasks[index].mounted
+          ? tasks[index].toward?.(from)
+          : arena.route(from, tasks[index])[0])?.position ?? box.position;
         const bearing = Math.atan2(next.x - position.x, position.z - next.z) + facing;
         const sector = Math.round(bearing / (Math.PI / 4)) % arrows.length;
         arrow = arrows[(sector + arrows.length) % arrows.length];
@@ -184,6 +190,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     if (distance > .25 && facingVector.dot(ray) < sightCone) return false;
     if (!clearRay(origin, spot.entry)) return false;
     watchedCover = spot;
+    coverStall = unseen = contact = 0;
+    closestCover = Infinity;
+    visiblePlayer = false;
+    destination = null;
+    path.reset();
     lastSeen = arena.nearestNode(spot.entry.clone().addScaledVector(up, -1.62));
     setMode('chase', lastSeen);
     return true;
@@ -228,10 +239,30 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     // For the very first edge the Warden may be partway between baked nodes.
     // Query his actual feet rather than routing from the stale graph endpoint.
     const feet = from === current ? monitor.root.position : from.position;
-    for (const height of [.37, .82, 1.22]) {
+    return bodyClear(feet, to.position);
+  }
+
+  // Live furniture and swinging leaves may have left their cached columns.
+  // A waist-only ray misses a low object or horizontal bar.
+  function bodyClear(feet, end) {
+    for (const height of [.82, .37, 1.22]) {
       origin.copy(feet).y += height;
-      target.copy(to.position).y += height;
+      target.copy(end).y += height;
       if (!clearRay(origin, target)) return false;
+    }
+    return true;
+  }
+
+  function directClear(feet, end) {
+    if (!arena.clearStep(feet, end) || !bodyClear(feet, end)) return false;
+    // A clear sight line alone is not a floor. Only use a shortcut over
+    // contiguous supported arena cells; otherwise follow the baked links.
+    if (arena.contains) {
+      const samples = Math.ceil(feet.distanceTo(end) / .2);
+      for (let i = 1; i <= samples; i++) {
+        target.lerpVectors(feet, end, i / samples);
+        if (!arena.contains(target.x, target.z, target.y)) return false;
+      }
     }
     return true;
   }
@@ -273,7 +304,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
         return;
       }
-      destination = (mode === 'search' && searchRoute.length ? searchRoute.shift() : arena.route(current, aim)[0]) ?? null;
+      destination = mode === 'search'
+        ? searchRoute.shift() ?? arena.route(current, aim)[0] ?? null
+        : path.next(current, aim);
       if (!destination) {
         if (goal && current === goal) goal = null;
         else if (mode === 'search') rerouteSearch(null);
@@ -287,13 +320,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     const step = Math.min(distance, speedFor() * dt);
     if (distance > .001) {
       // Routes were built with doors closed. Recheck a live segment before following it.
-      origin.copy(position).y += .82;
-      target.copy(destination.position).y += .82;
-      const pass = mode === 'search' ? searchEdgeClear(current, destination) : clearRay(origin, target);
-      if (!pass) {
+      if (!searchEdgeClear(current, destination)) {
         const blocked = destination;
         destination = null;
         if (mode === 'search') rerouteSearch(blocked);
+        else path.block(current, blocked, mode !== 'chase' || visiblePlayer || watchedCover);
         return;
       }
       position.lerp(destination.position, step / distance);
@@ -322,7 +353,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   function farthestTask(from) {
     let best = arena.hunterStart, far = -1;
     for (const task of tasks) {
-      const node = arena.nearestNode(task.position);
+      const node = task.approach ?? arena.nearestNode(task.position);
       const distance = node.position.distanceToSquared(from);
       if (distance > far) {
         far = distance;
@@ -456,21 +487,35 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       sparkUntil = Math.max(0, sparkUntil - clockDelta);
       if (state.phase === 'round') {
         modeTime += clockDelta;
+        path.tick(clockDelta);
         playerFeet.copy(player).y -= eye;
         const distance = monitor.root.position.distanceTo(playerFeet);
         if (watchedCover) {
           const spot = watchedCover;
           origin.copy(monitor.root.position).y += 1.32;
-          if (hidden && origin.distanceTo(spot.entry) <= .85 && clearRay(origin, spot.entry)) beginCapture(spot);
-          else {
-            target.copy(spot.entry).y -= 1.62;
-            if (monitor.root.position.distanceTo(target) < 2.2 && arena.clearStep(monitor.root.position, target)) {
-              const distance = monitor.root.position.distanceTo(target);
-              const angle = Math.atan2(monitor.root.position.x - target.x, monitor.root.position.z - target.z);
-              const step = Math.min(Math.max(0, distance - .38), dt * chaseSpeed);
-              if (distance > .001) monitor.root.position.lerp(target, step / distance);
+          coverFeet.copy(spot.entry).y -= 1.62;
+          const remaining = monitor.root.position.distanceTo(coverFeet);
+          const inReach = hidden && origin.distanceTo(spot.entry) <= .85 && clearRay(origin, spot.entry);
+          if (remaining < 2.2 && directClear(monitor.root.position, coverFeet)) {
+            if (inReach) beginCapture(spot);
+            else {
+              destination = null;
+              path.reset();
+              const angle = Math.atan2(monitor.root.position.x - coverFeet.x, monitor.root.position.z - coverFeet.z);
+              const step = Math.min(Math.max(0, remaining - .38), dt * chaseSpeed);
+              if (remaining > .001) monitor.root.position.lerp(coverFeet, step / remaining);
+              current = arena.nearestNode(monitor.root.position);
+              heading = angle;
               monitor.walk(dt, step, angle, true);
-            } else moveHunter(dt);
+            }
+          } else moveHunter(dt);
+          // Witnessing an entry gives one pursuit, not indefinite knowledge.
+          // A sealed approach must not freeze the AI until the round ends.
+          if (remaining < closestCover - .08) { closestCover = remaining; coverStall = 0; }
+          else if (!capture && (coverStall += clockDelta) >= blockedCheckTime) {
+            watchedCover = null;
+            onNavigation?.({reason: 'cover-blocked'});
+            setMode('search', lastSeen);
           }
           if (!capture) round.advance(clockDelta);
           reportAt -= clockDelta;
@@ -482,8 +527,10 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         if (inspectDoor(dt)) contact = 0;
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
-        else if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
+        else if (mode === 'chase' && distance < 3.4 && visiblePlayer && sees(player, distance)
+          && directClear(monitor.root.position, playerFeet)) {
           destination = null;
+          path.reset();
           const step = Math.min(Math.max(0, distance - .55), dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);
           if (distance > .001) monitor.root.position.lerp(playerFeet, step / distance);
