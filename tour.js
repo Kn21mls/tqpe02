@@ -1738,6 +1738,8 @@ function leaveCover() {
 }
 
 function clearCover() {
+  // The local pose clock pauses in cover; do not replay its handle reach out in the hall.
+  if (cover) bodyGraph.cancelReach();
   setCoverDoor(cover, 0);
   cover = coverMotion = null;
   setCoverAudio(false);
