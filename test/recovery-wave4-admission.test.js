@@ -4,7 +4,7 @@ import {createRoomHub} from '../room-hub.js';
 import {readRoomService} from '../room-service.js';
 
 const version = '1'.repeat(64);
-const controls = {recoveryWave4: true, chaosDelivery: true, seekTools: true};
+const controls = {recoveryWave4: true, chaosDelivery: true, seekTools: true, commandAcks: true, ownerEpoch: true};
 const rules = {create: () => ({round: 0}), joinAllowed: () => true};
 function server(recoveryWave4) {
   const modes = Object.fromEntries(['hunt', 'chaos', 'seek', 'operators'].map(mode => [mode, rules]));
@@ -22,12 +22,16 @@ test('opt-in server requires matching controls before creating or joining experi
   const {connect, hub} = server(true);
   for (const mode of ['chaos', 'seek', 'operators']) {
     assert.equal(connect({mode}).result.error, 'room-playtest-version');
-    if (mode !== 'operators') assert.equal(connect({mode, recoveryWave4: true}).result.error, 'room-playtest-version');
+    assert.equal(connect({mode, ...controls, commandAcks: false}).result.error, 'room-playtest-version');
+    assert.equal(connect({mode, ...controls, ownerEpoch: false}).result.error, 'room-playtest-version');
+    if (mode === 'chaos') assert.equal(connect({mode, ...controls, chaosDelivery: false}).result.error, 'room-playtest-version');
+    if (mode === 'seek') assert.equal(connect({mode, ...controls, seekTools: false}).result.error, 'room-playtest-version');
   }
   assert.equal(hub.rooms.size, 0);
   for (const mode of ['chaos', 'seek', 'operators']) {
-    const {result: {code, ticket, id}, socket} = connect({mode, ...controls});
+    const {result: {code, ticket, id, commandAcks}, socket} = connect({mode, ...controls});
     assert.equal(hub.rooms.get(code).players.get(id).recoveryWave4, true);
+    assert.equal(commandAcks, true);
     assert.equal(connect({code}).result.error, 'room-playtest-version');
     hub.drop(socket);
     assert.equal(connect({code, ticket}).result.error, 'room-playtest-version');

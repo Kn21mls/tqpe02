@@ -166,7 +166,8 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
       if (!hasCode && fixedRoomCode && rooms.has(fixedRoomCode)) return fail(socket, 'room-unavailable');
       const mode = hasCode ? rooms.get(message.code)?.mode : message.mode;
       if (recoveryWave4 && ['chaos', 'seek', 'operators'].includes(mode) &&
-        (message.recoveryWave4 !== true || (mode === 'chaos' && message.chaosDelivery !== true) ||
+        (message.recoveryWave4 !== true || message.commandAcks !== true || message.ownerEpoch !== true ||
+          (mode === 'chaos' && message.chaosDelivery !== true) ||
           (mode === 'seek' && message.seekTools !== true))) return fail(socket, 'room-playtest-version');
       const room = hasCode ? rooms.get(message.code) : newRoom(mode, message);
       if (!room) return fail(socket, 'room-unavailable');
