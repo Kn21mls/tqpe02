@@ -66,6 +66,7 @@ import {createHeadroomProbe} from './stance-headroom.js';
 import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './player-clearance.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys,syncSchoolDoorAngles} from './doors.js';
+import {fitLibraryEntrance,registerLibraryDoors} from './structural-library.js';
 import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -982,6 +983,7 @@ async function load(state, network){
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
+  if (!network && adapter) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07) {
     recessLk3Entrance(g.scene, hinges);
     if (network) closeNetworkRoomDoors(hinges);

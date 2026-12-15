@@ -59,6 +59,7 @@ function horizontalPanelBounds(part) {
 // Only the verified RC07 twin-leaf assembly adjoining the Values panel.
 const pairedLeaves = new WeakMap();
 export const pairedRoomLeaf = hinge => pairedLeaves.get(hinge);
+export function pairRoomDoors(a,b) { pairedLeaves.set(a,b); pairedLeaves.set(b,a); }
 function fitPairedAtriumAssembly(model, leaves) {
   const panels = [];
   model.traverse(mesh => {
@@ -80,8 +81,7 @@ function fitPairedAtriumAssembly(model, leaves) {
   const delta = b.getWorldPosition(new Vector3()).sub(a.getWorldPosition(new Vector3()));
   if (common.dot(axis(b)) > -.98 || Math.abs(delta.y) > .04 || delta.length() < .98 || delta.length() > 1.55
       || Math.abs(delta.dot(common) - delta.length()) > .10) return;
-  pairedLeaves.set(a,b);
-  pairedLeaves.set(b,a);
+  pairRoomDoors(a,b);
 }
 
 export function installDoors(model, {extended = false, room305 = false} = {}) {
