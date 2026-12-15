@@ -85,7 +85,9 @@ for (const [dir, pinned] of [
   // New authored map stays on the original materials; this gate describes only
   // the explicitly supported old geometry.
   if (map.geometry.sha256 !== pinned) return;
-  const bytes = readFileSync(new URL(dir + map.geometry.url, import.meta.url));
+  const bytes = dir.includes('room-305')
+    ? Buffer.concat([0,1].map(i => readFileSync(new URL('../preview-assets/room-305/school.glb.part' + i, import.meta.url))))
+    : readFileSync(new URL(dir + map.geometry.url, import.meta.url));
   const packed = readPackedMapJSON(bytes);
   const optical = new Map(packed.materials.flatMap(m => {
     const transmission = m.extensions?.KHR_materials_transmission?.transmissionFactor;
