@@ -2,6 +2,7 @@
 // only higher mips of the exact same artwork can remain in flight after entry.
 import {Frustum, Group, Matrix4, Source} from 'three';
 import {createStreamingPlan} from './streaming-plan.js';
+import {createDetailBudget} from './streaming-budget.js';
 
 const mark = stage => performance.mark('nis-stream:' + stage);
 function cancelled(signal) {
@@ -181,13 +182,16 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
       mark('decoded');
       return bindStreamTextures(gltf, plan.manifest.chunks);
     });
-    let prepared = false, run = 0;
+    let prepared = false;
     const priority = new Set();
-    async function apply(chunk, bytes, job) {
+    const limited = () => new DOMException('Texture upgrade deferred for movement', 'AbortError');
+    async function apply(chunk, bytes, job, background = false) {
+      if (background && !budget.mayUpload()) throw limited();
       const targets = await bindings;
       const image = await decode(chunk, bytes, job);
       if (prepared) await nextUpload(job);
       cancelled(job);
+      if (background && !budget.mayUpload()) throw limited();
       if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
       replaceStreamTextures(targets, chunk, image, texture => {
         if (prepared) renderer.initTexture(texture);
@@ -195,6 +199,17 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
       });
       if (prepared) invalidate();
     }
+    const budget = createDetailBudget((point, velocity) =>
+      plan.replenish((...args) => apply(...args, true), point, velocity,
+        error => console.warn('Retaining authored preview mip', error)).then(applied => {
+          if (applied && !plan.pending()) mark('settled');
+        }), stop);
+    const visibility = () => { if (document.hidden) budget.suspend(); };
+    const stopDetail = () => {
+      budget.stop();
+      stop(); // A re-entry preload may also be in flight.
+      document.removeEventListener('visibilitychange', visibility);
+    };
     // Start high-resolution requests while the packed geometry decodes.
     const zone = plan.preload(apply, spawn);
     zone.catch(() => {}); // awaited after BVH work, do not drop early failures
@@ -239,15 +254,17 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         mark('upload');
       },
       session: {
-        preload(target) { run++; return plan.preload(apply, target); },
-        start(camera) {
-          const id = ++run;
+        preload(target) { return plan.preload(apply, target); },
+        start() {
           mark('control');
-          plan.start(apply, () => camera.position, error => console.warn('Retaining authored preview mip', error))
-            .then(() => { if (id === run) mark(plan.pending() ? 'degraded' : 'settled'); });
+          plan.resetDetailFailures();
+          budget.start();
+          document.addEventListener('visibilitychange', visibility);
         },
-        stop() { run++; stop(); },
-        dispose() { run++; plan.dispose(); },
+        tick: budget.tick,
+        suspend: budget.suspend,
+        stop: stopDetail,
+        dispose() { stopDetail(); plan.dispose(); },
       },
     };
   } catch (error) {

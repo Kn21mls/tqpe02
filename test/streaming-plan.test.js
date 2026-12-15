@@ -49,7 +49,7 @@ test('manifest rejects crossed releases, unsafe URLs, bad bounds, conflicting sl
   }
 });
 
-test('preloads all floors at 20 metres, reranks moving background, serializes applies and retains residency',async t=>{
+test('preloads local floors, adds only nearby or upcoming detail, and never drains distant rooms',async t=>{
   const {files,manifest}=fixture();
   const requested=[];
   t.mock.method(globalThis,'fetch',async (url,options)=>{
@@ -72,20 +72,23 @@ test('preloads all floors at 20 metres, reranks moving background, serializes ap
     assert.equal(hash(Buffer.from(bytes)),chunk.sha256);
     await new Promise(resolve=>setTimeout(resolve,1));
     applied.push(...chunk.images);
-    if (applied.length===3) camera.x=90;
     busy=false;
   }
   await plan.preload(apply);
   assert.deepEqual([...applied].sort(),[0,1]);
   assert.equal(plan.pending(),5);
-  const errors=[];
-  await plan.start(apply,()=>camera,e=>errors.push(e));
-  assert.deepEqual(errors,[]);
-  const low=requested.filter(r=>r.priority==='low').map(r=>r.url);
-  assert.deepEqual(low, [2,3,5,4,6].map(i=>manifest.chunks[i].url));
-  assert.equal(plan.pending(),0);
+  assert.equal(await plan.replenish(apply,camera,{x:0,z:0}),false);
+  assert.equal(await plan.replenish(apply,camera,{x:2.4,z:0}),true);
+  assert.equal(await plan.replenish(apply,camera,{x:2.4,z:0}),false);
+  camera.x=90;
+  assert.equal(await plan.replenish(apply,camera,{x:0,z:0}),true);
+  assert.equal(await plan.replenish(apply,camera,{x:0,z:0}),true);
+  assert.equal(await plan.replenish(apply,camera,{x:0,z:0}),false);
+  assert.deepEqual(requested.filter(r=>r.priority==='low').map(r=>r.url),
+    [2,5,4].map(i=>manifest.chunks[i].url));
+  assert.equal(plan.pending(),2);
   await plan.preload(apply,'lounge');
-  assert.equal(requested.length,9);
+  assert.equal(requested.length,7);
   plan.dispose();
   await assert.rejects(plan.preload(apply), /disposed/);
 });
@@ -173,4 +176,53 @@ test('a poisoned cache is bypassed on checksum retry without a second full map r
   const plan=await createStreamingPlan(map);
   await plan.preload(()=>{});
   assert.deepEqual(attempts,['default','reload']);
+});
+
+test('one optional fetch at a time; pausing cancels and preserves the initial mip',async t=>{
+  const {files,manifest}=fixture();
+  let block = true, requests = 0;
+  t.mock.method(globalThis,'fetch',async (url,{signal,priority})=>{
+    if (priority === 'low') {
+      requests++;
+      if (block) return await new Promise((resolve,reject)=>signal.addEventListener('abort',()=>{
+        reject(new DOMException('Stopped','AbortError'));
+      }));
+    }
+    return new Response(files.get(url));
+  });
+  const plan=await createStreamingPlan(map);
+  const point={x:0,z:0}, velocity={x:2.4,z:0};
+  const old=plan.replenish(()=>assert.fail('cancelled apply'),point,velocity);
+  assert.equal(await plan.replenish(()=>assert.fail('overlapping apply'),point,velocity),false);
+  plan.stop();
+  assert.equal(await old,false);
+  assert.equal(requests,1);
+  assert.equal(plan.pending(),manifest.chunks.length);
+  block=false;
+  assert.equal(await plan.replenish(()=>{},point,velocity),true);
+  assert.equal(plan.pending(),manifest.chunks.length-1);
+});
+
+test('a corrupt optional tile does not retry every frame; re-entry can try again',async t=>{
+  const {files,manifest}=fixture();
+  let attempts=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    if (url===manifest.chunks[0].url && options.priority==='low') {
+      attempts++;
+      return new Response(Buffer.alloc(files.get(url).length));
+    }
+    return new Response(files.get(url));
+  });
+  const plan=await createStreamingPlan(map);
+  const errors=[];
+  const run=()=>plan.replenish(()=>{}, {x:0,z:0},{x:0,z:0},error=>errors.push(error));
+  assert.equal(await run(),false);
+  assert.equal(await run(),true); // A nearby valid tile can still load.
+  assert.equal(await run(),false);
+  assert.equal(attempts,3);
+  assert.equal(errors.length,1);
+  plan.resetDetailFailures();
+  assert.equal(await run(),false);
+  assert.equal(attempts,6);
+  assert.equal(errors.length,2);
 });

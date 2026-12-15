@@ -1,4 +1,5 @@
 import {recessLk3Entrance} from './lk3-recess.js';
+import {streamDetailsAllowed} from './streaming-budget.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
@@ -2862,7 +2863,7 @@ export async function firstSoloFrame() {
   await afterPaint();
   if (active) {
     renderer.setAnimationLoop(frame);
-    roomStream?.start(camera);
+    roomStream?.start();
   }
 }
 export function leave() {
@@ -2897,6 +2898,7 @@ export function pause() {
   if (!active || hunt?.finished || paused) return;
   stopPerfRoute('interrupted');
   paused = true;
+  roomStream?.suspend();
   hoverLook = null;
   syncActivityClocks();
   solo?.resetCorridor();
@@ -3823,6 +3825,8 @@ function frame(time) {
     }
     dirty = false;
   }
+  if (roomStream) roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
+    active && !paused && !document.hidden && !perfRouteRun && !captureView && streamDetailsAllowed(prefs.quality));
   frames++;
   if (time - last > 650) {
     if (prefs.counter) $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
