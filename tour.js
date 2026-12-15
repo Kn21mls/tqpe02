@@ -111,6 +111,7 @@ const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
 const canFly = () => !multiplayer && (!usesStamina() || (rc07 && solo && !hunt));
 const inSchoolLobby = () => Boolean(multiplayer?.game?.lobbySpawn && multiplayer.game.phase === 'wait');
 const networkSchool = () => multiplayer?.game?.schoolRevision !== undefined;
+const seekOnly = () => multiplayer?.game?.seekSearch && multiplayer.game.role === 'seeker';
 const networkStopped = () => {
   const match = multiplayer?.arena ? multiplayer.game : null;
   if (!multiplayer?.arena || inSchoolLobby()) return false;
@@ -227,7 +228,15 @@ export function remoteSnapshot(snapshot, self) {
     multiplayer.panels.update(game.done);
     dirty = true;
   }
-  const caught = game.caught.includes(self);
+  const caught = Boolean(game.seekWatching || game.caught.includes(self));
+  if (game.seekWatching && !multiplayer.caught) {
+    clearCover();
+    cancelItemAction();
+    sandbox?.drop();
+    if (ragdollActive()) sandbox.endRagdoll();
+    wheel.close();
+    emitPrompt(null);
+  }
   if (repairPanel.open && (caught || game.phase !== 'round' || game.round !== repairRound || game.done.includes(repairTask))) repairPanel.close();
   multiplayer.caught = caught;
   if (multiplayer.mode === 'chaos') {
@@ -392,6 +401,7 @@ function pumpNetworkItems(time) {
 
 // Caught players flip between the living students and, in the Hunt, the school cameras at each panel (D-003).
 function spectateView(snapshot, game, self) {
+  if (game.seekWatching) return snapshot.players.some(peer => peer.id === game.hunter && peer.pose) ? game.hunter : null;
   const living = snapshot.players.filter(peer => peer.id !== self && peer.id !== game.hunter && peer.pose).map(peer => peer.id);
   const cameras = multiplayer.mode === 'hunt' ? Array.from({length: game.panels ?? 0}, (_, index) => 'cam:' + index) : [];
   const views = [...living, ...cameras];
@@ -556,9 +566,9 @@ function updateMultiplayer(time, dt, force = false) {
     if (special) $('hunt-use').hidden = !round;
   }
   if (touch && multiplayer.mode === 'seek') {
-    const ability = $('hunt-ability');
-    ability.hidden = !multiplayer.game?.seekDecoy;
-    if (!ability.hidden) ability.textContent = say('Ложный стук', 'Decoy knock');
+    const game = multiplayer.game;
+    showTouchControl($('hunt-ability'), game?.seekListen || game?.seekHold || game?.seekDecoy,
+      game?.seekListen ? say('Слушать', 'Listen') : game?.seekHold ? say('Замри', 'Be still') : say('Ложный стук', 'Decoy knock'));
   }
   if (captureView?.network) return;
   const view = multiplayer.spectating;
@@ -570,6 +580,18 @@ function updateMultiplayer(time, dt, force = false) {
   const target = view && students?.positionOf(view);
   if (target) {
     serverFeet.copy(target).y += standingEye + .32;
+    if (multiplayer.game?.seekWatching) {
+      const actor = students.monitorOf(view)?.root;
+      if (actor) {
+        actor.visible = false;
+        if (yaw !== actor.rotation.y || pitch !== 0) {
+          yaw = actor.rotation.y;
+          pitch = 0;
+          look();
+          dirty = true;
+        }
+      }
+    }
     if (!camera.position.equals(serverFeet)) {
       camera.position.copy(serverFeet);
       dirty = true;
@@ -1157,9 +1179,10 @@ function huntTools() {
 export function huntAbility() {
   const game = multiplayer?.game;
   if (multiplayer?.mode === 'seek') {
-    if (!active || paused || !game?.seekDecoy) return false;
-    updateMultiplayer(performance.now(), 0, true);
-    multiplayer.command('seek-decoy', {round: game.round});
+    const action = game?.seekListen ? 'seek-listen' : game?.seekHold ? 'seek-hold' : game?.seekDecoy ? 'seek-decoy' : null;
+    if (!active || paused || !action) return false;
+    if (action !== 'seek-hold') updateMultiplayer(performance.now(), 0, true);
+    multiplayer.command(action, {round: game.round});
     return true;
   }
   if (!active || paused || multiplayer?.mode !== 'hunt' || game?.phase !== 'round') return;
@@ -1300,7 +1323,7 @@ export function useDoor(touchInteraction = false, itemPress = null) {
     }
     return;
   }
-  if (touchInteraction && spot?.type !== 'desk' && sandbox) {
+  if (touchInteraction && !seekOnly() && spot?.type !== 'desk' && sandbox) {
     const heavy = sandbox.heldInfo()?.heavy || (!sandbox.heldInfo() && sandbox.aim()?.heavy);
     // Touch uses the same sustained grip as the mouse, never a synthetic click toggle.
     if (heavy && itemPress && startItemAction(itemPress)) return;
@@ -1574,6 +1597,7 @@ function interactPrompt(shoveTarget) {
   // a door toggle when aiming through the prop would actually release it.
   const hinge = !huntTools() && !(touch && info) && doorAhead();
   if (hinge) return {kind:'door', key:'E', action:doorAction(hinge)};
+  if (seekOnly()) return null;
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
     if ((multiplayer?.game?.chaosCircuit && Object.values(deliveryCrates).includes(info.name)) ||
@@ -3152,6 +3176,7 @@ function cancelItemAction() {
   $('throw-meter').hidden = true;
 }
 function startItemAction(event) {
+  if (seekOnly()) return;
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
   const aim = !held && sandbox.aim();
@@ -3233,6 +3258,7 @@ const itemUseHold = bindPointerHold(touchItem, {
   }
 });
 function showItems(touchInput) {
+  if (seekOnly()) return;
   if (!active || paused || cover || !sandbox || networkStopped() || huntTools() || captureView || repairPanel.open) return;
   cancelItemAction();
   keys.clear();
@@ -3755,9 +3781,9 @@ function frame(time) {
       }
       if (touch && sandbox && time >= nextDoorCheck) {
         const held = sandbox.heldInfo();
-        showTouchControl($('item-select'), !cover && !huntTools());
+        showTouchControl($('item-select'), !cover && !huntTools() && !seekOnly());
         const catching = sandbox.canCatch(), refill = !held && nextBottle();
-        const itemVisible = !cover && (held || catching || refill) && !(held?.heavy && sandbox.gripContact()?.helper);
+        const itemVisible = !cover && !seekOnly() && (held || catching || refill) && !(held?.heavy && sandbox.gripContact()?.helper);
         if (!itemUseHold.active) showTouchControl(touchItem, itemVisible,
           refill ? say('Ещё бутылку', 'Next bottle') : catching ? say('Лови','Catch') :
           held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw') :
@@ -3778,7 +3804,7 @@ function frame(time) {
       showTouchControl(touchHunt, huntUseHold.active || (task && !useDoorHold.active));
       const info = sandbox?.heldInfo();
       const light = lightAhead();
-      const aim = sandbox?.aim();
+      const aim = seekOnly() ? null : sandbox?.aim();
       const spot = coverAhead();
       const hinge = !cover && !info && !aim && !spot && doorAhead();
       const usable = gripFurniture() || (!((multiplayer?.arena && !inSchoolLobby() && !networkSchool()) ||

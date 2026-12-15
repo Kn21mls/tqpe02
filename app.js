@@ -604,18 +604,31 @@ function updateModeCard() {
   }
 }
 
+const seekSearchHints = {
+  ru: {
+    seeker: 'Подойди лицом к игроку. Проверяй шкафчики и парты. Для поиска на слух остановись.',
+    hider: 'Спрячься. Брось обманку на ходу или замри в укрытии, когда тебя слушают.',
+    spectator: 'Ты видишь только ищущего. В следующем раунде роли сменятся.',
+  },
+  en: {
+    seeker: 'Face players and close in. Check lockers and desks. Stop to listen.',
+    hider: 'Hide. Toss a decoy on the move or hold still in cover when the seeker listens.',
+    spectator: 'You can only see the seeker. Roles rotate next round.',
+  },
+};
 let previousLanHud = {};
 function updateLanHud(snapshot, self) {
   if (snapshot.mode === 'operators') { operatorsHud.update(snapshot, self, gameLanguage); return; }
   if (!huntHud || !snapshot.game?.phase || tour?.capturePlaying()) return;
   const {game} = snapshot;
   const copy = gameCopy[gameLanguage];
-  const role = game.caught.includes(self) ? 'spectator' : game.role;
+  const role = game.seekWatching || game.caught.includes(self) ? 'spectator' : game.role;
   const changedRound = game.round !== previousLanHud.round;
   if (changedRound || role !== previousLanHud.role || game.team !== previousLanHud.team ||
       (game.chaosCircuit && game.phase === 'prep' && previousLanHud.phase !== 'prep')) {
     huntHud.setMode({mode: snapshot.mode, role});
-    if (role && snapshot.mode !== 'chaos') huntHud.showRole(role, currentPlayerName() || copy.guest);
+    if (role && snapshot.mode !== 'chaos') huntHud.showRole(role, currentPlayerName() || copy.guest,
+      game.seekSearch ? seekSearchHints[gameLanguage][role] : '');
     if (game.team) huntHud.toast(copy.chaosTeams[game.team]);
   }
   if (changedRound || game.phase !== previousLanHud.phase || game.seconds !== previousLanHud.seconds) {
@@ -627,6 +640,12 @@ function updateLanHud(snapshot, self) {
   }
   if (game.nearby !== previousLanHud.nearby) huntHud.setNearby(game.nearby);
   const promptDetail = lanPrompt(snapshot, game, role, copy);
+  // The contextual Use prompt takes precedence near a locker. Keep the
+  // short reaction window legible there, too, even without sound.
+  if (game.seekCue && game.seekCue !== previousLanHud.seekCue && promptDetail) {
+    huntHud.toast([promptDetail.key, promptDetail.action].filter(Boolean).join(' · '), 2300);
+  }
+  previousLanHud.seekCue = game.seekCue;
   const prompt = promptDetail ? promptDetail.key + promptDetail.action : '';
   if (prompt !== previousLanHud.prompt) huntHud.setPrompt(promptDetail);
   if (snapshot.mode === 'hunt' && (String(game.done) !== previousLanHud.done || role !== previousLanHud.role ||
@@ -650,7 +669,8 @@ function updateLanHud(snapshot, self) {
   }
   if (role === 'spectator') {
     const view = tour?.spectatingView() ?? '';
-    const name = view.startsWith('cam:') ? copy.huntCamera.replace('{n}', Number(view.slice(4)) + 1)
+    const name = game.seekWatching ? (gameLanguage === 'ru' ? (view ? 'Ищущий' : 'Ждём ищущего') : (view ? 'Seeker' : 'Waiting for seeker'))
+      : view.startsWith('cam:') ? copy.huntCamera.replace('{n}', Number(view.slice(4)) + 1)
       : snapshot.players.find(peer => peer.id === view)?.name || copy.guest;
     if (changedRound || name !== previousLanHud.spectating || prompt !== previousLanHud.prompt || game.phase !== previousLanHud.phase) {
       // Caught players have no movement pad. Keep their two actual camera
@@ -674,6 +694,7 @@ function updateLanHud(snapshot, self) {
       name: gameLanguage === 'en' ? 'You · points / assists' : 'Ты · очки / передачи',
       score: game.chaosCircuit.points + ' / ' + game.chaosCircuit.assists,
     });
+    if (game.seekSearch && game.winner !== 'abandoned') rows.push({name: gameLanguage === 'ru' ? 'Найдено' : 'Found', score: game.caught.length});
     huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows,
       rematch: {owner, canRematch, reason: !owner ? copy.lanRematch : !canRematch ? copy.lanMinimum : ''}});
   } else if (previousLanHud.phase === 'final' && game.phase !== 'final') {
@@ -692,6 +713,24 @@ function lidPrompt(copy) {
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
 function lanPrompt(snapshot, game, role, copy) {
+  if (game.seekSearch && game.phase === 'round' && role !== 'spectator') {
+    const en = gameLanguage === 'en';
+    const action = (ru, english, press = false) => ({
+      key: press && !matchMedia('(pointer:coarse)').matches ? keyHint('V', gameLanguage) : '',
+      action: en ? english : ru,
+    });
+    if (game.seekHold) return action('Замри в укрытии · один раз за раунд', 'Stay still in cover · once a round', true);
+    switch (game.seekCue) {
+      case 'listening': return action('Слушаешь… Не двигайся', 'Listening… Stay still');
+      case 'moved': return action('Шаги помешали. Остановись и повтори', 'Interrupted. Stop and try again');
+      case 'quiet': return action('Тихо. Кто-то мог затаиться', 'Quiet. Someone may be holding still');
+      case 'sound': return action('Слышен шорох. Обманка?', 'Heard something. A decoy?');
+      case 'warning': return action('Тебя могут услышать', 'The seeker is listening');
+      case 'held': return action('Затаился. Не выходи', 'Holding still. Stay in cover');
+    }
+    if (game.seekListen) return action('Остановись и прислушайся', 'Stop and listen', true);
+    if (game.seekWait) return action('Слушать через ' + game.seekWait + ' с', 'Listen in ' + game.seekWait + 's');
+  }
   if (snapshot.mode === 'seek' && game.seekKnockSeconds) return {key:'',action:copy.seekCountdown.replace('{n}',game.seekKnockSeconds)};
   if (snapshot.mode === 'seek') return game.seekDecoy ? {key: keyHint('V', gameLanguage), action: copy.seekDecoy} : null;
   if (snapshot.mode !== 'hunt') return tour?.networkPanel() >= 0 ? {key: keyHint('E', gameLanguage), action: copy.chaosUse} : null;
