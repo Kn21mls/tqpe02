@@ -6,7 +6,7 @@ import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vecto
 export const lk3RecessDepth = .72;
 export const lk3PanelProjection = 2.65;
 export const lk3PanelWidthRatio = 1.19;
-export const lk3PanelLateralShift = -1.44;
+export const lk3PanelLateralShift = 0;
 export const lk3EntranceLateralShift = lk3PanelLateralShift;
 const rearSeamU = -5.76;
 const fullShiftU = -4.85;
