@@ -45,8 +45,9 @@ const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
 ]);
 const arena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
 const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
+const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
-  hunt: createArenaRoomRules('hunt', arena, hit, interactions),
+  hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
@@ -111,7 +112,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
-      : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+      : {kind: 'lan', ...(playtestStations ? {huntSteps:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }

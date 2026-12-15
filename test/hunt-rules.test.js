@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Matrix4, Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
+import {stationTask} from '../hunt-station.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
 import {huntObjective, solvesHuntObjective} from '../hunt-objectives.js';
@@ -29,7 +30,7 @@ function huntRoom(layout, options) {
     const send = (type, data) => hub.receive(socket, {type, round: 1, ...data});
     hub.receive(socket, {type: 'enter', mode: 'hunt', version, code, name: 'Игрок', ...custom});
     return {
-      send, frames, welcome: frames.find(frame => frame.type === 'welcome'),
+      send, frames, socket, welcome: frames.find(frame => frame.type === 'welcome'),
       get snapshot() { return frames.findLast(frame => frame.type === 'snapshot'); },
       get error() { return frames.at(-1)?.error; },
     };
@@ -381,4 +382,182 @@ test('Listen loses distant footsteps behind a wall while keeping nearer distract
   host.send('listen');
   context.tick();
   assert.deepEqual(host.snapshot.game.heard,[]);
+});
+
+const stepCaps = {huntLid:true, panelRepair:true, huntTasks:true, huntSteps:true};
+
+function openShared(context, student, index = 0) {
+  student.send('lid', {index});
+  context.tick(2050);
+  student.send('lid-ready', {index});
+  context.tick(50);
+  assert.deepEqual(student.snapshot.game.openLids, [index]);
+}
+
+function finishStation(context, student, index) {
+  const {seed} = student.snapshot.game.huntSteps;
+  let moves = 0;
+  while (!student.snapshot.game.done.includes(index) && moves++ < 14) {
+    const state = student.snapshot.game.huntSteps.states[index];
+    const task = stationTask(seed, index, state.stage);
+    let input;
+    if (task.kind === 'sequence') input = task.sequence[state.inputs.length];
+    else if (task.kind === 'diagnose') input = task.choices.findIndex(row => row.join() === task.sample.slice().reverse().join()) + 1;
+    else {
+      const moves = [[1],[2],[3],[1,2],[1,3],[2,3],[1,2,3]];
+      input = moves.find(presses => solvesHuntObjective(task, [...state.inputs, ...presses]))[0];
+    }
+    context.tick(Math.max(1, state.readyAt - student.snapshot.serverTime));
+    student.send('panel', {index, input, revision: state.revision});
+    context.tick(50);
+  }
+  assert.equal(student.snapshot.game.done.includes(index), true);
+}
+
+test('opt-in Hunt stations are not negotiated with legacy clients, the public contract or incompatible rejoins', () => {
+  for (const enabled of [false, true]) {
+    const context = huntRoom(undefined, {playtestStations:enabled});
+    const monitor = context.peer();
+    const guest = context.peer(monitor.welcome.code, stepCaps);
+    const old = context.peer(monitor.welcome.code, {...stepCaps, huntSteps: enabled ? false : true});
+    context.start([monitor, guest, old]);
+    assert.equal(guest.snapshot.game.huntSteps, undefined);
+    assert.equal(guest.snapshot.game.huntTaskSet, 1);
+  }
+  const context = huntRoom(undefined, {playtestStations:true});
+  const monitor = context.peer();
+  const guest = context.peer(monitor.welcome.code, stepCaps);
+  context.start([monitor, guest]);
+  const old = context.peer(monitor.welcome.code, {...stepCaps, huntSteps:false, ticket:guest.welcome.ticket});
+  assert.equal(old.error, 'room-in-progress');
+  assert.equal(guest.socket.readyState, 1);
+});
+
+test('panel progression is shared, each revision wins once, and handoff survives a disconnect', () => {
+  const context = huntRoom(undefined, {playtestStations:true});
+  const monitor = context.peer();
+  const code = monitor.welcome.code;
+  const a = context.peer(code, stepCaps);
+  const b = context.peer(code, stepCaps);
+  context.start([monitor, a, b]);
+  const room = context.room(code);
+  const panel = (player, revision, input, extra = {}) => player.send('panel', {index:0, revision, input, ...extra});
+  panel(a, 0, 1);
+  assert.equal(a.error, 'room-action');
+  openShared(context, a);
+  assert.equal(monitor.snapshot.game.huntSteps, undefined);
+  const {seed} = a.snapshot.game.huntSteps;
+  const task = stationTask(seed, 0);
+  const input = task.kind === 'sequence' ? task.sequence[0] : task.kind === 'balance' ? 1 :
+    task.choices.findIndex(row => row.join() === task.sample.slice().reverse().join()) + 1;
+  context.tick(2600);
+  panel(monitor, 0, input);
+  assert.equal(monitor.error, 'room-action');
+  panel(a, 0, input, {switches:[1,2,3]});
+  assert.equal(a.error, 'room-action');
+  panel(a, 0, 4);
+  assert.equal(a.error, 'room-action');
+  panel(a, 0, input);
+  panel(b, 0, input);
+  assert.equal(b.error, 'room-action');
+  panel(a, 1, input);
+  assert.equal(a.error, 'room-action');
+  context.tick(50);
+  assert.equal(a.snapshot.game.huntSteps.states[0].revision, 1);
+  assert.deepEqual(b.snapshot.game.huntSteps, a.snapshot.game.huntSteps);
+  assert.equal(room.game.done.size, 0);
+  context.hub.drop(a.socket);
+  context.tick(2600);
+  panel(b, 0, input);
+  assert.equal(b.error, 'room-action');
+  const rejoined = context.peer(code, {...stepCaps, ticket:a.welcome.ticket});
+  context.tick();
+  assert.equal(rejoined.snapshot.game.huntSteps.states[0].revision, 1);
+  walk(context, rejoined, 1.3, 5.2);
+  panel(rejoined, 1, input);
+  assert.equal(rejoined.error, 'room-action');
+  finishStation(context, b, 0);
+  assert.deepEqual(rejoined.snapshot.game.done, [0]);
+  assert.deepEqual(b.snapshot.game.huntSteps.states, {});
+  assert.deepEqual(b.snapshot.game.openLids, []);
+  panel(b, 1, input);
+  assert.equal(b.error, 'room-action');
+});
+
+test('the room resolves every task, sparks once for a wrong choice, and clears progress on rematch', () => {
+  const context = huntRoom(undefined, {playtestStations:true});
+  const monitor = context.peer(undefined, stepCaps);
+  const student = context.peer(monitor.welcome.code, stepCaps);
+  context.start([monitor, student]);
+  const {seed} = student.snapshot.game.huntSteps;
+  let spot = 1.3;
+  for (const [index,z] of [1.3,5.2,9.1].entries()) {
+    walk(context, student, spot, z);
+    spot = z;
+    openShared(context, student, index);
+    const task = stationTask(seed, index);
+    if (task.kind === 'diagnose') {
+      const input = task.choices.findIndex(row => row.join() !== task.sample.slice().reverse().join()) + 1;
+      const move = {index, input, revision:0};
+      student.send('spark', {index});
+      assert.equal(student.error, 'room-action');
+      student.send('panel', move);
+      student.send('panel', move);
+      context.tick();
+      assert.deepEqual(monitor.snapshot.game.sparks, [index]);
+      assert.equal(student.snapshot.game.huntSteps.states[index].miss, true);
+    }
+    finishStation(context, student, index);
+  }
+  assert.equal(student.snapshot.game.phase, 'final');
+  assert.equal(student.snapshot.game.winner, 'students');
+  student.send('panel', {index:1,revision:0,input:1});
+  assert.equal(student.error, 'room-action');
+  monitor.send('start');
+  context.tick();
+  const game = context.room(monitor.welcome.code).game;
+  assert.equal(game.round, 2);
+  assert.notEqual(game.huntSteps.seed, seed);
+  assert.deepEqual(game.huntSteps.states, {});
+  assert.equal(game.huntOpenLids.size, 0);
+});
+
+test('unconfirmed lid holds do not survive socket replacement, disconnect or a fall', () => {
+  const context = huntRoom(undefined, {playtestStations:true});
+  const monitor = context.peer();
+  const code = monitor.welcome.code;
+  let student = context.peer(code, stepCaps);
+  context.start([monitor, student]);
+  const id = student.welcome.id;
+  const player = context.room(code).players.get(id);
+  for (const action of ['replace','disconnect','fall']) {
+    student.send('lid', {index:0});
+    assert.equal(player.lid.index, 0);
+    if (action === 'disconnect') context.hub.drop(student.socket);
+    if (action === 'fall') student.send('fall');
+    else student = context.peer(code, {...stepCaps, ticket:student.welcome.ticket});
+    assert.equal(player.lid, null);
+    context.tick(2050);
+    student.send('lid-ready', {index:0});
+    assert.equal(student.error, 'room-action');
+    assert.equal(context.room(code).game.huntOpenLids.size, 0);
+  }
+});
+
+test('Hunt rejects post-deadline panel input before the next simulation tick (legacy and staged)', () => {
+  for (const playtestStations of [true,false]) {
+    const context = huntRoom(undefined, {playtestStations});
+    const monitor = context.peer();
+    const student = context.peer(monitor.welcome.code, playtestStations ? stepCaps : {});
+    context.start([monitor, student]);
+    if (playtestStations) openShared(context, student);
+    const game = context.room(monitor.welcome.code).game;
+    game.until = student.snapshot.serverTime;
+    student.send('panel', {index:0,input:1,revision:0});
+    assert.equal(student.error, 'room-action');
+    assert.equal(game.done.size,0);
+    if (playtestStations) assert.equal(game.huntSteps.states[0].revision, 0);
+    context.tick();
+    assert.equal(student.snapshot.game.winner, 'monster');
+  }
 });

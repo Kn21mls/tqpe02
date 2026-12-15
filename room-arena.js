@@ -11,6 +11,7 @@ import {findSeekDecoyCue, seekDecoyEar, seekDecoyHeight} from './seek-decoy-audi
 import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
 import {isRepairComplete} from './panel-repair.js';
+import {stationTask, stationStep, openStation} from './hunt-station.js';
 import {huntObjective, solvesHuntObjective} from './hunt-objectives.js';
 import {huntRules, huntSoundAudible, lidSecondsFor, panelCount, panelQuota, quotaFor} from './hunt-rules.js';
 
@@ -32,7 +33,7 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom} = {}) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, playtestStations = false} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
@@ -272,6 +273,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     if (game.fallen?.has(player.id) || !player.pose || (player.nextFallAt ?? 0) > time || game.caught.has(player.id)) return false;
     if (game.phase !== 'wait' && game.phase !== 'prep' && game.phase !== 'round') return false;
     carry.clearPlayer(game, player.id);
+    if (isHunt) player.lid = null;
     if (school.ownCover(game, player.id)) school.release(game, player, time);
     items.release(game, player.id, time, room);
     const fall = {at: time, until: time + 1200, feet: player.pose.slice(0, 3), yaw: Number.isFinite(message.yaw) ? message.yaw : player.pose[3]};
@@ -426,6 +428,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
       roster: new Map(), blue: 0, red: 0, panelUntil: [0, 0, 0],
       huntOpenLids: isHunt ? new Set() : null,
+      // Local LAN opt-in. Mixed or deployed rooms retain the existing v1 contract.
+      huntSteps: isHunt && playtestStations && peers.every(peer => peer.id === hunter || peer.huntSteps)
+        ? {seed: (parseInt(room.code, 16) + game.round + 1) >>> 0, states: {}} : null,
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: trial?.kind === 'relay' && panels >= 2,
       chaosTrial: trial,
@@ -541,6 +546,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     return (rushing ? huntRules.rushSpeed : huntRules.hunterSpeed) * 1.15;
   }
 
+  function sparkAtPanel(game, player, panel, time) {
+    player.nextSparkAt = time + 600;
+    game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
+    makeNoise(player, stations[panel].toArray(), time, huntRules.sparkNoise);
+  }
+
   function lidMature(lid, time) {
     return time - lid.since >= seconds(lid.duration ?? huntRules.lidSeconds) - 150;
   }
@@ -572,7 +583,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     }
     if (isHunter || !game.ready.has(player.id) || school.ownCover(game, player.id)) return false;
     const panel = message.index;
+    // A command can arrive after the deadline but before the next room tick.
+    if (time >= game.until) return false;
     const sharedLids = game.huntOpenLids;
+    const steps = game.huntSteps;
     if (type === 'lid-ready' || type === 'lid-cancel') {
       if (!sharedLids || !player.huntLid || player.lid?.index !== panel) return false;
       if (type === 'lid-cancel') {
@@ -581,12 +595,15 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
       if (game.done.has(panel) || !game.ready.has(player.id) || school.ownCover(game, player.id) ||
           !atPanel(game, player, panel) || !lidMature(player.lid, time)) return false;
+      if (steps && !sharedLids.has(panel)) {
+        steps.states[panel] = openStation(stationTask(steps.seed, panel), time);
+      }
       sharedLids.add(panel);
       player.lid = null;
       return true;
     }
     if (type === 'lid') {
-      if (game.done.has(panel) || !atPanel(game, player, panel)) return false;
+      if (game.done.has(panel) || (steps && sharedLids.has(panel)) || !atPanel(game, player, panel)) return false;
       const together = students(game).some(id => {
         const peer = room.players.get(id);
         return id !== player.id && peer?.socket && game.ready.has(id) && !game.caught.has(id) &&
@@ -598,11 +615,30 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       makeNoise(player, stations[panel].toArray(), time, huntRules.lidNoise);
       return true;
     }
+    if (type === 'panel' && steps) {
+      if (!player.huntSteps || !Number.isInteger(panel) || !sharedLids.has(panel)) return false;
+      const state = steps.states[panel];
+      if (!state ||
+          state.revision !== message.revision || game.done.has(panel) || message.switches !== undefined ||
+          !atPanel(game, player, panel)) return false;
+      const task = stationTask(steps.seed, panel, state.stage);
+      const next = stationStep(task, state, message.input, time);
+      if (!next) return false;
+      if (next.stage === task.stages) {
+        game.done.add(panel);
+        sharedLids.delete(panel);
+        delete steps.states[panel];
+        for (const peer of room.players.values()) if (peer.lid?.index === panel) peer.lid = null;
+      } else {
+        steps.states[panel] = next;
+        if (next.miss) sparkAtPanel(game, player, panel, time);
+      }
+      return true;
+    }
     if (type === 'spark') {
+      if (steps || game.done.has(panel)) return false;
       if ((!sharedLids?.has(panel) && player.lid?.index !== panel) || (player.nextSparkAt ?? 0) > time || !atPanel(game, player, panel)) return false;
-      player.nextSparkAt = time + 600;
-      game.sparks.push({index: panel, until: time + seconds(huntRules.sparkMark)});
-      makeNoise(player, stations[panel].toArray(), time, huntRules.sparkNoise);
+      sparkAtPanel(game, player, panel, time);
       return true;
     }
     return null;
@@ -616,8 +652,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     rejoinAllowed: ({game}, options, player) => game.phase === 'wait' || game.phase === 'final' ||
       ((!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
-          (options.huntTasks === true && options.huntLid === true && options.panelRepair === true))),
+          (options.huntTasks === true && options.huntLid === true && options.panelRepair === true &&
+            (!game.huntSteps || options.huntSteps === true)))),
     attached(room, player, time) {
+      if (isHunt) player.lid = null;
       // A fresh socket has none of the previous page's local grip inputs
       // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
@@ -634,6 +672,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (player.pose) broadcastBody(room, player, {type: 'event', action: 'stand', from: player.id, pose: player.pose.slice()});
     },
     disconnected(room, player, time) {
+      if (isHunt) player.lid = null;
       const {game} = room;
       carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
@@ -952,6 +991,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           extra.mark = left(self.nextMarkAt);
         } else {
           if (game.huntOpenLids) extra.openLids = [...game.huntOpenLids];
+          if (game.huntSteps) extra.huntSteps = game.huntSteps;
           if (self.lid && !game.done.has(self.lid.index)) {
             extra.lidHold = {index: self.lid.index, seconds: self.lid.duration ?? huntRules.lidSeconds};
           }
