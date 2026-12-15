@@ -32,11 +32,11 @@ const diffuser = `
     float seam = mix(fold,.82,smoothstep(.008,.055,aa));
     float middle = smoothstep(.009-aa,.023+aa,abs(p.x));
     float top = smoothstep(2.4,3.74,p.y);
-    // Show a little cool dark glass between the warm fabric folds. The
-    // upper part of the blind faces the nearby ceiling pool.
+    // Closed folds retain reflected fabric colour in the shallow seams.
+    // Leave the cool glazing behind them dark, without making black bars.
     vec3 fabric = mix(vec3(.11,.084,.060), vec3(.33,.28,.214), top);
-    vec3 slats = mix(vec3(.016,.027,.042), fabric, seam);
-    vec3 trim = vec3(.075,.071,.065);
+    vec3 slats = mix(vec3(.016,.027,.042), fabric, mix(.43,1.,seam));
+    vec3 trim = vec3(.083,.075,.065);
     vec3 finish = mix(trim, slats, glass*middle);
     reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, finish, surround);
   }
