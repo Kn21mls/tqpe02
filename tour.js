@@ -29,10 +29,9 @@ import {createMimicActor} from './mimic-actor.js';
 import {createPlayerNameplates} from './player-nameplates.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {aimedShoveTarget, carryChoice, createSelfFallRecovery, createShoveRecovery} from './player-shove.js';
-import {createSoloSession, directorMode} from './solo.js';
+import {createSoloSession} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
 import {createLocalAchievements, nextBinPrecisionTarget} from './local-achievements.js';
-import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectives.js';
@@ -43,7 +42,7 @@ import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.j
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
 import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundContactMaterial, groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
@@ -1397,7 +1396,6 @@ function hearMovedDoor(hinge, open) {
 }
 
 function playWorldDoor(hinge, open) {
-  solo?.noteActivity();
   if (!schoolAudioRunning()) return;
   const source = schoolSoundAt(hinge.getWorldPosition(soundPoint).addScaledVector(audioUp, .95));
   if (source) playDoor(open, 0, source);
@@ -2322,8 +2320,6 @@ function spawn(){
   if (ragdollActive()) sandbox.endRagdoll();
   riseOffset.set(0, 0, 0);
   solo?.cancelEmote();
-  solo?.resetCorridor();
-  solo?.noteActivity();
   eye = standingEye;
   edgeGrace = recoveryDelay = 0;
   velocity.set(0, 0);
@@ -2579,20 +2575,6 @@ function stopLocalMode(keepPhysics = false) {
   doorSwings.moving = savedDoors.swings;
   savedDoors = null;
 }
-const corridorSide = new T.Vector3(), corridorSight = new T.Vector3();
-function clearCorridorSegment(point, fixture) {
-  // The trail predates the cue. A door may have closed since it was recorded.
-  corridorSight.set(fixture.x - point.x, 0, fixture.z - point.z);
-  const distance = corridorSight.length();
-  return distance > 0 && !hit(point, corridorSight.divideScalar(distance), distance);
-}
-function walledCorridor(point, forward) {
-  corridorSide.set(-forward.z, 0, forward.x);
-  const left = hit(point, corridorSide, 3.3);
-  const right = hit(point, corridorSide.negate(), 3.3);
-  if (!left || !right || left.distance < .27 || right.distance < .27 || left.distance + right.distance < 1.5) return false;
-  return /^wall/.test(left.object.material?.name ?? '') && /^wall/.test(right.object.material?.name ?? '');
-}
 const localProgressPreview = new URLSearchParams(location.search).get('localProgress') === '1';
 let localProgress = null, newestLocalAward = null;
 
@@ -2626,15 +2608,10 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     if (!options.schoolLobby) {
       try { planeRecord = Number(localStorage.getItem('nis-plane-record')) || 0; } catch {}
     }
-    const directed = directorMode(options);
-    const corridorCue = directed ? createCorridorLightCue(position => {
-      const ceiling = hit(position, up, 2.1);
-      if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
-    }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss, point => playLampStarter(schoolSoundAt(point, 9))) : null;
+    // Ordinary school exploration has no local figure, phantom footsteps
+    // or blackout chain. Network cues still come only from the room.
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
-      onObserverStep: position => playBotStep(position),
-      onRecognized: hushBallast,
+      scene, hit, studentModel,
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
@@ -2749,7 +2726,6 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         showScore();
       },
       onImpact: (strength, pan, profile, point, sound) => {
-        if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source, sound);
         hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
@@ -2763,7 +2739,6 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
           hoopChallenge.start();
           showHoopChallenge();
         }
-        solo?.noteActivity();
         playThrow(pan);
       },
       onHit: strength => stagger(strength),
@@ -2914,8 +2889,6 @@ export function pause() {
   roomStream?.suspend();
   hoverLook = null;
   syncActivityClocks();
-  solo?.resetCorridor();
-  solo?.noteActivity();
   dirty = true;
   multiplayer?.nameplates?.hide();
   updateAudio();
@@ -3775,10 +3748,7 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView);
-      const walking = grounded && velocity.lengthSq() >= .12;
-      const observerEligible = !corridorBlocked && !itemAction && !wheel.open && velocity.lengthSq() < .12;
-      if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked, !document.hidden)) dirty = true;
+      if (solo.update(dt)) dirty = true;
     }
     if (hunt) {
       if (hunt.update(dt, clockDelta, camera.position, eye, velocity.length(), yaw, Boolean(cover && !coverMotion), Boolean(coverMotion && !coverMotion.leaving))) dirty = true;
