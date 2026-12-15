@@ -387,7 +387,7 @@ function pumpNetworkItems(time) {
   }
   if (coast && time - networkCoastSentAt >= 85) {
     networkCoastSentAt = time;
-    multiplayer.command('item', {action:'settle', ...coast, round});
+    multiplayer.command('item', {action:'settle', ...coast, round, lap});
   }
   const held = sandbox.networkState();
   if (!held) {

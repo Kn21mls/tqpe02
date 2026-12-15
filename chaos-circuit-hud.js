@@ -31,13 +31,15 @@ export function circuitStart({kind,soloBonus}, language) {
 export function circuitPrompt({game,held,position,yaw,touch,say}) {
   const {kind,goal,lease} = game.chaosCircuit;
   const pack = game.items?.find(c => c.id === held?.name);
+  if (held && (!pack || !deliveryTeam(pack.id)))
+    return {key:'',action:say('Выбери ящик испытания','Choose a trial crate')};
   const target = held ? goal : game.items?.filter(c => deliveryTeam(c.id) && !c.owner && c.state === 'idle')
     .sort((a,b) => Math.hypot(a.p[0]-position.x,a.p[2]-position.z) - Math.hypot(b.p[0]-position.x,b.p[2]-position.z))[0]?.p;
   if (!target) return {key:'',action:say('Оба ящика в игре · жди перехват','Both crates in play · intercept the drop')};
   const {arrow,metres} = chaosBearing(position,yaw,target[0],target[2]);
   const bearing = ' · ' + arrow + ' ' + metres + say(' м',' m');
   if (!held) return {key:'',action:say('Любой ящик','Either crate') + bearing};
-  const distance = pack ? Math.hypot(pack.p[0]-goal[0],pack.p[2]-goal[2]) : Infinity;
+  const distance = Math.hypot(pack.p[0]-goal[0],pack.p[2]-goal[2]);
   const primary = touch ? '' : say('ЛКМ','LMB');
   const clock = lease != null && lease <= 4 ? ' · ' + lease + say(' с',' s') : '';
   if (kind === 'toss') {

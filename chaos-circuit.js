@@ -50,7 +50,8 @@ export function circuitCourts(arena, hit, school) {
       return school.bodyMotionClear(empty,a.set(x,y+.04,z),b.set(x,y+1.7,z));
     };
     const starts = [];
-    for (const [x,z] of [[0,.5],[0,1.5],[-1,.5],[-1,1.5],[0,2.5],[-1,2.5]]) {
+    for (const [x,z] of [[0,.5],[0,1.5],[-1,.5],[-1,1.5],[0,2.5],[-1,2.5],[1,2.5],[1,1.5]]) {
+      if (starts.length === 12) break;
       const pair = [point(x,-z),point(x,z)];
       if (pair.every(clear)) starts.push(...pair.map(p => [...p,Math.atan2(-dx,-dz)]));
     }
@@ -107,6 +108,16 @@ export function createChaosCircuit(arena, hit, school, items) {
     return state.stats.get(id);
   }
 
+  // Temporary transport failures keep the player's slot. A permanent leave
+  // changes the handicap, not the identities or scores of either side.
+  function outnumbered(game, id) {
+    const team = game.roster.get(id)?.team;
+    if (!team) return false;
+    let difference = 0;
+    for (const record of game.roster.values()) difference += record.team === team ? 1 : -1;
+    return difference < 0;
+  }
+
   function award(room, index, player, points, assist, time) {
     const {game} = room, state = game.chaosCircuit;
     const team = game.roster.get(player)?.team;
@@ -158,7 +169,7 @@ export function createChaosCircuit(arena, hit, school, items) {
         school.bodyMotionClear(game,a.fromArray(item.p),b);
       if (delivered) {
         const assist = item.assist && distance(item.take, item.p) >= 1 ? item.assist : null;
-        const bonus = assist || item.intercept || game.roster.get(player.id).team === state.outnumbered;
+        const bonus = assist || item.intercept || outnumbered(game, player.id);
         award(room,index,player.id,bonus ? 2 : 1,assist,time);
       } else if (distance(item.take,goal) - d >= 1) {
         item.pass = {id:player.id, until:time+4000};
@@ -220,7 +231,7 @@ export function createChaosCircuit(arena, hit, school, items) {
     const state = game.chaosCircuit;
     const mine = ids.map(id => game.items?.get(id)).find(item => item?.owner === self.id);
     return {kind:state.kind,lap:state.lap,goal:state.court.goal,
-      ...(state.outnumbered === game.roster.get(self.id)?.team && state.outnumbered ? {soloBonus:true} : {}),
+      ...(outnumbered(game, self.id) ? {soloBonus:true} : {}),
       ...(state.stats.get(self.id) ?? {points:0,assists:0}),
       ...(mine ? {lease:Math.max(0,Math.ceil((mine.expires-time)/1000))} : {})};
   }

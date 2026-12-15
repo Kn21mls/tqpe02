@@ -494,7 +494,6 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         // Rebalance only before the whistle when a slow peer missed loading.
         let i = game.round - 1;
         for (const record of game.roster.values()) record.team = i++ % 2 === 0 ? 'blue' : 'red';
-        if (game.roster.size % 2) game.chaosCircuit.outnumbered = game.round % 2 ? 'red' : 'blue';
       }
       game.phase = 'prep';
       game.until = time + prepTime;
@@ -660,14 +659,16 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     // Do not displace a supported player mid-round with an incompatible client.
     rejoinAllowed: ({game}, options, player) => game.phase === 'wait' || game.phase === 'final' ||
-      ((!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
+      ((!game.chaosCircuit || (options.chaosDelivery === true && options.recoveryWave4 === true)) &&
+        (!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true))),
     attached(room, player, time) {
       // A fresh socket has none of the previous page's local grip inputs
       // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
-        item.coast?.owner === player.id || item.grips?.has(player.id)))
+        item.coast?.owner === player.id || item.grips?.has(player.id) ||
+        (room.game.chaosCircuit && item.trial && item.owner === player.id)))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
@@ -821,6 +822,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
       const team = message.type === 'item' ? deliveryTeam(message.id) : null;
+      if (game.chaosCircuit && message.type === 'item' &&
+          (message.lap !== game.chaosCircuit.lap || time >= game.until)) return false;
       if (typeof message.id === 'string' && message.id.startsWith('chaos-crate:') && !team) return false;
       const itemAllowed = !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter));
       if (team && game.chaosCircuit) return circuit.command(room, player, message, time, itemAllowed);
