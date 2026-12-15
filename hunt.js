@@ -29,7 +29,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, inspectRouteDoors = false, monitor, headStart, onCapture, reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -54,6 +54,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   let watchedCover, capture;
   let heading = 0, scanBearing = 0, scanTime = 0;
   let stepDelay = 0, heardDoor = null;
+  let patrolDoor = null, routeDoorRetry = 0, routeDoorPause = 0;
   const latch = new Vector3();
   const pressure = [];
 
@@ -136,7 +137,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   function inspectDoor(dt) {
     const clue = heardDoor;
     if (!clue) return false;
-    if ((clue.left -= dt) <= 0 || mode === 'retreat' || watchedCover) {
+    if ((clue.left -= dt) <= 0 || mode === 'retreat' || watchedCover || (clue.route && mode !== 'patrol')) {
       heardDoor = null;
       return false;
     }
@@ -156,6 +157,11 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       heardDoor = null;
       openDoor(hinge,monitor.root.position);
       // Wait for the leaf. A barricade can still arrest its swing.
+      if (clue.route) {
+        patrolDoor = {hinge, destination};
+        routeDoorPause = .62;
+        return true;
+      }
       setMode('search', current);
       searchProbeAt = .62;
     }
@@ -273,12 +279,33 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
         return;
       }
-      destination = (mode === 'search' && searchRoute.length ? searchRoute.shift() : arena.route(current, aim)[0]) ?? null;
+      const route = mode === 'search' && searchRoute.length ? null : arena.route(current, aim);
+      destination = (route ? route[0] : searchRoute.shift()) ?? null;
       if (!destination) {
         if (goal && current === goal) goal = null;
         else if (mode === 'search') rerouteSearch(null);
         return;
       }
+      // RC07 refits moving leaves over previously open nav links. Inspect
+      // only the first visible door on this leg, before the body reaches it.
+      if (inspectRouteDoors && mode === 'patrol' && openDoor && !heardDoor && !routeDoorRetry) {
+        origin.copy(monitor.root.position).y += .82;
+        target.copy(route[1]?.position ?? destination.position).y += .82;
+        ray.subVectors(target, origin);
+        const reach = Math.min(1.65, ray.length());
+        const hinge = hit(origin, ray.normalize(), reach)?.object?.parent;
+        if (hinge?.userData?.roomDoor && hinge.userData.leafBounds && Math.abs(hinge.rotation.y) <= .08) {
+          heardDoor = {hinge, left: 1.2, wait: 0, route: true};
+          routeDoorRetry = 6;
+          if (inspectDoor(dt)) return;
+        }
+      }
+    }
+    // A stalled swing is not permission to squeeze through a narrow gap.
+    // Keep this leg blocked; the normal patrol timeout can choose another.
+    if (patrolDoor) {
+      if (mode === 'patrol' && patrolDoor.destination === destination && Math.abs(patrolDoor.hinge.rotation.y) < 1.20) return;
+      patrolDoor = null;
     }
     const position = monitor.root.position;
     const distance = position.distanceTo(destination.position);
@@ -479,7 +506,9 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
         if (hidden || entering) visiblePlayer = false;
         think(clockDelta, player, distance, speed, hidden || entering);
-        if (inspectDoor(dt)) contact = 0;
+        routeDoorRetry = Math.max(0, routeDoorRetry - clockDelta);
+        routeDoorPause = Math.max(0, routeDoorPause - clockDelta);
+        if (inspectDoor(dt) || (routeDoorPause && mode === 'patrol')) contact = 0;
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
         else if (mode === 'chase' && distance < 3.4 && visiblePlayer && arena.clearStep(monitor.root.position, playerFeet)) {
