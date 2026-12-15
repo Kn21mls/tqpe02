@@ -1067,7 +1067,7 @@ function route() {
   if (wasTour) stopTour();
   // A manual Solo → Hunt hash change can otherwise recycle an already
   // bound visual pilot. Direct Hunt links and normal Solo never reload.
-  if (localOnly && wasTour && previous === 'solo' && hash === '#hunt' && tour?.usesSoloGeometry()) {
+  if (localOnly && hash === '#hunt' && tour?.usesSoloGeometry()) {
     location.reload();
     return;
   }

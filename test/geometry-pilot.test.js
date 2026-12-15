@@ -16,7 +16,8 @@ test('only a previously bound Solo pilot forces a clean hash switch to Hunt', as
   const route = app.match(/function route\(\) \{[\s\S]*?\n\}/)[0];
   for (const [previous,bound,hash,expected] of [
     ['solo',true,'#hunt','reload'], ['solo',false,'#hunt','hunt'],
-    ['play',false,'#hunt','hunt'], ['solo',true,'#solo','solo'], ['hunt',false,'#solo','solo'],
+    ['play',true,'#hunt','reload'], ['play',false,'#hunt','hunt'],
+    ['solo',true,'#solo','solo'], ['hunt',false,'#solo','solo'],
   ]) {
     const actions = [];
     vm.runInNewContext(route + '\nroute();', {
