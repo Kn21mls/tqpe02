@@ -23,3 +23,17 @@ no new export, private photo, floor plan or source scan.
 
 The plan's older status entries are useful leads, not a statement that
 an old issue is resolved or that the public site serves draft changes.
+
+The full baseline pass completed `check:map`, `build:arena`, `build`,
+`check:dist`, `test:api` and **639/639** Node tests. The map manifests and
+both browser entry bundles on the public domain were byte-matched to main.
+The broader live fingerprint matched 25/34 expected artifacts, with nine
+unavailable due to HTTP timeouts; this is not a fresh full deployment
+attestation. No deployment actions were taken.
+
+On the Mac QA run, two separately rendered Chromium desktop browser
+contexts in RC07 Potato reached the normal result and rematched in
+all three baseline modes. Chaos timed out without a score. Seek reached a
+natural hider victory, with the host/guest switching seeker at rematch.
+Operators captured an emote, reviewed a real shared clip and started
+a fresh round. These were automated clients, not human acceptance tests.
