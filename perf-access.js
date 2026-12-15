@@ -14,3 +14,16 @@ export function perfAccess(host, search, lanOptIn = false) {
   return new URLSearchParams(search).get('perf') === '1'
     && (host === 'localhost' || host === '127.0.0.1' || (lanOptIn === true && isPrivateIPv4(host)));
 }
+
+// Only inject the LAN diagnostic marker into an explicitly selected game page.
+// Return a fixed relative path, never a request-derived filesystem path.
+export function lanPerfDocument(url, enabled) {
+  if (enabled !== true || !isPrivateIPv4(url.hostname) || !perfAccess(url.hostname, url.search, true)) return null;
+  switch (url.pathname) {
+    case '/':
+    case '/index.html': return 'index.html';
+    case '/room-305/index.html': return 'room-305/index.html';
+    case '/room-305/online.html': return 'room-305/online.html';
+    default: return null;
+  }
+}
