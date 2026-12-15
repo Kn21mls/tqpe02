@@ -23,6 +23,11 @@ export const gameCopy = {
     lanCopied: 'Приглашение скопировано', lanRematch: 'Ведущий может начать следующий раунд.',
     'room-lan-lost': 'Не удалось восстановить связь. Выйди в лобби и войди снова по коду комнаты.',
     seekIntro: 'У прячущихся 15 секунд форы. Ищущий играет в теле Дежурного и видит, сколько прячущихся находится в пределах 8 м. Чтобы поймать игрока, подойди вплотную.',
+    wave4ModeIntro: {
+      chaos: 'Два испытания по 45 секунд: перехвати нейтральный ящик и донеси до зоны или попади броском в круг. Счёт общий для двух испытаний.',
+      seek: '15 секунд на укрытие, 90 на поиск. Ищущий может замирать и слушать; ложный стук может его обмануть. В укрытии можно раз за раунд затаить дыхание.',
+      operators: 'Сними два разных события: прыжок и эмоцию напарника. Удерживай их в кадре хотя бы полсекунды. Передай телефон ради бонуса за новый ракурс.',
+    },
     chaosIntro: 'Набери больше очков за минуту. Активируй щитки с командой. В эстафете следуй стрелке, а в доставке отпусти ящик своего цвета у нужного щитка.',
     chaosRelayTarget: 'Эстафета · щиток {n}',
     chaosDeliveryTarget: 'Доставь ящик своего цвета к щитку {n}',
@@ -136,6 +141,11 @@ export const gameCopy = {
     lanCopied: 'Invite copied', lanRematch: 'The room owner can start the next round.',
     'room-lan-lost': 'Could not reconnect. Return to the lobby and join again with the room code.',
     seekIntro: 'Hiders get a 15-second head start. The seeker plays as the Hall Monitor and sees how many hiders are within 8 m. Get close to catch a hider.',
+    wave4ModeIntro: {
+      chaos: 'Two 45-second trials. Intercept a neutral crate and deliver it to the zone, or throw one into the target. Your team keeps its score across both trials.',
+      seek: '15 seconds to hide, 90 to seek. The seeker can stop and listen; a fake knock can fool them. In cover, you can hold your breath once per round.',
+      operators: 'Film two different events: a teammate’s jump and emote. Hold each in frame for at least half a second. Pass the phone for a new-angle bonus.',
+    },
     chaosIntro: 'Outscore the other team in one minute. Activate panels together. Follow the arrow in Relay, or drop your team’s crate at the marked panel in Delivery.',
     chaosRelayTarget: 'Relay · panel {n}',
     chaosDeliveryTarget: 'Drop your team crate by panel {n}',

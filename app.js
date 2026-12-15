@@ -579,12 +579,15 @@ function updateModeCard() {
   const network = roomModeAvailable(selectedMode, roomService?.modes);
   const count = card.solo && !network ? '1' : (card.solo ? 1 : card.minPlayers) + '–' + card.maxPlayers;
   $('mode-title').textContent = copy[card.title];
+  const wave4 = roomService?.recoveryWave4 === true;
   $('solo-intro').textContent = card.multiplayer && !card.solo && !network
-    ? roomAvailabilityHint(copy, selectedMode) : copy[card.intro];
+    ? roomAvailabilityHint(copy, selectedMode)
+    : (wave4 && copy.wave4ModeIntro?.[selectedMode]) || copy[card.intro];
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
-  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
+  $('selected-mode-time').textContent = wave4 && selectedMode === 'chaos' ? '2 × 45 s'
+    : card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
   $('start-room').hidden = !network;
   $('start-room').textContent = copy.lanCreate;
