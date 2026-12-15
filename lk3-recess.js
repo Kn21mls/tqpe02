@@ -1,4 +1,4 @@
-import {pairedRoomLeaf} from './doors.js';
+import {isPairedAtriumLeaf} from './doors.js';
 import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vector3} from 'three';
 
 // An art-direction offset in the existing virtual asset, not a measured
@@ -34,7 +34,7 @@ export function recessLk3Entrance(model, doors) {
   model.updateMatrixWorld(true);
   const frame = lk3Frame(model);
   if (!frame) return false;
-  const pair = [...new Set(doors.values())].filter(pairedRoomLeaf);
+  const pair = [...new Set(doors.values())].filter(isPairedAtriumLeaf);
   if (pair.length !== 2) return false;
   const {origin, across, inward} = frame;
   const p = new Vector3(), q = new Vector3(), step = new Vector3();

@@ -6,6 +6,7 @@ import {MeshBVH, acceleratedRaycast} from 'three-mesh-bvh';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 import {DoorSwings, installDoors, pairedRoomLeaf, roomDoorKeys} from '../doors.js';
 import {fitLibraryEntrance, registerLibraryDoors} from '../structural-library.js';
+import {recessLk3Entrance} from '../lk3-recess.js';
 
 test('RC07 local library preview replaces unfinished opening without touching stock doors',async () => {
   const source=Buffer.concat(await Promise.all([0,1].map(i=>readFile(new URL('../preview-assets/room-305/school.glb.part'+i,import.meta.url)))));
@@ -21,6 +22,13 @@ test('RC07 local library preview replaces unfinished opening without touching st
   for (const [key,hinge] of before) assert.equal(after.get(key),hinge);
   assert.equal(after.size,before.size+2);
   assert.equal(pairedRoomLeaf(entry.leaves[0]),entry.leaves[1]);
+  // Mirrors tour.js initialization: register the new library pair first.
+  // The existing atrium recess must still find its two specific LK3 hinges.
+  const libraryRest=entry.leaves.map(h=>h.matrixWorld.toArray());
+  assert.equal(recessLk3Entrance(scene,original),true);
+  assert.ok(scene.getObjectByName('RC07 LK3 panel return'));
+  for(const [i,h] of entry.leaves.entries())assert.deepEqual(h.matrixWorld.toArray(),libraryRest[i]);
+
 
   const relevant=[];
   scene.traverse(mesh=>{
