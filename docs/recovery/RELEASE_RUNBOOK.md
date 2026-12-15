@@ -111,3 +111,20 @@ Preview в production. Эксперименты W4 — только отдель
 - Повторно сверить alias, CORS, обе карты и кэши; в согласованном окне
   проверить вход, приватную комнату, роли, возврат и завершение матча.
   Записать IDs, время и вывод. Реальный откат в production не испытан.
+
+## Private execution receipts from this wave
+
+- Fresh public frontend fingerprint: 34/34 coherent files matched B0 on
+  nisfiles.vercel.app. No known public Worker deployment identifier was
+  obtained; this does not authorize or substitute a deployment.
+- Exact local code, production config untouched. Rebuilt current arena
+  packages without changing either pin. In separate isolated loopback
+  local workerd runs, classic Chaos A→B→A worked on both Legacy and RC07.
+  On both updates and reversions the two original tickets, guest team,
+  round 1 and increasing tick were restored. Legacy B was `e0585525`;
+  RC07 B was runtime `ecafa2c6`. RC07 used a test-only explicit map pin
+  at room creation and the same reconnect assertions. No live Cloudflare
+  data was cloned and no public rooms were created.
+- This rehearses code transitions and an existing persistence format,
+  not a destructive database rollback, Vercel alias promotion, switching
+  between maps inside an active room or compatibility of every live mode.
