@@ -155,3 +155,21 @@
 [W3]: https://github.com/Kn21mls/tqpe02/pull/206
 [W4]: https://github.com/Kn21mls/tqpe02/pull/207
 [W5]: https://github.com/Kn21mls/tqpe02/pull/208
+
+## Integrated receipts (not a waiver of the gates above)
+
+Runtime test pin local `ecafa2c6a8787d21c61b55df56d0afc96286af40`,
+tree `a7b20b2c93d0d4c558d32cde475b2cdf70c4b732`. Later documentation-only
+commits name the same gameplay bytes. No asset or server configuration
+change. Fresh public preflight matched 34/34 content fingerprints to B0
+on nisfiles.vercel.app. Exact public Worker version remains unknown.
+
+| Criterion | Integrated evidence | Remaining acceptance |
+|---|---|---|
+| W1 locks / signed hinge state | Retained confirmed entry/exit and signed-angle changes; Node tests. New server blocked return swing test. | Browser coverage is not every doorway and not every authority timeout. |
+| W1 traversal | P0 verified in authority fixture on both GLBs: 175/175 failures outside current bound at physically clear continuations. | Design and validate permitted zones and nav beyond current arena; no global removal. No broad stream rollout. |
+| W2 map | Kept exact matched GLB/nav/collision/lighting pins; no reconstruction compounded. | No editable assembled RC07 master or transparent completion denominator. |
+| W3 Hunt | G07: scoped RC07 Solo ordinary patrol swing on the visible current route, obstruction stays valid. G05: shipped puzzle contract kept; experimental station changes from #206 excluded. | Full chase/cover/balance and network mechanic acceptance are not implied. |
+| W4 modes | Integrated laboratory rules still require explicit server flag on loopback and compatible clients. Standard mode routing unchanged. | Local two-profile lab not Internet/friends release; confirm physical 305 access independently of seated projection. |
+| W5 atmosphere | Existing narrow evening stair and softer linoleum folded in unchanged; map and visual renderer bases preserved. | A baseline Mac fit is not GPU headroom on the slow machine; no complete art, human, or authority-ready release test. |
+| A→B / rollback | Local builds use unchanged packed assets. Rebuilt prior B0 in a separate checkout and started/restored standard local sessions; evidence notes executor interface-enumeration adapter for that old build. | This does not restore live Durable Objects, school LAN sessions across versions, or production aliases. |
