@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {Raycaster, Vector3} from 'three';
 import {DoorSwings, installDoors, pairedRoomLeaf} from '../doors.js';
-import {lk3Frame, lk3PanelLateralShift, lk3PanelProjection, lk3PanelWidthRatio, lk3RecessDepth, recessLk3Entrance} from '../lk3-recess.js';
+import {lk3Frame, lk3EntranceLateralShift, lk3PanelLateralShift, lk3PanelProjection, lk3PanelWidthRatio, lk3RecessDepth, recessLk3Entrance} from '../lk3-recess.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 test('LK3 recess moves existing doors and adjacent facade, widens the panel behind the column and keeps the open route clear',async()=>{
@@ -23,7 +23,8 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
   };
   const unchanged=scene.getObjectsByProperty('isMesh',true).filter(m=>['granite','leather_red'].includes(m.material?.name)).map(m=>[m,m.geometry,m.matrixWorld.clone()]);
   assert.ok(unchanged.length>0);
-  const closed=[-4.30,-3.74,-3.34,-2.82,-2.58,-1.65].map(u=>cast(u,-.42,-3.05,5));
+  const samples=[-4.30,-3.74,-3.34,-2.82,-2.58,-1.65];
+  const closed=samples.map(u=>cast(u,-.42,-3.05,5));
   assert.ok(closed.every(Boolean));
   const horizontalPoints=panel=>{
     const p=panel.geometry.attributes.position;
@@ -38,9 +39,9 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
   assert.ok(monitor&&returnWall);
   monitor.geometry.computeBoundingBox(); returnWall.geometry.computeBoundingBox();
   const centre=monitor.geometry.boundingBox.getCenter(new Vector3()).sub(origin);
-  assert.ok(centre.dot(across)<-2.10 && centre.y>.59 && centre.dot(inward)<-.95 && centre.dot(inward)>-1.2);
+  assert.ok(centre.dot(across)-lk3EntranceLateralShift<-2.10 && centre.y>.59 && centre.dot(inward)<-.95 && centre.dot(inward)>-1.2);
   for(const offsetH of [-.14,0,.14])for(const offsetD of [-.26,0,.26]){
-    const side=new Raycaster(world(-2.70,centre.y+offsetH,centre.dot(inward)+offsetD),across,1e-5,1.2);
+    const side=new Raycaster(world(-2.70+lk3EntranceLateralShift,centre.y+offsetH,centre.dot(inward)+offsetD),across,1e-5,1.2);
     assert.equal(side.intersectObjects(scene.getObjectsByProperty('isMesh',true),false)[0].object,monitor,'monitor face visible across whole width');
   }
   for(const [mesh,geometry,matrix] of unchanged){
@@ -59,15 +60,15 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
   }
   for(const u of [Math.min(...horizontal)-.04, Math.max(...horizontal)+.04]){
     const ray=new Raycaster(world(u,0,-3.05),inward,0,1);
-    const hit=ray.intersectObject(scene.getObjectByName('RC07 LK3 panel backing front'),false)[0];
+    const hit=ray.intersectObject(scene.getObjectByName('RC07 LK3 panel backing'),false)[0];
     assert.ok(hit,'both artwork edges sit on the continuous wall face');
   }
   for(let i=0;i<2;i++){
     const delta=pair[i].getWorldPosition(new Vector3()).sub(prior[i]);
-    assert.ok(delta.distanceTo(inward.clone().multiplyScalar(lk3RecessDepth))<1e-7);
+    assert.ok(delta.distanceTo(inward.clone().multiplyScalar(lk3RecessDepth).addScaledVector(across,lk3EntranceLateralShift))<1e-7);
   }
-  for(const [i,u] of [-4.30,-3.74,-3.34,-2.82,-2.58,-1.65].entries()){
-    const current=cast(u,-.42,-3.05,5);
+  for(const [i,u] of samples.entries()){
+    const current=cast(u+lk3EntranceLateralShift,-.42,-3.05,5);
     assert.ok(current,'closed wall and door cannot become holes');
     const shift=depth(current.point)-depth(closed[i].point);
     assert.ok(Math.abs(shift-(i===5?-lk3PanelProjection:lk3RecessDepth))<.025,'correct recessed face '+i+' shift '+shift);
@@ -79,10 +80,10 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
     }
   }
   const swing=new DoorSwings(), [a]=pair;
-  const from=world(-2.80,-.4,-1.3);
+  const from=world(-2.80+lk3EntranceLateralShift,-.4,-1.3);
   swing.toggle(a,a.parent.worldToLocal(from).z);
   swing.update(1,false,()=>false);
   for(const u of [-3.00,-2.80,-2.61])for(const h of [-1.39,-.45,.34]){
-    assert.equal(cast(u,h,-2.50,3.52),undefined,'no old invisible wall in the open threshold');
+    assert.equal(cast(u+lk3EntranceLateralShift,h,-2.50,3.52),undefined,'no old invisible wall in the open threshold');
   }
 });

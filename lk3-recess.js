@@ -7,6 +7,9 @@ export const lk3RecessDepth = .72;
 export const lk3PanelProjection = 2.65;
 export const lk3PanelWidthRatio = 1.19;
 export const lk3PanelLateralShift = -.44;
+export const lk3EntranceLateralShift = lk3PanelLateralShift;
+const rearSeamU = -5.76;
+const fullShiftU = -4.85;
 const wallNames = new Set(['wall_int', 'wall_class', 'wall_stair', 'skirting']);
 const names = new Set([...wallNames, 'door_oak', 'frame_gold']);
 const moved = new WeakSet();
@@ -69,7 +72,12 @@ export function recessLk3Entrance(model, doors) {
     const a = geometry.attributes.position;
     for (const id of points) {
       p.fromBufferAttribute(a,id);
-      step.copy(p).applyMatrix4(mesh.matrixWorld).addScaledVector(inward,lk3RecessDepth).applyMatrix4(inverse);
+      step.copy(p).applyMatrix4(mesh.matrixWorld);
+      const u=q.copy(step).sub(origin).dot(across);
+      // Tie back into the untouched end of the existing virtual rear wall.
+      const blend=Math.max(0,Math.min(1,(u-rearSeamU)/(fullShiftU-rearSeamU)));
+      step.addScaledVector(inward,lk3RecessDepth)
+          .addScaledVector(across,lk3EntranceLateralShift*blend).applyMatrix4(inverse);
       a.setXYZ(id,step.x,step.y,step.z);
     }
     a.needsUpdate = true;
@@ -79,7 +87,8 @@ export function recessLk3Entrance(model, doors) {
   }
   for (const hinge of pair) {
     const rest = hinge.parent;
-    const dest = rest.getWorldPosition(new Vector3()).addScaledVector(inward,lk3RecessDepth);
+    const dest = rest.getWorldPosition(new Vector3()).addScaledVector(inward,lk3RecessDepth)
+      .addScaledVector(across,lk3EntranceLateralShift);
     rest.position.copy(rest.parent.worldToLocal(dest));
     rest.updateMatrix();
     rest.updateMatrixWorld(true);
@@ -106,26 +115,9 @@ export function recessLk3Entrance(model, doors) {
   }
   const up = new Vector3(0,1,0);
   const basis = new Matrix4().makeBasis(across, up, inward.clone().negate());
-  function solid(name,u,h,d,width,height,length,material,frontShift=0) {
+  function solid(name,u,h,d,width,height,length,material) {
     const mid=origin.clone().addScaledVector(across,u).addScaledVector(inward,d).addScaledVector(up,h);
-    const g=new BoxGeometry(width,height,length);
-    if(frontShift){
-      const positions=g.attributes.position;
-      for(let i=0;i<positions.count;i++){
-        const weight=Math.max(0,Math.min(1,positions.getZ(i)/length+.5));
-        positions.setX(i,positions.getX(i)+frontShift*weight);
-      }
-      // Transform face normals by the inverse transpose of the shear.
-      const normals=g.attributes.normal;
-      const normal=new Vector3();
-      for(let i=0;i<normals.count;i++){
-        normal.fromBufferAttribute(normals,i);
-        normal.z-=frontShift/length*normal.x;
-        normal.normalize();
-        normals.setXYZ(i,normal.x,normal.y,normal.z);
-      }
-    }
-    g.applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
+    const g=new BoxGeometry(width,height,length).applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
     if (material.vertexColors) {
       const color = new Uint8Array(g.attributes.position.count*4);
       for (let i=0;i<color.length;i+=4) color.set([218,218,218,255],i);
@@ -137,29 +129,25 @@ export function recessLk3Entrance(model, doors) {
     return mesh;
   }
   const rightOuter = -lk3PanelProjection+.014, rightInner = lk3RecessDepth+.055;
-  // Move only the decorative frontage; blend it back into the existing
-  // return before the monitor and leave the doorway/landing untouched.
-  const join=-1.43;
-  const frontage=(name,u,width,front,back)=>{
-    solid(name,u,-.056,(join+back)*.5,width,2.94,back-join,wall);
-    solid(name+' front',u,-.056,(front+join)*.5,width,2.94,join-front,wall,lk3PanelLateralShift);
-  };
-  frontage('panel return',-2.02,.14,rightOuter,rightInner);
+  // The game's doorway, return, backing and monitor move as one group.
+  // This is a local fictional displacement, not a school floor-plan import.
+  const shift=lk3EntranceLateralShift;
+  solid('panel return',-2.02+shift,-.056,(rightOuter+rightInner)*.5,.14,2.94,rightInner-rightOuter,wall);
   const panelRight=-1.85+3.7*lk3PanelWidthRatio+.075;
   const panelLeft=-1.956, panelBack=.104, panelFront=-lk3PanelProjection+.018;
-  frontage('panel backing',(panelLeft+panelRight)*.5,panelRight-panelLeft,panelFront,panelBack);
+  solid('panel backing',(panelLeft+panelRight)*.5+shift,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,wall);
   // Continue the rear seating wall to the left before closing its hidden end.
   // No near-jamb left wing protrudes into the long approach.
   solid('left continuation',-5.34,-.056,lk3RecessDepth+.134,1.17,2.94,.16,wall);
   solid('remote wall closure',-5.94,-.056,(lk3RecessDepth+.18)*.5,.12,2.94,lk3RecessDepth+.16,wall);
-  if(floor) solid('threshold floor',-3.79,-1.532,(lk3RecessDepth-.12)*.5,3.46,.022,lk3RecessDepth+.12,floor);
+  if(floor) solid('threshold floor',-3.79+shift,-1.532,(lk3RecessDepth-.12)*.5,3.46,.022,lk3RecessDepth+.12,floor);
   // Recreate the off wall-mounted monitor with the game's own finishes.
   // The reference's screen is on the side return, beside the jamb, and the
   // separate hanging monitor in the atrium is deliberately left alone.
   const bodyMaterial = finishes.get('tv_black') ?? new MeshStandardMaterial({name:'LK3 monitor housing',color:0x17191b,roughness:.49});
   const screenMaterial = finishes.get('tv_screen') ?? new MeshStandardMaterial({name:'LK3 monitor off screen',color:0x080b0e,roughness:.39});
   const monitor = (name, u, h, d, width, height, length, material) => {
-    const at = origin.clone().addScaledVector(across,u).addScaledVector(up,h).addScaledVector(inward,d);
+    const at = origin.clone().addScaledVector(across,u+shift).addScaledVector(up,h).addScaledVector(inward,d);
     const geometry = new BoxGeometry(width,height,length).applyMatrix4(basis).translate(at.x,at.y,at.z);
     const mesh = new Mesh(geometry,material);
     mesh.name = 'RC07 LK3 '+name;
