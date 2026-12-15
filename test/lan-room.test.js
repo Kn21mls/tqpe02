@@ -1398,3 +1398,50 @@ test('Seek consumes a decoy without publishing sound through a sealed partition'
   assert.equal(seeker.snapshot.game.seekDecoys, undefined);
   assert.equal(seeker.snapshot.game.busyCovers, undefined);
 });
+
+test('Hunt only shows the Monitor cover motions from a current witnessed entry', () => {
+  const covers = [
+    {id: 'locker:front', entry: [4, 1.62, 3], threshold: [4, 1.25, 3.6]},
+    {id: 'locker:rear', entry: [4, 1.62, -3], threshold: [4, 1.25, -3.6]},
+  ];
+  const context = arenaContext('hunt', {covers});
+  const monitor = context.peer();
+  const team = [context.peer(monitor.welcome.code), context.peer(monitor.welcome.code)];
+  monitor.send('start');
+  for (const player of [monitor, ...team]) player.send('ready', {round: 1});
+  context.tick();
+  context.tick(20_000);
+  assert.equal(monitor.snapshot.game.role, 'monitor');
+  assert.equal(monitor.snapshot.game.phase, 'round');
+  const room = context.hub.rooms.get(monitor.welcome.code);
+  const player = peer => room.players.get(peer.welcome.id);
+  const motions = peer => (peer.snapshot.game.coverMotions ?? []).map(([key]) => key);
+  player(monitor).pose = [4, 0, 0, Math.PI];
+  player(monitor).poseAt = monitor.snapshot.serverTime;
+  team.forEach((student, index) => {
+    player(student).pose = [4, 0, index ? -3 : 3, 0];
+    student.send('cover-enter', {key: covers[index].id, round: 1});
+  });
+  context.tick();
+  assert.deepEqual(motions(monitor), [covers[0].id]);
+  assert.equal(monitor.snapshot.game.busyCovers, undefined);
+  team.forEach((student, index) => {
+    assert.equal(student.snapshot.game.myCover, covers[index].id);
+    assert.ok(motions(student).includes(covers[index].id));
+    assert.equal(monitor.snapshot.players.find(peer => peer.id === student.welcome.id).pose, null);
+  });
+  context.tick(1050);
+  team[0].send('cover-leave', {key: covers[0].id, round: 1, feet: [4, 0, 2.8]});
+  context.tick();
+  assert.equal(team[0].snapshot.game.myCover, null);
+  assert.ok(motions(team[0]).includes(covers[0].id));
+  assert.equal(monitor.snapshot.game.coverMotions, undefined);
+  player(monitor).pose = [4, 0, 0, 0];
+  player(monitor).poseAt = monitor.snapshot.serverTime;
+  player(team[0]).pose = [4, 0, 3, 0];
+  team[0].send('cover-enter', {key: covers[0].id, round: 1});
+  context.tick();
+  assert.equal(team[0].snapshot.game.myCover, covers[0].id);
+  assert.ok(motions(team[0]).includes(covers[0].id));
+  assert.equal(monitor.snapshot.game.coverMotions, undefined);
+});
