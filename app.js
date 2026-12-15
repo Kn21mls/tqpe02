@@ -1,5 +1,4 @@
 import {initialRenderQuality, renderQuality} from './render-quality.js';
-import {livingTapeProfile} from './living-tape.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
@@ -30,10 +29,23 @@ const guide = mountGameGuide($('tour'), $('options'));
 const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
 const defaultSensitivity = 100;
 const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: initialRenderQuality(rc07, navigator), 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'stride-camera': true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
-// Seed Solo's checkbox from Look Around on the first visit only. A
-// previously saved in-game choice still wins; do not rewrite the menu.
-if (rc07) prefs.effects = livingTapeProfile().preset !== 'off';
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
+// Ignore previously stored VHS in RC07, without rewriting network settings.
+if (rc07) {
+  prefs.effects = false;
+  $('effects').closest('label').hidden = true;
+}
+function savePrefs() {
+  try {
+    const saved = {...prefs};
+    if (rc07) {
+      const legacy = JSON.parse(localStorage.tapeSettings || '{}');
+      if (typeof legacy?.effects === 'boolean') saved.effects = legacy.effects;
+      else delete saved.effects;
+    }
+    localStorage.tapeSettings = JSON.stringify(saved);
+  } catch {}
+}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))
   : defaultSensitivity;
@@ -47,10 +59,10 @@ prefs.soundMix = readSoundMix(prefs.soundMix);
 const localizeSoundMix = mountSoundMix($('options').querySelector('.settings-board'), prefs, () => {
   setSchoolAudioMix(prefs.soundMix);
   setMenuSoundMix(prefs.soundMix);
-  try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+  savePrefs();
 });
 const localizeHudPreferences = mountHudPreferences($('options').querySelector('.settings-board'), $('tour'), prefs, () => {
-  try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+  savePrefs();
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 });
 
@@ -787,7 +799,7 @@ function applySettings() {
   setMenuSoundMix(prefs.soundMix);
   const potato = prefs.quality === 'potato';
   $('potato-output').disabled = !potato;
-  $('potato-output-setting').hidden = !potato;
+  $('potato-output-setting').hidden = rc07 || !potato;
   $('quality-note').textContent = qualityDescription(gameLanguage, prefs.quality);
   document.documentElement.classList.toggle('effects-off', !prefs.effects || renderQuality(prefs.quality).direct);
   $('angle').value = prefs.fov + '°';
@@ -804,7 +816,7 @@ for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensit
     prefs[id] = input.type === 'checkbox' ? input.checked : input.type === 'range' ? input.valueAsNumber : input.value;
     if (id === 'school-audio' && input.checked) unlockSchoolAudio();
     applySettings();
-    try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+    savePrefs();
   };
 }
 $('sensitivity-reset').onclick = () => {
@@ -837,7 +849,7 @@ function openPanel(help, actions = false) {
       language: area === 'reports' ? 'ru' : gameLanguage,
       onChange: keys => {
         prefs.keys = keys;
-        try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
+        savePrefs();
         localizeControls(gameLanguage, area !== 'reports', area === 'multiplayer', area === 'hunt');
         guide.localize(gameLanguage);
       },

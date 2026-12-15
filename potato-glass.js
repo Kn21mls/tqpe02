@@ -13,8 +13,9 @@ export function potatoGlassRequested(search) {
 
 // A lightweight pane does not blur the scene behind it. Keep authored
 // visibility in multiplayer and scripted modes even with the opt-in URL.
-export function usePotatoGlass(quality, solo, multiplayer) {
-  return quality === 'potato' && Boolean(solo) && !multiplayer;
+export function usePotatoGlass(quality, solo, multiplayer, rc07 = false) {
+  const light = quality === 'potato' || (rc07 && ['adaptive','low','medium'].includes(quality));
+  return light && Boolean(solo) && !multiplayer;
 }
 
 // Call only for the verified map digest and after finishSurfaces has attached

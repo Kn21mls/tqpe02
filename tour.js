@@ -1,3 +1,4 @@
+import {fieldDigest} from './school-field.js';
 import {recessLk3Entrance} from './lk3-recess.js';
 import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming-budget.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
@@ -707,12 +708,14 @@ const perfDiagnostics = perfAccess(location.hostname, location.search,
   ? createPerfDiagnostics() : null;
 const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
-const potatoGlassOptIn = potatoGlassRequested(location.search);
+const potatoGlassOptIn = rc07
+  ? new URLSearchParams(location.search).get('potatoGlass') !== 'original'
+  : potatoGlassRequested(location.search);
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
-const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? 'light' : 'original';
+const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
   potatoGeometry: potatoGeometryActive(),
@@ -728,7 +731,7 @@ perfDiagnostics?.setDetails(() => ({
   return {
     preset: prefs.quality, fov: camera.fov, cameraFar: camera.far,
     effectsRequested: Boolean(prefs.effects), cssEffectsEnabled: Boolean(prefs.effects && !profile.direct),
-    directOutput: potatoOutput() === 'direct', potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
+    directOutput: nightOutput?.direct ?? (potatoOutput() === 'direct'), potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
     potatoGeometry: potatoGeometryActive(),
     adaptive: Boolean(profile.adaptive),
     pixelRatio: renderer.getPixelRatio(),
@@ -1001,7 +1004,7 @@ async function load(state, network){
   surfaceFinish = finish;
   refreshTextureFiltering = filterTextures;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
-  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
+  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === (rc07 ? fieldDigest : profiledMapGeometry) ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
   if (adapter && !stream) {
@@ -2048,11 +2051,11 @@ const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,pot
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
   const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
-  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
+  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? potatoGlass : null;
   try {
     ranges?.begin(view);
     glass?.begin();
-    nightOutput.render(scene, view, exposure, rc07 && (motionReduced() || prefs['reduced-capture']));
+    nightOutput.render(scene, view, exposure);
   } finally {
     glass?.end();
     ranges?.end();

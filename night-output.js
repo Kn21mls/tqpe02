@@ -1,7 +1,6 @@
 import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
-import {livingTapeProfile, livingTapeFunctions, livingTapeField, livingTapeFinish} from './living-tape.js';
 import * as T from 'three';
 
 const rc07FastReflection = {value: false};
@@ -165,14 +164,8 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
 }
 
 // Optional CPU-side render submission breakdown; does not wait for the GPU.
-export function rc07ClaritySettings(quality, samples) {
-  const weak = quality === 'low' || quality === 'adaptive' || quality === 'potato';
-  return {fastReflection: weak, edgeAA: quality !== 'potato' && samples === 0};
-}
-
 export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const size = new T.Vector2();
-  const tape = rc07Lighting ? livingTapeProfile() : null;
   const target = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
     samples: 0,
@@ -184,7 +177,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     uniforms: {
       sceneDepth: {value: depth}, depthCamera: {value: new T.Vector3()},
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
-      effect: {value: 1}, bloom: {value: rc07Lighting ? .04 : .2}, tick: {value: 0}, exposure: {value: 1},
+      effect: {value: 1}, bloom: {value: .2}, tick: {value: 0}, exposure: {value: 1},
       tracking: {value: new T.Vector2()},
     },
     vertexShader: `
@@ -203,34 +196,12 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
       uniform float exposure;
       uniform vec2 tracking; // affected scanline and remaining lock recovery
 
-      ${rc07Lighting ? livingTapeFunctions : `
+      ${rc07 ? '' : `
       vec3 lamp(vec2 offset) {
         vec3 sampleColor = texture2D(image, screenUv + offset * pixel).rgb;
         return min(sampleColor, vec3(5.)) * smoothstep(.84, 1.25, min(sampleColor.r, min(sampleColor.g, sampleColor.b)));
       }`}
 
-      #ifdef EDGE_AA
-        float aaLuma(vec3 color) {
-          float x = dot(color, vec3(.2126, .7152, .0722));
-          return x / (x + .16); // HDR lamps do not dominate the edge decision.
-        }
-        vec3 edgeAA(vec2 uv, vec3 center) {
-          vec3 west = texture2D(image, uv - vec2(pixel.x, 0.)).rgb;
-          vec3 east = texture2D(image, uv + vec2(pixel.x, 0.)).rgb;
-          vec3 north = texture2D(image, uv + vec2(0., pixel.y)).rgb;
-          vec3 south = texture2D(image, uv - vec2(0., pixel.y)).rgb;
-          float c = aaLuma(center);
-          float w = aaLuma(west), e = aaLuma(east), n = aaLuma(north), s = aaLuma(south);
-          float gx = e - w, gy = n - s;
-          float contrast = max(max(abs(w-c),abs(e-c)),max(abs(n-c),abs(s-c)));
-          float gradient = max(abs(gx),abs(gy));
-          // Keep flat areas, single-axis edges and narrow/cancelling detail sharp.
-          if (contrast < .055 || gradient < .035 || min(abs(gx),abs(gy)) < gradient * .18) return center;
-          vec2 tangent = vec2(-gy,gx) / gradient * pixel * .5;
-          vec3 blend = .5 * (texture2D(image,uv-tangent).rgb + texture2D(image,uv+tangent).rgb);
-          return mix(center, blend, .60 * smoothstep(.055,.145,contrast));
-        }
-      #endif
       #ifdef CONTACT
         uniform highp sampler2D sceneDepth;
         uniform vec3 depthCamera; // near, far, half-height at unit depth
@@ -262,6 +233,12 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         }
       #endif
       void main() {
+        ${rc07 ? `
+        // High keeps hardware MSAA with a single unfiltered resolve.
+        gl_FragColor = vec4(texture2D(image, screenUv).rgb * exposure, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        ` : `
         // A short loss of horizontal sync near the missing subject. The lens
         // and HUD stay stable, and no previous frame or extra pass is needed.
         vec2 sourceUv = screenUv;
@@ -276,16 +253,11 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
           wobble = fract(sin(row * 7.13 + floor(age * 9.)) * 1347.) - .5;
           sourceUv.x += damage * (.0075 + .009 * wobble);
         }
-        ${rc07Lighting ? livingTapeField : ''}
         vec3 color = texture2D(image, sourceUv).rgb;
-        #ifdef EDGE_AA
-          if (damage <= 0.) color = edgeAA(sourceUv,color);
-        #endif
         #ifdef CONTACT
           color *= contact();
         #endif
-        ${rc07Lighting ? 'gl_FragColor = vec4(color * exposure, 1.);' : `
-        #ifdef SOFT_BLOOM
+                #ifdef SOFT_BLOOM
           vec3 halo = lamp(vec2(0., 4.)) + lamp(vec2(0., -4.)) + lamp(vec2(4., 0.)) + lamp(vec2(-4., 0.));
           halo += (lamp(vec2(5., 5.)) + lamp(vec2(-5., 5.)) + lamp(vec2(5., -5.)) + lamp(vec2(-5., -5.))) * .55;
           color += halo * bloom * .13;
@@ -294,7 +266,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         // Muted grade in linear light: slight desaturation, blacks lifted toward brown-grey.
         float grey = dot(color, vec3(.2126, .7152, .0722));
         color = mix(color, vec3(grey), .1 * effect) + vec3(.004, .0035, .003) * effect;
-        gl_FragColor = vec4(color * exposure * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);`}
+        gl_FragColor = vec4(color * exposure * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>
@@ -303,7 +275,8 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), .76 * damage);
           gl_FragColor.rgb += damage * (.10 * grain + .09 * wobble);
         }
-        ${rc07Lighting ? livingTapeFinish : 'gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * .016 * effect, 0., 1.);'}
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * .016 * effect, 0., 1.);
+        `}
       }`,
   });
   const screen = new T.Scene();
@@ -312,6 +285,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const tracking = material.uniforms.tracking.value;
   let direct = false;
   return {
+    get direct() { return direct; },
     get sceneColor() { return direct ? null : target.texture; },
     loseTracking(line) {
       if (material.uniforms.effect.value) tracking.set(line, 1);
@@ -323,20 +297,16 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     },
     configure(quality, effects, potatoOutput) {
       const profile = renderQuality(quality);
-      const nextDirect = profile.direct && potatoOutput !== 'offscreen';
+      const nextDirect = rc07 ? quality !== 'high' : profile.direct && potatoOutput !== 'offscreen';
       const releaseTarget = !direct && nextDirect;
       direct = nextDirect;
-      // Solo reuses the old bloom budget for the menu's six optical taps.
-      // Low/adaptive and non-HDR devices stay on the single-sample Lite path.
-      const bloom = effects && profile.bloom && target.texture.type === T.HalfFloatType && tape?.preset !== 'lite';
-      const contact = quality === 'medium' || quality === 'high';
+      const bloom = !rc07 && effects && profile.bloom && target.texture.type === T.HalfFloatType;
+      const contact = !rc07 && (quality === 'medium' || quality === 'high');
       const changeDepth = contact !== Boolean(target.depthTexture);
       const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
-      const clarity = rc07 && rc07ClaritySettings(quality, samples);
-      if (rc07) rc07FastReflection.value = clarity.fastReflection;
-      const aa = Boolean(clarity?.edgeAA);
-      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth || aa !== Boolean(material.defines.EDGE_AA)) {
-        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {}), ...(aa ? {EDGE_AA:1} : {})};
+      if (rc07) rc07FastReflection.value = quality !== 'high';
+      if (bloom !== Boolean(material.defines.SOFT_BLOOM) || changeDepth) {
+        material.defines = {...(bloom ? {SOFT_BLOOM:1} : {}), ...(contact ? {CONTACT:1} : {})};
         material.needsUpdate = true;
       }
       if (releaseTarget || target.samples !== samples || changeDepth) {
@@ -344,7 +314,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         target.depthTexture = contact ? depth : null;
         target.samples = samples;
       }
-      material.uniforms.effect.value = effects && !profile.direct ? 1 : 0;
+      material.uniforms.effect.value = !rc07 && effects && !profile.direct ? 1 : 0;
       if (!material.uniforms.effect.value) tracking.y = 0;
     },
     warmScene(batch, view, scene) {
@@ -356,7 +326,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         renderer.setRenderTarget(previous);
       }
     },
-    render(scene, view, exposure = 1, reducedMotion = false) {
+    render(scene, view, exposure = 1) {
       const started = onPassTiming ? performance.now() : 0;
       if (direct) {
         // Draw with the regular AgX and color space, but omit the HDR/VHS pass.
@@ -381,9 +351,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       }
       if (target.depthTexture) material.uniforms.depthCamera.value.set(view.near,view.far,1/view.projectionMatrix.elements[5]);
-      material.uniforms.tick.value = tape
-        ? reducedMotion || tape.reduced || !material.uniforms.effect.value ? 0 : (performance.now() / 1000) % 8192
-        : Math.floor(performance.now() / 110) % 31;
+      if (!rc07) material.uniforms.tick.value = Math.floor(performance.now() / 110) % 31;
       material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);
       const sceneStarted = onPassTiming ? performance.now() : 0;

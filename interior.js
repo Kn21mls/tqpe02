@@ -7,7 +7,7 @@ import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
 const nightExposure = 1.04;
-const bakedExposure = { value: 0.114 };
+const bakedExposure = { value: rc07Lighting ? .133 : .114 };
 if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
 const look = {
   warmth: .42,         // how much of the baked light keeps its colour (0 = neutral grey light)
@@ -31,15 +31,10 @@ const floorLevels = { f1: 0, f2: 3.55 };
 
 export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = nightExposure;
-  scene.background = new T.Color(rc07Lighting ? 0x060708 : 0x080706);
-  if (rc07Lighting) {
-    // After-hours haze from Living School: exp(-d² * .00153), applied
-    // in the existing material pass (including direct / Potato rendering).
-    scene.fog = new T.FogExp2(scene.background, Math.sqrt(.00153));
-  }
-  // A trace of neutral bounce covers surfaces outside the baked floor coverage.
-  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, 0.17));
+  renderer.toneMappingExposure = rc07Lighting ? 1.14 : nightExposure;
+  scene.background = new T.Color(rc07Lighting ? 0x14191d : 0x080706);
+  // Use soft neutral bounce, not camera-distance darkening or a new light pass.
+  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, rc07Lighting ? .22 : .17));
 }
 
 function shadeFloor(material, bake, gain) {
@@ -136,8 +131,10 @@ function bakedAmbient(material, bake, gain) {
         // In RC07, use fixed physical footprints (~0.8 m and ~6.4 m) rather
         // than a mip bias which would move the light as the camera moves.
         float near = ${rc07Lighting ? 'textureLod' : 'texture2D'}(ambientPanels, at, ${rc07Lighting ? '2.0' : look.poolNear.toFixed(1)}).g;
-        float wide = ${rc07Lighting ? 'textureLod' : 'texture2D'}(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
-        return (near + wide * ${rc07Lighting ? '2.25' : '4.'}) * inside.x * inside.y;
+        ${rc07Lighting ? 'return near * inside.x * inside.y;' : `
+        float wide = texture2D(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
+        return (near + wide * 4.) * inside.x * inside.y;
+        `}
       }
       `
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
@@ -185,12 +182,9 @@ function bakedAmbient(material, bake, gain) {
           bakeWorld.y < 7.4 ? vec2(1.,0.) : upperReceiver ? vec2(2.,1.) : vec2(1.,1.);
         vec2 sampleXZ = bakeWorld.xz + worldNormal.xz * .30;
         float pool = fixturePool(sampleXZ,tile);
-        if (bakeWorld.y >= 3.3 && bakeWorld.y < 7.4) {
-          pool = max(pool,fixturePool(sampleXZ,vec2(2.,0.)));
-        }
         float reach = worldNormal.y < -.5 ? 1.15 : smoothstep(.9,2.8,height);
-        float corner = mix(.52,1.,smoothstep(0.,.34,height));
-        vec3 ambient = (vec3(.036,.034,.030) + bounce*facing*coverage) * corner;
+        float corner = mix(.76,1.,smoothstep(0.,.34,height));
+        vec3 ambient = (vec3(.050,.049,.047) + bounce*facing*coverage) * corner;
         // A ceiling footprint by itself cannot illuminate empty receiver
         // space behind a wall. Keep the unbaked fallback out of the pool.
         ambient += bounce * facing * coverage * min(pool*reach*2.8,.75);
@@ -239,7 +233,7 @@ function shadeAtriumCanopy(material) {
       vec3 toChandelier = canopyWorld - vec3(70.86, 5.2, 44.76);
       float bounce = 1. / (1. + dot(toChandelier, toChandelier) * .034);
       vec3 ceilingLight = vec3(.126, .116, .105) + bounce * vec3(.28, .245, .20);
-      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight${rc07Lighting ? ' * .41' : ''};`);
+      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight${rc07Lighting ? ' * .88' : ''};`);
   };
 }
 
@@ -444,7 +438,7 @@ export function finishSurfaces(model, renderer, bake) {
         material.emissive.set(rc07Lighting ? 0xfffcf7 : 0xfff9f1);
         // Authored "off" panels are switched on at night. Match the .86
         // relative output of their lamp sources in bake-school-field.mjs.
-        material.emissiveIntensity = rc07Lighting ? 3.75 * (material.name.endsWith('off') ? .86 : 1)
+        material.emissiveIntensity = rc07Lighting ? 2.45 * (material.name.endsWith('off') ? .86 : 1)
           : material.name.endsWith('off') ? 2.7 : 2.25;
       } else if (rc07Lighting && material.name === 'V77 · Тёплая нить 2900 K') {
         // The chandelier's glass and filament are separate parts. Do not
