@@ -16,7 +16,7 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixedRoomCode, recoveryWave4 = false, now = () => performance.now()}) {
   if (fixedRoomCode != null && (typeof fixedRoomCode !== 'string' || !roomCodePattern.test(fixedRoomCode))) {
     throw new TypeError('Invalid fixed room code');
   }
@@ -77,6 +77,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
     player.seekTools = options.seekTools === true;
+    player.recoveryWave4 = recoveryWave4 && options.recoveryWave4 === true;
     player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
@@ -163,7 +164,11 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
         if (rooms.size >= 12) return fail(socket, 'room-capacity');
       }
       if (!hasCode && fixedRoomCode && rooms.has(fixedRoomCode)) return fail(socket, 'room-unavailable');
-      const room = hasCode ? rooms.get(message.code) : newRoom(message.mode, message);
+      const mode = hasCode ? rooms.get(message.code)?.mode : message.mode;
+      if (recoveryWave4 && ['chaos', 'seek', 'operators'].includes(mode) &&
+        (message.recoveryWave4 !== true || (mode === 'chaos' && message.chaosDelivery !== true) ||
+          (mode === 'seek' && message.seekTools !== true))) return fail(socket, 'room-playtest-version');
+      const room = hasCode ? rooms.get(message.code) : newRoom(mode, message);
       if (!room) return fail(socket, 'room-unavailable');
       if (hasCode && message.ticket) {
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);
