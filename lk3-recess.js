@@ -131,11 +131,22 @@ export function recessLk3Entrance(model, doors) {
   const rightOuter = -lk3PanelProjection+.014, rightInner = lk3RecessDepth+.055;
   // The game's doorway, return, backing and monitor move as one group.
   // This is a local fictional displacement, not a school floor-plan import.
+  // The photo is a finish reference only: warm side wall and a cool display
+  // face. Reuse the game's display texture and preserve the current routes.
+  const sideFinish=new MeshStandardMaterial({name:'LK3 warm plaster',color:0xb9a583,emissive:0xb9a583,emissiveIntensity:.52,roughness:.91});
+  const displayFinish=new MeshStandardMaterial({name:'LK3 cool display backing',color:0xccd9dc,emissive:0xccd9dc,emissiveIntensity:.54,roughness:.79});
+  const artwork=frame.panel.material;
+  if(artwork.emissive && artwork.map){
+    artwork.emissive.set(0xffffff);
+    artwork.emissiveMap=artwork.map;
+    artwork.emissiveIntensity=.45;
+    artwork.needsUpdate=true;
+  }
   const shift=lk3EntranceLateralShift;
-  solid('panel return',-2.02+shift,-.056,(rightOuter+rightInner)*.5,.14,2.94,rightInner-rightOuter,wall);
+  solid('panel return',-2.02+shift,-.056,(rightOuter+rightInner)*.5,.14,2.94,rightInner-rightOuter,sideFinish);
   const panelRight=-1.85+3.7*lk3PanelWidthRatio+.075;
   const panelLeft=-1.956, panelBack=.104, panelFront=-lk3PanelProjection+.018;
-  solid('panel backing',(panelLeft+panelRight)*.5+shift,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,wall);
+  solid('panel backing',(panelLeft+panelRight)*.5+shift,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,displayFinish);
   // Continue the rear seating wall to the left before closing its hidden end.
   // No near-jamb left wing protrudes into the long approach.
   // Keep the outside edge fixed; trim the inside end away from the shifted jamb.
@@ -155,8 +166,8 @@ export function recessLk3Entrance(model, doors) {
     model.add(mesh);
   };
   monitor('wall monitor bracket',-2.076,.646,-1.08,.025,.205,.32,bodyMaterial);
-  monitor('wall monitor case',-2.089,.648,-1.08,.025,.386,.656,bodyMaterial);
-  monitor('wall monitor screen',-2.105,.653,-1.08,.008,.352,.621,screenMaterial);
+  monitor('wall monitor case',-2.089,.648,-1.08,.025,.486,.802,bodyMaterial);
+  monitor('wall monitor screen',-2.105,.653,-1.08,.008,.444,.762,screenMaterial);
   moved.add(model);
   model.updateMatrixWorld(true);
   return true;
