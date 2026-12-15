@@ -29,7 +29,51 @@ export function lk3Frame(model) {
     across: new Vector3(q, 0, -q), inward: new Vector3(-q, 0, -q), panel};
 }
 
-export function recessLk3Entrance(model, doors) {
+// Datums of the packed game landing, in its panel-relative axes. Preserve
+// the actual stair shell instead of pulling the top corners of its triangles
+// together with the door; this is not a measurement from the school plan.
+const landingUnderside = -1.535;
+const existingStairRun = .29;
+
+function retainStairFaces(geometry, movedPoints, matrixWorld, origin, inward) {
+  const toMove = new Set(movedPoints);
+  const indices = Array.from(geometry.index.array);
+  const copies = new Map();
+  const positions = geometry.attributes.position;
+  const point = new Vector3();
+  for (let face = 0; face < indices.length; face += 3) {
+    const corners = indices.slice(face, face + 3);
+    if (!corners.some(i => toMove.has(i))) continue;
+    const belongsToStair = corners.some(i => {
+      point.fromBufferAttribute(positions,i).applyMatrix4(matrixWorld).sub(origin);
+      return point.y < landingUnderside || point.dot(inward) > existingStairRun;
+    });
+    if (!belongsToStair) continue;
+    corners.forEach((i, k) => {
+      if (!toMove.has(i)) return;
+      if (!copies.has(i)) copies.set(i, positions.count + copies.size);
+      indices[face + k] = copies.get(i);
+    });
+  }
+  if (!copies.size) return;
+  // The two regions meet at the existing visible landing seam. Split the
+  // shared corner rather than stretching a face across the two planes.
+  // Preserve the exact packed texcoords, normals, and vertex colors.
+  for (const [name, source] of Object.entries(geometry.attributes)) {
+    const values = new source.array.constructor((source.count + copies.size) * source.itemSize);
+    const stride = source.isInterleavedBufferAttribute ? source.data.stride : source.itemSize;
+    const offset = source.isInterleavedBufferAttribute ? source.offset : 0;
+    const assign = (from, to) => {
+      for (let i = 0; i < source.itemSize; i++) values[to * source.itemSize + i] = source.array[from * stride + offset + i];
+    };
+    for (let i = 0; i < source.count; i++) assign(i,i);
+    for (const [from,to] of copies) assign(from,to);
+    geometry.setAttribute(name,new BufferAttribute(values,source.itemSize,source.normalized));
+  }
+  geometry.setIndex(indices);
+}
+
+export function recessLk3Entrance(model, doors, {preserveStair = false} = {}) {
   if (moved.has(model)) return false;
   model.updateMatrixWorld(true);
   const frame = lk3Frame(model);
@@ -48,6 +92,7 @@ export function recessLk3Entrance(model, doors) {
     if (material === 'led_rim' && mesh.isMesh && mesh.geometry.index) trim.push(mesh);
     if (material === 'tv_black' || material === 'tv_screen') finishes.set(material,mesh.material);
     if (!mesh.isMesh || doors.has(mesh) || mesh.isInstancedMesh || !names.has(material) || !mesh.geometry.index) return;
+    if (preserveStair && material === 'wall_stair') return;
     if (material === 'wall_int' && !wall) wall = mesh.material;
     const a = mesh.geometry.attributes.position;
     const points = [];
@@ -68,6 +113,9 @@ export function recessLk3Entrance(model, doors) {
   if (!wall || !edits.some(e=>e.mesh.material.name==='door_oak') || !edits.some(e=>e.mesh.material.name==='wall_int')) return false;
   for (const {mesh,points} of edits) {
     const geometry = mesh.geometry.clone();
+    if (preserveStair && wallNames.has(mesh.material.name)) {
+      retainStairFaces(geometry, points, mesh.matrixWorld, origin, inward);
+    }
     const inverse = new Matrix4().copy(mesh.matrixWorld).invert();
     const a = geometry.attributes.position;
     for (const id of points) {

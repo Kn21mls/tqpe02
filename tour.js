@@ -47,7 +47,7 @@ import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {createRoomToneBeat, playPanelContact, groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
-import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
+import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor, usesReviewedGreyLocker, reviewedGreyLockerPeekPitch} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
 import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-timing.js';
@@ -67,6 +67,11 @@ import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './pl
 import {createStudentActor,prepareStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys,syncSchoolDoorAngles} from './doors.js';
 import {fitLibraryEntrance,registerLibraryDoors} from './structural-library.js';
+import {clearF2CorridorBlocker} from './structural-corridor-f2.js';
+import {closeInfoCenterFascia} from './structural-infocenter-fascia.js';
+import {restoreLoungeF2} from './structural-lounge-f2.js';
+import {applyGroundFloorReview} from './oral-hall.js';
+import {removeMarkedLoungeLockerBank} from './lounge-end-locker-bank.js';
 import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -571,7 +576,7 @@ function updateMultiplayer(time, dt, force = false) {
   }
 }
 let language = 'ru';
-const doorSwings = new DoorSwings();
+const doorSwings = new DoorSwings({independentAtrium: () => !multiplayer});
 let roomHinges;
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const strideCamera = createBodyCamera();
@@ -974,9 +979,18 @@ async function load(state, network){
   }
   // The online worker uses the original collision export, not local patches.
   if (!network) repairStairEntry(g.scene, map.geometry.sha256);
+  if (!network && adapter) {
+    clearF2CorridorBlocker(g.scene);
+    applyGroundFloorReview(g.scene);
+    restoreLoungeF2(g.scene);
+  }
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
+  if (!network && adapter) {
+    closeInfoCenterFascia(g.scene);
+    removeMarkedLoungeLockerBank(g.scene);
+  }
   const filterTextures = adapter?.sharpenFinishes.bind(null, renderer, finishes, g.scene);
   filterTextures?.(prefs.quality);
   const light = adapter?.createRoom305Light(g.scene, map);
@@ -985,7 +999,7 @@ async function load(state, network){
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
   if (!network && adapter) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07) {
-    recessLk3Entrance(g.scene, hinges);
+    recessLk3Entrance(g.scene, hinges, {preserveStair: !network});
     if (network) closeNetworkRoomDoors(hinges);
   }
   g.scene.updateMatrixWorld(true);
@@ -1645,8 +1659,8 @@ function coverAhead() {
   return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
 
-function prepareSchoolCovers() {
-  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
+function prepareSchoolCovers(reviewedGreyLockers = false) {
+  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, reviewedGreyLockers, props: scanSchoolProps(meshes).entries});
   coverIndex = schoolCovers;
   physicsDoors ??= new Map(doors);
 }
@@ -1796,7 +1810,7 @@ function advanceCover(dt) {
       sendCoverExit(cover, motion.outside);
       clearCover();
     }
-    else { yaw = cover.yaw; pitch = -.06; playDoor(false,0,undefined,cover.type); }
+    else { yaw = cover.yaw; pitch = reviewedGreyLockerPeekPitch(cover) ?? -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
     airTime = 0;
@@ -2738,7 +2752,9 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   showScore();
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) prepareSchoolCovers();
+  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) {
+    prepareSchoolCovers(rc07 && (options.mode === 'solo' || options.mode === 'hunt'));
+  }
   if (options.mode === 'solo') {
     tennisVolley = createTennisVolley({
       playing: false,
@@ -3078,7 +3094,8 @@ function rotate(x,y,scale=1){
     const delta = T.MathUtils.euclideanModulo(yaw - cover.yaw + Math.PI, Math.PI * 2) - Math.PI;
     yaw = cover.yaw + T.MathUtils.clamp(delta, -.55, .55);
   }
-  pitch = T.MathUtils.clamp(pitch-y*.0023*scale,cover ? -.43 : -1.48,cover ? .32 : 1.48);
+  const maxCoverPitch = cover && usesReviewedGreyLocker(cover) ? 1.18 : .32;
+  pitch = T.MathUtils.clamp(pitch-y*.0023*scale,cover ? -.43 : -1.48,cover ? maxCoverPitch : 1.48);
   if (soloGuide() && gameGuide.wants('look')) {
     if ((guideTurn += Math.abs(yaw - priorYaw) + Math.abs(pitch - priorPitch)) >= .22) gameGuide.observe('look');
   }

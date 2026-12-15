@@ -1,6 +1,7 @@
 import {Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, Mesh, Vector3} from 'three';
 import {computeBoundsTree} from 'three-mesh-bvh';
 import {splitParts} from './doors.js';
+import {makeLockerSeamStops, perforatedLockerFace, reviewedLockerFace} from './grey-locker-visual.js';
 
 const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
@@ -74,7 +75,7 @@ function coverPanels(meshes) {
   return [...candidates.values()];
 }
 
-function resolveCover(candidate, {meshes, camera, hit, scene, requireShell = Boolean(scene)}) {
+function resolveCover(candidate, {meshes, camera, hit, scene, reviewedGreyLockers = false, requireShell = Boolean(scene)}) {
   if (candidate.table) return resolveDesk(candidate.table, hit);
   const {id, part, panel, type} = candidate;
   const {center, size, bounds} = panel;
@@ -90,7 +91,8 @@ function resolveCover(candidate, {meshes, camera, hit, scene, requireShell = Boo
   const yaw = Math.atan2(-outward.x, -outward.z);
   const spot = {id, type, inside, entry, exit: entry.clone(), threshold, outward, yaw,
     dimensions: {width: size.x, height: size.y, depth}};
-  coverData.set(spot, {part, panel, shell, scene, meshes});
+  const reviewedFace = reviewedGreyLockers && type === 'locker' && shell && reviewedLockerFace(part,panel);
+  coverData.set(spot, {part, panel, shell, scene, meshes, reviewedFace});
   return spot;
 }
 
@@ -117,6 +119,22 @@ function resolveDesk(table, hit) {
     return spot;
   }
   return null;
+}
+
+export function usesReviewedGreyLocker(spot) {
+  return Boolean(coverData.get(spot)?.reviewedFace);
+}
+
+// Visual starting angle only: frame the photographed upper perforations in
+// the upper half of view; never move the stored eye, threshold or hitbox.
+export function reviewedGreyLockerPeekPitch(spot) {
+  const data = coverData.get(spot);
+  if (!data?.reviewedFace) return null;
+  const holes = data.reviewedFace.pattern[0];
+  const mid = holes.reduce((sum,[,py]) => sum + py,0) / holes.length;
+  const y = data.panel.bounds.max.y - mid / 1220 * data.panel.size.y;
+  const distance = Math.abs(data.panel.center.clone().sub(spot.inside).dot(spot.outward));
+  return Math.min(1.12,Math.max(.32,Math.atan2(y - spot.inside.y,distance) - .265));
 }
 
 export function findCoverSpots(options) {
@@ -326,6 +344,21 @@ function createLeaf(data, spot) {
   leaf.castShadow = part.mesh.castShadow;
   leaf.receiveShadow = part.mesh.receiveShadow;
   hinge.add(leaf);
+  if (data.reviewedFace) {
+    // Presentation changes only. Keep the previous collision/cover geometry
+    // for ray probes, E interactions and Rapier; do not turn the cutouts into
+    // new projectile or movement openings.
+    leaf.visible = false;
+    const visualGeometry = perforatedLockerFace(part,data.reviewedFace).applyMatrix4(transform);
+    const visual = new Mesh(visualGeometry,material);
+    visual.name = 'Reviewed grey locker · perforated leaf';
+    visual.castShadow = leaf.castShadow;
+    visual.receiveShadow = leaf.receiveShadow;
+    hinge.add(visual);
+    data.visual = visual;
+    data.stops = makeLockerSeamStops(data,spot);
+    if (data.stops) scene.add(data.stops);
+  }
   hinge.updateMatrixWorld(true);
   data.meshes.push(leaf);
   data.hinge = hinge;
@@ -377,6 +410,13 @@ export function releaseCoverSpots(spots, physicsDoors) {
     }
     physicsDoors?.delete(data.leaf);
     data.hinge.removeFromParent();
+    data.visual?.geometry.dispose();
+    if (data.stops) {
+      data.stops.removeFromParent();
+      data.stops.geometry.dispose();
+      data.stops.material.dispose();
+    }
+    data.visual = data.stops = null;
     const index = data.meshes.indexOf(data.leaf);
     if (index !== -1) data.meshes.splice(index, 1);
     data.leaf.geometry.dispose();

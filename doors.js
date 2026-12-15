@@ -289,18 +289,29 @@ export function syncSchoolDoorAngles(keys, swings, previous, doorsOpen) {
 export class DoorSwings {
   moving = new Map();
 
+  constructor({independentAtrium = () => false} = {}) {
+    this.independentAtrium = independentAtrium;
+  }
+
+  // The main runtime opts in only for local interaction. Keep the underlying
+  // pair metadata intact for collision exports, navigation and old rooms.
+  otherLeaf(hinge) {
+    return isPairedAtriumLeaf(hinge) && this.independentAtrium()
+      ? undefined : pairedRoomLeaf(hinge);
+  }
+
   isOpen(hinge) {
-    const other = pairedRoomLeaf(hinge);
+    const other = this.otherLeaf(hinge);
     const leafOpen = (leaf, threshold) => {
       const swing = this.moving.get(leaf);
       return swing ? Boolean(swing.target) : Math.abs(leaf.rotation.y) > threshold;
     };
     if (other) return leafOpen(hinge, 1.35) && leafOpen(other, 1.35);
-    return leafOpen(hinge, hinge.userData.roomDoor ? .16 : 0);
+    return leafOpen(hinge, isPairedAtriumLeaf(hinge) ? 1.35 : hinge.userData.roomDoor ? .16 : 0);
   }
 
   toggle(hinge, direction = 1) {
-    const other = pairedRoomLeaf(hinge);
+    const other = this.otherLeaf(hinge);
     const open = !this.isOpen(hinge);
     this.setOpen(hinge, open, false, direction);
     if (other) this.setOpen(other, open, false, -direction);

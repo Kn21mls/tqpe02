@@ -1,9 +1,11 @@
+import groundSpec from './structural-oral-ground.json' with {type:'json'};
 import {CanvasTexture, SRGBColorSpace, TorusGeometry, BufferGeometry, Float32BufferAttribute, BoxGeometry, CylinderGeometry, ExtrudeGeometry, Shape, Group, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, Vector3} from 'three';
 import {mergeGeometries, mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // RC07. Origin at the outer corner of the walnut Oral NIS panel.
 // Local X is across the hall, -Z runs towards the seats. Dimensions in metres.
 export const hallFrame = new Matrix4().makeRotationY(Math.PI/2 - .58).setPosition(65.13, 0, 25.46);
+const groundReview = new WeakMap();
 const tableParts = new Set(['Теннисный стол • индиго', 'Теннисная разметка', 'Рама • графитовая эмаль',
   'Резиновые колёса', 'Стальная фурнитура', 'Сетка • тёмный шнур'].map(n=>'77 · '+n));
 function matchLobby(scene) {
@@ -253,6 +255,10 @@ export function restoreOralHall(scene) {
   // Curved upholstered island. Bend the rounded profiles on a common arc.
   const fabric = material('Экокожа • овсяная',0xc4a073,.55);
   const welt = material('Кант',0x8a684b);
+  // Save exact index ranges, not a spatial cut through unrelated fixtures.
+  const starts=new Map(), ranges=new Map();
+  const indexSize=items=>items.reduce((sum,g)=>sum+g.index.count,0);
+  for(const mat of [fabric,welt,steel,anthracite,rubber]) starts.set(mat,indexSize(batches.get(mat)));
   function sweep(mat,r,w,y,h,arc) {
     // Sample the whole arc, including the middle of each long face.
     const shape = new Shape();
@@ -290,6 +296,7 @@ export function restoreOralHall(scene) {
       box(rubber,.581*t,.015,1.088*s,.045,.03,.045,0,0,0,place);
     }
   }
+  for(const [mat,start] of starts) ranges.set(mat,{start,end:indexSize(batches.get(mat))});
   // Two rows of inlaid tiles across the approach.
   const slate = material('Синий сланец',0x47516a,.38);
   const clay = material('Терракота',0xae7047,.4);
@@ -393,9 +400,119 @@ export function restoreOralHall(scene) {
     const m = new Mesh(mergeGeometries(geometries),mat);
     m.name = mat.name;
     hall.add(m);
+    if(ranges.has(mat)) {
+      ranges.set(m,ranges.get(mat));
+      ranges.delete(mat);
+    }
     for (const g of geometries) g.dispose();
   }
   scene.updateMatrixWorld(true);
+  groundReview.set(scene,{hall,parts,place,ranges});
+}
+
+// Apply after the stock RC07 pass, only to local Solo scenes and before
+// projection / BVHs. The online arena continues to use the stock geometry.
+// The delta was exported from the editable Blender F1 collection. The three
+// cushions share one authored profile; normals include its hard end caps.
+export function applyGroundFloorReview(scene) {
+  const context = groundReview.get(scene);
+  if (!context) return false;
+  if (context.done) return true;
+  const {hall, parts, place, ranges} = context;
+  const targets = new Map(hall.children.map(m=>[m.material.name,m]));
+  const materials = new Map();
+  const required = new Set(Object.values(groundSpec.materials));
+  scene.traverse(m=>{
+    if(m.isMesh && required.has(m.material.name)) materials.set(m.material.name,m.material);
+  });
+  if(materials.size!==required.size || parts.length!==tableParts.size ||
+      ![...groundSpec.arc,...groundSpec.coffee].every(([name])=>targets.has(name))) return false;
+
+  const added = new Map();
+  const add = (name,g) => {
+    if(!added.has(name)) added.set(name,[]);
+    added.get(name).push(g);
+  };
+  const center = new Vector3(groundSpec.center[0],0,-groundSpec.center[1]).applyMatrix4(hallFrame);
+  function authored([name,p,n,index],angle) {
+    const g = new BufferGeometry();
+    g.setAttribute('position',new Float32BufferAttribute(p.map(v=>v/10000),3));
+    g.setAttribute('normal',new Float32BufferAttribute(n.map(v=>v/1000),3));
+    g.setIndex(index);
+    g.rotateY(angle).translate(center.x,center.y,center.z);
+    const pos=g.attributes.position, uv=new Float32Array(pos.count*2);
+    for(let i=0;i<pos.count;i++) {
+      uv[2*i]=pos.getX(i);
+      uv[2*i+1]=1-pos.getZ(i);
+    }
+    g.setAttribute('uv',new Float32BufferAttribute(uv,2));
+    add(name,g);
+  }
+  for(let i=0;i<3;i++)for(const part of groundSpec.arc) authored(part,i*2*Math.PI/3);
+  for(const part of groundSpec.coffee) authored(part,0);
+  for(const [key,boxes] of Object.entries(groundSpec.batches)) {
+    const name=groundSpec.materials[key];
+    for(const [u,v,y,w,d,h,yaw] of boxes) {
+      const g=new BoxGeometry(w,h,d).rotateY(yaw).translate(u,y,-v).applyMatrix4(hallFrame);
+      // As for the packed walls, rc07.restore() projects shared texture UVs
+      // in rest space once. Generated Oral materials already have box UVs.
+      if(!targets.has(name))g.deleteAttribute('uv');
+      add(name,g);
+    }
+  }
+  // Retain only the submeshes outside the old single arc and tennis supports.
+  // Compact all attributes so orphan vertices cannot inflate bounds or appear
+  // as spurious disconnected parts in the physics and prop scanners.
+  function retain(g,cut) {
+    const old=g.index.array, remap=new Map(), ids=[];
+    for(let i=0;i<old.length;i++) {
+      if(i>=cut.start && i<cut.end) continue;
+      const id=old[i];
+      if(!remap.has(id)) remap.set(id,remap.size);
+      ids.push(remap.get(id));
+    }
+    if(!ids.length) return null;
+    const copy=new BufferGeometry();
+    for(const [key,attr] of Object.entries(g.attributes)) {
+      const size=attr.itemSize, data=new Float32Array(size*remap.size);
+      for(const [from,to] of remap) data.set(attr.array.subarray(from*size,(from+1)*size),to*size);
+      copy.setAttribute(key,new Float32BufferAttribute(data,size));
+    }
+    copy.setIndex(ids);
+    return copy;
+  }
+  const changes=[],extra=[];
+  for(const [name,items] of added) {
+    const target=targets.get(name);
+    if(target) {
+      const keep=ranges.has(target) ? retain(target.geometry,ranges.get(target)) : target.geometry;
+      if(keep)items.unshift(keep);
+    }
+    const geometry=mergeGeometries(items);
+    if(!geometry) return false;
+    geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+    if(target) changes.push([target,geometry]);
+    else {
+      const m=new Mesh(geometry,materials.get(name));
+      m.name='F1 · hall joinery · '+name;
+      extra.push(m);
+    }
+  }
+  // All six source parts use the same rigid transform as the four feet.
+  // Lower the assembly by the original wheel-to-floor gap, not the floor.
+  const [u,v,yaw,height]=groundSpec.table;
+  const move=hallFrame.clone().multiply(new Matrix4().makeTranslation(u,height,-v))
+    .multiply(new Matrix4().makeRotationY(yaw)).multiply(place.clone().invert());
+  for(const part of parts) {
+    const g=part.geometry.clone().applyMatrix4(move);
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    changes.push([part,g]);
+  }
+  for(const [mesh,g] of changes) mesh.geometry=g;
+  hall.add(...extra);
+  scene.updateMatrixWorld(true);
+  context.done=true;
+  return true;
 }
 
 // Diffuse return from the hall and two narrow reflected highlights on polished
