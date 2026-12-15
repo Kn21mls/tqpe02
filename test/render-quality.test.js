@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createNightOutput, rc07ClaritySettings} from '../night-output.js';
 import {sharpenFinishes} from '../rc07.js';
-import {renderQuality} from '../render-quality.js';
+import {initialRenderQuality, renderQuality} from '../render-quality.js';
 
 function fixture(onPassTiming, rc07) {
   const scene = {}, view = new PerspectiveCamera(72,1,.1,350), calls = [];
@@ -181,4 +181,13 @@ test('RC07 clamps color sampling to preset and hardware, leaving masks, lights a
   assert.equal(filter.anisotropy,4);
   sharpenFinishes(renderer, finishes, model, 'potato');
   assert.equal(filter.anisotropy,1);
+});
+
+test('only RC07 chooses adaptive as the initial setting for weak devices', () => {
+  assert.equal(initialRenderQuality(false, {hardwareConcurrency: 2,deviceMemory: 2}), 'medium');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 4}), 'adaptive');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 8,deviceMemory: 4}), 'adaptive');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 8,deviceMemory: 8}), 'medium');
+  assert.equal(initialRenderQuality(true, {}), 'medium');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 0,deviceMemory: null}), 'medium');
 });

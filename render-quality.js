@@ -13,3 +13,12 @@ export function renderQuality(name) {
   if (name === 'high') return high;
   return medium;
 }
+
+// Use only conservative browser capability hints for a first visit. Explicit
+// saved settings still win, and the legacy/network client is unchanged.
+export function initialRenderQuality(rc07, {deviceMemory, hardwareConcurrency} = {}) {
+  if (!rc07) return 'medium';
+  const lowMemory = Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4;
+  const lowCoreCount = Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 && hardwareConcurrency <= 4;
+  return lowMemory || lowCoreCount ? 'adaptive' : 'medium';
+}

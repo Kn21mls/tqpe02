@@ -658,7 +658,7 @@ export function configure(settings){
   }
   const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
-  if (qualityChanged) refreshTextureFiltering?.();
+  if (qualityChanged) refreshTextureFiltering?.(prefs.quality);
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -960,8 +960,8 @@ async function load(state, network){
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
-  refreshTextureFiltering = adapter ? () => adapter.sharpenFinishes(renderer, finishes, g.scene, prefs.quality) : undefined;
-  refreshTextureFiltering?.();
+  const filterTextures = adapter?.sharpenFinishes.bind(null, renderer, finishes, g.scene);
+  filterTextures?.(prefs.quality);
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -991,6 +991,7 @@ async function load(state, network){
   classroomLight = light;
   if (rc07) roomHinges = new Set(hinges.values());
   surfaceFinish = finish;
+  refreshTextureFiltering = filterTextures;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
@@ -2852,7 +2853,11 @@ export async function firstSoloFrame() {
   if (!active) return;
   // enter() already submitted the actual view. Do not replay a second,
   // identical school/transmission pass if the view has not changed.
-  if (!roomStream || dirty) renderFrame();
+  const viewport = $('viewport');
+  renderer.getSize(viewportSize);
+  if (viewport.clientWidth > 0 && viewport.clientHeight > 0 &&
+      (viewport.clientWidth !== viewportSize.x || viewport.clientHeight !== viewportSize.y)) resize();
+  if (dirty) { renderFrame(); dirty = false; }
   if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
   await afterPaint();
   if (active) {
@@ -3820,7 +3825,7 @@ function frame(time) {
   }
   frames++;
   if (time - last > 650) {
-    $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
+    if (prefs.counter) $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
     last = time;
     frames = 0;
   }
