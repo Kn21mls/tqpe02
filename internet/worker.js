@@ -1,29 +1,44 @@
 import {DurableObject} from 'cloudflare:workers';
 import {createHash, randomBytes} from 'node:crypto';
-import {readArenaCollision} from '../arena-collision.js';
+import {readArenaCollisionStream} from '../arena-collision.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
-import pin from './assets/pin.json';
+import legacyPin from './assets/pin.json';
+import rc07Pin from './assets/pin-rc07.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
 import {listableRoom} from '../room-directory.js';
 
-let schoolCollision;
-async function loadSchoolCollision(assets) {
-  schoolCollision ??= (async () => {
-    const response = await assets.fetch('https://assets.local/arena.bin.gz');
-    if (!response.ok || !response.body) throw new Error('Arena collision asset is unavailable');
-    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-    const bytes = await new Response(stream).arrayBuffer();
-    if (bytes.byteLength !== pin.bytes || createHash('sha256').update(new Uint8Array(bytes)).digest('hex') !== pin.sha256) {
-      throw new Error('Arena collision does not match its pin');
-    }
-    return readArenaCollision(bytes, pin.version);
-  })().catch(error => {
-    schoolCollision = null;
-    throw error;
-  });
-  return schoolCollision;
+const buildingCollision = new Map(), previousCollision = new Map();
+let latestCollision;
+function roomMaps(env) {
+  return env.RC07_ROOMS === '1' ? [legacyPin.version, rc07Pin.version] : [legacyPin.version];
+}
+
+function loadSchoolCollision(assets, version) {
+  const pin = version === rc07Pin.version ? rc07Pin : version === legacyPin.version ? legacyPin : null;
+  if (!pin) throw new Error('Unsupported arena collision map');
+  const existing = latestCollision?.version === version ? latestCollision.value : previousCollision.get(version)?.deref();
+  if (existing) return existing;
+  if (!buildingCollision.has(version)) {
+    const pending = (async () => {
+      const path = pin === rc07Pin ? 'arena-rc07.bin.gz' : 'arena.bin.gz';
+      const response = await assets.fetch('https://assets.local/' + path);
+      if (!response.ok || !response.body) throw new Error('Arena collision asset is unavailable');
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      const hash = createHash('sha256');
+      return readArenaCollisionStream(stream, pin.bytes, pin.version,
+        chunk => hash.update(chunk), () => hash.digest('hex') === pin.sha256);
+    })().then(value => {
+      // Keep one warm value and share older values only while a room has a
+      // real owner. Do not retain both complete versions just for caching.
+      latestCollision = {version, value};
+      previousCollision.set(version, new WeakRef(value));
+      return value;
+    }).finally(() => buildingCollision.delete(version));
+    buildingCollision.set(version, pending);
+  }
+  return buildingCollision.get(version);
 }
 
 function reject(status) {
@@ -52,9 +67,10 @@ export class RoomDirectory extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS public_rooms(code TEXT PRIMARY KEY REFERENCES rooms(code) ON DELETE CASCADE)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS creations(minute INTEGER PRIMARY KEY, total INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room_maps(code TEXT PRIMARY KEY REFERENCES rooms(code) ON DELETE CASCADE, version TEXT NOT NULL)');
   }
 
-  reserve(published) {
+  reserve(published, version = legacyPin.version) {
     const now = Date.now();
     const minute = Math.floor(now / 60_000);
     return this.ctx.storage.transactionSync(() => {
@@ -65,13 +81,17 @@ export class RoomDirectory extends DurableObject {
       const code = randomBytes(5).toString('hex').toUpperCase();
       if (!this.sql.exec('INSERT OR IGNORE INTO rooms(code, expires) VALUES (?, ?)', code, now + leaseMs).rowsWritten) return null;
       if (published) this.sql.exec('INSERT INTO public_rooms(code) VALUES (?)', code);
+      if (version !== legacyPin.version) this.sql.exec('INSERT INTO room_maps(code, version) VALUES (?, ?)', code, version);
       this.sql.exec('INSERT INTO creations(minute, total) VALUES (?, 1) ON CONFLICT(minute) DO UPDATE SET total = total + 1', minute);
       return code;
     });
   }
 
-  exists(code) {
-    return this.sql.exec('SELECT 1 FROM rooms WHERE code = ? AND expires > ?', code, Date.now()).toArray().length > 0;
+  version(code) {
+    const [record] = this.sql.exec(
+      'SELECT room_maps.version FROM rooms LEFT JOIN room_maps USING (code) WHERE rooms.code = ? AND expires > ?',
+      code, Date.now()).toArray();
+    return record ? record.version ?? legacyPin.version : null;
   }
 
   publicCodes() {
@@ -97,7 +117,12 @@ export default {
       if (!allowsOrigin(env, origin)) return reject(403);
       const headers = {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'};
       if (url.searchParams.get('capabilities') === '1') {
-        return Response.json({operators: 1}, {headers});
+        const details = {operators:1, mapVersion:legacyPin.version, mapVersions:roomMaps(env)};
+        if (url.searchParams.has('room')) {
+          const code = url.searchParams.get('room');
+          details.roomMapVersion = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
+        }
+        return Response.json(details, {headers});
       }
       const mode = url.searchParams.get('mode');
       const capacity = url.searchParams.get('capacity');
@@ -116,21 +141,30 @@ export default {
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return reject(426);
     let code = url.searchParams.get('room');
     const create = code === null;
+    const requested = url.searchParams.get('mapVersion');
+    let version;
     if (create) {
-      code = await directory(env).reserve(url.searchParams.get('visibility') === 'public');
+      version = requested ?? legacyPin.version;
+      if (!roomMaps(env).includes(version)) return roomError('room-version');
+      code = await directory(env).reserve(url.searchParams.get('visibility') === 'public', version);
       if (!code) return roomError('room-capacity');
-    } else if (!/^[A-F0-9]{10}$/.test(code) || !await directory(env).exists(code)) {
-      return roomError('room-unavailable');
+    } else {
+      version = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
+      if (!version) return roomError('room-unavailable');
+      if (requested !== null && requested !== version) return roomError('room-version');
     }
     // Construct the entire internal URL here. Only the allocator can open a creation socket.
     const internal = new URL(create ? '/create' : '/join', url.origin);
     internal.searchParams.set('room', code);
+    internal.searchParams.set('mapVersion', version);
     return env.GAME.getByName(code).fetch(new Request(internal, request));
   },
 };
 
 export class GameAuthority extends DurableObject {
   #hubPromise;
+  #mapVersion;
+  #collision;
   #connections = 0;
   #timer;
   #nextRenewal = 0;
@@ -153,13 +187,14 @@ export class GameAuthority extends DurableObject {
     return listableRoom(hub?.rooms.get(code));
   }
 
-  async #loadSchool(code) {
+  async #loadSchool(code, version) {
     // Each authority has its own rules and state. The verified geometry is
     // immutable and can be shared by rooms within an isolate.
-    const {arena, hit, interactions} = await loadSchoolCollision(this.env.ARENA_ASSETS);
+    this.#collision = await loadSchoolCollision(this.env.ARENA_ASSETS, version);
+    const {arena, hit, interactions} = this.#collision;
     const hub = createRoomHub({
       now: Date.now,
-      mapVersion: pin.version,
+      mapVersion: version,
       fixedRoomCode: code,
       modes: {
         ...Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
@@ -188,13 +223,16 @@ export class GameAuthority extends DurableObject {
     const url = new URL(request.url);
     const code = url.searchParams.get('room');
     const create = url.pathname === '/create';
+    const version = url.searchParams.get('mapVersion') ?? legacyPin.version;
+    if (this.#mapVersion && this.#mapVersion !== version) return roomError('room-version');
+    this.#mapVersion = version;
 
     // Keep a few admissions available for reconnecting players even in a full lobby.
     if (this.#connections >= roomCapacity + 4) return roomError('room-capacity');
     this.#connections++;
     let hub;
     try {
-      this.#hubPromise ??= this.ctx.blockConcurrencyWhile(() => this.#loadSchool(code)).catch(error => {
+      this.#hubPromise ??= this.ctx.blockConcurrencyWhile(() => this.#loadSchool(code, version)).catch(error => {
         this.#hubPromise = null;
         throw error;
       });

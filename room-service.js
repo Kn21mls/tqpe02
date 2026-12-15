@@ -76,6 +76,7 @@ export function readRoomCode(value) {
 export function roomSocketURL(service, code, options) {
   const socket = new URL(service.socketURL);
   if (service.kind === 'online') {
+    if (/^[a-f0-9]{64}$/.test(options?.mapVersion ?? '')) socket.searchParams.set('mapVersion', options.mapVersion);
     if (code) socket.searchParams.set('room', code);
     else if (options?.public) socket.searchParams.set('visibility', 'public');
   }

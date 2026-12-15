@@ -5,12 +5,14 @@ import {gunzipSync} from 'node:zlib';
 import {Vector3} from 'three';
 import {readArenaCollision} from '../arena-collision.js';
 import {artifactDirectory, prepareSourceArena} from './export_arena_collision.js';
+import {createSchoolInteractions} from '../room-school.js';
 
-const pin = JSON.parse(await readFile(new URL('pin.json', artifactDirectory)));
-const bytes = gunzipSync(await readFile(new URL('arena.bin.gz', artifactDirectory)));
+const rc07 = process.argv.includes('--rc07');
+const pin = JSON.parse(await readFile(new URL(rc07 ? 'pin-rc07.json' : 'pin.json', artifactDirectory)));
+const bytes = gunzipSync(await readFile(new URL(rc07 ? 'arena-rc07.bin.gz' : 'arena.bin.gz', artifactDirectory)));
 assert.equal(bytes.length, pin.bytes);
 assert.equal(createHash('sha256').update(bytes).digest('hex'), pin.sha256);
-const source = await prepareSourceArena();
+const source = await prepareSourceArena(rc07);
 assert.equal(pin.version, source.map.version);
 assert.equal(pin.geometrySha256, source.map.geometry.sha256);
 const packed = Uint8Array.from(bytes).buffer;
@@ -32,6 +34,29 @@ if (source.map.spawns.some(spawn => spawn.id === 'ground-floor')) {
   const route = source.arena.route(source.arena.first, lower);
   assert.ok(route.some(node => node.position.y > lower.position.y + .5 && node.position.y < source.arena.first.position.y - .5));
   assert.ok(source.arena.route(lower, source.arena.first).length > 0);
+  if (rc07) {
+    const leaves=cached.interactions.doors.filter(door=>door.pair);
+    assert.equal(leaves.length,2,'network layout must include exactly the fitted portal pair');
+    assert.ok(leaves.every(door=>leaves.find(other=>other.key===door.pair)?.pair===door.key));
+    const school=createSchoolInteractions(cached.interactions,cached.hit);
+    let gatedEdges=0;
+    const through = (state, a, b) => [.37,1.22].every(height =>
+      school.bodyMotionClear(state, a.clone().add(new Vector3(0,height,0)), b.clone().add(new Vector3(0,height,0))));
+    for(let i=0;i<route.length;i++) {
+      const a=(route[i-1]??source.arena.first).position, b=route[i].position;
+      const near=leaves.filter(leaf=>a.distanceTo(new Vector3().fromArray(leaf.center))<2.8);
+      if(!near.length || through({},a,b)) continue;
+      const opened=near.some(leaf=>[-1,1].some(side=>{
+        const game={}, player={pose:[...a.toArray(),0]};
+        if(!school.command(game,player,{type:'door',key:leaf.key,side},1000,true)) return false;
+        const doorsOpen = new Map(school.snapshot(game).doorsOpen);
+        return doorsOpen.get(leaf.key)===side && doorsOpen.get(leaf.pair)===-side && through(game,a,b);
+      }));
+      if(opened) gatedEdges++;
+    }
+    assert.ok(gatedEdges>0,'route must remain blocked with its real doors closed until authority opens both leaves');
+    console.log('RC07 main route retains a real paired-door movement gate; opening the pair enables passage.');
+  }
 }
 let rays = 0;
 function compare(origin, direction, length) {

@@ -5,6 +5,10 @@ import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {installDoors} from '../doors.js';
 import {createPropHitOwners} from '../prop-hit-owner.js';
+import {repairRC07Fixtures} from '../rc07-fixtures.js';
+import {restoreOralHall} from '../oral-hall.js';
+import {recessLk3Entrance} from '../lk3-recess.js';
+import {closeNetworkRoomDoors} from '../rc07-network-map.js';
 
 // Parse the same packed geometry as the game. Materials keep their names for
 // door detection, while texture decoding is unnecessary for a raycast.
@@ -46,7 +50,17 @@ export async function loadMapScene(bytes) {
 
 export async function loadMapCollision(bytes, doorOptions) {
   const scene = await loadMapScene(bytes);
+  // Mirror tour.js's network collision preparation. The local-only stair
+  // repair is deliberately omitted for both network clients and the server.
+  if (doorOptions?.rc07) {
+    repairRC07Fixtures(scene);
+    restoreOralHall(scene);
+  }
   const doors = installDoors(scene, doorOptions);
+  if (doorOptions?.rc07) {
+    if (!recessLk3Entrance(scene, doors)) throw Error('Missing RC07 atrium collision patch');
+    closeNetworkRoomDoors(doors);
+  }
   scene.updateMatrixWorld(true);
   const meshes = [], sourceMeshes = [], packedSources = new WeakMap();
   scene.traverse(mesh => {

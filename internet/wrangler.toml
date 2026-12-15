@@ -7,6 +7,7 @@ preview_urls = false
 
 [vars]
 CLIENT_ORIGIN = "http://127.0.0.1:4691"
+RC07_ROOMS = "1"
 
 [assets]
 directory = "./assets"
