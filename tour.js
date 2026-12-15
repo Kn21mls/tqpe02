@@ -2875,7 +2875,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         },
         onCapture: shot => showCapture(monitor, shot),
         reducedCapture: () => prefs['reduced-capture'] || motionReduced(),
-        openDoor: openHuntDoor,
+        openDoor: openHuntDoor, inspectRouteDoors: Boolean(rc07),
         onStep: playBotStep,
         onSpark: playPanelSpark,
         headStart: huntRules.prepSeconds + (firstRound ? huntRules.firstRoundBonus : 0),
