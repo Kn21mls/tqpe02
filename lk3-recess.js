@@ -6,7 +6,7 @@ import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vecto
 export const lk3RecessDepth = .72;
 export const lk3PanelProjection = 2.65;
 export const lk3PanelWidthRatio = 1.19;
-export const lk3PanelLateralShift = -.44;
+export const lk3PanelLateralShift = -1.44;
 export const lk3EntranceLateralShift = lk3PanelLateralShift;
 const rearSeamU = -5.76;
 const fullShiftU = -4.85;
@@ -138,7 +138,8 @@ export function recessLk3Entrance(model, doors) {
   solid('panel backing',(panelLeft+panelRight)*.5+shift,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,wall);
   // Continue the rear seating wall to the left before closing its hidden end.
   // No near-jamb left wing protrudes into the long approach.
-  solid('left continuation',-5.34,-.056,lk3RecessDepth+.134,1.17,2.94,.16,wall);
+  // Keep the outside edge fixed; trim the inside end away from the shifted jamb.
+  solid('left continuation',-5.54,-.056,lk3RecessDepth+.134,.77,2.94,.16,wall);
   solid('remote wall closure',-5.94,-.056,(lk3RecessDepth+.18)*.5,.12,2.94,lk3RecessDepth+.16,wall);
   if(floor) solid('threshold floor',-3.79+shift,-1.532,(lk3RecessDepth-.12)*.5,3.46,.022,lk3RecessDepth+.12,floor);
   // Recreate the off wall-mounted monitor with the game's own finishes.
