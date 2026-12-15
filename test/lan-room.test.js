@@ -1445,3 +1445,47 @@ test('Hunt only shows the Monitor cover motions from a current witnessed entry',
   assert.ok(motions(team[0]).includes(covers[0].id));
   assert.equal(monitor.snapshot.game.coverMotions, undefined);
 });
+
+for (const heavy of [false, true]) {
+  test('Hunt entering confirmed cover releases the ' + (heavy ? 'heavy grip' : 'light item') + ' without moving it', () => {
+    const cover = {id: 'locker:hunt-item', entry: [4, 1.62, 3], threshold: [4, 1.25, 3.6]};
+    const ctx = arenaContext('hunt', {covers: [cover]}, false);
+    const [monitor, student] = begin(ctx, {grip2: true});
+    ctx.tick(20_000);
+    const room = ctx.hub.rooms.get(monitor.welcome.code);
+    const peer = room.players.get(student.welcome.id);
+    peer.pose = [4, 0, 3, 0];
+    const id = heavy ? 'desk_laminate#hunt-fixture' : 'book_fixture';
+    const pose = [4, .8, 2.6, 0, 0, 0, 1];
+    const findItem = () => monitor.snapshot.game.items.find(item => item.id === id);
+    const grab = (key = id) => student.send('item', {
+      action: 'grab', id: key, round: 1, pose, heavy, ...(heavy ? {contact: [0, .2, 0]} : {}),
+    });
+    const itemReset = monitor.snapshot.game.itemReset;
+    grab();
+    ctx.tick();
+    assert.equal(findItem().owner, student.welcome.id);
+    if (heavy) assert.equal(findItem().grips[0].id, student.welcome.id);
+    const rawItem = room.game.items.get(id);
+    student.send('cover-enter', {key: 'locker:missing', round: 1});
+    assert.equal(rawItem.owner, student.welcome.id, 'denied entry leaves ownership unchanged');
+    ctx.tick(150);
+    student.send('cover-enter', {key: cover.id, round: 1});
+    assert.equal(rawItem.owner, null, 'release is part of the accepted entry, not deferred until tick');
+    assert.equal(rawItem.grips, undefined);
+    assert.deepEqual(peer.pose, [4, 0, 3, 0], 'accepted feet do not move into the cabinet');
+    ctx.tick();
+    assert.equal(student.snapshot.game.myCover, cover.id);
+    assert.equal(monitor.snapshot.players.find(player => player.id === student.welcome.id).pose, null);
+    assert.equal(findItem().owner, null);
+    assert.equal(findItem().state, 'idle');
+    assert.deepEqual(findItem().p, pose.slice(0, 3));
+    assert.equal(monitor.snapshot.game.itemReset, itemReset);
+    student.send('cover-leave', {key: cover.id, feet: [4, 0, 2.8], round: 1});
+    ctx.tick();
+    assert.equal(student.snapshot.game.myCover, null);
+    grab(id + '-next');
+    ctx.tick();
+    assert.equal(monitor.snapshot.game.items.find(item => item.id === id + '-next')?.owner, student.welcome.id);
+  });
+}

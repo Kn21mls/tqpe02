@@ -778,7 +778,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
       if (schoolInteraction !== null) {
-        if (schoolInteraction && isSeek && message.type === 'cover-enter') items.release(game, player.id, time, room);
+        if (schoolInteraction && (isSeek || isHunt) && message.type === 'cover-enter') items.release(game, player.id, time, room);
         if (schoolInteraction && isHunt && game.phase === 'round') {
           if (message.type === 'cover-enter') {
             player.lid = null;
