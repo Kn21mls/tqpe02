@@ -1,4 +1,5 @@
 import {Group, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry} from 'three';
+import {createOperatorsProjection} from './operators-projection.js';
 import {createStudentActor} from './student-model.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {createUnknownStudent} from './unknown-student.js';
@@ -18,7 +19,7 @@ export function createOperatorsWorldReplay(scene, studentModel) {
   markers.add(...panel);
   markers.visible = false;
   scene.add(markers);
-  let pose, openDoors, clip, previousAt;
+  let pose, openDoors, clip, previousAt, projection, projectionFrame;
   const models = new Map();
   let witness, silhouette, fallback;
   function clearModels() {
@@ -33,6 +34,8 @@ export function createOperatorsWorldReplay(scene, studentModel) {
   return {
     setFrame(frame) {
       pose = frame?.camera;
+      projectionFrame = frame;
+      if (!frame) { projection?.dispose(); projection = undefined; }
       openDoors = frame?.doors;
       markers.visible = !!pose;
       if (!frame) { clearModels(); clip = previousAt = undefined; return; }
@@ -95,6 +98,20 @@ export function createOperatorsWorldReplay(scene, studentModel) {
       camera.updateMatrixWorld();
       return camera;
     },
+    get projectedFrames() { return projection?.frames ?? 0; },
+    project(renderer, lens, keys, map, seat, economy, draw) {
+      if (!seat || !projectionFrame?.manifest || projectionFrame.manifest !== map?.version) return false;
+      projection ??= createOperatorsProjection(scene, map.operatorsReview, seat, economy);
+      if (!projection) return false;
+      projection.project(renderer, lens, projectionFrame,
+        optical => this.withDoors(keys, () => renderer.render(scene, optical)), viewer => {
+          const visible = markers.visible;
+          markers.visible = false;
+          try { draw(viewer); }
+          finally { markers.visible = visible; }
+        });
+      return true;
+    },
     withDoors(keys, draw) {
       if (!openDoors || !keys) return draw();
       const open = new Map(openDoors);
@@ -118,6 +135,8 @@ export function createOperatorsWorldReplay(scene, studentModel) {
       }
     },
     dispose() {
+      projection?.dispose();
+      projection = projectionFrame = undefined;
       clearModels();
       scene.remove(markers);
       geometry.dispose();

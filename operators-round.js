@@ -453,6 +453,7 @@ export function sampleOperatorsClip(clip, position) {
   }
   return {
     at, clipId:clip.id, camera: lerp(before.camera, after.camera),
+    ...(clip.shots === 1 && {manifest:clip.manifest, end:at === clip.duration}),
     doors,
     witness:clip.events.find(event => event.witness && event.at <= at &&
       at-event.at < (event.cut ? event.held : 1800))?.witness?.slice(),

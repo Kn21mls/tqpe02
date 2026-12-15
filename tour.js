@@ -2122,7 +2122,11 @@ function renderFrame() {
     const wasVisible = player.root.visible;
     player.root.visible = false;
     try {
-      multiplayer.operatorsReplay.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+      const tape = multiplayer.operatorsReplay;
+      if (!tape.project(renderer, replay, multiplayer.doorKeys, map, multiplayer.game.screeningSeat,
+        touch || prefs.quality === 'potato' || prefs.quality === 'low', renderSchoolView)) {
+        tape.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+      }
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
     } finally { player.root.visible = wasVisible; }
     return;
@@ -2783,7 +2787,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
+    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorsProjectedFrames: multiplayer?.operatorsReplay?.projectedFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
