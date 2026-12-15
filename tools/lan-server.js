@@ -25,6 +25,8 @@ import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
 const loopback = process.argv.includes('--loopback');
+const recoveryWave4 = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
+  process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
 await buildSite();
 if (rc07) await import('./build-room305-preview.mjs');
 
@@ -48,14 +50,15 @@ const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, s
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    recoveryWave4,
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
-  seek: createArenaRoomRules('seek', arena, hit, interactions),
+  seek: createArenaRoomRules('seek', arena, hit, interactions, {recoveryWave4}),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+const hub = createRoomHub({mapVersion: map.version, recoveryWave4, modes: {
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, recoveryWave4, map}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
@@ -116,7 +119,8 @@ const server = createServer(async (req, res) => {
       ? {kind: 'online', socketURL: devRoomSocket}
       : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms',
+      ...(recoveryWave4 ? {recoveryWave4: 1} : {}), ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
     if (url.searchParams.get('capabilities') === '1') {
