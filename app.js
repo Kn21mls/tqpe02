@@ -574,6 +574,10 @@ window.addEventListener('nis-profile-change', updateGameProfile);
 let huntHud;
 let huntChasing = false;
 
+function modeIntro(copy, mode) {
+  return (roomService?.recoveryWave4 === true && copy.wave4ModeIntro?.[mode]) || copy[modeCards[mode]?.intro];
+}
+
 function updateModeCard() {
   const copy = gameCopy[gameLanguage];
   const card = modeCards[selectedMode];
@@ -583,7 +587,7 @@ function updateModeCard() {
   const wave4 = roomService?.recoveryWave4 === true;
   $('solo-intro').textContent = card.multiplayer && !card.solo && !network
     ? roomAvailabilityHint(copy, selectedMode)
-    : (wave4 && copy.wave4ModeIntro?.[selectedMode]) || copy[card.intro];
+    : modeIntro(copy, selectedMode);
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
@@ -993,7 +997,7 @@ async function openTour(button, mode) {
   resume.hidden = false;
   resume.textContent = networkRound ? copy.roomEntryConnected : gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
-  $('loading-tip').textContent = networkRound ? copy[modeCards[networkMode].intro] : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
+  $('loading-tip').textContent = networkRound ? modeIntro(copy, networkMode) : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   if (!$('pause-view').open) $('pause-view').show();
   $('loading-leave').focus({preventScroll: true});
   try {
