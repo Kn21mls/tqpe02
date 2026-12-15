@@ -73,3 +73,8 @@ browser game's color, camera pose or sound.
   Read-only Worker capability `{"operators":1}` does not prove a specific
   Worker build ID. Baseline `check:map`, `build:arena`, `build`,
   `check:dist`, `test:api` and 639/639 Node tests all passed.
+- Baseline wire smoke started active Hunt, Chaos, Seek and Operators on
+  each exact map with two independent loopback clients, plus older/modern
+  pairs for Hunt and Seek. This was 6 standard room starts per pin and
+  used no preview flags or public rooms. These checks are not a two-renderer
+  match, successful handoff in 305 or approval of the Wave 4 prototype.
