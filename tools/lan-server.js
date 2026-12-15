@@ -68,7 +68,10 @@ if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
-const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+// Explicit loopback modes cannot serve other interfaces. In a restricted
+// test environment the OS can deny this lookup even though loopback works.
+const localBinding = Boolean(devRoomSocket || loopback);
+const interfaces = localBinding ? [] : Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
 );
 const preferred = interfaces.find(info => /^(en0|wlan|wi-fi|wireless)/i.test(info.name)) ?? interfaces[0];
@@ -219,12 +222,12 @@ sockets.on('connection', socket => {
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
 server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, devRoomSocket || loopback ? '127.0.0.1' : '0.0.0.0', () => {
+server.listen(httpPort, localBinding ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const hostname = devRoomSocket || loopback ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const hostname = localBinding ? '127.0.0.1' : preferred?.address || '127.0.0.1';
   const link = 'http://' + hostname + ':' + port + '/';
   console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
-  if (!devRoomSocket && !loopback) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  if (!localBinding) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (sharePerf) for (const {address} of interfaces) {
     if (isPrivateIPv4(address)) console.log('  Профиль на доверенном Wi-Fi: http://' + address + ':' + port + '/?perf=1');
   }

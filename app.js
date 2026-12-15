@@ -1065,6 +1065,12 @@ function route() {
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
+  // A manual Solo → Hunt hash change can otherwise recycle an already
+  // bound visual pilot. Direct Hunt links and normal Solo never reload.
+  if (localOnly && hash === '#hunt' && tour?.usesSoloGeometry()) {
+    location.reload();
+    return;
+  }
   // A hash/back navigation can bypass leaveTour. Local geometry differs
   // from the worker's; never reuse a prepared scene across that boundary.
   // Keep network -> lobby -> network intact for reconnect and retry codes.

@@ -46,7 +46,7 @@ import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {groundContactMaterial, groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
-import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
+import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor, waitForCoverRelease, confirmCoverRelease} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
 import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-timing.js';
@@ -64,7 +64,7 @@ import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './player-clearance.js';
 import {createStudentActor,prepareStudentModel} from './student-model.js';
-import {DoorSwings,installDoors,roomDoorKeys} from './doors.js';
+import {DoorSwings,installDoors,roomDoorKeys,syncSchoolDoorAngles} from './doors.js';
 import {narrowPassage, roomDoorTouches} from './room-door-fit.js';
 import {lightInterior,loadSurfaceTextures,finishSurfaces} from './interior.js';
 import {createNightOutput} from './night-output.js';
@@ -796,20 +796,27 @@ const streamingCapability = !!globalThis.crypto?.subtle && typeof DecompressionS
 const streamRender = streamQuery.get('mapStream') === '1' && streamQuery.get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
-async function coldLoad(spawnId, network) {
+export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
+
+async function coldLoad(spawnId, network, soloMode) {
   const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
   if (mode === 'full' || network) return load(undefined, network);
   const controller = new AbortController();
   streamLoad = controller;
-  const state = {signal:controller.signal, spawnId};
+  const state = {signal:controller.signal, spawnId,
+    geometryPilot: soloMode && mode === 'explicit' && !streamRender &&
+      document.body.dataset.rc07Solo === 'true' && streamQuery.get('mapGeometry') === '1'};
   const timeout = setTimeout(() => controller.abort(), 120000);
   try {
     await Promise.race([load(state, network), new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
-    const retry = canRetryFullMap(mode, controller.signal, state.published, renderer?.getContext().isContextLost());
+    // Failed pilot bindings own an unpublished scene: use the same guarded
+    // cold fallback as automatic V1, never retry after publishing or abort.
+    const retry = canRetryFullMap(state.geometryPilot ? 'automatic' : mode, controller.signal,
+      state.published, renderer?.getContext().isContextLost());
     controller.abort();
     state.stream?.session.dispose();
     if (retry) {
@@ -829,7 +836,7 @@ export async function prepare(options = {}) {
   perfDiagnostics?.beginLoad();
   const reenter = Boolean(pending);
   if (!pending) {
-    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer');
+    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer', options.mode === 'solo');
     work.catch(() => { if (pending === work) pending = null; });
   }
   const assets = [pending];
@@ -930,6 +937,7 @@ async function load(state, network){
   async function loadGeometry() {
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
+        geometryPilot:state.geometryPilot,
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
         parse:bytes => adapter.parseGeometry(loader, bytes),
         signal:state.signal, invalidate:() => { dirty = true; },
@@ -1635,23 +1643,18 @@ function prepareSchoolCovers() {
 
 function syncSchoolInteractions(game, serverTime, now, ownPose) {
   if (game.schoolRevision !== multiplayer.schoolRevision || game.round !== multiplayer.schoolRound) {
-    const next = new Map(game.doorsOpen ?? []);
-    const first = multiplayer.schoolRevision === undefined;
-    for (const key of new Set([...next.keys(), ...multiplayer.openDoors])) {
-      const hinge = multiplayer.doorKeys.get(key);
-      if (!hinge || multiplayer.openDoors.has(key) === next.has(key)) continue;
-      doorSwings.setOpen(hinge, next.has(key), first, next.get(key));
-    }
-    multiplayer.openDoors = new Set(next.keys());
+    multiplayer.schoolDoorAngles = syncSchoolDoorAngles(multiplayer.doorKeys, doorSwings,
+      multiplayer.schoolDoorAngles, game.doorsOpen);
     multiplayer.schoolRevision = game.schoolRevision;
     multiplayer.schoolRound = game.round;
     dirty = true;
   }
-  if (!captureView?.network && game.myCover !== multiplayer.confirmedCover) {
+  if (!captureView?.network && game.myCover !== undefined && game.myCover !== multiplayer.confirmedCover) {
     multiplayer.confirmedCover = game.myCover;
     const spot = coverIndex.get(game.myCover);
     if (spot && !enterCover(spot)) sendCoverExit(spot, spot.exit);
-    if (!game.myCover && cover) {
+    if (!game.myCover && cover && (game.caught.includes(multiplayer.self) ||
+        !confirmCoverRelease(coverMotion, game.myCover, ownPose))) {
       if (ownPose) resetToNetworkSpawn(ownPose);
       else leaveCover();
     }
@@ -1670,7 +1673,7 @@ function sendCoverExit(spot, position) {
   if (!networkSchool() || multiplayer.confirmedCover !== spot.id) return;
   const feet = position.toArray();
   feet[1] -= standingEye;
-  multiplayer.command('cover-leave', {key: spot.id, feet, round: multiplayer.game.round});
+  return multiplayer.command('cover-leave', {key: spot.id, feet, round: multiplayer.game.round});
 }
 
 function advanceRemoteCovers(time) {
@@ -1732,22 +1735,27 @@ function leaveCover() {
     return;
   }
   hunt?.leaveCover(cover);
-  coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, elapsed: 0, leaving: true};
+  coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, startPitch: pitch, elapsed: 0,
+    leaving: true, needsRelease: networkSchool() && multiplayer.confirmedCover === cover.id};
   playDoor(true,0,undefined,cover.type);
   dirty = true;
 }
 
 function clearCover() {
+  // The local pose clock pauses in cover; do not replay its handle reach out in the hall.
+  if (cover) bodyGraph.cancelReach();
   setCoverDoor(cover, 0);
   cover = coverMotion = null;
   setCoverAudio(false);
   if (camera && camera.near !== .1) { camera.near = .1; camera.updateProjectionMatrix(); }
 }
 
-function advanceCover(dt) {
+function advanceCover(dt, now) {
   if (!coverMotion) return;
   const motion = coverMotion;
-  const progress = Math.min(1, (motion.elapsed += dt) / (motionReduced() ? .48 : .98));
+  const duration = motionReduced() ? .48 : .98;
+  const waiting = motion.needsRelease && !motion.released;
+  const progress = Math.min(waiting ? .26 : 1, (motion.elapsed += dt) / duration);
   const ease = (value, start, end) => T.MathUtils.smoothstep(value, start, end);
   setCoverDoor(cover, ease(progress, 0, .26) * (1 - ease(progress, .80, 1)));
   if (progress >= .26 && !motion.checked) {
@@ -1759,6 +1767,22 @@ function advanceCover(dt) {
       look();
       nextPromptCheck = performance.now() + 900;
       emitPrompt({kind:'blocked', key: '', action: say('Проход перекрыт', 'Passage blocked')});
+      return;
+    }
+  }
+  if (waiting && progress >= .26) {
+    motion.elapsed = duration * .26;
+    if (!waitForCoverRelease(motion, now, () => sendCoverExit(cover, motion.outside))) {
+      // No confirmation: remain hidden and allow another attempt. A late
+      // authoritative release still reaches resetToNetworkSpawn normally.
+      camera.position.copy(motion.from);
+      yaw = motion.startYaw;
+      pitch = motion.startPitch;
+      setCoverDoor(cover, 0);
+      coverMotion = null;
+      look();
+      nextPromptCheck = performance.now() + 900;
+      emitPrompt({kind:'blocked', key:'', action:say('Выход не подтверждён', 'Exit not confirmed')});
       return;
     }
   }
@@ -1779,10 +1803,7 @@ function advanceCover(dt) {
   const near = enclosed ? .035 : .1;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
   if (progress === 1) {
-    if (motion.leaving) {
-      sendCoverExit(cover, motion.outside);
-      clearCover();
-    }
+    if (motion.leaving) clearCover();
     else { yaw = cover.yaw; pitch = -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
@@ -3668,7 +3689,7 @@ function frame(time) {
 
     streamCovers(time);
     advanceRemoteCovers(time);
-    advanceCover(clockDelta);
+    advanceCover(clockDelta, time);
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
@@ -3835,7 +3856,8 @@ function frame(time) {
     dirty = false;
   }
   if (roomStream) roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
-    active && !paused && !document.hidden && !perfRouteRun && !captureView && streamDetailsAllowed(prefs.quality));
+    active && !paused && !document.hidden && !perfRouteRun && !captureView && streamDetailsAllowed(prefs.quality),
+    active && !paused && !document.hidden && !perfRouteRun && !captureView && !monitorView && !multiplayer && !hunt);
   frames++;
   if (time - last > 650) {
     if (prefs.counter) $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';

@@ -107,3 +107,14 @@ await emit(at(mapDir + 'online.html'), Buffer.from(rc07Lobby));
 // Optional streamed view of the same verified RC07 source.
 const {buildRC07Stream} = await import('./build-map-stream.mjs');
 await buildRC07Stream(fileURLToPath(root), {check});
+
+// The experimental assets are never prerequisites for a normal RC07 build.
+if (process.env.NIS_GEOMETRY_PILOT === '1' ||
+    (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feature/recovery-wave1-foundation')) {
+  const {buildRC07Geometry} = await import('./build-map-geometry.mjs');
+  await buildRC07Geometry(fileURLToPath(root), {check});
+  const {geometryIndexHash} = await import('../geometry-stream.js');
+  const index = await readFile(at(mapDir + 'maps/geometry-v1-' + expected.slice(0,16) + '.json'));
+  if (createHash('sha256').update(index).digest('hex') !== geometryIndexHash)
+    throw Error('RC07 geometry manifest does not match the runtime pin');
+}

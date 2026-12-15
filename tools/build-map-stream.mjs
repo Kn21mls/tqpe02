@@ -22,7 +22,7 @@ export function readStreamGlb(input) {
   return {gltf:JSON.parse(input.toString('utf8',20,j)),bin:input.subarray(j+8)};
 }
 
-function writeGlb(gltf,bin) {
+export function writeGlb(gltf,bin) {
   const json=Buffer.from(JSON.stringify(gltf)), j=align(json.length);
   const output=Buffer.alloc(28+j+align(bin.length));
   output.write('glTF');

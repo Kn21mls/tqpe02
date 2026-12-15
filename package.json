@@ -23,7 +23,8 @@
     "@electric-sql/pglite": "^0.5.17",
     "@playwright/test": "^1.65.2",
     "esbuild": "0.28.2",
-    "gltfpack": "^0.25.0"
+    "gltfpack": "^0.25.0",
+    "meshoptimizer": "0.25.0"
   },
   "type": "module",
   "overrides": {
