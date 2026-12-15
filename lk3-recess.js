@@ -159,8 +159,7 @@ export function recessLk3Entrance(model, doors) {
   // narrow plinth; the doorway and its existing sill remain untouched.
   const plinth=new MeshStandardMaterial({name:'LK3 neutral skirting',color:0x9b9787,
     emissive:0x9b9787,emissiveIntensity:.41,roughness:.86});
-  solid('side skirting',-2.02+shift,-1.477,(rightOuter+rightInner)*.5,.152,.078,rightInner-rightOuter,plinth);
-  solid('display skirting',(panelLeft+panelRight)*.5+shift,-1.477,panelFront+.004,panelRight-panelLeft,.078,.026,plinth);
+  solid('side skirting',-2.02+shift,-1.492,(rightOuter+rightInner)*.5,.152,.108,rightInner-rightOuter,plinth);
   // Recreate the off wall-mounted monitor with the game's own finishes.
   // The reference's screen is on the side return, beside the jamb, and the
   // separate hanging monitor in the atrium is deliberately left alone.
