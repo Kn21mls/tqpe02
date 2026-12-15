@@ -15,6 +15,7 @@ import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {localizeSettings, qualityDescription} from './settings-copy.js';
 import {mountHudPreferences, readHudPreferences} from './hud-preferences.js';
+import {gameTapeForSession, readGameTape, readStrideIntensity} from './gameplay-immersion-settings.js';
 import {mountGameplayOrientation} from './gameplay-orientation.js';
 import {keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
@@ -36,6 +37,8 @@ const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensiti
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 // Ignore old visual-effect values in all game modes.
 prefs.effects = false;
+prefs['gameplay-tape'] = readGameTape(prefs['gameplay-tape']);
+prefs['stride-intensity'] = readStrideIntensity(prefs['stride-intensity']);
 function savePrefs() {
   try { localStorage.tapeSettings = JSON.stringify(prefs); } catch {}
 }
@@ -56,7 +59,7 @@ const localizeSoundMix = mountSoundMix($('options').querySelector('.settings-boa
 });
 const localizeHudPreferences = mountHudPreferences($('options').querySelector('.settings-board'), $('tour'), prefs, () => {
   savePrefs();
-  tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
+  applySettings();
 });
 
 let tour, entryButton, entryPlace;
@@ -66,6 +69,7 @@ let gameLanguage = 'ru';
 try { if (localStorage.getItem('nisLanguage') === 'en') gameLanguage = 'en'; } catch {}
 let area = 'play';
 let gameActive = false;
+let presentationMode;
 const gameplayOrientation = mountGameplayOrientation($('touch-orientation'), {
   onHide: () => ($('tour').classList.contains('live-view') ? $('resume') : $('loading-leave')).focus({preventScroll:true}),
 });
@@ -808,6 +812,11 @@ function showSoloStatus({throws, inFlight, lastDistance, bestDistance}) {
   if (!inFlight && throws) stowFlight = setTimeout(() => status.classList.remove('show-flight'), 6000);
 }
 
+function applyGameTape() {
+  const level = gameTapeForSession(prefs, presentationMode);
+  if (level === 'off') $('tour').removeAttribute('data-game-tape');
+  else $('tour').dataset.gameTape = level;
+}
 function applySettings() {
   setSchoolAudioMix(prefs.soundMix);
   setMenuSoundMix(prefs.soundMix);
@@ -816,13 +825,16 @@ function applySettings() {
   $('potato-output-setting').hidden = rc07 || !potato;
   $('quality-note').textContent = qualityDescription(gameLanguage, prefs.quality);
   document.documentElement.classList.add('clean-game');
+  applyGameTape();
+  $('stride-intensity-value').value = prefs['stride-intensity'] + '%';
+  $('stride-intensity').disabled = !prefs['stride-camera'] || prefs['hud-reduced-motion'];
   $('angle').value = prefs.fov + '°';
   $('sensitivity-value').value = prefs.sensitivity + '%';
   $('touch-sensitivity-value').value = prefs.touchSensitivity + '%';
   $('fps').hidden = !prefs.counter;
   tour?.configure({...prefs, language: area === 'reports' ? 'ru' : gameLanguage});
 }
-for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'stride-camera', 'school-audio', 'reduced-capture', 'player-nameplates']) {
+for (const id of ['quality', 'potato-output', 'fov', 'sensitivity', 'touchSensitivity', 'counter', 'stride-camera', 'stride-intensity', 'gameplay-tape', 'school-audio', 'reduced-capture', 'player-nameplates']) {
   const input = $(id === 'touchSensitivity' ? 'touch-sensitivity' : id);
   if (input.type === 'checkbox') input.checked = prefs[id];
   else input.value = prefs[id];
@@ -906,6 +918,8 @@ async function openTour(button, mode) {
   const solo = mode === 'solo' || networkMode === 'free';
   const hunt = mode === 'hunt';
   gameActive = Boolean(mode);
+  presentationMode = mode;
+  applyGameTape();
   gameplayOrientation.setPlaying(gameActive);
   const copy = gameCopy[gameLanguage];
   const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
@@ -1031,6 +1045,8 @@ function stopTour() {
   tour?.leave();
   stopHuntHud();
   gameActive = false;
+  presentationMode = undefined;
+  applyGameTape();
   gameplayOrientation.setPlaying(false);
   if ($('panel').open) $('panel').close();
   $('pause-view').close();

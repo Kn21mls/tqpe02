@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="onboarding.css?v=1">
 <link rel="stylesheet" href="interaction.css?v=1">
 <link rel="stylesheet" href="play-accessibility.css?v=1">
+<link rel="stylesheet" href="/gameplay-tape.css?v=1">
 <link rel="stylesheet" href="mobile-landscape.css?v=1">
 <link rel="stylesheet" href="room-console.css">
 </head>
@@ -319,6 +320,9 @@
       <fieldset><legend data-setting-copy="comfort">Звук и комфорт</legend>
         <label class="check"><span data-setting-copy="hum">Гул ламп в меню</span><input id="hum-setting" type="checkbox"></label>
         <label class="check"><span id="stride-label" data-setting-copy="stride">Качание камеры при ходьбе и приземлении</span><input id="stride-camera" type="checkbox"></label>
+        <label class="range"><span data-setting-copy="strideIntensity">Интенсивность качания камеры</span><output id="stride-intensity-value" for="stride-intensity"></output><input id="stride-intensity" type="range" min="0" max="100" step="1"></label>
+        <label class="setting-select"><span data-setting-copy="gameTape">Плёнка в Свободной игре</span><select id="gameplay-tape" aria-describedby="game-tape-note"><option value="off" data-setting-copy="gameTapeOff">Выключена</option><option value="lite" data-setting-copy="gameTapeLite">Лёгкое зерно</option></select></label>
+        <p id="game-tape-note" class="setting-note" data-setting-copy="gameTapeNote">Только в одиночной Свободной игре; отключено на Potato и при уменьшении движения.</p>
         <label class="check"><span data-setting-copy="schoolAudio">Звуки школы</span><input id="school-audio" type="checkbox"></label>
         <label class="check"><span data-setting-copy="capture">Снизить интенсивность сцен поимки</span><input id="reduced-capture" type="checkbox"></label>
         <label class="check"><span id="player-nameplates-label" data-setting-copy="playerNames">Показывать ники игроков</span><input id="player-nameplates" type="checkbox"></label>
