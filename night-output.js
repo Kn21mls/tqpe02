@@ -1,5 +1,6 @@
 import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
+import {rc07Lighting} from './school-field.js';
 import * as T from 'three';
 
 // Fixture footprints come from the emissive meshes in the Blender map. A reflected ray
@@ -9,7 +10,9 @@ import * as T from 'three';
 export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
   const compile = material.onBeforeCompile;
   const key = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => key.call(material) + (glass ? '-panel-glass' : '-panel-floor');
+  const upperGlass = rc07Lighting && glass && material.name === 'glass';
+  material.customProgramCacheKey = () => key.call(material) +
+    (upperGlass ? '-panel-transom' : glass ? '-panel-glass' : '-panel-floor');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.panelAtlas = {value: atlas};
@@ -17,12 +20,19 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       shader.uniforms.panelPool = {value: floor.pool};
       shader.uniforms.floorGloss = {value: floor.gloss ?? 1};
     }
-    shader.vertexShader = 'varying vec3 panelWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    // RC07 batches the glazing above the lockers with tall windows. Classify
+    // vertices (not pixels): full-height panes then interpolate smoothly
+    // instead of acquiring a sharp tinted band across the middle.
+    const transom = upperGlass ? 'varying float transom;\n' : '';
+    shader.vertexShader = transom + 'varying vec3 panelWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 panelPosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
         panelPosition = instanceMatrix * panelPosition;
       #endif
       panelWorld = (modelMatrix * panelPosition).xyz;
+      ${upperGlass ? `
+        float paneHeight = panelWorld.y - (panelWorld.y < 3.3 ? 0. : panelWorld.y < 7.4 ? 3.55 : 7.65);
+        transom = smoothstep(1.94,2.14,paneHeight)*(1.-smoothstep(2.95,3.35,paneHeight));` : ''}
       #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader.replace('uniform vec4 corridorFade[3];', '');
     shader.uniforms.corridorFade = corridorFade;
@@ -91,7 +101,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         return fixture.r * panelLit(hit, tile.x + tile.y * 3., 0., fixture.r) * (1. - smoothstep(9., 19., travel));
       }
     `;
-    shader.fragmentShader = `
+    shader.fragmentShader = transom + `
       uniform sampler2D panelAtlas;
       varying vec3 panelWorld;
     ` + panelFade + (glass ? glassPanel : floorPanel) + shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -109,14 +119,31 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         panel = ceilingPanel(reflected, 3., vec2(0.,0.));
       } else if (panelWorld.y < 7.25) {
         panel = max(ceilingPanel(reflected, 6.6, vec2(1.,0.)), ceilingPanel(reflected, 6.8, vec2(2.,0.)));
-        panel = max(panel, ceilingPanel(reflected, 7.9, vec2(0.,1.)));
+        ${rc07Lighting ? '' : 'panel = max(panel, ceilingPanel(reflected, 7.9, vec2(0.,1.)));'}
         panel = max(panel, ceilingPanel(reflected, 9.35, vec2(1.,1.)));
       } else {
         panel = max(ceilingPanel(reflected, 9.35, vec2(1.,1.)), ceilingPanel(reflected, 11., vec2(2.,1.)));
       }
       float grazing = pow(1. - abs(dot(incidence, reflectNormal)), 3.);
-      ${glass ? 'diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);' : ''}
-      ${glass ? 'outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);' : `
+      ${upperGlass ? `
+        // A dark transom transmits less of the HDR lamps in the next
+        // room. Keep the visible-side reflection, particularly at a rake.
+        float topPane = transom * smoothstep(.78,.98,1.-abs(reflectNormal.y));
+        float clearAlpha = min(.75, diffuseColor.a + panel*(.16+.2*grazing));
+        diffuseColor.a = mix(clearAlpha,.89+.07*grazing,topPane);
+        outgoingLight *= 1.-.38*topPane;
+        outgoingLight += vec3(1.,.98,.95)*panel*mix(.22+.2*grazing,.095+.15*grazing,topPane);
+      ` : glass ? `
+        diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);
+        outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);
+      ` : `
+        ${rc07Lighting ? `
+        // An atlas ray alone has no knowledge of an intervening wall.
+        // Require local support in the receiver's own diffuse lighting;
+        // divide out surface colour so dark finishes still reflect.
+        float localLight = dot(reflectedLight.indirectDiffuse,vec3(1.))
+                         / max(.001,dot(material.diffuseColor,vec3(1.)));
+        panel *= smoothstep(.045,.145,localLight);` : ''}
         float fresnel = .092 + .908 * pow(1. - cosView, 5.);
         outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
@@ -137,7 +164,7 @@ export function createNightOutput(renderer, onPassTiming) {
     uniforms: {
       sceneDepth: {value: depth}, depthCamera: {value: new T.Vector3()},
       image: {value: target.texture}, pixel: {value: new T.Vector2()},
-      effect: {value: 1}, bloom: {value: .2}, tick: {value: 0}, exposure: {value: 1},
+      effect: {value: 1}, bloom: {value: rc07Lighting ? .04 : .2}, tick: {value: 0}, exposure: {value: 1},
       tracking: {value: new T.Vector2()},
     },
     vertexShader: `
@@ -215,11 +242,12 @@ export function createNightOutput(renderer, onPassTiming) {
           halo += (lamp(vec2(5., 5.)) + lamp(vec2(-5., 5.)) + lamp(vec2(5., -5.)) + lamp(vec2(-5., -5.))) * .55;
           color += halo * bloom * .13;
         #endif
+        ${rc07Lighting ? 'gl_FragColor = vec4(color * exposure, 1.);' : `
         float radius = length((screenUv - .5) * vec2(1., .86));
         // Muted grade in linear light: slight desaturation, blacks lifted toward brown-grey.
         float grey = dot(color, vec3(.2126, .7152, .0722));
         color = mix(color, vec3(grey), .1 * effect) + vec3(.004, .0035, .003) * effect;
-        gl_FragColor = vec4(color * exposure * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);
+        gl_FragColor = vec4(color * exposure * (1. - effect * .22 * smoothstep(.25, .66, radius)), 1.);`}
         #include <tonemapping_fragment>
         float grain = fract(sin(dot(gl_FragCoord.xy + tick, vec2(12.9898, 78.233))) * 43758.5453) - .5;
         #include <colorspace_fragment>

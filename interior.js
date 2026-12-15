@@ -1,4 +1,4 @@
-import {lightSchoolMaterial} from './school-field.js';
+import {lightSchoolMaterial, rc07Lighting} from './school-field.js';
 import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
@@ -22,9 +22,9 @@ const look = {
 // Floor reflections of the ceiling panels (night-output.js reflectCeilingPanels).
 const floorReflection = {
   stone: 1, corridor: .87, rooms: .45,  // gloss per floor finish
-  strength: 1.2,        // overall level before Fresnel
-  peak: .17,           // cap, so a streak never outshines the lit floor or triggers bloom
-  cone: .18,           // blur growth per metre of ray, times roughness
+  strength: rc07Lighting ? 1.7 : 1.2, // overall level before Fresnel
+  peak: rc07Lighting ? .155 : .17, // compress the streak without clipping the floor
+  cone: rc07Lighting ? .16 : .18, // blur growth per metre of ray, times roughness
   reach: 22,           // metres of ray after which reflections fade out
 };
 const floorLevels = { f1: 0, f2: 3.55 };
@@ -128,10 +128,11 @@ function bakedAmbient(material, bake, gain) {
         vec2 uv = (xz - vec2(4., 0.)) / vec2(128., 96.);
         vec2 inside = step(vec2(0.), uv) * step(uv, vec2(1.));
         vec2 at = (clamp(uv, .002, .998) + tile) / vec2(3., 2.);
-        // Mip levels of the fixture atlas act as box blurs: near (~1.5 m) and wide (~6 m).
-        float near = texture2D(ambientPanels, at, ${look.poolNear.toFixed(1)}).g;
-        float wide = texture2D(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
-        return (near + wide * 4.) * inside.x * inside.y;
+        // In RC07, use fixed physical footprints (~0.8 m and ~6.4 m) rather
+        // than a mip bias which would move the light as the camera moves.
+        float near = ${rc07Lighting ? 'textureLod' : 'texture2D'}(ambientPanels, at, ${rc07Lighting ? '2.0' : look.poolNear.toFixed(1)}).g;
+        float wide = ${rc07Lighting ? 'textureLod' : 'texture2D'}(ambientPanels, at, ${look.poolWide.toFixed(1)}).g;
+        return (near + wide * ${rc07Lighting ? '2.25' : '4.'}) * inside.x * inside.y;
       }
       `
       + shader.fragmentShader.replace('#include <lights_fragment_end>', `
@@ -170,6 +171,25 @@ function bakedAmbient(material, bake, gain) {
         // Light pools: brighter near the ceiling under a fixture, fading toward the floor and
         // between fixtures. Joints between wall and floor stay dark.
         float level = bakeWorld.y < 3.3 ? ${floorLevels.f1.toFixed(2)} : ${floorLevels.f2.toFixed(2)};
+        ${rc07Lighting ? `
+        // Use the receiver alpha to distinguish an upper floor from a
+        // double-height room. Two panel families share the middle storey.
+        if (upperReceiver) level = 7.65;
+        float height = bakeWorld.y - level;
+        vec2 tile = bakeWorld.y < 3.3 ? vec2(0.,0.) :
+          bakeWorld.y < 7.4 ? vec2(1.,0.) : upperReceiver ? vec2(2.,1.) : vec2(1.,1.);
+        vec2 sampleXZ = bakeWorld.xz + worldNormal.xz * .30;
+        float pool = fixturePool(sampleXZ,tile);
+        if (bakeWorld.y >= 3.3 && bakeWorld.y < 7.4) {
+          pool = max(pool,fixturePool(sampleXZ,vec2(2.,0.)));
+        }
+        float reach = worldNormal.y < -.5 ? 1.15 : smoothstep(.9,2.8,height);
+        float corner = mix(.52,1.,smoothstep(0.,.34,height));
+        vec3 ambient = (vec3(.036,.034,.030) + bounce*facing*coverage) * corner;
+        // A ceiling footprint by itself cannot illuminate empty receiver
+        // space behind a wall. Keep the unbaked fallback out of the pool.
+        ambient += bounce * facing * coverage * min(pool*reach*2.8,.75);
+        ` : `
         float height = bakeWorld.y - level;
         vec2 tile = bakeWorld.y < 3.3 ? vec2(0., 0.) : bakeWorld.y < 7.4 ? vec2(1., 0.) : vec2(1., 1.);
         float pool = fixturePool(bakeWorld.xz + worldNormal.xz * .3, tile);
@@ -177,6 +197,7 @@ function bakedAmbient(material, bake, gain) {
         float corner = bakeWorld.y < 7.4 ? mix(${look.cornerDark.toFixed(2)}, 1., smoothstep(0., ${look.cornerHeight.toFixed(2)}, height)) : 1.;
         vec3 ambient = (vec3(.036, .034, .030) + bounce * facing * coverage) * corner;
         ambient *= 1. + pool * reach * ${look.poolWalls.toFixed(2)};
+        `}
         reflectedLight.indirectDiffuse = max(reflectedLight.indirectDiffuse, material.diffuseColor * ambient);
         // Metal has little or no diffuse contribution. Return dark reflected room light
         // using the same local bake, with a small neutral minimum for unbaked surfaces.
@@ -339,7 +360,9 @@ export function finishSurfaces(model, renderer, bake) {
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    if (/^(floor_|room_|courtyard$|stair$)/.test(material.name)) shadeFloor(material, bake, gain);
+    const lino = rc07Lighting && material.name === 'f3_lino_light';
+    const floor = lino || /^(floor_|room_|courtyard$|stair$)/.test(material.name);
+    if (floor) shadeFloor(material, bake, gain);
     // Gloss as in the .blend (coat 0.12-0.2 on a rough base), not a mirror: no fake reflections.
     if (material.name === 'floor_f2') {
       material.roughness = .42;
@@ -386,8 +409,11 @@ export function finishSurfaces(model, renderer, bake) {
       material.metalness = Math.min(material.metalness, 0.72);
       material.roughness = 0.30;
     }
-    if (/^(rail_glass|door_glass|glass)$/.test(material.name)) {
-      material.roughness = 0.15;
+    const originalGlass = /^(rail_glass|door_glass|glass)$/.test(material.name);
+    const pane = originalGlass || (rc07Lighting && material.transparent &&
+      /^(window_glass|door_glass_insert|V77 · Стекло галереи)$/.test(material.name));
+    if (pane) {
+      if (originalGlass) material.roughness = 0.15;
       if (material.name === 'glass') {
         material.color.setRGB(.19, .179, .164);
         material.opacity = Math.max(material.opacity, .23);
@@ -400,18 +426,21 @@ export function finishSurfaces(model, renderer, bake) {
     if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$/.test(material.name)) material.roughness = 0.43;
     // Foliage and lacquered surfaces: matte under neutral bounce.
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
-    const floor = /^(floor_|room_|courtyard$|stair$)/.test(material.name);
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = corridorFixtureMaterial(material.name) || /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
     if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
     // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
-    const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor : /^room_/.test(material.name) ? floorReflection.rooms : 0;
+    const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor :
+      lino ? .66 : /^room_/.test(material.name) ? floorReflection.rooms : 0;
     if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
     if (material.emissive) {
       if (corridorFixtureMaterial(material.name)) {
         shadeCorridorFixture(material);
-        material.emissive.set(0xfff9f1);
-        material.emissiveIntensity = material.name.endsWith("off") ? 2.7 : 2.25;
+        material.emissive.set(rc07Lighting ? 0xfffcf7 : 0xfff9f1);
+        // Authored "off" panels are switched on at night. Match the .86
+        // relative output of their lamp sources in bake-school-field.mjs.
+        material.emissiveIntensity = rc07Lighting ? 3.75 * (material.name.endsWith('off') ? .86 : 1)
+          : material.name.endsWith('off') ? 2.7 : 2.25;
       } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
         material.emissiveIntensity *= .025;
       } else if (/^(led_rim|values_panel)/.test(material.name)) {
@@ -420,7 +449,7 @@ export function finishSurfaces(model, renderer, bake) {
     }
     if (floor) lightSchoolMaterial(material,'surfaceWorld');
     else if (!atriumCanopy && !lamp && !material.transparent) lightSchoolMaterial(material,'bakeWorld');
-    else if (/^(rail_glass|door_glass|glass)$/.test(material.name)) lightSchoolMaterial(material,'panelWorld');
+    else if (pane) lightSchoolMaterial(material,'panelWorld');
     const worldPosition = floor ? 'surfaceWorld' : 'bakeWorld';
     if (!material.map && /^(granite|granite_tile_(?:dark|light)|stair)$/.test(material.name)) {
       stoneGrain(material, stone, worldPosition);
