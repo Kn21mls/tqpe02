@@ -1,6 +1,7 @@
 import {DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
 import {createStudentModels, emoteDuration, emoteIds} from './student.js';
 import {createStudentActor} from './student-model.js';
+import {createRoomMemory} from './room-memory.js';
 import {createHorrorDirector} from './horror-director.js';
 import {createUnknownStudent} from './unknown-student.js';
 import {paperPlaneGeometry} from './school-items.js';
@@ -9,7 +10,8 @@ const forward = new Vector3(0, 0, -1);
 export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
   mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom, corridorCue}) {
+export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom = Math.random, corridorCue,
+  roomTone, hearBuilding, intensity = () => 1, opening = 0, confirmDraw = false, available = () => true}) {
   const lights = directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
@@ -22,14 +24,27 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   // One still pose. The watcher never runs a permanent animation loop.
   witness?.update(.47,{speed:0});
   const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit,
-    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed}) : null;
+    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed, random: directorRandom, confirmDraw}) : null;
   // Camera and eligibility are provided by the existing Free Play update, never a timer.
-  let observerCamera, observerEye;
+  let observerCamera, observerEye, walkingNow, disposed = false, ready = false, current = 0, lighting = false;
+  const memory = presence && directed && roomTone ? createRoomMemory(hit, roomTone, directorRandom, hearBuilding) : null;
   const director = presence && directed ? createHorrorDirector({
-    random: directorRandom,
-    tryCue: () => (lights && (directorRandom ?? Math.random)() < .30 && lights.tryCue(observerCamera)) ||
-      presence.requestAppearance(observerCamera, observerEye),
+    random: directorRandom, opening,
+    tryCue: () => {
+      if (!available()) return false;
+      lighting = !!(lights && directorRandom() < .24 && lights.tryCue(observerCamera));
+      return lighting || presence.requestAppearance(observerCamera, observerEye, walkingNow ? false : undefined);
+    },
+    trySound: () => available() && memory?.trySound(observerCamera, observerEye, current),
   }) : null;
+
+  function resetAmbient() {
+    ready = lighting = false;
+    director?.noteActivity();
+    memory?.cancel();
+    const changed = lights?.reset();
+    return Boolean(presence?.cancel() || changed);
+  }
   const planeMaterial = new MeshBasicMaterial({color: 0xdddddd, side: DoubleSide});
   const plane = new Mesh(paperPlaneGeometry(), planeMaterial);
   plane.visible = false;
@@ -85,7 +100,19 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     return Boolean(collision || flight.time >= 5);
   }
   return {
-    resetCorridor() { lights?.reset(); },
+    resetCorridor: resetAmbient,
+    // Local QA calls the same spatial gates and real mixer, not a second
+    // scripted version. The host alone admits the explicit loopback hook.
+    reviewCue(kind) {
+      if (kind === 'seen') return Boolean(presence?.submitted);
+      if (disposed || !director || !ready || !available() || current !== intensity() || presence.root.visible || lighting || memory?.playing || !current) return false;
+      if (kind === 'C' || kind === 'C-long') {
+        const long = kind === 'C-long';
+        return current === 1 && !(long && walkingNow) && presence.requestAppearance(observerCamera, observerEye, long, long);
+      }
+      const sound = kind === 'A' ? 'hush' : kind === 'B' ? 'step' : kind === 'E' ? 'after' : null;
+      return Boolean(sound && memory?.trySound(observerCamera, observerEye, current, sound));
+    },
     noteActivity() { director?.noteActivity(); },
     recordPhysicalPlane(distance) {
       if (distance == null) {
@@ -129,6 +156,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     },
     cancelEmote,
     update(dt, camera, eye, observationDelta = dt, observerEligible = true, walking = false, corridorBlocked = false, observerActive = true) {
+      if (disposed) return false;
       let changed = plane.visible;
       if (plane.visible && updateFlight(local, dt)) finishFlight();
       for (const [id, flight] of remote) {
@@ -147,21 +175,36 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       if (!observerActive) {
         // Hidden-frame races cannot spend opportunities or count as quiet,
         // even when the browser delivers a frame before pausing.
-        director?.noteActivity();
-        const lightingChanged = lights?.reset();
-        return Boolean(changed || lightingChanged);
+        return resetAmbient() || changed;
       }
-      const lightingChanged = lights?.update(observationDelta, camera, walking, corridorBlocked);
+      const level = intensity();
+      if (level !== current) {
+        if (current) changed = resetAmbient() || changed;
+        if (!level) memory?.clear();
+        current = level;
+      }
+      const interrupted = (presence?.root.visible || lighting || memory?.playing) && !available();
+      if (!current || corridorBlocked || !camera || interrupted) {
+        if (current) changed = resetAmbient() || changed;
+        return changed;
+      }
+      const lightingChanged = current === 1 && lights?.update(observationDelta, camera, walking, corridorBlocked);
+      if (!lightingChanged) lighting = false;
       const observerChanged = presence?.update(observationDelta, camera, eye);
       observerCamera = camera;
       observerEye = eye;
-      const cue = director?.update(observationDelta, Boolean(camera && observerEligible &&
-        !plane.visible && !physicalFlights && !dance && !presence.root.visible));
+      walkingNow = walking;
+      memory?.update(observationDelta, camera, walking);
+      ready = Boolean(observerEligible && !plane.visible && !physicalFlights && !dance);
+      const cue = director?.update(observationDelta, ready && !lighting && !memory?.playing && !presence.root.visible, current);
       return Boolean(observerChanged || cue || changed || lightingChanged);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       scene.remove(actors);
       director?.dispose();
+      memory?.clear();
       lights?.reset();
       presence?.dispose();
       witness?.dispose();

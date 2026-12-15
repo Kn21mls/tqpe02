@@ -69,7 +69,17 @@ export function mountHudPreferences(container, tour, preferences, save) {
       save();
     });
   }
-  for (const [key, {title, options}] of Object.entries(choices)) {
+  const atmosphere = {
+    title: ['Свободная игра: необычные события', 'Free play: unusual events'],
+    options: {
+      off: ['Выкл.', 'Off'],
+      quiet: ['Только тихие звуки', 'Soft audio only'],
+      standard: ['Обычные', 'Standard'],
+    },
+  };
+  const value = preferences['free-atmosphere'];
+  if (typeof value !== 'string' || !Object.hasOwn(atmosphere.options, value)) preferences['free-atmosphere'] = 'standard';
+  for (const [key, {title, options}] of Object.entries({...choices, 'free-atmosphere': atmosphere})) {
     const input = element('select');
     for (const [value, labels] of Object.entries(options)) {
       const option = element('option', {value});

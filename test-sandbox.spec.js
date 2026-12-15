@@ -352,27 +352,40 @@ for (const witnessed of [true, false]) {
 
 test('the Unknown Student appears at the edge of the school view and vanishes under a direct look', async ({page}, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
-  test.setTimeout(120000);
+  test.setTimeout(300000);
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await page.addInitScript(() => {
-    Math.random = () => .025;
     localStorage.setItem('tapeSettings', JSON.stringify({quality: 'low', effects: false}));
   });
-  await page.goto(gameUrl);
+  // Seed only the local director. No forced appearance or accelerated clock:
+  // first opportunity at ~112 active seconds instead of the old 45s floor.
+  const url = new URL('/index.html?debug=1&presenceQA=1&presenceSeed=31#play', entry);
+  await page.goto(url.href);
   await page.waitForFunction(() => typeof document.querySelector('#start-solo')?.onclick === 'function');
   await openMenu(page, 'menu-play');
   await page.click('#start-solo');
-  await page.waitForFunction(() => window.nisObserver?.()?.visible, null, {timeout: 65000});
-  const edge = await page.evaluate(() => {
-    const observer = window.nisObserver(), {camera} = window.nisScene();
-    const face = observer.position.clone();
-    face.y += 1.28;
-    const projected = face.clone().project(camera);
-    camera.lookAt(face);
-    camera.updateMatrixWorld(true);
-    return Math.abs(projected.x);
-  });
-  expect(edge).toBeGreaterThanOrEqual(.70);
-  expect(edge).toBeLessThanOrEqual(1.09);
+  await page.waitForFunction(() => !!window.nisObserver?.(), null, {timeout:120000});
+  const result = await page.evaluate(() => new Promise((resolve, reject) => {
+    const start = performance.now();
+    const observe = () => {
+      const observer = window.nisObserver(), {camera} = window.nisScene();
+      const seconds = (performance.now() - start) / 1000;
+      if (seconds > 150) return reject(new Error('no submitted glimpse in seeded window'));
+      if (!observer.visible) return requestAnimationFrame(observe);
+      if (seconds < 90) return reject(new Error('unexpected early encounter'));
+      if (!window.nisPresenceQA('seen')) return requestAnimationFrame(observe);
+      const face = observer.position.clone();
+      face.y += 1.28;
+      const projected = face.clone().project(camera);
+      window.nisFurnitureAim(camera.position.toArray(), face.toArray());
+      resolve({edge:Math.abs(projected.x), seconds});
+    };
+    observe();
+  }));
+  expect(result.seconds).toBeGreaterThanOrEqual(90);
+  expect(result.edge).toBeGreaterThanOrEqual(.70);
+  expect(result.edge).toBeLessThanOrEqual(.94);
   await page.waitForFunction(() => !window.nisObserver().visible, null, {timeout: 2500});
 });
 
