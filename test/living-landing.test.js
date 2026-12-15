@@ -2,11 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {gunzipSync} from 'node:zlib';
 import {renderLivingLanding} from '../tools/build-living-landing.mjs';
 
 const preview = await readFile(new URL('../dist/living-school.html', import.meta.url), 'utf8');
 const landing = renderLivingLanding(preview);
 const oldURLGuard = landing.match(/<head><script>([\s\S]*?)<\/script>/)[1];
+
+test('menu and Look Around draw clean views directly; only crossfades composite', () => {
+  const app = landing.split('// living-school/src/scene.js')[1];
+  assert.ok(app && !/\bvhs\b|scanline|\bhaze\b|ps1-glitch|particleGain/i.test(app));
+  assert.ok(!/id="vhs"|data-vhs/.test(landing));
+  assert.ok(app.includes('key: "quality"'));
+  assert.ok(app.includes('blend < 1 ? targets[0] : null'));
+  assert.ok(/if \(blend < 1\) \{[^}]+renderer\.render\(post, ortho\)/.test(app));
+});
+
+test('soft light only changes RGB in the five embedded scenes', () => {
+  const shots = JSON.parse(preview.match(/^\s*shots = (\[.*\]);$/m)[1]);
+  const source = preview.match(/function prepareSoftLight\([\s\S]*?\n\}/)[0];
+  const light = vm.runInNewContext('(' + source + ')', {shots});
+  const scenes = [...preview.matchAll(/<script type="application\/octet-stream" id="living-geometry-(\d+)"[^>]*>([^<]*)<\/script>/g)];
+  assert.equal(scenes.length, 5);
+  for (const [, room, encoded] of scenes) {
+    const raw = gunzipSync(Buffer.from(encoded, 'base64'));
+    const lit = Uint8Array.from(raw);
+    const count = raw.readUInt32LE(0);
+    light(lit.buffer, count, Number(room));
+    let changed = 0;
+    for (let i = 0, p = 28; i < count; i++, p += 16) {
+      for (let k = p; k < p + 3; k++) {
+        if (lit[k] !== raw[k]) changed++;
+        lit[k] = raw[k];
+      }
+    }
+    assert.ok(changed > 0 && raw.equals(lit), 'RGB-only changes for scene ' + room);
+  }
+});
 
 test('bare root opens Living School, but old invite and game routes retain parameters', async () => {
   const redirects = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8')).redirects;

@@ -37,7 +37,7 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
   margin: 0; background: none; box-shadow: none; text-shadow: none;
   font: var(--quiet-type); color: #ddd8cb;
 }
-.topbar #sound[aria-pressed=true], .topbar .tape-mark { color: var(--lamp-edge) }
+.topbar #sound[aria-pressed=true] { color: var(--lamp-edge) }
 .topbar :is(a, button):is(:hover, :focus-visible), #back:is(:focus-visible, :hover),
 #settings .setting:enabled:is(:hover, :focus-visible) {
   color: #fff8e5; background: #4e4637; box-shadow: none;
@@ -48,7 +48,7 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
 #back { min-height: 44px; background: var(--plate); color: #eee8d6 }
 #back span::before { background: var(--lamp-edge) }
 
-/* The illuminated tape index follows the selected mode, never the hover. */
+/* The illuminated index follows the selected mode, never the hover. */
 .rail {
   --row: clamp(44px, 6.45dvh, 80px);
   --mode-size: clamp(17px, min(2.05vw, 3.15dvh), 34px);
@@ -135,16 +135,12 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
   .topbar .room-links a { font-size: 12px; padding: 0 .7em }
   .topbar .controls button { min-width: 44px; padding-inline: 0 }
   .topbar :is(#sound-label, #ps1-wave) { display: none }
-  .topbar .controls #vhs { padding: 0 .42em; gap: .3em; min-width: 44px }
-  .topbar .controls .tape-mark { font-size: 11px }
 }
 @media (max-width:390px), (max-height:350px) {
-  .topbar #vhs-label { display: none }
   .topbar .room-links a { font-size: 11px; padding: 0 .54em }
 }
 @media (max-width:340px) {
   .topbar .room-links a { letter-spacing: 0; padding-inline: 4px }
-  .topbar .controls #vhs { padding: 0 }
 }
 
 /* Touch portrait: reserve a sky window for the live scene above the rail. */
