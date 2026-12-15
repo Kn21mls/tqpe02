@@ -2052,7 +2052,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   try {
     ranges?.begin(view);
     glass?.begin();
-    nightOutput.render(scene, view, exposure);
+    nightOutput.render(scene, view, exposure, rc07 && (motionReduced() || prefs['reduced-capture']));
   } finally {
     glass?.end();
     ranges?.end();

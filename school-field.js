@@ -49,8 +49,24 @@ const eveningResponse = `
         // light bounced from below, not another direct ceiling source.
         reflectedLight.indirectDiffuse = (bakedLight + keyLight - overlap)
           * (1. - underside*mix(.44,.30,balance));
+        // Living School's prepareAfterHours uses hand-selected lamp pools
+        // in each fixed shot. For a moving player use the occlusion-tested
+        // fluorescent and pendant channels at this surface instead. Their
+        // footprints stay in place, even across a streaming boundary.
+        float pendant = smoothstep(.002,.038,energy.y);
+        float fitting = smoothstep(.10,.65,flux.b);
+        float practical = max(pendant,fitting);
+        float depthFade = smoothstep(36.,484.,dot(vViewPosition,vViewPosition));
+        float fill = .41-.13*depthFade+.39*practical+.115*key*practical;
+        // The preview's paint is display RGB. Convert the relative gain
+        // back to linear before applying it to light, not to the texture.
+        vec3 tint = mix(vec3(.69,.83,.96),vec3(.93,.96,.97),fitting);
+        tint = mix(tint,vec3(1.36,1.03,.69),pendant);
+        reflectedLight.indirectDiffuse *= fill*fill*tint;
+        reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.005,.006,.007)*(1.-practical);
+        reflectedLight.indirectSpecular *= .53 + .30*practical;
         reflectedLight.indirectSpecular += flux * (material.specularColor *
-          (.16 + lobe*(.32+.68*gloss)) + rim*.038*gloss);
+          (.16 + lobe*(.32+.68*gloss)) + rim*.038*gloss)*fill;
       `;
 
 export function lightSchoolMaterial(material, position = 'actorWorld') {

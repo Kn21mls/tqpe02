@@ -32,7 +32,12 @@ const floorLevels = { f1: 0, f2: 3.55 };
 export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
   renderer.toneMappingExposure = nightExposure;
-  scene.background = new T.Color(0x080706);
+  scene.background = new T.Color(rc07Lighting ? 0x060708 : 0x080706);
+  if (rc07Lighting) {
+    // After-hours haze from Living School: exp(-d² * .00153), applied
+    // in the existing material pass (including direct / Potato rendering).
+    scene.fog = new T.FogExp2(scene.background, Math.sqrt(.00153));
+  }
   // A trace of neutral bounce covers surfaces outside the baked floor coverage.
   scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, 0.17));
 }
@@ -234,7 +239,7 @@ function shadeAtriumCanopy(material) {
       vec3 toChandelier = canopyWorld - vec3(70.86, 5.2, 44.76);
       float bounce = 1. / (1. + dot(toChandelier, toChandelier) * .034);
       vec3 ceilingLight = vec3(.126, .116, .105) + bounce * vec3(.28, .245, .20);
-      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight;`);
+      reflectedLight.indirectDiffuse += material.diffuseColor * ceilingLight${rc07Lighting ? ' * .41' : ''};`);
   };
 }
 
@@ -441,6 +446,13 @@ export function finishSurfaces(model, renderer, bake) {
         // relative output of their lamp sources in bake-school-field.mjs.
         material.emissiveIntensity = rc07Lighting ? 3.75 * (material.name.endsWith('off') ? .86 : 1)
           : material.name.endsWith('off') ? 2.7 : 2.25;
+      } else if (rc07Lighting && material.name === 'V77 · Тёплая нить 2900 K') {
+        // The chandelier's glass and filament are separate parts. Do not
+        // clip the filament to the white of the fluorescent panels.
+        material.emissive.setRGB(1.,.53,.17);
+        material.emissiveIntensity = 2.2;
+      } else if (rc07Lighting && material.name === 'V77 · Стекло подвесок') {
+        material.emissiveIntensity *= .41;
       } else if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(material.name)) {
         material.emissiveIntensity *= .025;
       } else if (/^(led_rim|values_panel)/.test(material.name)) {
