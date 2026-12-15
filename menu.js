@@ -320,8 +320,11 @@ function setHum(wanted) {
 // ---------------------------------------------------------------- init
 export function initMenu() {
   stage = $('game-lobby');
-  applyFx(['full', 'lite', 'off'].includes(stored('nisFx', 'full')) ? stored('nisFx', 'full') : 'full');
-  $('fx-level').onchange = () => applyFx($('fx-level').value);
+  const fx = $('fx-level');
+  if (fx) {
+    applyFx(['full', 'lite', 'off'].includes(stored('nisFx', 'full')) ? stored('nisFx', 'full') : 'full');
+    fx.onchange = () => applyFx(fx.value);
+  }
   $('hum-toggle').onclick = () => setHum(!humWanted);
   $('hum-setting').onchange = () => setHum($('hum-setting').checked);
   wireNavigation();

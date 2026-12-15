@@ -29,11 +29,10 @@
 </head>
 <body>
 
-<div class="screen-fx" aria-hidden="true"><i class="scan"></i><i class="grain"></i><i class="roll"></i></div>
 
 <header class="osd">
   <a class="brand" href="#play" aria-label="NIS Files">
-    <span class="brand-mark" aria-hidden="true"></span><span class="brand-name">NIS Files</span><span class="rec" aria-hidden="true"><b></b>REC</span>
+    <span class="brand-mark" aria-hidden="true"></span><span class="brand-name">NIS Files</span>
   </a>
   <div class="header-tools">
     <button id="help" class="tool tool-help" type="button">управление</button>
@@ -303,7 +302,7 @@
     <div class="settings-board">
       <fieldset><legend data-setting-copy="picture">Изображение</legend>
         <label class="setting-select"><span data-setting-copy="quality">Качество изображения</span><select id="quality" aria-describedby="quality-note">
-          <option value="adaptive" data-setting-copy="adaptive">Адаптивное</option><option value="potato" data-setting-copy="potato">Potato · без VHS</option><option value="low" data-setting-copy="low">Низкое</option><option value="medium" data-setting-copy="medium">Среднее</option><option value="high" data-setting-copy="high">Высокое</option>
+          <option value="adaptive" data-setting-copy="adaptive">Адаптивное</option><option value="potato" data-setting-copy="potato">Potato</option><option value="low" data-setting-copy="low">Низкое</option><option value="medium" data-setting-copy="medium">Среднее</option><option value="high" data-setting-copy="high">Высокое</option>
         </select></label>
         <p id="quality-note" class="setting-note">Баланс детализации и частоты кадров.</p>
         <label class="setting-select" id="potato-output-setting" hidden><span data-setting-copy="potatoOutput">Рендер в Potato</span><select id="potato-output">
@@ -318,10 +317,8 @@
         <button id="sensitivity-reset" class="ghost" type="button" data-setting-copy="sensitivityReset">Сбросить чувствительность</button>
       </fieldset>
       <fieldset><legend data-setting-copy="comfort">Звук и комфорт</legend>
-        <label class="setting-select"><span data-setting-copy="menuEffects">Эффекты экрана меню</span><select id="fx-level"><option value="full" data-setting-copy="full">Полные</option><option value="lite" data-setting-copy="lite">Лёгкие</option><option value="off" data-setting-copy="off">Выключены</option></select></label>
         <label class="check"><span data-setting-copy="hum">Гул ламп в меню</span><input id="hum-setting" type="checkbox"></label>
         <label class="check"><span id="stride-label" data-setting-copy="stride">Качание камеры при ходьбе и приземлении</span><input id="stride-camera" type="checkbox"></label>
-        <label class="check"><span data-setting-copy="effects">Эффекты VHS</span><input id="effects" type="checkbox"></label>
         <label class="check"><span data-setting-copy="schoolAudio">Звуки школы</span><input id="school-audio" type="checkbox"></label>
         <label class="check"><span data-setting-copy="capture">Снизить интенсивность сцен поимки</span><input id="reduced-capture" type="checkbox"></label>
         <label class="check"><span id="player-nameplates-label" data-setting-copy="playerNames">Показывать ники игроков</span><input id="player-nameplates" type="checkbox"></label>

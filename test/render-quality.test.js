@@ -1,7 +1,7 @@
 import {Group, Mesh, MeshStandardMaterial, PerspectiveCamera, SRGBColorSpace, Texture} from 'three';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createNightOutput, rc07ClaritySettings} from '../night-output.js';
+import {createNightOutput} from '../night-output.js';
 import {sharpenFinishes} from '../rc07.js';
 import {initialRenderQuality, renderQuality} from '../render-quality.js';
 
@@ -39,72 +39,32 @@ test('Potato renders the same scene and camera directly, preserving cover exposu
   assert.equal(renderer.toneMappingExposure, .8);
 });
 
-test('switching presets releases the unused target and restores bloom and scene MSAA', () => {
+test('switching presets releases the unused target and keeps only High MSAA', () => {
   const {scene, view, calls, output} = fixture();
-  output.configure('high', true);
+  output.configure('high');
   output.render(scene, view);
   const target = calls[0].target;
-  const post = calls[1].scene.children[0].material;
   assert.equal(target.samples, 2);
-  assert.equal(post.defines.SOFT_BLOOM, 1);
-  assert.equal(post.defines.CONTACT,1);
-  assert.equal(target.depthTexture,post.uniforms.sceneDepth.value);
-  assert.equal(post.uniforms.depthCamera.value.x,.1);
+  assert.equal(target.depthTexture,null);
   let disposals = 0;
   target.addEventListener('dispose', () => disposals++);
-  output.configure('potato', true);
-  output.configure('potato', true);
+  output.configure('potato');
+  output.configure('potato');
   assert.equal(disposals, 1);
   calls.length = 0;
-  output.render(scene, view);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].target, null);
-  output.configure('low', true);
-  calls.length = 0;
-  output.render(scene, view, .77);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].target, target);
-  assert.equal(target.samples, 0);
-  assert.equal(target.depthTexture,null);
-  assert.equal(post.defines.CONTACT, undefined);
-  assert.equal(post.defines.SOFT_BLOOM, undefined);
-  assert.equal(post.uniforms.exposure.value, .77);
-  output.configure('high', true);
-  assert.equal(target.samples, 2);
-  assert.equal(post.defines.SOFT_BLOOM, 1);
-});
-
-test('tracking loss uses the existing composite and draws a final clean frame', () => {
-  const {scene, view, calls, output} = fixture();
-  output.configure('medium', true);
-  output.loseTracking(.56);
-  output.render(scene, view);
-  assert.equal(calls.length, 2);
-  const tracking = calls[1].scene.children[0].material.uniforms.tracking.value;
-  assert.deepEqual(tracking.toArray(), [.56, 1]);
-  assert.equal(output.advanceTracking(.18), true);
-  assert.equal(tracking.y, .5);
-  assert.equal(output.advanceTracking(.21), true);
-  assert.equal(tracking.y, 0);
-  assert.equal(output.advanceTracking(.01), false);
-  output.loseTracking(.4);
-  assert.equal(output.advanceTracking(.01, true), true);
-  assert.equal(tracking.y, 0);
-  for (const [quality, enabled] of [['high',false], ['potato',true]]) {
-    output.configure('medium',true);
-    output.loseTracking(.45);
-    output.configure(quality, enabled);
-    output.loseTracking(.51);
-    assert.equal(output.advanceTracking(.01), false);
+  for (const quality of ['low','adaptive','medium']) {
+    output.configure(quality);
+    output.render(scene, view, .77);
+    assert.equal(calls.at(-1).target,null);
   }
+  assert.equal(calls.length, 3);
 });
-
 test('optional pass diagnostics isolate target preparation, scene submit and fullscreen submit', () => {
   const timings = [];
   const {scene, view, calls, renderer, output} = fixture(data => timings.push(data));
-  output.configure('medium', true);
+  output.configure('high');
   output.render(scene, view);
-  output.configure('potato', true);
+  output.configure('potato');
   output.render(scene, view, .77);
   assert.equal(calls.length, 3);
   assert.equal(timings.length, 2);
@@ -120,7 +80,7 @@ test('optional pass diagnostics isolate target preparation, scene submit and ful
 
 test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alternate output', () => {
   const {scene, view, calls, output} = fixture();
-  output.configure('potato', true, 'offscreen');
+  output.configure('potato', 'offscreen');
   output.render(scene, view, .77);
   assert.equal(calls.length, 2);
   const [game, composite] = calls;
@@ -130,37 +90,39 @@ test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alter
   assert.equal(composite.target, null);
   const material = composite.scene.children[0].material;
   assert.equal(material.defines.SOFT_BLOOM, undefined);
-  assert.equal(material.uniforms.effect.value, 0);
   assert.equal(material.uniforms.exposure.value, .77);
   assert.equal(renderQuality('potato').scale, .45);
-  output.configure('potato', true, 'direct');
+  output.configure('potato', 'direct');
   output.render(scene, view, .77);
   assert.equal(calls.length, 3);
   assert.equal(calls[2].target, null);
   assert.equal(calls[2].scene, scene);
-  output.configure('potato', true, 'offscreen');
+  output.configure('potato', 'offscreen');
   output.render(scene, view, .77);
   assert.equal(calls.length, 5);
   assert.deepEqual([calls[3].target.width, calls[3].target.height], [576, 324]);
 });
 
-test('RC07 uses the existing composite for edge AA, not a larger target or another pass', () => {
+test('RC07 weak and Medium presets draw directly; High only resolves MSAA', () => {
   const {scene, view, calls, output} = fixture(undefined, true);
   for (const quality of ['low','adaptive','medium','high','potato']) {
     calls.length = 0;
-    output.configure(quality, false);
+    output.configure(quality, 'offscreen');
     output.render(scene, view);
-    assert.equal(calls.length, quality === 'potato' ? 1 : 2);
-    if (quality === 'potato') continue;
+    assert.equal(output.direct, quality !== 'high');
+    assert.equal(calls.length, quality === 'high' ? 2 : 1);
+    if (quality !== 'high') {
+      assert.equal(calls[0].target,null);
+      continue;
+    }
     const {target} = calls[0];
     const post = calls[1].scene.children[0].material;
     assert.deepEqual([target.width,target.height], [576,324]);
-    assert.equal(Boolean(post.defines.EDGE_AA), quality !== 'high');
-    assert.equal(target.samples, quality === 'high' ? 2 : 0);
+    assert.equal(target.samples,2);
+    assert.equal(target.depthTexture,null);
+    assert.doesNotMatch(post.fragmentShader, /grain|tapeOptical|wobble|halo/);
+    assert.doesNotMatch(JSON.stringify(post.defines),/CONTACT|BLOOM|EDGE_AA/);
   }
-  assert.equal(rc07ClaritySettings('high', 0).edgeAA, true);
-  assert.equal(rc07ClaritySettings('medium', 0).fastReflection, false);
-  for (const q of ['low','adaptive','potato']) assert.equal(rc07ClaritySettings(q, 0).fastReflection, true);
 });
 
 test('RC07 clamps color sampling to preset and hardware, leaving masks, lights and nonmipped art alone', () => {

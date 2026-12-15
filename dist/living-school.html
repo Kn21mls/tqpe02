@@ -91,10 +91,7 @@ button svg,#rotate svg{display:block;width:1.5em;height:1.5em;fill:none;stroke:c
 .controls button+button{margin-left:.72em}
 .controls button+button::before{content:"";height:1.05em;width:1px;background:#f9f6e64a;position:absolute;left:calc((var(--space) + .72em) * -.5)}
 .controls svg{width:1.54em;height:1.54em}
-#vhs{min-width:5.35em;justify-content:flex-start;gap:.4em;font-variant-numeric:tabular-nums}
-.tape-mark{font:700 .89em/1 var(--mono);letter-spacing:.05em;border:1px solid currentColor;padding:.16em .19em .1em .24em}
-#vhs-label{color:#edeada}
-#sound[aria-pressed=true] svg,[data-vhs=full] .tape-mark{color:#f3c591}
+#sound[aria-pressed=true] svg{color:#f3c591}
 .controls button:active svg{transform:scale(.94)}
 #fullscreen{margin-right:-11px}
 #settings{
@@ -135,14 +132,14 @@ body[data-reduced=true] *,body[data-reduced=true] *::before,body[data-reduced=tr
 [data-loading=true] :is(.rail,.topbar,.meta){opacity:0;visibility:hidden}
 [data-transition=enter] :is(.rail,.topbar,.meta){opacity:0;pointer-events:none;transition:opacity .31s var(--ease)}
 [data-transition=enter] .rail button{pointer-events:none}
-[data-transition=enter] .shade{opacity:.14}
+[data-transition=enter] .shade{opacity:0}
 [data-transition=exit] :is(#back,.look-hint){visibility:hidden;opacity:0}
 #reload-scene{color:var(--paper);min-height:46px;letter-spacing:.14em;border:1px solid #ffffff80;text-transform:uppercase}
 #reload-scene:hover{color:var(--lamp);border-color:currentColor}
 [data-failed=true] #load-label{text-transform:none;letter-spacing:.035em;font-size:18px}
 [data-view=pov] .rail,[data-view=pov] .topbar,[data-view=pov] .meta{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s var(--ease),visibility .22s}
 [data-view=pov] .rail button{pointer-events:none}
-[data-view=pov] .shade{opacity:.14}
+[data-view=pov] .shade{opacity:0}
 [data-view=pov]:not([data-transition=exit]) #back,[data-view=pov]:not([data-transition=exit]) .look-hint{visibility:visible;opacity:1;transition:opacity .35s .14s,visibility 0s 0s}
 [data-view=pov] #back{pointer-events:auto}
 [data-view=pov]:not([data-transition=exit]) .look-hint{animation:cue 5.6s both}
@@ -413,8 +410,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     inset-inline-start: calc(var(--space) * -.5);
   }
   .controls #sound-label { display: none; }
-  .controls #vhs { padding-inline: 5px; gap: 5px; }
-  .controls #vhs-label { min-width: 2.2em; text-align: end; }
   #options, #fullscreen { width: 44px; }
   #settings .setting, #close-settings { min-height: 44px; min-width: 44px; }
   #settings {
@@ -557,12 +552,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   --row:clamp(44px,6.85vh,86px);--group-space:clamp(15px,3.4vh,54px);
   --logo-width:clamp(234px,min(28vw,44vh),560px);
   --rail-measure:max(var(--logo-width),calc(var(--mode-size) * 14.3));
-  --grain-shadow:2px 2px 0 #0a0e0e,0 1px 6px #060809db;
+  --label-shadow:2px 2px 0 #0a0e0e,0 1px 6px #060809db;
   --dither:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%204%22%20preserveAspectRatio%3D%22none%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23f4eacb%22%20fill-rule%3D%22evenodd%22%20d%3D%22M0%200h1v1h-1zM1%200h1v1h-1zM2%200h1v1h-1zM3%200h1v1h-1zM5%200h1v1h-1zM7%200h1v1h-1zM0%201h1v1h-1zM1%201h1v1h-1zM2%201h1v1h-1zM3%201h1v1h-1zM4%201h1v1h-1zM6%201h1v1h-1zM8%201h1v1h-1zM10%201h1v1h-1zM12%201h1v1h-1zM14%201h1v1h-1zM0%202h1v1h-1zM1%202h1v1h-1zM3%202h1v1h-1zM5%202h1v1h-1zM7%202h1v1h-1zM9%202h1v1h-1zM0%203h1v1h-1zM1%203h1v1h-1zM2%203h1v1h-1zM3%203h1v1h-1zM4%203h1v1h-1zM5%203h1v1h-1zM6%203h1v1h-1zM8%203h1v1h-1zM10%203h1v1h-1zM12%203h1v1h-1z%22%2F%3E%3C%2Fsvg%3E");
 }
 body{font-weight:600}
-.rail,.topbar,.meta,.controls,#back,.look-hint{text-shadow:var(--grain-shadow)}
-/* Original 105 x 22 lettering. Three spread ink lines, no effect over the world. */
+.rail,.topbar,.meta,.controls,#back,.look-hint{text-shadow:var(--label-shadow)}
+/* Original 105 x 22 lettering with a stationary ink shadow. */
 .title{
   position:relative;aspect-ratio:105/22;isolation:isolate;
   --face:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20105%2022%22%20preserveAspectRatio%3D%22none%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22black%22%20fill-rule%3D%22evenodd%22%20d%3D%22M0%200h5v3h1v3h1v2h1v3h1V0h4v22h-5v-3h-1v-3h-1v-2h-1v-3h-1v11H0zM15%200h5v22h-5zM24%200h9v1h1v1h1v5h-5v-3h-3v5h6v1h1v1h1v9h-1v1h-1v1h-9v-1h-1v-1h-1v-5h5v3h3v-5h-6v-1h-1v-1h-1v-9h1v-1h1zM42%200h12v4h-7v5h6v4h-6v9h-5zM56%200h5v22h-5zM63%200h5v18h7v4h-12zM77%200h12v4h-7v5h6v4h-6v5h7v4h-12zM93%200h9v1h1v1h1v5h-5v-3h-3v5h6v1h1v1h1v9h-1v1h-1v1h-9v-1h-1v-1h-1v-5h5v3h3v-5h-6v-1h-1v-1h-1v-9h1v-1h1zM2%2016h1v1h-1zM25%202h2v1h-2zM54%2012h-2v1h2zM65%208h1v1h-1zM94%2019h4v1h-4z%22%2F%3E%3C%2Fsvg%3E");
@@ -573,19 +568,7 @@ body{font-weight:600}
   -webkit-mask:var(--face) center/100% 100% no-repeat;mask:var(--face) center/100% 100% no-repeat;
 }
 .title::before{z-index:-1;background:#af3627;transform:translate(2px,3px)}
-.title::after{
-  background:linear-gradient(180deg,#fbf1d9 0 42%,#d3ccba 42% 44%,#f1ead2 44% 73%,#99927f 73% 75%,#f5e9ce 75%);
-}
-.title.ps1-glitch::before{animation:registerRed .21s steps(1) both}
-.title.ps1-glitch::after{animation:registerPaper .21s steps(1) both}
-@keyframes registerRed{
-  12%{transform:translate(-4px,-1px)}37%{transform:translate(6px,2px)}61%{transform:translate(1px,4px)}76%{transform:translate(2px,2px)}
-}
-@keyframes registerPaper{
-  15%{transform:translate(3px,0);clip-path:polygon(0 0,100% 0,100% 53%,0 53%,0 58%,100% 58%,100% 100%,0 100%)}
-  38%{clip-path:polygon(0 0,100% 0,100% 30%,0 30%,0 36%,100% 36%,100% 100%,0 100%);transform:translate(-2px,0)}
-  68%{transform:translate(0,1px);clip-path:none}
-}
+.title::after{background:linear-gradient(180deg,#fbf1d9,#f1ead2)}
 #modes{width:var(--rail-measure);max-width:100%;isolation:isolate}
 .mode{
   --cap:clamp(6px,.77vh,11px);--pad:.52em;
@@ -678,8 +661,6 @@ body{font-weight:600}
 .controls button+button{margin-left:0}
 .controls button+button::before{display:none}
 .controls button svg,#close-settings svg,#rotate svg{shape-rendering:crispEdges;stroke-width:2;filter:none}
-#vhs{justify-content:center;min-width:5.25em}
-.tape-mark{font:700 .94em/1 var(--px);border-color:currentColor;letter-spacing:0}
 #fullscreen{margin:0}
 #fullscreen,#options{padding:0}
 .controls button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 1px var(--lamp);color:var(--lamp)}
@@ -857,9 +838,8 @@ body[data-sound="off"] #ps1-wave{opacity:.34}
  background:#121816d9;box-shadow:inset 0 0 0 1px #9b938453;
 }
 .controls button:is(:hover,:focus-visible){color:var(--night-white);box-shadow:inset 0 0 0 1px var(--night-marker)}
-.tape-mark{font-family:var(--night-type);color:#d0bb93}
 .meta{background:#101614d9;border-right:2px solid var(--night-marker)}
-#location,.ps1-location-frame .ps1-scramble-visual{
+#location{
  font:600 clamp(12px,1.04vw,17px)/1.3 var(--night-type);
  letter-spacing:.04em;color:var(--night-white);
 }
@@ -887,8 +867,6 @@ body[data-sound="off"] #ps1-wave{opacity:.34}
 @media (orientation:landscape) and (max-width:530px) and (max-height:275px){
  .rail #modes{width:min(198px,calc(50vw - var(--edge-x)));}
  .rail .mode{--mode-size:15px;padding-inline:4px;gap:6px}
- .topbar .controls #vhs{min-width:62px;padding-inline:4px}
- .topbar .tape-mark{font-size:10px}
  .meta{display:none}
 }
 @media(forced-colors:active){
@@ -926,7 +904,7 @@ body[data-reduced="true"] #modes .mode[aria-pressed="true"]::after { animation: 
 }
 </style>
 </head>
-<body data-mode="0" data-view="menu" data-quality="auto" data-sound="off" data-loading="true" data-vhs="full" data-reduced="false">
+<body data-mode="0" data-view="menu" data-quality="auto" data-sound="off" data-loading="true" data-reduced="false">
   <canvas id="scene" aria-label="Ночная школа, трёхмерная сцена"></canvas>
   <div class="shade" aria-hidden="true"></div>
 
@@ -935,9 +913,6 @@ body[data-reduced="true"] #modes .mode[aria-pressed="true"]::after { animation: 
       <button type="button" id="sound" aria-label="Включить звук" aria-pressed="false" title="Звук">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="sound-off" d="M16 10l5 5m0-5-5 5"/><path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6m2.8-9a8.4 8.4 0 0 1 0 12"/></svg>
         <span id="sound-label">Звук</span>
-      </button>
-      <button type="button" id="vhs" aria-label="VHS: Full" title="Сменить интенсивность VHS">
-        <span class="tape-mark" aria-hidden="true">VHS</span><span id="vhs-label" aria-live="polite">Full</span>
       </button>
       <button type="button" id="options" aria-label="Настройки" title="Настройки" aria-haspopup="dialog" aria-controls="settings">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
@@ -10975,150 +10950,14 @@ var init_three_module_min = __esm({
   }
 });
 
-// living-school/src/vhs.js
-var postVS, postFS;
-var init_vhs = __esm({
-  "living-school/src/vhs.js"() {
-    postVS = `
-varying vec2 at;
-void main() {
-  at=uv;
-  gl_Position=vec4(position.xy,0.,1.);
-}
-`;
-    postFS = `
-varying vec2 at;
-uniform sampler2D pic, other;
-uniform vec2 pixel;
-uniform float morph, tick, lite, motion, tape, seconds, exposure, mode;
-
-const vec3 Y=vec3(.299,.587,.114);
-float hash12(vec2 p){
-  vec3 b=fract(p.xyx*vec3(.1031,.11369,.13787));
-  b+=dot(b,b.yzx+19.19);
-  return fract((b.x+b.y)*b.z);
-}
-// Re-use the two horizontal chroma taps in the light scattering estimate.
-// Lower chroma bandwidth than luma, with a small rightward propagation delay.
-// No channel offsets on the glyphs and no exaggerated RGB outlines.
-vec3 optical(sampler2D src, vec2 uv, vec2 unit, float edge) {
-  vec3 direct=texture2D(src,uv).rgb;
-  if(tape<1.5) return direct;
-  vec2 dx=unit*vec2(1.36+edge*.41,.07);
-  vec3 left=texture2D(src,uv-dx*1.36).rgb;
-  vec3 right=texture2D(src,uv+dx*.91).rgb;
-  vec3 signal=direct*.47+left*.33+right*.20;
-  float contrast=dot(direct-signal,Y);
-  vec3 colour=signal+vec3(.82*contrast);
-
-  // Six bounded highlight taps: no second renderer or blur pyramid.
-  vec2 wing=unit*vec2(3.2,2.0);
-  vec3 a=texture2D(src,uv+wing).rgb;
-  vec3 b=texture2D(src,uv-wing).rgb;
-  vec2 crosswing=unit*vec2(-1.6,3.6);
-  vec3 c=texture2D(src,uv+crosswing).rgb;
-  vec3 d=texture2D(src,uv-crosswing).rgb;
-  vec3 gate=vec3(.48);
-  vec3 glow=.21*(max(vec3(0.),left-gate)+max(vec3(0.),right-gate))
-            +.115*(max(vec3(0.),a-gate)+max(vec3(0.),b-gate)
-                  +max(vec3(0.),c-gate)+max(vec3(0.),d-gate));
-  return colour+glow*(1.-.74*clamp(dot(direct,Y),0.,1.));
-}
-
-void main(){
-  vec2 p=at;
-  float k=clamp(morph,0.,1.);
-  float full=step(1.5,tape);
-  float animated=motion*full;
-  // One virtual video field every ~42 ms. Changing output resolution should
-  // not alter how frequently the tape moves or how quickly a splice passes.
-  float t=motion*mod(seconds,8192.);
-  float field=mod(floor(t*24.),2048.);
-  vec2 edge=p-.5;
-  float r2=dot(edge,edge);
-  float frameRows=clamp(1./pixel.y,360.,900.);
-  vec2 unit=pixel*clamp(frameRows/600.,.78,1.6);
-  float row=floor(p.y*frameRows);
-  float band=0.;
-  float splice=4.*k*(1.-k);
-  float line=0.;
-  float tracking=0.;
-  if(tape>1.5){
-    line=hash12(vec2(row,field+53.))-.5;
-    // A local tracking crease once in a while, never a global flash. The
-    // destination changes while the field is in motion, not at a hard cut.
-    float reel=floor(t/27.);
-    float local=mod(t,27.)-(6.5+hash12(vec2(reel,91.))*28.4);
-    if(local>=0. && local<.21){
-      float f=local/.21;
-      float center=.21+.5*hash12(vec2(reel+12.,3.))+.095*f;
-      band=(1.-smoothstep(.001,.015,abs(p.y-center)))*4.*f*(1.-f)*animated;
-    }
-    float deck=hash12(vec2(floor(row/19.),field))-.5;
-    tracking=(line*.23+deck*.16+band*(2.8+2.*line)
-              +splice*(.56+deck*2.9))*animated;
-    p.x+=unit.x*tracking;
-  }
-  vec3 colour=optical(pic,p,unit,r2);
-  if(k<1.){
-    // Two live moving pictures overlap only inside the optical handoff.
-    float sweep=(p.y-.5)*.18*splice*animated*(1.-lite);
-    float fade=smoothstep(.045,.955,k+sweep);
-    vec2 outgoing=p;
-    outgoing.x-=unit.x*1.35*splice*animated;
-    colour=mix(optical(other,outgoing,unit,r2),colour,fade);
-  }
-  // Off is a true bypass: no analogue grade, aberration, grain, glow,
-  // carrier, dropouts, tape movement or vignetting.
-  if(tape<.5){
-    gl_FragColor=vec4(colour,1.);
-    return;
-  }
-
-  float gain=exposure>0.?clamp(exposure,.85,1.15):1.;
-  colour*=gain;
-  float light=clamp(dot(colour,Y),0.,1.);
-  // A lifted foot, mildly compressed highlights and a cool dye bias in the
-  // low mids, preserving the natural candle/fluorescent light contrast.
-  float toe=1.-smoothstep(.015,.25,light);
-  colour=mix(vec3(light),colour,.955+.027*light);
-  colour=(colour-.28)*(1.018+full*.026)+.28;
-  colour+=vec3(.010,.016,.020)*toe+vec3(.009,.004,-.004)*light*light;
-  colour-=max(colour-.78,vec3(0.))*.24;
-  colour*=1.02-(.25+.21*full)*r2-(.15*full)*r2*r2;
-  colour*=1.-.054*splice*animated*(1.-lite);
-
-  // Balanced luminance grain plus a lower-frequency colour carrier.
-  // In reduced motion t=0, so a stationary view is bit-stable. Lite
-  // performs only a centre fetch and a monochrome grain evaluation.
-  float seed=mod(field*11.,997.);
-  vec2 film=gl_FragCoord.xy;
-  vec2 grainPos=floor(film/max(1.,frameRows/675.));
-  float n=hash12(grainPos+vec2(seed,field))-.5;
-  float iso=1.-smoothstep(.17,.86,light);
-  float residual=n*(.027+.013*iso);
-  if(tape>1.5){
-    float n2=hash12(floor(film*vec2(.54,.79))+vec2(field+19.,seed))-.5;
-    float chroma=hash12(floor(film*vec2(.26,.51))+vec2(seed-7.,field+23.))-.5;
-    residual=n*(.044+.026*iso)+n2*(.018+.015*iso)+line*.011;
-    residual+=band*(.044+n*.129)+splice*n*.044*animated;
-    colour+=vec3(.020,-.004,-.016)*chroma*(.45+iso);
-  }
-  gl_FragColor=vec4(colour+residual,1.);
-}
-`;
-  }
-});
-
 // living-school/src/scene.js
 var scene_exports = {};
 __export(scene_exports, {
   createScene: () => createScene
 });
-const afterHours = new URLSearchParams(location.search).get("night") !== "off";
-// Existing pools of practical light: no screen-space tint, extra vertex
-// attribute, sampler or per-frame relighting. The loaded world is cached.
-function prepareAfterHours(data, count, room) {
+// Prepare the five baked views once when decoded. Use their existing lamp
+// pools instead of an eye-relative gain: a distant surface stays readable.
+function prepareSoftLight(data, count, room) {
   const pos = new Float32Array(data, 16, count * 4);
   const pixels = new Uint8ClampedArray(data, 16, count * 16);
   const lamps = shots[room].lamps;
@@ -11132,24 +10971,23 @@ function prepareAfterHours(data, count, room) {
     const x = pos[j], y = pos[j + 1], z = pos[j + 2], kind = pixels[k + 3];
     let r = pixels[k], g = pixels[k+1], b = pixels[k+2];
     const luma = .24*r + .67*g + .09*b;
-    const far = ramp((x*x+z*z-36)/448);
     const toe = 1 - ramp((luma - 11)/55);
     let gain=1, neutral=0, red=1, green=1, blue=1, warm=0;
     if (kind === 8) {
       // Atrium filament cluster, distinct from the fluorescent gallery.
-      red=1.09; green=1.03; blue=.95;
+      red=1.05; green=1.03; blue=.98;
     } else if (kind === 7) {
       neutral=.65;
-      gain=.37+.77*ramp((luma-72)/53);
-      red=1.035; blue=.93;
+      gain=.76+.36*ramp((luma-72)/53);
+      red=1.018; blue=.98;
     } else if (room === 0) {
       const pendant=pool(x,z,1,.255,.28);
       const desk=pool(x,z,2,.235,.373);
       const sidelight=pool(x,z,3,.36,.39);
       const hit=Math.max(pendant,desk)*(1-.47*ramp((y-1)*.5));
-      gain=.41-.13*far+.39*hit+.36*sidelight;
-      neutral=.32; red=.93; green=.96; blue=.97;
-      warm=22*hit*ramp((luma-10)/100);
+      gain=.96+.24*hit+.18*sidelight;
+      neutral=.24; red=1.015; blue=.99;
+      warm=12*hit*ramp((luma-10)/100);
     } else if (room === 1) {
       // The real corridor's diagonal 60 cm recessed square diffusers.
       const side=(x-z)*.70710678;
@@ -11164,11 +11002,9 @@ function prepareAfterHours(data, count, room) {
         pixels[k]=255; pixels[k+1]=251; pixels[k+2]=242;
         continue;
       }
-      // Muted olive-grey enamel and aged plaster, not a cyan wash.
-      // Late shift: more residual bounce on the nearest lockers and tile.
-      // The deep corridor still falls away; powered panels have already returned.
-      gain=(.505+.400*beam-.155*far)*(.72+.28*ramp((y+1.6)*.5));
-      neutral=.84; red=1.04+.08*ramp(y+.1); green=.988; blue=.815;
+      // Retain the existing green-grey enamel without a whole-scene wash.
+      gain=(.94+.22*beam)*(.90+.10*ramp((y+1.6)*.5));
+      neutral=.52; red=1.02; blue=.98;
       // Inside face of the two corridor walls, never the dark rooms through
       // the transoms. Allow the overlapping square pools to travel down
       // the tiles and soften where the corridor opens into the unlit return.
@@ -11178,8 +11014,8 @@ function prepareAfterHours(data, count, room) {
         const spill=path*(1-.14*delta*delta)*ramp((luma-20)/50);
         const tile=kind===2&&y< -1.55;
         const plaster=ramp((y+.25)*1.8)*(1-ramp((y-.54)*2));
-        gain+=spill*(tile?.44:(.188+.132*plaster)*(1-.58*ramp((y-.65)*1.38)));
-        warm=spill*(tile?15:8*plaster);
+        gain+=spill*(tile?.24:(.10+.085*plaster)*(1-.58*ramp((y-.65)*1.38)));
+        warm=spill*(tile?8:5*plaster);
       }
     } else if (room === 2) {
       // Warm end-line spill, separated by a dark interval of varnished court.
@@ -11188,9 +11024,9 @@ function prepareAfterHours(data, count, room) {
       const dx=(x-32.2)*.178, dz=(z-10.6)*.20;
       const hoop=Math.max(0,1-dx*dx-dz*dz);
       // Keep the court lines legible after dusk without lighting the windows.
-      gain=.655-.195*far+.332*court+.275*end+.485*hoop*hoop+(y< -1.5?.132*(1-court):0);
-      neutral=.34; red=1.045; green=.966; blue=.884;
-      warm=y< -1.5?17*court:0;
+      gain=.96+.21*court+.16*end+.24*hoop*hoop+(y< -1.5?.09*(1-court):0);
+      neutral=.26; red=1.02; blue=.98;
+      warm=y< -1.5?10*court:0;
       // The varnish catches the first powered fitting directly above the
       // entry. The central bank washes the court, not the windows behind it.
       if(kind===0 && x<33.5 && z<23.84 && x> -2.65 && z> -2.05) {
@@ -11198,29 +11034,29 @@ function prepareAfterHours(data, count, room) {
         const middle=pool(x,z,2,.112,.139);
         const bank=Math.max(near,court,middle,end,pool(x,z,3,.124,.15),pool(x,z,5,.124,.153));
         const wash=ramp((luma-25)/47)*(1-.6*ramp((y-2.9)*.51));
-        gain+=wash*(.226+.314*bank);
-        warm+=wash*(3.2+10.3*near+6.5*middle);
+        gain+=wash*(.14+.20*bank);
+        warm+=wash*(2.+6.*near+4.*middle);
       }
     } else if (room === 3) {
       const landing=pool(x,z,3,.34,.36)*(1-ramp((y+1.6)/1.8));
       // The upper landing (-.49 m) borrows a little warmth from lamp 0.
       // Stop above the lower landing; preserve its existing pool and shadow.
       const upper=pool(x,z,0,.174,.202)*ramp((x-1.7)*.86)*ramp((y+1.4)*1.14)*(1-ramp((y-.5)*.72));
-      gain=.45+(kind===2?.18:0)+.52*landing+.115*upper;
-      neutral=.18;
-      warm=32*upper*ramp(luma/65);
+      gain=.94+(kind===2?.075:0)+.24*landing+.10*upper;
+      neutral=.20;
+      warm=14*upper*ramp(luma/65);
       // Leave the lower pool alone. Wrap the open stair and upper plaster,
       // not the window at the top of the next flight or the closed hall.
       if((kind===0||kind===2)&&y> -2.7) {
         const stair=pool(x,z,0,.216,.244)*ramp((y+2.7)*1.16);
-        gain+=stair*(kind===2?.211:.245)*ramp((luma-16)/62);
+        gain+=stair*(kind===2?.15:.18)*ramp((luma-16)/62);
         warm+=6*stair*ramp(luma/88);
       }
     } else {
       // The existing aisle lamp picks out two empty chairs in the darkness.
       const aisle=pool(x,z,0,.256,.432), rear=pool(x,z,1,.195,.282);
       // The empty rows stay darker than the two seats under the aisle lamp.
-      gain=.61-.138*far+.338*aisle+.305*rear;
+      gain=.96+.24*aisle+.20*rear;
       neutral=.24;
       warm=kind===6?11*aisle:0;
       // Ceiling bounce on the empty rows. Leave metal feet, rear openings
@@ -11229,13 +11065,19 @@ function prepareAfterHours(data, count, room) {
         const house=Math.max(pool(x,z,0,.174,.179),pool(x,z,1,.176,.174),
                              pool(x,z,2,.154,.18),pool(x,z,3,.169,.154));
         const bounce=ramp((luma-8)/33)*(1-.46*ramp((y-2)*.47));
-        gain+=bounce*(.255+.242*house);
+        gain+=bounce*(.17+.16*house);
         warm+=bounce*(3+5*house);
       }
     }
-    pixels[k]   = (r+(luma-r)*neutral)*gain*red   + warm     + 2.8*toe;
-    pixels[k+1] = (g+(luma-g)*neutral)*gain*green + .59*warm + 3.5*toe;
-    pixels[k+2] = (b+(luma-b)*neutral)*gain*blue  + .23*warm + 4.1*toe;
+    // Soft highlight shoulder for occupied surfaces only; luminous
+    // diffusers and bulbs keep their own original highlight range.
+    if (kind<7) {
+      const peak=Math.max(r,g,b)*gain;
+      if (peak>184) gain*=(184+68*(peak-184)/(68+peak-184))/peak;
+    }
+    pixels[k]   = (r+(luma-r)*neutral)*gain*red   + warm     + 7.5*toe;
+    pixels[k+1] = (g+(luma-g)*neutral)*gain*green + .65*warm + 8.*toe;
+    pixels[k+2] = (b+(luma-b)*neutral)*gain*blue  + .35*warm + 8.5*toe;
   }
 }
 async function fetchWorld(i2, signal, progress2) {
@@ -11250,7 +11092,7 @@ async function fetchWorld(i2, signal, progress2) {
   const data = payload[0] === 31 && payload[1] === 139 ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : raw;
   const [n2, count, solid, tag] = new Uint32Array(data, 0, 4);
   if (tag !== i2 || data.byteLength !== 16 + 16 * n2 + 4 * count) throw Error("geometry format");
-  if (afterHours) prepareAfterHours(data, n2, i2);
+  prepareSoftLight(data, n2, i2);
   const g2 = new In();
   const buf = new ca(new Float32Array(data, 16, n2 * 4), 4);
   const colors = new ca(new Uint8Array(data, 16, n2 * 16), 16);
@@ -11274,7 +11116,7 @@ function createScene(options2, opts = {}) {
   let active2 = options2.initialMode || 0, lite = false, quality2 = "auto", w2 = 0, h2 = 0, aspect = 1, dead = false;
   let transition = null, anim = null, first = 0, lookX = 0, lookY = 0, token = 0;
   let raf = 0, last = 0, tm = 0, lastPose = -1, flick = 0, forced = 0, fixture = 0;
-  let meter = 1, visibleMode = active2, visibleGeometry, visibleRail = 0;
+  let visibleMode = active2, visibleGeometry, visibleRail = 0;
   let previewToken = -1;
 
   // Faults affect one existing practical, its spill and its reflected image.
@@ -11282,7 +11124,6 @@ function createScene(options2, opts = {}) {
   let allowFault = options2.lightAnomalies !== false;
   let wall = 0, lastIntent = 0, event = null, glance = 0;
   let nextSag = 11 + Math.random() * 11, nextOutage = 43 + Math.random() * 22;
-  let particleGain = 0;
   const practicals = [[1,2,3,4],[1,2,3],[1,2,4],[2,3,0],[0,1,2]];
   function attention() { lastIntent = wall; }
   const intentEvents = ["pointermove", "pointerdown", "keydown", "wheel", "visibilitychange"];
@@ -11304,7 +11145,6 @@ function createScene(options2, opts = {}) {
     const occupied = busy || first > 0 || document.body.dataset.transition !== "idle" ||
       document.getElementById("settings")?.open;
     if (occupied || muted) attention();
-    particleGain = muted || lite ? 0 : clamp(particleGain + (busy ? -3 : 1.3) * dt, 0, 1);
     if (muted || !allowFault) {
       event = null;
       flick = glance = 0;
@@ -11362,74 +11202,32 @@ function createScene(options2, opts = {}) {
     lamps: { value: shots[0].lamps },
     rgb: { value: shots[0].rgb },
     fault: { value: 0 },
-    dim: { value: 0 },
-    lite: { value: 0 }
+    dim: { value: 0 }
   }, depthWrite: !glass, transparent: glass, side: p, forceSinglePass: true }));
   const school = new Dn(new In(), mats);
   school.frustumCulled = false;
   scene2.add(school);
+  // Normal menu and Look Around views draw directly to the canvas.
+  // Only a mode hand-off needs the existing two-frame dissolve.
   const targets = [0, 1].map(() => new Ci(1, 1, { depthBuffer: true, stencilBuffer: false }));
   const post = new la(), ortho = new jc(-1, 1, 1, -1, 0, 1);
-  const uni = { tape: { value: 2 }, exposure: { value: 1 }, seconds: { value: 0 }, mode: { value: 0 }, pic: { value: targets[0].texture }, other: { value: targets[1].texture }, morph: { value: 1 }, tick: { value: 0 }, lite: { value: 0 }, motion: { value: 1 }, pixel: { value: new $s(1, 1) } };
-
-  // Eighteen world-space motes in one beam, in the existing depth-tested
-  // scene. Only their tiny projected footprints run this fragment shader.
-  const dustLamps = [1, 0, 1, 2, 0];
-  const beam = shots.map((room,i) => {
-    const j = 3*dustLamps[i], c = room.rgb.slice(j,j+3), peak = Math.max(...c);
-    return { lamp:room.lamps.slice(j,j+3), tint:c.map(x=>.59+.41*x/peak) };
-  });
-  const dustGeometry = new In(), motes = [], faces = [];
-  for (let i = 0; i < 18; ++i) {
-    const seed = (i + .35) / 18;
-    motes.push(-1,-1,seed, 1,-1,seed, 1,1,seed, -1,1,seed);
-    const j = i*4;
-    faces.push(j,j+1,j+2,j,j+2,j+3);
-  }
-  dustGeometry.setAttribute("position",new dn(new Float32Array(motes),3));
-  dustGeometry.setIndex(faces);
-  const dustU = {
-    source:{value:beam[0].lamp}, tint:{value:beam[0].tint}, pixel:{value:uni.pixel.value},
-    density:{value:0}, seconds:{value:0}
-  };
-  const dustMaterial = new Yn({
-    transparent:true, depthTest:true, depthWrite:false, uniforms:dustU,
+  const mixFrame = {value:1};
+  const finish = new Dn(new _l(2, 2), new Yn({
+    uniforms:{pic:{value:targets[0].texture}, other:{value:targets[1].texture}, morph:mixFrame},
     vertexShader:`
-      uniform vec3 source;
-      uniform float seconds,density;
-      uniform vec2 pixel;
-      varying vec2 local;
-      varying float fade;
-      void main() {
-        float s=position.z, phase=75.51*s;
-        float f=fract(s+seconds*(.014+.012*fract(16.81*s)));
-        float size=fract(5.78*s);
-        float theta=seconds*(.31-.13*s)+phase;
-        vec3 p=source+vec3(.86*cos(phase)+.12*sin(theta),-.28-3.24*f,.67*sin(phase)+.09*cos(theta));
-        vec4 eye=modelViewMatrix*vec4(p,1.);
-        vec4 clip=projectionMatrix*eye;
-        float radius=clamp((.83+size*.65)*sqrt(5./max(1.,-eye.z)),.8,1.72);
-        local=position.xy;
-        clip.xy+=local*radius*2.*pixel*clip.w;
-        gl_Position=clip;
-        fade=density*(.11+.22*size)*(.78+.22*sin(theta))*
-             smoothstep(.01,.19,f)*(1.-smoothstep(.7,.98,f))*smoothstep(.8,2.2,-eye.z);
-      }`,
+      varying vec2 at;
+      void main(){at=uv; gl_Position=vec4(position.xy,0.,1.);}
+    `,
     fragmentShader:`
-      uniform vec3 tint;
-      varying vec2 local;
-      varying float fade;
-      void main() {
-        float coverage=max(0.,1.-dot(local,local));
-        gl_FragColor=vec4(tint,fade*coverage*coverage);
-      }`
-  });
-  const dust = new Dn(dustGeometry,dustMaterial);
-  dust.frustumCulled = false;
-  dust.renderOrder = 1;
-  dust.visible = false;
-  scene2.add(dust);
-  const finish = new Dn(new _l(2, 2), new Yn({ vertexShader: postVS, fragmentShader: postFS, uniforms: uni, depthTest: false, depthWrite: false }));
+      varying vec2 at;
+      uniform sampler2D pic, other;
+      uniform float morph;
+      void main(){
+        gl_FragColor=mix(texture2D(other,at),texture2D(pic,at),smoothstep(0.,1.,morph));
+      }
+    `,
+    depthTest:false,depthWrite:false
+  }));
   finish.frustumCulled = false;
   post.add(finish);
   renderer.setClearColor(792354, 1);
@@ -11442,17 +11240,15 @@ function createScene(options2, opts = {}) {
     aspect = cw / ch2;
     renderer.setSize(w2, h2, false);
     for (const target of targets) target.setSize(w2, h2);
-    uni.pixel.value.set(1 / w2, 1 / h2);
     camera.aspect = aspect;
     forced = 2;
   }
   function setQuality(q2) {
     quality2 = q2;
     lite = ["lite", "low"].includes(q2) || q2 === "auto" && ((navigator.deviceMemory || 8) < 4 || (navigator.hardwareConcurrency || 8) <= 4);
-    uni.lite.value = +lite;
     // WebGL caches one program per quality. No recompile unless the
     // effective profile changes, including Auto ↔ Lite on weak hardware.
-    if (afterHours) for (const material of mats) {
+    for (const material of mats) {
       const mirror = +!lite;
       if (material.defines.SCHOOL_TILE_MIRROR !== mirror) {
         material.defines.SCHOOL_TILE_MIRROR = mirror;
@@ -11463,15 +11259,11 @@ function createScene(options2, opts = {}) {
     resize();
     wake();
   }
-  function setVhs(value) {
-    uni.tape.value = value === "off" ? 0 : value === "lite" ? 1 : 2;
-    wake();
-  }
   function setReducedMotion(value) {
     userReduced = !!value;
     wake();
   }
-  const quick = () => quiet() || lite || uni.tape.value === 1;
+  const quick = () => quiet() || lite;
   function world(i2, progress2) {
     if (worlds.has(i2)) return worlds.get(i2);
     let promise = fetchWorld(i2, ac2.signal, progress2).catch((e2) => {
@@ -11485,19 +11277,18 @@ function createScene(options2, opts = {}) {
   function cameraShot(i2, g2, drift, k2, tt2, target, emit) {
     const s2 = shots[i2];
     const r2 = rails[i2], z2 = quiet() ? 0 : 1 - k2, d2 = drift * z2;
-    const weave = uni.tape.value === 2 ? z2 * (Math.sin(1.84 * tt2) + 0.38 * Math.sin(3.63 * tt2 + i2)) : 0;
     const sway = (0.118 * Math.sin(tt2 * 0.29 + i2 * 0.71) + 0.041 * Math.sin(tt2 * 0.17)) * z2;
     const bearing = s2.yaw + r2[6];
-    const y2 = bearing * (1 - k2) + (s2.povYaw + lookX) * k2 - 0.011 * Math.sin(tt2 * 0.28 + i2 * 0.71) * z2 + r2[4] * d2 + 11e-4 * weave + z2 * (glance + .0011 * Math.sin(tt2*.72 + .68*Math.sin(tt2*.23+i2)));
-    const pitch = (s2.pitch + r2[7]) * (1 - k2) + (s2.povPitch + lookY) * k2 + 4e-3 * Math.sin(tt2 * 0.461) * z2 + r2[5] * d2 - 64e-5 * weave;
+    const y2 = bearing * (1 - k2) + (s2.povYaw + lookX) * k2 - 0.011 * Math.sin(tt2 * 0.28 + i2 * 0.71) * z2 + r2[4] * d2 + z2 * (glance + .0011 * Math.sin(tt2*.72 + .68*Math.sin(tt2*.23+i2)));
+    const pitch = (s2.pitch + r2[7]) * (1 - k2) + (s2.povPitch + lookY) * k2 + 4e-3 * Math.sin(tt2 * 0.461) * z2 + r2[5] * d2;
     const travel = (i2 === 3 ? 0.04 : 0.125) * Math.sin(tt2 * 0.21 + i2) * z2 + d2 * (d2 < 0 ? r2[0] : r2[1]);
     const pan = sway + r2[2] * d2 * (1.28 - 0.28 * Math.abs(d2));
     const pos = camera.position;
     pos.fromArray(s2.start).lerp(endpoints[i2], k2);
     pos.x += Math.cos(bearing) * pan + Math.sin(bearing) * travel;
-    pos.y += 0.022 * Math.sin(tt2 * 0.32 + i2) * z2 + r2[3] * d2 + 19e-4 * weave;
+    pos.y += 0.022 * Math.sin(tt2 * 0.32 + i2) * z2 + r2[3] * d2;
     pos.z += Math.sin(bearing) * pan - Math.cos(bearing) * travel;
-    camera.rotation.set(pitch, -y2, Math.sin(tt2 * 0.187) * 2e-3 * z2 + r2[4] * d2 * 0.065 + 82e-5 * weave, "YXZ");
+    camera.rotation.set(pitch, -y2, Math.sin(tt2 * 0.187) * 2e-3 * z2 + r2[4] * d2 * 0.065, "YXZ");
     const tall = clamp((1.45 - aspect) * 0.67, 0, 0.58);
     camera.fov = s2.fov * (1 - k2) + 66 * k2 + tall * 29;
     camera.near = i2 === 2 ? 0.44 : 0.105;
@@ -11511,14 +11302,6 @@ function createScene(options2, opts = {}) {
       u2.mode.value = i2;
       u2.fault.value = fixture;
       u2.dim.value = dim;
-      u2.lite.value = +lite;
-    }
-    dust.visible = particleGain > 0 && target === targets[0];
-    if (dust.visible) {
-      dustU.source.value = beam[i2].lamp;
-      dustU.tint.value = beam[i2].tint;
-      dustU.seconds.value = tm;
-      dustU.density.value = particleGain*(fixture===dustLamps[i2] ? 1-dim : 1);
     }
     renderer.setRenderTarget(target);
     renderer.render(scene2, camera);
@@ -11527,15 +11310,6 @@ function createScene(options2, opts = {}) {
     visibleGeometry = g2;
     visibleRail = drift;
     camera.getWorldDirection(direction);
-    let light = 0;
-    for (let j2 = 0; j2 < 18; j2 += 3) {
-      const dx = s2.lamps[j2] - pos.x, dy = s2.lamps[j2 + 1] - pos.y, dz = s2.lamps[j2 + 2] - pos.z;
-      const d22 = dx * dx + dy * dy + dz * dz;
-      const dot = (dx * direction.x + dy * direction.y + dz * direction.z) / Math.sqrt(0.01 + d22);
-      const e2 = (0.3 * s2.rgb[j2] + 0.6 * s2.rgb[j2 + 1] + 0.1 * s2.rgb[j2 + 2]) * (j2 === fixture * 3 ? 1 - dim : 1);
-      light += e2 * smooth(clamp((dot - 0.42) / 0.58, 0, 1)) / (9 + d22);
-    }
-    meter = clamp(1.048 - 0.17 * light, 0.948, 1.046);
     if (tm - lastPose >= 0.05 || stats.mode !== i2 || quiet() || !anim && stats.first !== k2) {
       lastPose = tm;
       const info = { position: pos.toArray(), forward: direction.toArray(), up: [0, 1, 0], mode: i2, first: k2, source: s2.lamps.slice(0, 3), light: 1 - dim, fixture, rail: drift };
@@ -11546,8 +11320,9 @@ function createScene(options2, opts = {}) {
   function frame(now) {
     if (dead || document.hidden || !current) return;
     const dt2 = last ? Math.max(0, now - last) : 0;
-    if (!forced && last && dt2 < (lite ? 31 : 14.1)) return;
-    if (!forced && quiet() && !anim && !transition) return;
+    // Once the look gesture settles there is no animated overlay to refresh.
+    if (!forced && !anim && !transition && (quiet() || first === 1 && !event)) return;
+    if (!forced && last && dt2 < (anim || transition ? (lite ? 31 : 14.1) : (lite ? 62 : 31))) return;
     forced = Math.max(0, forced - 1);
     last = now;
     tm += Math.min(dt2 * 1e-3, 0.125);
@@ -11601,16 +11376,12 @@ function createScene(options2, opts = {}) {
         }
       }
     }
-    cameraShot(mode, geometry, rail, first, tm, targets[0], blend >= 0.5);
-    const still = quiet();
-    uni.exposure.value = still ? 1 : uni.exposure.value + (meter - uni.exposure.value) * (1 - Math.exp(-Math.min(dt2, 125) / 690));
-    uni.morph.value = blend;
-    uni.motion.value = +!still;
-    uni.tick.value = still ? 0 : Math.floor(tm * 15) % 993;
-    uni.seconds.value = tm;
-    uni.mode.value = visibleMode;
-    renderer.setRenderTarget(null);
-    renderer.render(post, ortho);
+    cameraShot(mode, geometry, rail, first, tm, blend < 1 ? targets[0] : null, blend >= 0.5);
+    if (blend < 1) {
+      mixFrame.value = blend;
+      renderer.setRenderTarget(null);
+      renderer.render(post, ortho);
+    }
     stats.frames++;
     stats.calls = renderer.info.render.calls;
     stats.triangles = renderer.info.render.triangles;
@@ -11700,8 +11471,6 @@ function createScene(options2, opts = {}) {
     reduced2.removeEventListener?.("change", wake);
     for (const p2 of worlds.values()) p2.then((g2) => g2.dispose(), () => {
     });
-    dustGeometry.dispose();
-    dustMaterial.dispose();
     for (const x2 of [...mats, ...targets, finish.geometry, finish.material, renderer]) x2.dispose();
   }
   canvas2.addEventListener("webglcontextrestored", onRestore);
@@ -11709,7 +11478,6 @@ function createScene(options2, opts = {}) {
   document.addEventListener("visibilitychange", wake);
   reduced2.addEventListener?.("change", wake);
   setQuality(options2.quality || "auto");
-  setVhs(options2.vhs || "full");
   onProgress?.(0.05);
   world(active2, onProgress).then((g2) => {
     if (dead) return;
@@ -11738,7 +11506,6 @@ function createScene(options2, opts = {}) {
     enter: (queued) => move(1, queued),
     exit: () => move(0),
     setQuality,
-    setVhs,
     setReducedMotion,
     setLightAnomalies,
     look(dx, dy) {
@@ -11754,7 +11521,6 @@ var shots, rails, vertexShader, fragmentShader, clamp, smooth;
 var init_scene = __esm({
   "living-school/src/scene.js"() {
     init_three_module_min();
-    init_vhs();
     shots = [{ "start": [0.04, -0.12, 0.12], "end": [0.03, 0.14, 1.06], "yaw": -3.1938950931160623, "pitch": 0.1302745844786435, "povYaw": -3.1153552767763175, "povPitch": -0.08265558426466468, "fov": 61, "lamps": [-2.39, 1.59, 1.32, -0.28, 3.21, 4.27, 1.02, 3.57, 5.68, -4.17, 1.4, 6.79, 3.04, 1.4, 9.76, 6.42, 1.4, 2.97], "rgb": [5.4, 7.1, 6.6, 19, 12.6, 5.6, 15, 9.2, 4.1, 1.7, 3.75, 5.5, 4.7, 7.7, 9, 3.3, 5.8, 6.3] }, { "start": [0, -0.16, 0], "end": [0.86, 0.03, 0.92], "yaw": 2.2514749472102786, "pitch": -0.0421526484493386, "povYaw": 2.3561947023299386, "povPitch": -0.007246063409452011, "fov": 53, "lamps": [2.0419, 1.25, 2.0714, 5.8619, 1.25, 5.0914, 10.6419, 1.25, 9.8714, 15.4419, 1.25, 14.6114, 20.1419, 1.25, 19.3414, 22.9419, -0.1, 23.2114], "rgb": [2, 4.1, 4.25, 6, 9, 8, 9, 6.6, 3, 4.6, 7.4, 8, 8, 5, 2, 16, 8, 3] }, {"start":[3.2,-0.3,4.55],"end":[4.53,-0.36,4.83],"yaw":1.825,"pitch":0.006,"povYaw":1.7,"povPitch":0.018,"fov":47,"lamps":[3,4.5,4,10,4.5,12,17,4.5,12,24,4.5,12,24,4.5,4,10,4.5,19],"rgb":[7.2,12.6,17,38,37,26,8,16,22,13,21,21,17,13.2,7,10,15,28]}, { "start": [0, 0.1, 0], "end": [0.23, -0.06, 0.23], "yaw": 2.2885334201631085, "pitch": -0.47193422889517456, "povYaw": 2.375799882762825, "povPitch": -0.45448093637523124, "fov": 59, "lamps": [2.0779, 2.3777, 2.3722, 0.5979, -2.0223, -0.1078, 4.3879, -0.9523, 3.6722, 3.8979, -1.5123, 5.6222, 2.0879, 2.4777, -0.7578, 3.8779, 1.0077, 0.0422], "rgb": [5, 9, 11, 1.5, 2.1, 2.2, 6.5, 4, 1.8, 5.8, 2.8, 1.03, 1.6, 3.4, 5, 4.2, 6.1, 8] }, { "start": [0.04, -0.21, 0], "end": [0.88, 0.64, -0.03], "yaw": 1.3494847653339528, "pitch": 0.027831592908188204, "povYaw": 1.4280245816736976, "povPitch": -0.069, "fov": 48, "lamps": [6.45, 4.94, 0, 10.45, 4.94, -4.35, 14.45, 4.94, 0, 2.45, 4.94, -4.35, 16.72, 3.55, 4.31, -0.25, 1.75, 1.8], "rgb": [20, 24, 25, 22, 12.8, 5.2, 9, 13, 18, 9, 13, 18, 8, 5, 2, 5, 5.7, 12] }];
     rails = [
       [0.65, 0.97, 0.32, 0.135, 0.096, -0.043, 0, 0],
@@ -11782,8 +11548,8 @@ void main(){
 varying vec3 world,paint;
 flat varying float kind;
 uniform vec3 lamps[6],rgb[6];
-uniform float dim, lite, mode, fault;
-float noise21(vec2 p){
+uniform float dim, mode, fault;
+float plankVariation(vec2 p){
  vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
  p3+=dot(p3,p3.yzx+33.33);
  return fract((p3.x+p3.y)*p3.z);
@@ -11805,17 +11571,16 @@ void main(){
    if (kind==3.)polished=max(polished,.14);
    if (kind==4.)polished=.46;
    if (kind==1.)polished=.82;
-   vec2 uv=mix(abs(n.x)>.6?p.zy:p.xy,p.xz,step(.7,abs(n.y)));
-   float rough=noise21(floor(uv*147.))-.5;
+   float grazing=1.-clamp(abs(dot(v,n)),0.,1.);
+   grazing*=grazing;
+   grazing*=grazing;
    float nearness=1.-smoothstep(6.,20.,d);
-   col*=1.+rough*.069*nearness;
-   if(kind==3.)col*=.978+.022*sin(uv.x*184.+sin(uv.y*5.));
    if(floorF>.5&&mode!=2.&&mode!=4.){
      vec2 grout=abs(fract((p.xz+.12)/.6)-.5);
      vec2 aa=clamp(fwidth(p.xz/.6),.002,.2);
      vec2 edge=smoothstep(.495-aa,.5+aa,grout);
      col*=1.-max(edge.x,edge.y)*.15*nearness;
-#if ${afterHours?"SCHOOL_TILE_MIRROR":"0"}
+#if SCHOOL_TILE_MIRROR
      if(mode==1. && p.y< -1.) {
        vec2 mirror=p.xz-eye.xz*((1.387-p.y)/max(.02,eye.y));
        float row=.70710678*(mirror.x+mirror.y);
@@ -11825,27 +11590,23 @@ void main(){
        // The lobe is zero where neighbouring fixture identities switch.
        float sourceId=1.+step(11.34,row)+step(18.54,row);
        float strip=(1.-smoothstep(.08,.39+.09*d,band))*(1.-smoothstep(.4,3.6,gap));
-       col+=vec3(.218,.199,.172)*strip*(1.+.17*rough)*(sourceId==fault ? 1.-dim : 1.);
+       // Use the reflected source, retaining its width and switch state.
+       col+=vec3(.176,.169,.153)*strip*(.58+.42*grazing)*(sourceId==fault ? 1.-dim : 1.);
      }
 #endif
    }
    if(mode==2.&&floorF>.5){
      vec2 q=p.xz*vec2(.4,6.);
      q.x+=floor(q.y)*.413;
-     float board=noise21(floor(q));
+     float board=plankVariation(floor(q));
      float edge=1.-smoothstep(0.,.065,abs(fract(q.y)-.5));
      col*=.905+.118*board-.065*edge*nearness;
      polished=.57+.28*board;
-     if(lite<.5) {
-       // Worn varnish breaks the fluorescent reflection along the grain.
-       float grain=noise21(floor(p.xz*vec2(3.,78.)))-.5;
-       n=normalize(n+vec3(rough*.009,0.,grain*.031)*nearness);
-       col*=1.+grain*.071*nearness;
-     }
    }
    if (polished>.01){
      vec3 reflectRay=reflect(-v,n);
      vec3 spec=vec3(0.);
+     float focus=mix(34.,186.,polished);
      for(int j=0;j<6;++j){
        vec3 D=lamps[j]-p;
        float r2=dot(D,D);
@@ -11853,9 +11614,12 @@ void main(){
        float g=max(0.,dot(reflectRay,R));
        float facing=max(0.,dot(n,R));
        vec3 light=rgb[j]/(10.+r2)*(float(j)==fault ? (1.-dim):1.);
-       spec+=light*sqrt(facing)*(.43*pow(g,25.)+.8*pow(g,218.));
+       spec+=light*sqrt(facing)*(.39*pow(g,20.)+.75*pow(g,focus));
      }
-     ${afterHours ? 'col+=spec*(polished*.53);' : 'col+=spec*polished;'}
+     // Varnish and glass catch more light at grazing angles. Reuse
+     // the six existing analytic lobes, without another scene pass.
+     float peak=max(spec.r,max(spec.g,spec.b));
+     col+=spec*(polished*(.48+.40*grazing)/(1.+.72*peak));
    }
    if(mode==2.){
      // Oblique pool from the near and far rows of actual luminaires. Wall
@@ -11867,15 +11631,15 @@ void main(){
      vec2 b=(p.xz-lamps[4].xz)*vec2(.135,.245);
      float l=exp(-dot(u,u)), r=exp(-dot(b,b));
      float court=1.-smoothstep(.0,2.8,p.y);
-     col*=ao*mix(vec3(.59,.67,.76),vec3(.91,.95,1.),smoothstep(1.,4.6,p.y));
-     col+=court*(${afterHours ? 'vec3(.056,.067,.072)*l+vec3(.126,.079,.035)*r' : 'vec3(.072,.099,.109)*l+vec3(.156,.101,.046)*r'})*ao;
+     col*=ao*mix(vec3(.90,.93,.95),vec3(.97,.98,1.),smoothstep(1.,4.6,p.y));
+     col+=court*(vec3(.061,.066,.070)*l+vec3(.102,.085,.065)*r)*ao;
      vec2 wash=(p.xz-vec2(9.3,9.8))*vec2(.29,.345);
-     col+=floorF*${afterHours ? 'vec3(.061,.074,.074)*exp' : 'vec3(.074,.096,.103)*exp'}(-dot(wash,wash));
+     col+=floorF*vec3(.064,.071,.072)*exp(-dot(wash,wash));
      // Diffused sodium bounce at the end line, under the backboard.
      vec2 endLight=(p.xz-vec2(32.2,10.6))*vec2(.235,.218);
-     col+=vec3(.247,.146,.057)*exp(-dot(endLight,endLight)-.16*(p.y-1.3)*(p.y-1.3))*ao;
+     col+=vec3(.154,.118,.084)*exp(-dot(endLight,endLight)-.16*(p.y-1.3)*(p.y-1.3))*ao;
      // Faint skylight spill under existing mullions; no fabricated fixtures.
-     if(p.z>16.) col+=${afterHours ? 'vec3(.008,.016,.022)*smoothstep' : 'vec3(.015,.031,.053)*smoothstep'}(16.,23.9,p.z)*smoothstep(-1.8,4.,p.y);
+     if(p.z>16.) col+=vec3(.016,.022,.029)*smoothstep(16.,23.9,p.z)*smoothstep(-1.8,4.,p.y);
    }
    if(mode==4.){
      vec2 gold=(p.xz-lamps[1].xz)*vec2(.22,.285);
@@ -11884,15 +11648,14 @@ void main(){
      float fill=exp(-dot(blue,blue));
      float wrap=.37+.63*max(0.,n.y-.36*n.x);
      float stage=1.-smoothstep(2.,5.35,p.y);
-     col*=mix(vec3(.79,.83,.89),vec3(.69,.73,.79),stage);
-     col+=wrap*(key*${afterHours ? 'vec3(.212,.116,.041)+fill*vec3(.040,.065,.091)' : 'vec3(.302,.166,.057)+fill*vec3(.059,.091,.135)'})*stage;
+     col*=mix(vec3(.94,.96,.98),vec3(.91,.92,.94),stage);
+     col+=wrap*(key*vec3(.161,.123,.087)+fill*vec3(.061,.073,.086))*stage;
      vec2 bounce=(p.xz-vec2(5.5,.36))*vec2(.49,.70);
-     col+=${afterHours ? 'vec3(.116,.065,.027)*exp' : 'vec3(.151,.085,.037)*exp'}(-dot(bounce,bounce))*stage*(.51+.49*wrap);
+     col+=vec3(.096,.073,.050)*exp(-dot(bounce,bounce))*stage*(.51+.49*wrap);
      if(kind==6.){
        // Muted woven nap catches a little light on the curved chair edges.
        float edge=1.-abs(dot(n,v));
-       col*=.91+.12*rough*nearness;
-       col+=edge*edge*${afterHours ? 'vec3(.062,.072,.085)*wrap' : 'vec3(.026,.035,.044)*wrap'};
+       col+=edge*edge*vec3(.062,.072,.085)*wrap;
      }
      if(abs(n.y)<.25&&p.x>15.8){
        // Break up the concrete plane above the last row with diffuse spill
@@ -11901,18 +11664,16 @@ void main(){
        float back=smoothstep(15.8,17.8,p.x);
        col*=mix(1.,.72+.51*exp(-dot(w,w)),back);
        vec2 t=vec2((p.z+4.6)*.372,(p.y-4.9)*.52);
-       col+=${afterHours ? 'vec3(.092,.048,.023)*exp' : 'vec3(.17,.089,.041)*exp'}(-dot(t,t))*back;
+       col+=vec3(.092,.068,.047)*exp(-dot(t,t))*back;
      }
      if(kind==3.)col*=.84+.155*smoothstep(-1.,.2,p.y);
    }
    col*=sqrt(pulse);
    if (kind==1.) {
-     col=mix(col,vec3(.1,.16,.19),.7);
-     a=.075+.255*pow(1.-abs(dot(v,n)),3.);
+     col=mix(col,vec3(.225,.25,.26),.53);
+     a=.095+.32*grazing;
    }
  } else col*=pulse;
- ${afterHours ? 'vec3 haze=vec3(.023,.027,.031);' : 'vec3 haze=mode==4.?vec3(.054,.067,.099):mode==2.?vec3(.046,.078,.094):vec3(.055,.112,.136);'}
- col=mix(col,haze,1.-exp(-d*d*(mode==2.?.00061:.00153)));
  gl_FragColor=vec4(col,a);
 }`;
     clamp = (x2, lo2, hi3) => Math.min(hi3, Math.max(lo2, x2));
@@ -12468,7 +12229,6 @@ var progress = $2("progress");
 var loader = $2("loader");
 var loadLabel = $2("load-label");
 var status = $2("status");
-var vhs = $2("vhs");
 var anomalyToggle = $2("light-anomalies");
 var motion = $2("motion");
 var language = $2("language");
@@ -12510,7 +12270,6 @@ var copy = {
     on: "\u0412\u043A\u043B.",
     off: "\u0412\u044B\u043A\u043B.",
     system: "\u0412\u043A\u043B. (\u0441\u0438\u0441\u0442\u0435\u043C\u0430)",
-    tune: "\u0421\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u043D\u0442\u0435\u043D\u0441\u0438\u0432\u043D\u043E\u0441\u0442\u044C VHS",
     sound: "\u0417\u0432\u0443\u043A",
     mute: "\u0412\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0437\u0432\u0443\u043A",
     unmute: "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0437\u0432\u0443\u043A",
@@ -12559,7 +12318,6 @@ var copy = {
     on: "On",
     off: "Off",
     system: "On (system)",
-    tune: "Change VHS intensity",
     sound: "Sound",
     mute: "Mute sound",
     unmute: "Enable sound",
@@ -12577,9 +12335,7 @@ var copy = {
   }
 };
 var QUALITY = ["auto", "lite", "high"];
-var VHS = ["full", "lite", "off"];
 var QUALITY_KEY = "nis-living-quality-v1";
-var VHS_KEY = "nis-living-vhs-v2";
 var REDUCE_KEY = "nis-living-reduced-v2";
 var LANG_KEY = "nis-living-lang-v2";
 function read(key, values, fallback) {
@@ -12597,8 +12353,6 @@ function save(key, value) {
   }
 }
 var qualityMode = read(QUALITY_KEY, QUALITY, "auto");
-var constrained = (navigator.deviceMemory || 8) < 4 || (navigator.hardwareConcurrency || 8) <= 4;
-var vhsMode = read(VHS_KEY, VHS, constrained ? "lite" : "full");
 var ANOMALY_KEY = "nis-living-light-v1";
 var anomalies = read(ANOMALY_KEY, ["true", "false"], "true") === "true";
 var reduced = read(REDUCE_KEY, ["true", "false"], "false") === "true";
@@ -12630,12 +12384,6 @@ function showLaunch() {
   const awaiting = queuedEnter !== null;
   launch.querySelector("span").textContent = awaiting ? t2.wait : t2.launch;
   label(launch, awaiting ? t2.wait : t2.preview);
-}
-function showVhs() {
-  body.dataset.vhs = vhsMode;
-  const preset = vhsMode[0].toUpperCase() + vhsMode.slice(1);
-  $2("vhs-label").textContent = preset;
-  label(vhs, "VHS: " + preset, t2.tune + " \xB7 " + preset);
 }
 function showAnomalies() {
   const on = anomalies && !reduce.matches;
@@ -12694,7 +12442,6 @@ function translate() {
   showLaunch();
   showQuality();
   showMotion();
-  showVhs();
   showSound(soundWanted);
   showFullscreen();
   depictMode(false);
@@ -12937,12 +12684,6 @@ quality.addEventListener("click", () => {
   showQuality();
   scene?.setQuality(qualityMode);
 });
-vhs.addEventListener("click", () => {
-  vhsMode = VHS[(VHS.indexOf(vhsMode) + 1) % VHS.length];
-  save(VHS_KEY, vhsMode);
-  showVhs();
-  scene?.setVhs(vhsMode);
-});
 function syncMotion() {
   showMotion();
   scene?.setReducedMotion(reduce.matches);
@@ -13078,7 +12819,6 @@ try {
     canvas,
     initialMode: bootMode,
     quality: bootQuality,
-    vhs: vhsMode,
     lightAnomalies: anomalies,
     reducedMotion: reduce.matches,
     onProgress: (value) => {
@@ -13148,18 +12888,17 @@ try {
   }, true);
 })();
 
-/* Living School PS1 controls. Standalone JS/CSS interpretations of 21st.dev
-   Scramble Text (dqnamo), Text Glitch (Wensity), Expandable Tabs (Victor),
-   Spotlight Button (waiz) and Radial Command Ring (Isaiah). No upstream code. */
+/* Living School PS1 controls. Standalone JS/CSS interpretations of
+   Expandable Tabs (Victor), Spotlight Button (waiz) and Radial Command
+   Ring (Isaiah). No upstream code. */
 (() => {
   "use strict";
   const id = (value) => document.getElementById(value);
   const { body, documentElement: html } = document;
   const launch = id("launch"), back = id("back"), canvas = id("scene");
-  const title = document.querySelector(".title"), location = id("location");
   const description = id("description"), settings = id("settings");
-  const audio = id("sound"), motion = id("motion"), vhs = id("vhs");
-  if (![launch, back, canvas, title, location, description, settings, audio, motion, vhs].every(Boolean)) return;
+  const audio = id("sound"), motion = id("motion"), graphics = id("quality");
+  if (![launch, back, canvas, description, settings, audio, motion, graphics].every(Boolean)) return;
 
   const systemMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const fineHover = matchMedia("(hover: hover) and (pointer: fine)");
@@ -13182,67 +12921,6 @@ try {
   summary.append(summaryText);
   description.before(briefing);
   briefing.append(summary, description);
-
-  // POSIX-style terminal decode of the room NAME, never of the visible controls.
-  // Original #location remains present and readable to AT throughout.
-  const locationWrap = dom("span", { class: "ps1-location-frame" });
-  const scrambled = dom("span", { class: "ps1-scramble-visual", "aria-hidden": "true", hidden: "" });
-  location.before(locationWrap);
-  locationWrap.append(location, scrambled);
-  let scrambleTimers = [];
-  const clearScramble = () => {
-    scrambleTimers.forEach(clearTimeout);
-    scrambleTimers = [];
-    locationWrap.classList.remove("ps1-scrambling");
-    scrambled.hidden = true;
-  };
-  const decodeRoom = () => {
-    clearScramble();
-    if (quiet() || !menu() || document.hidden || body.dataset.vhs === "off") return;
-    const text = (location.firstElementChild?.textContent || location.textContent).trim();
-    if (!text) return;
-    const glyphs = Array.from(text);
-    const alphabet = "01234#%+/[]·";
-    const paint = (ratio) => {
-      const shown = Math.floor(glyphs.length * ratio);
-      scrambled.textContent = glyphs.map((glyph, i) =>
-        i < shown || !/[\p{L}\p{N}]/u.test(glyph) || ((i + shown) % 5 === 0)
-          ? glyph : alphabet[(i * 3 + shown * 5) % alphabet.length]
-      ).join("");
-    };
-    paint(0);
-    scrambled.hidden = false;
-    locationWrap.classList.add("ps1-scrambling");
-    for (let i = 1; i < 6; i++) {
-      scrambleTimers.push(setTimeout(() => paint(i / 6), i * 38));
-    }
-    scrambleTimers.push(setTimeout(clearScramble, 221));
-  };
-
-  // A rare sub-quarter-second luma/chroma tracking fault. Never runs when
-  // reduced motion or VHS Off is selected, in hidden tabs, or in first person.
-  let glitchTimer;
-  let unglitchTimer;
-  const resetGlitch = () => {
-    clearTimeout(unglitchTimer);
-    title.classList.remove("ps1-glitch");
-  };
-  const scheduleGlitch = (delay) => {
-    clearTimeout(glitchTimer);
-    if (document.hidden || quiet() || !menu() || body.dataset.vhs === "off") return;
-    glitchTimer = setTimeout(() => {
-      if (!document.hidden && !quiet() && menu() && body.dataset.vhs !== "off") {
-        title.classList.add("ps1-glitch");
-        unglitchTimer = setTimeout(resetGlitch, 166);
-      }
-      scheduleGlitch(19500 + Math.random() * 14500);
-    }, delay);
-  };
-  const refreshFX = () => {
-    if (quiet() || !menu() || document.hidden || body.dataset.vhs === "off") clearScramble();
-    resetGlitch();
-    scheduleGlitch(8700);
-  };
 
   // Coalesce pointer motion and only read geometry while a fine pointer is
   // over the one button. Focus/CSS handle keyboard, touch and reduced motion.
@@ -13303,8 +12981,8 @@ try {
   const commands = [
     { key: "return", path: "M6 1h2v2H6zM4 3h2v2H4zM2 5h2v2H2zM0 7h16v2H0zM2 9h2v2H2zM4 11h2v2H4zM6 13h2v2H6z",
       label: () => local("В меню", "Main menu"), action: () => { shut(false); back.click(); } },
-    { key: "vhs", path: "M0 1h16v2H0zM0 13h16v2H0zM0 3h2v10H0zM14 3h2v10h-2zM6 5h2v6H6zM8 6h2v4H8zM10 7h2v2h-2z",
-      label: () => "VHS", state: () => id("vhs-label").textContent, action: () => vhs.click() },
+    { key: "quality", path: "M0 1h16v10H0zM2 3v6h12V3zM7 11h2v2H7zM4 13h8v2H4z",
+      label: () => local("Графика", "Quality"), state: () => id("quality-label").textContent, action: () => graphics.click() },
     { key: "motion", path: "M1 2h5v2H1zM0 6h8v2H0zM1 10h4v2H1zM10 2h3v3h-3zM12 5h2v6h-2zM9 10h3v4H9z",
       label: () => local("Анимации", "Animations"), state: () => motion.disabled ? local("Из ОС", "System") : body.dataset.reduced === "true" ? local("Меньше", "Reduced") : local("Обычно", "Normal"),
       disabled: () => motion.disabled, action: () => motion.click() },
@@ -13428,28 +13106,20 @@ try {
   };
   const bodyChanges = new MutationObserver((mutations) => {
     const keys = new Set(mutations.map(({ attributeName }) => attributeName));
-    if (keys.has("data-mode")) decodeRoom();
     if (keys.has("data-view") || keys.has("data-transition") || keys.has("data-loading")) syncView();
-    if (["data-view", "data-loading", "data-vhs", "data-reduced"].some((key) => keys.has(key))) refreshFX();
-    if (["data-vhs", "data-sound", "data-reduced"].some((key) => keys.has(key))) syncCommands();
+    if (["data-quality", "data-sound", "data-reduced"].some((key) => keys.has(key))) syncCommands();
   });
   bodyChanges.observe(body, { attributes: true, attributeFilter: [
-    "data-mode", "data-view", "data-loading", "data-transition", "data-reduced", "data-vhs", "data-sound"
+    "data-mode", "data-view", "data-loading", "data-transition", "data-reduced", "data-quality", "data-sound"
   ] });
   new MutationObserver(() => {
-    clearScramble();
     refreshLocale();
     syncCommands();
   }).observe(html, { attributes: true, attributeFilter: ["lang"] });
-  systemMotion.addEventListener?.("change", refreshFX);
-  document.addEventListener("visibilitychange", refreshFX);
 
   const style = dom("style");
   style.textContent = [
-    ".ps1-location-frame{position:relative;min-width:0;display:inline-flex;align-items:baseline;text-transform:uppercase}",
-    ".ps1-location-frame.ps1-scrambling #location{opacity:0}",
-    ".ps1-scramble-visual{position:absolute;inset:0;pointer-events:none;white-space:nowrap;font:700 max(1.13em,14px)/1.4 var(--px,monospace);letter-spacing:.10em;color:var(--paper,#f4eacb)}",
-    ".ps1-scramble-visual[hidden],.ps1-command-trigger[hidden]{display:none!important}",
+    ".ps1-command-trigger[hidden]{display:none!important}",
     ".ps1-command-trigger{position:fixed;z-index:4;top:max(10px,env(safe-area-inset-top),calc(var(--edge-y) - 14px));right:max(12px,env(safe-area-inset-right),var(--edge-x));min-height:44px;display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid #d9b185;background:#181a17;color:#f4eacb;font:700 clamp(14px,2vw,19px)/1 var(--px,monospace);touch-action:manipulation}",
     ".ps1-command-trigger svg,.ps1-command-ring svg{height:16px;width:16px;flex:none;fill:currentColor;stroke:none;shape-rendering:crispEdges}",
     ".ps1-command-trigger kbd{margin-inline-start:3px;padding:3px;border:1px solid #665b4c;color:#e7d2a9;font:600 11px/1 var(--terminal,monospace)}",
@@ -13486,7 +13156,6 @@ try {
   refreshLocale();
   syncView();
   syncCommands();
-  refreshFX();
 })();
 
 // Escape dismisses an open briefing without interfering with transition,

@@ -77,12 +77,17 @@ test('light panes use the same diffuse and baked tint, retain ray hits, and rest
   for (const [i, mesh] of meshes.entries()) assert.equal(mesh.material, original[i]);
 });
 
-test('the pinned production GLB and door split still match the verified pane set', async () => {
-  const map = JSON.parse(readFileSync(new URL('../dist/school-map.json', import.meta.url)));
+for (const [dir, pinned] of [
+  ['../dist/', profiledMapGeometry],
+  ['../dist/room-305/', 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da'],
+]) test('verified pane set matches the authored glass in ' + dir, async () => {
+  const map = JSON.parse(readFileSync(new URL(dir + 'school-map.json', import.meta.url)));
   // New authored map stays on the original materials; this gate describes only
   // the explicitly supported old geometry.
-  if (map.geometry.sha256 !== profiledMapGeometry) return;
-  const bytes = readFileSync(new URL('../dist/' + map.geometry.url, import.meta.url));
+  if (map.geometry.sha256 !== pinned) return;
+  const bytes = dir.includes('room-305')
+    ? Buffer.concat([0,1].map(i => readFileSync(new URL('../preview-assets/room-305/school.glb.part' + i, import.meta.url))))
+    : readFileSync(new URL(dir + map.geometry.url, import.meta.url));
   const packed = readPackedMapJSON(bytes);
   const optical = new Map(packed.materials.flatMap(m => {
     const transmission = m.extensions?.KHR_materials_transmission?.transmissionFactor;
@@ -103,4 +108,13 @@ test('the pinned production GLB and door split still match the verified pane set
   assert.ok(meshes.every(m => !(m.material.transmission > 0)));
   panes.end();
   assert.equal(meshes.filter(m => m.material.transmission > 0).length, 5);
+});
+
+
+test('RC07 substitutes only the verified panes in non-High Free Play', () => {
+  for (const preset of ['potato', 'low', 'adaptive', 'medium', 'high']) {
+    assert.equal(usePotatoGlass(preset, true, false, true), preset !== 'high');
+    assert.equal(usePotatoGlass(preset, false, false, true), false);
+    assert.equal(usePotatoGlass(preset, true, true, true), false);
+  }
 });
