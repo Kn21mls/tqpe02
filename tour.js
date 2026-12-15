@@ -54,6 +54,7 @@ import {huntRules, lidSecondsFor} from './hunt-rules.js';
 import {createHuntMarkers} from './hunt-markers.js';
 import {gameCopy} from './game-copy.js';
 import {chaosBearing, deliveryCrates, insideDeliveryZone} from './chaos-delivery.js';
+import {createCircuitRing, circuitPrompt} from './chaos-circuit-hud.js';
 import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
@@ -230,6 +231,16 @@ export function remoteSnapshot(snapshot, self) {
   if (repairPanel.open && (caught || game.phase !== 'round' || game.round !== repairRound || game.done.includes(repairTask))) repairPanel.close();
   multiplayer.caught = caught;
   if (multiplayer.mode === 'chaos') {
+    if (game.chaosCircuit && game.phase !== 'final' &&
+        (!multiplayer.circuitRing || old?.chaosCircuit?.lap !== game.chaosCircuit.lap || old?.round !== game.round)) {
+      multiplayer.circuitRing ??= createCircuitRing(T,scene);
+      multiplayer.circuitRing.show(game.chaosCircuit);
+      dirty = true;
+    } else if (multiplayer.circuitRing && (!game.chaosCircuit || game.phase === 'final')) {
+      multiplayer.circuitRing.dispose();
+      multiplayer.circuitRing = null;
+      dirty = true;
+    }
     const recovery = multiplayer.shoveRecovery ??= createShoveRecovery();
     recovery.reset(game.round);
     if (game.myShove) {
@@ -358,7 +369,8 @@ function pumpNetworkItems(time) {
   if (!multiplayer?.arena || !sandbox) return;
   const round = multiplayer.game?.round;
   if (!Number.isSafeInteger(round)) return;
-  for (const event of sandbox.drainNetworkEvents()) multiplayer.command('item', {...event, round});
+  const lap = multiplayer.game?.chaosCircuit?.lap;
+  for (const event of sandbox.drainNetworkEvents()) multiplayer.command('item', {...event, round, lap});
   const coast = multiplayer.game?.grip2 === true ? sandbox.networkCoast?.() : null;
   if (coast?.id !== networkCoastId) {
     networkCoastSentAt = time;
@@ -375,7 +387,7 @@ function pumpNetworkItems(time) {
   }
   if (time - networkItemAt < 100) return;
   networkItemAt = time;
-  multiplayer.command('item', {action: 'hold', id: held.id, pose: held.pose, heavy: held.heavy, round});
+  multiplayer.command('item', {action: 'hold', id: held.id, pose: held.pose, heavy: held.heavy, round, lap});
 }
 
 // Caught players flip between the living students and, in the Hunt, the school cameras at each panel (D-003).
@@ -502,6 +514,7 @@ function stopMultiplayer() {
   repairPanel.close();
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
+  multiplayer.circuitRing?.dispose();
   multiplayer.mimic?.dispose();
   multiplayer.operatorsReplay?.dispose();
   multiplayer.phone?.dispose();
@@ -1470,6 +1483,7 @@ function massLabel(mass) {
 function chaosObjective(held) {
   const game = multiplayer?.game;
   if (multiplayer?.mode !== 'chaos' || game?.phase !== 'round') return null;
+  if (game.chaosCircuit) return circuitPrompt({game,held,position:camera.position,yaw,touch,say});
   let index = game.chaosDelivery ?? game.chaosCheckpoint;
   // Classic: prefer an available panel in the direction the player faces.
   // Use only panels already public to the team. Exclude recharging panels.
@@ -1562,7 +1576,8 @@ function interactPrompt(shoveTarget) {
   if (hinge) return {kind:'door', key:'E', action:doorAction(hinge)};
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
-    if (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team]) {
+    if ((multiplayer?.game?.chaosCircuit && Object.values(deliveryCrates).includes(info.name)) ||
+        (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team])) {
       const guide = chaosObjective(info);
       if (guide) return guide;
     }

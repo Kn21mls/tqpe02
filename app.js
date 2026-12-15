@@ -23,6 +23,7 @@ import {createOperatorsHud} from './operators-hud.js';
 import {mountGameGuide} from './onboarding.js';
 import {createRoomFeedback, roomFeedbackCopy} from './room-feedback.js';
 import {createModeAudioFeedback} from './mode-audio-feedback.js';
+import {circuitLabel, circuitStart} from './chaos-circuit-hud.js';
 
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const newRoomClient = rc07 && document.body.dataset.roomMap === 'current';
@@ -611,7 +612,8 @@ function updateLanHud(snapshot, self) {
   const copy = gameCopy[gameLanguage];
   const role = game.caught.includes(self) ? 'spectator' : game.role;
   const changedRound = game.round !== previousLanHud.round;
-  if (changedRound || role !== previousLanHud.role) {
+  if (changedRound || role !== previousLanHud.role || game.team !== previousLanHud.team ||
+      (game.chaosCircuit && game.phase === 'prep' && previousLanHud.phase !== 'prep')) {
     huntHud.setMode({mode: snapshot.mode, role});
     if (role && snapshot.mode !== 'chaos') huntHud.showRole(role, currentPlayerName() || copy.guest);
     if (game.team) huntHud.toast(copy.chaosTeams[game.team]);
@@ -636,8 +638,12 @@ function updateLanHud(snapshot, self) {
     $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
-  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
-    const label = Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
+  const switchedLeg = game.chaosCircuit?.lap !== previousLanHud.chaosCircuit?.lap;
+  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || switchedLeg || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
+    if (game.chaosCircuit && game.phase === 'round' && (switchedLeg || previousLanHud.phase !== 'round'))
+      huntHud.toast(circuitStart(game.chaosCircuit, gameLanguage));
+    const label = game.chaosCircuit ? circuitLabel(game.chaosCircuit,gameLanguage)
+      : Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
       : Number.isInteger(game.chaosCheckpoint) ? copy.chaosRelayTarget.replace('{n}', game.chaosCheckpoint + 1)
         : game.round;
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.phase === 'final' ? game.round : label});
@@ -664,6 +670,10 @@ function updateLanHud(snapshot, self) {
   if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch || game.resultReason !== previousLanHud.resultReason)) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
+    if (game.chaosCircuit && game.team) rows.push({
+      name: gameLanguage === 'en' ? 'You · points / assists' : 'Ты · очки / передачи',
+      score: game.chaosCircuit.points + ' / ' + game.chaosCircuit.assists,
+    });
     huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows,
       rematch: {owner, canRematch, reason: !owner ? copy.lanRematch : !canRematch ? copy.lanMinimum : ''}});
   } else if (previousLanHud.phase === 'final' && game.phase !== 'final') {
