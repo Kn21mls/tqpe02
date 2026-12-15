@@ -7,7 +7,7 @@ const spawnRadius = 20;
 // Pin the entire receiver table, including lighting, not just the GLB hash:
 // an omitted image or a forged far-away bound must never pass as ready.
 const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
-const rc07Index = '08bf3cd51d4941d17edeff9b49b4c54b5a604c0a46f73962259e3c8788d5653c';
+const rc07Index = 'a8a621e0f44f1bb8e51ed78e8a7fa866f5f2a46ad017f65d7b4d43017ea56269';
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const formats = {'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp'};
 
