@@ -57,7 +57,7 @@ function corridor(t, {aisle = false, high = false, low = false, beam = false, hz
       trail.push({mode: hunt.mode, ...hunt.monitor.position});
     }
   }
-  return {hunt, tick, obstacle, student, trail, routes, events};
+  return {hunt, tick, obstacle, student, trail, routes, events, arena};
 }
 
 test('a visible runner behind furniture is approached via real side links without waiting for loss of sight', t => {
@@ -131,4 +131,18 @@ test('a target cutting behind cover between sight samples cannot steer the close
     return hunt.monitor.position.toArray();
   }
   assert.deepEqual(run(-1), run(1));
+});
+
+test('the graph edge does not protect a student or witnessed locker in reach, or allow a step into the void', t => {
+  for (const locker of [false, true]) for (const offset of [.5, .75, 2]) {
+    const {hunt, tick, student, trail, arena} = corridor(t);
+    student.z -= offset;
+    if (locker) {
+      const spot = {entry: student.clone(), inside: student.clone().add(new Vector3(0, 0, -.2))};
+      assert.equal(hunt.witnessCover(spot, student, 1.62), true);
+    }
+    tick(5, locker);
+    assert.equal(hunt.finished, offset < 1, 'locker=' + locker + ', offset=' + offset);
+    assert.ok(trail.every(p => arena.contains(p.x, p.z, p.y)), 'every step remains supported');
+  }
 });

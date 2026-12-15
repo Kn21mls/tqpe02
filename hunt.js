@@ -253,18 +253,20 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     return true;
   }
 
-  function directClear(feet, end) {
-    if (!arena.clearStep(feet, end) || !bodyClear(feet, end)) return false;
-    // A clear sight line alone is not a floor. Only use a shortcut over
-    // contiguous supported arena cells; otherwise follow the baked links.
-    if (arena.contains) {
-      const samples = Math.ceil(feet.distanceTo(end) / .2);
+  function directStep(end, distance, standOff, inReach, dt) {
+    const feet = monitor.root.position;
+    if (!arena.clearStep(feet, end) || !bodyClear(feet, end)) return null;
+    // Only the portion we actually walk needs graph support. A standing
+    // student/locker just past the last cell can still be within reach.
+    const walk = Math.max(0, distance - standOff);
+    if (arena.contains && walk > 0) {
+      const samples = Math.ceil(walk / .2);
       for (let i = 1; i <= samples; i++) {
-        target.lerpVectors(feet, end, i / samples);
-        if (!arena.contains(target.x, target.z, target.y)) return false;
+        target.lerpVectors(feet, end, (i / samples) * (walk / distance));
+        if (!arena.contains(target.x, target.z, target.y)) return inReach ? 0 : null;
       }
     }
-    return true;
+    return Math.min(walk, dt * chaseSpeed);
   }
 
   function rerouteSearch(blocked) {
@@ -496,13 +498,13 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
           coverFeet.copy(spot.entry).y -= 1.62;
           const remaining = monitor.root.position.distanceTo(coverFeet);
           const inReach = hidden && origin.distanceTo(spot.entry) <= .85 && clearRay(origin, spot.entry);
-          if (remaining < 2.2 && directClear(monitor.root.position, coverFeet)) {
+          const step = remaining < 2.2 ? directStep(coverFeet, remaining, .38, inReach, dt) : null;
+          if (step !== null) {
             if (inReach) beginCapture(spot);
             else {
               destination = null;
               path.reset();
               const angle = Math.atan2(monitor.root.position.x - coverFeet.x, monitor.root.position.z - coverFeet.z);
-              const step = Math.min(Math.max(0, remaining - .38), dt * chaseSpeed);
               if (remaining > .001) monitor.root.position.lerp(coverFeet, step / remaining);
               current = arena.nearestNode(monitor.root.position);
               heading = angle;
@@ -524,14 +526,15 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         }
         if (hidden || entering) visiblePlayer = false;
         think(clockDelta, player, distance, speed, hidden || entering);
-        if (inspectDoor(dt)) contact = 0;
+        const inspecting = inspectDoor(dt);
+        const step = !inspecting && mode === 'chase' && distance < 3.4 && visiblePlayer && sees(player, distance)
+          ? directStep(playerFeet, distance, .55, distance <= catchDistance, dt) : null;
+        if (inspecting) contact = 0;
         // When the target shares the last route node, close the remaining short distance.
         // Colocated nodes still need line of sight and a floor check to avoid tagging through walls.
-        else if (mode === 'chase' && distance < 3.4 && visiblePlayer && sees(player, distance)
-          && directClear(monitor.root.position, playerFeet)) {
+        else if (step !== null) {
           destination = null;
           path.reset();
-          const step = Math.min(Math.max(0, distance - .55), dt * chaseSpeed);
           const angle = Math.atan2(monitor.root.position.x - playerFeet.x, monitor.root.position.z - playerFeet.z);
           if (distance > .001) monitor.root.position.lerp(playerFeet, step / distance);
           heading = angle;
