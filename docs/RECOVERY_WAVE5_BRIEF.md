@@ -68,3 +68,8 @@ browser game's color, camera pose or sound.
   check, not evidence we played there. Network test targets local LAN
   with standard rules or the unchanged public capability query, not a
   new Worker deploy. Prior experimental modes are not accepted by this pass.
+- Public start-state verified by matching 34/34 full browser/map fingerprints
+  at nisfiles.vercel.app to the Vercel packaging variant of `9eed7947`.
+  Read-only Worker capability `{"operators":1}` does not prove a specific
+  Worker build ID. Baseline `check:map`, `build:arena`, `build`,
+  `check:dist`, `test:api` and 639/639 Node tests all passed.
