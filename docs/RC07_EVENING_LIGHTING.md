@@ -66,3 +66,30 @@ light, vignette, or VHS compensating for the scene.
    memory. Distinguish local software-rendered Chromium, desktop Chrome and
    WebKit from physical Safari results. No production merge without the checks
    and independent review.
+
+## Revised acceptance: match the existing menu and Look Around
+
+The later direction uses the existing Living School entrance scenes and
+their Look Around tape effect rather than the missing photo. The production
+landing itself is a separate renderer and is not edited. The effects-off
+comparison remains useful as a check that light is not coming from the tape
+filter.
+
+- In a matched Chromium Medium locker shot, the clarity pass left camera,
+  triangle/draw counts and overall exposure unchanged. An independent edge
+  fit on two diagonal frame segments improved from .289/.283 to .150/.133
+  px RMS. This is edge smoothing, not replacement HD source textures.
+- The initial 800×450 Low pair, fresh contexts on local software Chromium,
+  reached ready at 7.403 s and 26.463 MB with the original loader versus
+  6.369 s and 23.970 MB with the verified texture stream. No repeated cases
+  or physical GPU FPS are claimed. A subsequent default-path Low smoke on
+  the integrated loading changes reached ready at 5.785 s and 23.973 MB.
+- The streamed core still contains the full geometry and collision receivers.
+  Only higher texture levels are optional. Medium/High previews request
+  at most one nearby upgrade at a time after responsive frames; weak presets
+  preserve their initial nearby textures without extra background requests.
+  The weak desktop Chromium automatic path can retry the complete hashed
+  asset before scene publication; manual map-stream verification is strict.
+  `?mapStream=0` opts out.
+- Hardware frame pacing and Safari remain unverified. Linux WebKit's
+  packaged engine was unavailable because its host ICU library was missing.
