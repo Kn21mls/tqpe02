@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, Frustum, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3} from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {DoorSwings, installDoors} from '../doors.js';
+import {DoorSwings, installDoors, roomDoorKeys, syncSchoolDoorAngles} from '../doors.js';
+import {readArenaMap} from '../tools/export_arena_collision.js';
+import {loadMapScene} from '../tools/check_map_geometry.js';
 
 test('packed stainless handles follow the leaf while a rail using the same material stays put', () => {
   const scene = new Group();
@@ -133,4 +135,33 @@ test('movement reports the intended direction even when reversing near the latch
   doors.toggle(hinge);
   doors.update(0, true, null, report);
   assert.deepEqual(edges, [[hinge, true], [hinge, false], [hinge, false]]);
+});
+
+test('legacy map follows a reversed school snapshot without snapping or losing an interrupted close', async () => {
+  const {bytes} = await readArenaMap(false);
+  const keys = roomDoorKeys(installDoors(await loadMapScene(bytes), {extended:true}));
+  const [id,hinge] = [...keys].find(([,leaf]) => !leaf.userData.roomDoor);
+  const swings = new DoorSwings();
+  let previous;
+  const commit = side => {
+    previous = syncSchoolDoorAngles(keys, swings, previous, side ? [[id,side]] : []);
+  };
+  commit(1);
+  commit(-1);
+  assert.equal(hinge.rotation.y,Math.PI/2);
+  swings.update(.55,false);
+  assert.ok(Math.abs(hinge.rotation.y)<1e-6,'the leaf crosses zero midway');
+  swings.update(.55,false);
+  assert.equal(hinge.rotation.y,-Math.PI/2);
+  commit(0);
+  swings.update(.15,false);
+  assert.ok(hinge.rotation.y<0);
+  const before = hinge.rotation.y;
+  commit(1);
+  assert.equal(hinge.rotation.y,before);
+  swings.update(1.2,false);
+  assert.equal(hinge.rotation.y,Math.PI/2);
+  commit(-1);
+  swings.update(.01,true);
+  assert.equal(hinge.rotation.y,-Math.PI/2);
 });

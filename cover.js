@@ -474,6 +474,26 @@ export function clearCoverExit(spot, hit) {
   return null;
 }
 
+// A sent command is not an accepted exit. While the leaf is open, keep the
+// camera behind the threshold until the private snapshot releases the slot.
+export function waitForCoverRelease(motion, now, send) {
+  if (motion.exitDeadline === undefined) {
+    if (!send()) return false;
+    motion.exitDeadline = now + 1500;
+  }
+  return now < motion.exitDeadline;
+}
+
+export function confirmCoverRelease(motion, myCover, pose) {
+  if (!motion?.leaving || motion.exitDeadline === undefined || myCover !== null || !pose) return false;
+  // A forced release (capture, spawn or teleport) still uses the normal reset.
+  const goal = motion.outside;
+  if (Math.hypot(pose[0] - goal.x, pose[2] - goal.z) > .05 || Math.abs(pose[1] + 1.62 - goal.y) > .25) return false;
+  goal.fromArray(pose).y += 1.62;
+  motion.released = true;
+  return true;
+}
+
 // Check the narrower crouched path only after the real leaf is fully open.
 export function clearCoverPassage(spot, hit, outside = spot.entry) {
   if (!spot.entry || !spot.threshold) return false;
