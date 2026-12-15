@@ -265,6 +265,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         mark('upload');
       },
       session: {
+        soloGeometry: Boolean(geometry),
         preload(target) { return plan.preload(apply, target); },
         start() {
           mark('control');

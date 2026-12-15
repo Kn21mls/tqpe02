@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
 import {BoxGeometry, Mesh, MeshStandardMaterial, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
 import {visualResidency, validateGeometryIndex} from '../geometry-stream.js';
 
@@ -8,6 +10,22 @@ const manifest = {core:{sha256:'c'.repeat(64)}};
 const asset = (type, letter) => ({
   url:'maps/stream-'+'a'.repeat(16)+'/geo-'+type+'-'+letter.repeat(24)+'.glb',
   bytes:25, sha256:letter.repeat(64),
+});
+test('only a previously bound Solo pilot forces a clean hash switch to Hunt', async () => {
+  const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  const route = app.match(/function route\(\) \{[\s\S]*?\n\}/)[0];
+  for (const [previous,bound,hash,expected] of [
+    ['solo',true,'#hunt','reload'], ['solo',false,'#hunt','hunt'],
+    ['play',false,'#hunt','hunt'], ['solo',true,'#solo','solo'], ['hunt',false,'#solo','solo'],
+  ]) {
+    const actions = [];
+    vm.runInNewContext(route + '\nroute();', {
+      location:{hash,reload:()=>actions.push('reload')}, area:previous, localOnly:true, rc07:true,
+      tour:{usesSoloGeometry:()=>bound}, $:()=>({hidden:previous === 'play'}),
+      stopTour(){}, closeRoom(){}, applyLanguage(){}, openTour:(_,mode)=>actions.push(mode),
+    });
+    assert.deepEqual(actions,[expected]);
+  }
 });
 function fixture() {
   const core = asset('core','d');

@@ -796,6 +796,8 @@ const streamingCapability = !!globalThis.crypto?.subtle && typeof DecompressionS
 const streamRender = streamQuery.get('mapStream') === '1' && streamQuery.get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
+export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
+
 async function coldLoad(spawnId, network, soloMode) {
   const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
