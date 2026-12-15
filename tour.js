@@ -99,6 +99,7 @@ export function setGameGuide(next) {
 const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
 
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+let huntStationSeed = null, huntStationIds;
 const huntAudio = createHuntAudio({output: schoolAudioOutput, intensity: schoolAudioHorrorIntensity});
 let huntOutcome = '';
 let monitorTemplate, captureView, monitorView;
@@ -2783,7 +2784,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   }
   if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
     // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
+    window.__nisDebug = () => ({...(hunt && {huntStationSeed, huntStationIds}), cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
   }
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
@@ -2810,9 +2811,13 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         firstRound = !localStorage.getItem('nis-hunt-played');
         localStorage.setItem('nis-hunt-played', '1');
       } catch {}
+      schoolPanelSites ??= findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius));
+      huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
+      const layout = pickSchoolPanels(schoolPanelSites, huntStationSeed);
+      huntStationIds = layout.map(site => site.id);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
-        scene, arena: huntArena, layout: pickSchoolPanels(schoolPanelSites ??= findSchoolPanelSites(map.spawns, hit)), hit, monitor,
+        scene, arena: huntArena, layout, hit, monitor,
         onStatus: state => {
           huntOutcome = state.result;
           options.onStatus?.(state);

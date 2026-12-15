@@ -1,46 +1,169 @@
-import {Vector3} from 'three';
+import {Matrix3, Matrix4, Vector3} from 'three';
+import {arenaTile} from './hunt-arena.js';
+import {panelCount} from './hunt-rules.js';
 
 const down = new Vector3(0, -1, 0);
-const headings = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, z]) => new Vector3(x, 0, z));
-const offsets = [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6];
+const headings = [[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[0,1],[-1,0],[0,-1]]
+  .map(([x,z]) => new Vector3(x, 0, z).normalize());
+const wallMaterial = /wall|column|plaster|concrete|brick|gypsum|granite/i;
+const eyeHeight = 1.62, maxStep = .24;
+const eyeAt = node => node.position.clone().add(new Vector3(0, eyeHeight, 0));
 
-export function findSchoolPanelSites(spawns, hit) {
-  const candidates = [];
-  for (const spawn of spawns) {
-    const base = new Vector3().fromArray(spawn.position);
-    const sites = [];
-    for (const x of offsets) for (const z of offsets) {
-      const probe = base.clone().add(new Vector3(x, 0, z));
-      const floor = hit(probe, down, 2.4);
-      if (!floor || Math.abs(floor.point.y - base.y + 1.52) > .65) continue;
-      const centre = floor.point.clone().add(new Vector3(0, 1.25, 0));
-      for (const direction of headings) {
-        const face = hit(centre, direction, 1.65);
-        if (!face || face.distance < .55 || !face.object?.material?.name ||
-            !/wall|column|plaster|concrete|brick|gypsum|granite/i.test(face.object.material.name)) continue;
-        const tangent = new Vector3(direction.z * .24, 0, -direction.x * .24);
-        const probes = [new Vector3(0, .25, 0), new Vector3(0, -.25, 0), tangent, tangent.clone().negate()];
-        if (!probes.every(offset => {
-          const edge = hit(centre.clone().add(offset), direction, face.distance + .07);
-          return edge && Math.abs(edge.distance - face.distance) < .07;
-        })) continue;
-        sites.push({position: face.point.clone().addScaledVector(direction, -.083),
-          yaw: Math.atan2(-direction.x, -direction.z), mounted: true});
-      }
-    }
-    if (sites.length) candidates.push(sites);
+// The accepted arena is the source of approaches, not visual spawns or streamed room meshes.
+// Use the actual wall normal: many walls are diagonal, so axis-aligned boxes can cut through them.
+function mount(approach, direction, hit) {
+  const centre = approach.position.clone();
+  centre.y += 1.30;
+  const face = hit(centre, direction, 1.8);
+  if (!face?.face || face.distance < .85 || !wallMaterial.test(face.object.material?.name)) return;
+  const {object} = face;
+  let transform = object.matrixWorld;
+  if (object.isInstancedMesh) {
+    const instance = new Matrix4();
+    object.getMatrixAt(face.instanceId, instance);
+    transform = instance.premultiply(transform);
   }
-  return candidates;
+  const normal = face.face.normal.clone().applyNormalMatrix(new Matrix3().getNormalMatrix(transform));
+  if (normal.dot(direction) > 0) normal.negate();
+  if (Math.abs(normal.y) > .03 || normal.dot(direction) > -.86) return;
+  normal.setY(0).normalize();
+
+  const tangent = new Vector3(normal.z, 0, -normal.x);
+  const back = normal.clone().negate();
+  for (const side of [-.25, .25]) for (const height of [-.25, .25]) {
+    const from = face.point.clone().addScaledVector(normal, .38).addScaledVector(tangent, side);
+    from.y += height;
+    const edge = hit(from, back, .40);
+    if (edge?.object !== object || edge.instanceId !== face.instanceId || Math.abs(edge.distance - .38) > .012) return;
+  }
+  // 8 cm half-depth + 2 cm clear of the face. Check both directions, like the interaction ray.
+  const position = face.point.clone().addScaledVector(normal, .10);
+  for (const height of [1.25, 1.55, eyeHeight]) {
+    centre.y = approach.position.y + height;
+    const ray = position.clone().sub(centre);
+    const reach = ray.length() - .09;
+    if (hit(centre, ray.normalize(), reach) || hit(position, ray.negate(), reach)) return;
+  }
+  return {position, yaw: Math.atan2(normal.x, normal.z), mounted: true};
 }
 
-export function pickSchoolPanels(sitesByArea, random = Math.random) {
-  const candidates = sitesByArea.slice();
-  const selected = [];
-  while (selected.length < 3 && candidates.length) {
-    const index = Math.floor(random() * candidates.length);
-    const [sites] = candidates.splice(index, 1);
-    const available = sites.filter(site => selected.every(other => site.position.distanceTo(other.position) >= 6));
-    if (available.length) selected.push(available[Math.floor(random() * available.length)]);
+function clearFootprint(node, hit, sweep) {
+  if (!sweep.isClear(eyeAt(node), eyeHeight)) return false;
+  return [down, ...headings].every(offset => {
+    const probe = node.position.clone().addScaledVector(offset, offset === down ? 0 : .27);
+    probe.y += .18;
+    const floor = hit(probe, down, .27);
+    return floor && Math.abs(floor.point.y - node.position.y) < .06;
+  });
+}
+
+// Certification runs once per arena, not every frame. Grow a shared tree only along proposed
+// paths; a full capsule sweep over every graph edge would stall low-end devices on entry.
+// Conservatively drop an approach if we cannot certify a path within the retry budget.
+function certify(first, sites, sweep) {
+  const checked = new Map([[first, null]]), blocked = new Set();
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const prev = new Map([[first, null]]);
+    for (const from of prev.keys()) for (const to of from.links) {
+      if (!prev.has(to) && !blocked.has(to) && Math.abs(to.position.y - from.position.y) <= maxStep) prev.set(to, from);
+    }
+    const before = blocked.size;
+    for (const {approach} of sites) {
+      if (!prev.has(approach)) continue;
+      const trail = [];
+      for (let n = approach; !checked.has(n); n = prev.get(n)) trail.push(n);
+      for (const node of trail.reverse()) {
+        if (blocked.has(node)) break;
+        const last = prev.get(node);
+        const delta = node.position.clone().sub(last.position);
+        if (sweep(eyeAt(last), eyeHeight, delta.x, delta.y, delta.z) < 1) {
+          blocked.add(node);
+          break;
+        }
+        checked.set(node, last);
+      }
+    }
+    if (blocked.size === before) break;
   }
-  return selected;
+  const approved = sites.filter(site => checked.has(site.approach));
+  for (const site of approved) {
+    const trail = [site.approach];
+    for (let last = site.approach; last !== first;) {
+      last = checked.get(last);
+      trail.push(last);
+    }
+    site.backtrack = checked;
+    site.trail = trail;
+    site.metres = trail.slice(1).reduce((sum, n, i) => sum + n.position.distanceTo(trail[i].position), 0);
+  }
+  return approved.sort((a, b) => a.metres - b.metres);
+}
+
+export function findSchoolPanelSites(arena, hit, sweep) {
+  const sites = [];
+  for (const [index, approach] of arena.nodes.entries()) {
+    // Stable 1.5 m probe grid. Keep both spawns and dead ends clear; no map-specific coordinates.
+    const p = approach.position;
+    if (approach.x % 3 || approach.z % 3 || approach.links.length < 2 ||
+        p.distanceTo(arena.first.position) < 5 || p.distanceTo(arena.hunterStart.position) < 5) continue;
+    for (const [side, heading] of headings.entries()) {
+      const socket = mount(approach, heading, hit);
+      if (!socket || !clearFootprint(approach, hit, sweep)) continue;
+      sites.push({...socket, id: index + ':' + side, approach});
+      break;
+    }
+  }
+  return certify(arena.first, sites, sweep);
+}
+
+// Use a conservative lower bound on path spacing: each link spans at least one tile.
+function nearby(approach) {
+  const hops = new Map([[approach, 0]]);
+  for (const [from, depth] of hops) {
+    if ((depth + 1) * arenaTile >= 8) break;
+    for (const next of from.links) if (!hops.has(next)) hops.set(next, depth + 1);
+  }
+  return hops;
+}
+
+function withGuidance({trail, backtrack, ...station}) {
+  // Follow the shared, certified tree back to the first common junction, then
+  // forward to the chosen station. Never suggest a shortcut via an unchecked link.
+  const next = new Map(backtrack);
+  for (const [i, node] of trail.entries()) next.set(node, trail[i - 1]);
+  return {...station, toward: node => next.get(node)};
+}
+
+export function pickSchoolPanels(sites, seed = 0) {
+  const quota = panelCount(1);
+  const pool = sites.slice(0, 32);
+  const neighbours = pool.map(site => nearby(site.approach));
+  const sets = [];
+  // Offer a short opening route, then a genuine choice of approaches instead of one chain.
+  function select(chosen, start) {
+    if (chosen.length === quota) {
+      sets.push(chosen);
+      return;
+    }
+    for (let i = start; i < pool.length; i++) {
+      const site = pool[i];
+      if (chosen.some(other => neighbours[i].has(other.approach) || other.position.distanceTo(site.position) < 6)) continue;
+      select([...chosen, site], i + 1);
+    }
+  }
+  select([], 0);
+  if (!sets.length) throw Object.assign(new Error('No connected Hunt station set'), {code:'HUNT_NO_LAYOUT'});
+  const close = sets.filter(set => set[0].metres <= 14);
+  const viable = close.length ? close : sets;
+  const split = viable.filter(([lead, ...rest]) => {
+    const start = lead.trail.at(-1).position;
+    const line = lead.approach.position.clone().sub(start);
+    return rest.some(other => other.approach.position.clone().sub(start).dot(line) < 0);
+  });
+  const spread = split.length ? split : viable;
+  const levels = spread.filter(([lead, ...rest]) =>
+    rest.some(other => Math.abs(lead.approach.position.y - other.approach.position.y) >= 2.5));
+  const deck = levels.length ? levels : spread;
+  // One independent, reproducible 100-seed deck. A rematch advances, without resampling on interaction.
+  return deck[Math.floor(((seed * 37) % 100) * deck.length / 100)].map(withGuidance);
 }
