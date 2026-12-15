@@ -26,7 +26,7 @@ export const gameCopy = {
     wave4ModeIntro: {
       chaos: 'Два испытания по 45 секунд: перехвати нейтральный ящик и донеси до зоны или попади броском в круг. Счёт общий для двух испытаний.',
       seek: '15 секунд на укрытие, 90 на поиск. Ищущий может замирать и слушать; ложный стук может его обмануть. В укрытии можно раз за раунд затаить дыхание.',
-      operators: 'Сними два разных события: прыжок и эмоцию напарника. Удерживай их в кадре хотя бы полсекунды. Передай телефон ради бонуса за новый ракурс.',
+      operators: 'Сними два разных события с двух ракурсов. Удерживай кадр хотя бы полсекунды. Для второго ракурса отойди на 3 м или передай телефон напарнику.',
     },
     chaosIntro: 'Набери больше очков за минуту. Активируй щитки с командой. В эстафете следуй стрелке, а в доставке отпусти ящик своего цвета у нужного щитка.',
     chaosRelayTarget: 'Эстафета · щиток {n}',
@@ -144,7 +144,7 @@ export const gameCopy = {
     wave4ModeIntro: {
       chaos: 'Two 45-second trials. Intercept a neutral crate and deliver it to the zone, or throw one into the target. Your team keeps its score across both trials.',
       seek: '15 seconds to hide, 90 to seek. The seeker can stop and listen; a fake knock can fool them. In cover, you can hold your breath once per round.',
-      operators: 'Film two different events: a teammate’s jump and emote. Hold each in frame for at least half a second. Pass the phone for a new-angle bonus.',
+      operators: 'Film two different events from two viewpoints. Hold each shot for at least half a second. Move 3 m or pass the phone to a teammate for a new view.',
     },
     chaosIntro: 'Outscore the other team in one minute. Activate panels together. Follow the arrow in Relay, or drop your team’s crate at the marked panel in Delivery.',
     chaosRelayTarget: 'Relay · panel {n}',
