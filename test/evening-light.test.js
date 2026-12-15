@@ -124,3 +124,16 @@ test('RC07: material response does not alter actor lighting or add a second volu
   assert.match(plaster.fragmentShader, /key \* \(\.50 - \.11 \* max\(0\., nw\.y\)\)/);
   assert.ok(plaster.uniforms.ambientLight1 && plaster.uniforms.ambientLight3);
 });
+
+test('RC07 pendant shades retain translucency with a warmer, local return on the canopy only', () => {
+  const shade = new MeshStandardMaterial({name:'V77 · Стекло подвесок', transparent:true, opacity:.36});
+  const bulb = new MeshStandardMaterial({name:'V77 · Тёплая нить 2900 K'});
+  const canopy = new MeshStandardMaterial({name:'grid_bronze'});
+  const plaster = new MeshStandardMaterial({name:'wall_int'});
+  prepare(shade, bulb, canopy, plaster);
+  assert.equal(shade.opacity, .36);
+  assert.ok(shade.transparent && shade.emissive.r > shade.emissive.g && shade.emissive.g > shade.emissive.b);
+  assert.ok(shade.emissiveIntensity > 1 && shade.emissiveIntensity < bulb.emissiveIntensity);
+  assert.match(compile(canopy).fragmentShader, /ceilingLight \+= .*bounce \* bounce \* bounce/);
+  assert.doesNotMatch(compile(plaster).fragmentShader, /toChandelier/);
+});
