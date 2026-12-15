@@ -921,7 +921,6 @@ async function openTour(button, mode) {
   entryButton = button;
   const spawnId = gameActive ? undefined : button.dataset.spawn;
   const resume = $('resume');
-  $('tape-still').src = 'night-corridor-800.webp';
   $('tour').classList.remove('live-view');
   $('tour').toggleAttribute('data-room-entry', Boolean(networkRound));
   const meter = $('load-meter');
