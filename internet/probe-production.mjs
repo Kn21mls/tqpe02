@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 import WebSocket from 'ws';
 import {probeCapabilities, publicOrigins, requireOperators} from './probe-capabilities.mjs';
+import {probeRC07} from './probe-rc07.mjs';
 
 const {version} = JSON.parse(await readFile('internet/assets/pin.json', 'utf8'));
 const config = JSON.parse(await readFile('dist/room-service.json', 'utf8'));
@@ -75,3 +76,11 @@ for (let attempt = 1; ; attempt++) {
   }
   await wait(5000);
 }
+
+// The deployed configuration declares whether this release must enable new
+// RC07 rooms; a missing capability then fails the deployment smoke check.
+const workerConfig = await readFile('internet/wrangler.production.toml', 'utf8');
+const rc07Required = /^RC07_ROOMS\s*=\s*"1"\s*$/m.test(workerConfig);
+const tested = await probeRC07({origin:origins[0], endpoint:socketURL,
+  skipDisabled:!rc07Required, allModes:rc07Required});
+if (!tested) console.log('RC07 authority capability is disabled; only legacy production room admission verified.');

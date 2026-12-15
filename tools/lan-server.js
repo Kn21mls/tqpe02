@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {createReadStream} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
@@ -14,39 +13,37 @@ import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {gameModes} from '../game-modes.js';
 import {listableRoom} from '../room-directory.js';
 import {readRoomService} from '../room-service.js';
-import {describeSchool} from './export_arena_collision.js';
+import {buildAuthorityNavigation, describeSchool, readArenaMap} from './export_arena_collision.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
-import {validateSchoolMap} from '../school-map.js';
 import {buildSite} from './build-site.mjs';
 import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
 
+const rc07 = process.argv.includes('--rc07');
+const loopback = process.argv.includes('--loopback');
 await buildSite();
+if (rc07) await import('./build-room305-preview.mjs');
 
 // Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');
-const map = validateSchoolMap(JSON.parse(await readFile(resolve(dist, 'school-map.json'), 'utf8')));
-const geometryPath = resolve(dist, map.geometry.url);
-const {hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap();
+const {map, hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap();
+const geometryPath = resolve(dist, rc07 ? 'room-305' : '.', map.geometry.url);
 
 async function prepareMap() {
-  const bytes = await readFile(geometryPath);
-  if (bytes.length !== map.geometry.bytes || createHash('sha256').update(bytes).digest('hex') !== map.geometry.sha256) {
-    throw new Error('LAN geometry does not match the school map manifest');
-  }
-  return {...await loadMapCollision(bytes, {extended: true}), compressedMap: gzipSync(bytes, {level: 2})};
+  const {map, bytes} = await readArenaMap(rc07);
+  return {map, ...await loadMapCollision(bytes, {extended:true,room305:rc07,rc07}), compressedMap: gzipSync(bytes, {level:2})};
 }
 let indexedHit;
 const navigationHit = (...ray) => (indexedHit ??= createArenaRaycast(meshes))(...ray);
-const [cachedArena, cachedInteractions] = await Promise.all([
+const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
   readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
   readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
 ]);
-const arena = cachedArena ?? buildSchoolHuntArena(map, navigationHit).arena;
+const arena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
 const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
@@ -119,6 +116,12 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
+    if (url.searchParams.get('capabilities') === '1') {
+      const data = {operators:1, mapVersion:map.version, mapVersions:[map.version]};
+      if (url.searchParams.has('room')) data.roomMapVersion = hub.rooms.has(url.searchParams.get('room')) ? map.version : null;
+      res.writeHead(200, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
+      return res.end(JSON.stringify(data));
+    }
     const mode = url.searchParams.get('mode');
     const rooms = [...hub.rooms.values()].filter(room => room.public && (!mode || room.mode === mode))
       .map(listableRoom).filter(Boolean).sort((a, b) => b.players - a.players);
@@ -216,12 +219,12 @@ sockets.on('connection', socket => {
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
 server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, devRoomSocket ? '127.0.0.1' : '0.0.0.0', () => {
+server.listen(httpPort, devRoomSocket || loopback ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const hostname = devRoomSocket ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const hostname = devRoomSocket || loopback ? '127.0.0.1' : preferred?.address || '127.0.0.1';
   const link = 'http://' + hostname + ':' + port + '/';
   console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
-  if (!devRoomSocket) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  if (!devRoomSocket && !loopback) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (sharePerf) for (const {address} of interfaces) {
     if (isPrivateIPv4(address)) console.log('  Профиль на доверенном Wi-Fi: http://' + address + ':' + port + '/?perf=1');
   }

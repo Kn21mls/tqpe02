@@ -6,6 +6,7 @@ workers_dev = true
 preview_urls = false
 
 [vars]
+RC07_ROOMS = "1"
 CLIENT_ORIGIN = "https://nisfiles.vercel.app,https://tqpe02.vercel.app"
 
 [assets]

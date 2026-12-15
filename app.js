@@ -1,3 +1,4 @@
+import {currentRoomMap, roomUsesCurrentMap} from './room-map-version.js';
 import {initialRenderQuality, renderQuality} from './render-quality.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
@@ -24,6 +25,9 @@ import {createRoomFeedback, roomFeedbackCopy} from './room-feedback.js';
 import {createModeAudioFeedback} from './mode-audio-feedback.js';
 
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
+const newRoomClient = rc07 && document.body.dataset.roomMap === 'current';
+const localOnly = rc07 && !newRoomClient;
+const roomMapHandoff = 'nis-current-room-launch-v1';
 const $ = id => document.getElementById(id);
 const guide = mountGameGuide($('tour'), $('options'));
 const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
@@ -77,7 +81,7 @@ const roundAudioFeedback = createModeAudioFeedback();
 const gameLinkNotice = $('room-game-status');
 // The match notice belongs to the game, not to old persistent web chrome.
 $('tour').append(gameLinkNotice);
-const initialRoomCode = rc07 ? null : readRoomCode(new URLSearchParams(location.search).get('room'));
+const initialRoomCode = localOnly ? null : readRoomCode(new URLSearchParams(location.search).get('room'));
 if (initialRoomCode) {
   $('room-code').value = initialRoomCode;
   roomStatus = 'room-invited';
@@ -95,7 +99,7 @@ const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
   frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound);
 let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
-let serviceReady, serviceState = rc07 ? 'missing' : 'checking';
+let serviceReady, serviceState = localOnly ? 'missing' : 'checking';
 function refreshOperatorsCapability() {
   const info = roomService;
   if (info?.kind !== 'online' || !info.listingURL || room || preparingRoom ||
@@ -121,7 +125,7 @@ function refreshOperatorsCapability() {
   renderRoom();
 }
 function findRoomService(retry = false) {
-  if (rc07) return Promise.resolve(null);
+  if (localOnly) return Promise.resolve(null);
   if (serviceReady && !(retry && serviceState === 'missing')) return serviceReady;
   serviceState = 'checking';
   serviceReady = discoverRoomService().then(info => {
@@ -273,8 +277,8 @@ function enterLanView() {
   location.hash = 'multiplayer';
 }
 
-async function startRoom(code) {
-  if (rc07) return;
+async function startRoom(code, transferred = false) {
+  if (localOnly) return;
   if (room || preparingRoom) return;
   resetDiscovery();
   retryRoomCode = '';
@@ -292,6 +296,26 @@ async function startRoom(code) {
     roomStatus = '';
     renderRoom();
     return;
+  }
+  if (roomService && !transferred) {
+    const current = await roomUsesCurrentMap(roomService, code);
+    if (!preparingRoom || attempt !== roomAttempt) return;
+    if (current !== newRoomClient) {
+      const url = new URL(current ? '/room-305/online.html' : '/index.html', location.origin);
+      url.hash = 'play';
+      url.searchParams.set('play-mode', chosenMode);
+      url.searchParams.set('entry', code ? 'join' : 'create');
+      if (code) url.searchParams.set('room', code);
+      try {
+        sessionStorage.setItem(roomMapHandoff, JSON.stringify({
+          path:url.pathname, code:code || '', until:Date.now()+15000,
+          capacity:$('room-capacity').value, published:$('room-public').checked,
+          firstCaught:$('room-first-caught').checked,
+        }));
+      } catch {} // Players can submit the pre-selected form manually.
+      location.assign(url.href);
+      return;
+    }
   }
   let next, map;
   function onCode(invite, link = '', mode, capacity) {
@@ -326,7 +350,7 @@ async function startRoom(code) {
         $('room-qr').src = src;
         $('room-qr').hidden = false;
       }).catch(() => { /* The link and manual code are always available. */ });
-      if (!schoolPrepared) warmSchoolGeometry(map.geometry);
+      if (!schoolPrepared && !newRoomClient) warmSchoolGeometry(map.geometry);
     }
     roomStatus = 'room-waiting';
     renderRoom();
@@ -396,6 +420,7 @@ async function startRoom(code) {
     map = await loadSchoolMap();
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {
+      ...(newRoomClient && map.version === currentRoomMap ? {mapVersion:currentRoomMap} : {}),
       mode: requestedMode, name: currentPlayerName(), capacity: requestedMode === 'operators' ? modeCards.operators.maxPlayers : Number($('room-capacity').value),
       public: requestedMode !== 'operators' && $('room-public').checked,
       firstCaughtLeads: requestedMode === 'hunt' && $('room-first-caught').checked,
@@ -416,7 +441,7 @@ function resetDiscovery() {
 }
 
 async function findRooms(quick) {
-  if (rc07) return;
+  if (localOnly) return;
   if (!roomService?.listingURL || room || preparingRoom) return;
   resetDiscovery();
   const request = new AbortController();
@@ -1017,7 +1042,7 @@ function leaveTour() {
   closeRoom();
   stopTour();
   const params = new URLSearchParams(location.search);
-  if (rc07 && params.get('fromModes') === '1') {
+  if (newRoomClient || (rc07 && params.get('fromModes') === '1')) {
     params.delete('fromModes');
     const query = params.toString();
     location.assign('/index.html' + (query ? '?' + query : '') + '#play');
@@ -1037,7 +1062,7 @@ function enterCurrentSoloMap(mode = 'solo', replace = false) {
 function route() {
   const hash = location.hash;
   // Old bookmarks and links should load the same current map as the Free Play button.
-  if (!rc07 && (hash === '#solo' || hash === '#hunt')) return enterCurrentSoloMap(hash.slice(1), true);
+  if (!localOnly && (hash === '#solo' || hash === '#hunt')) return enterCurrentSoloMap(hash.slice(1), true);
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
@@ -1083,7 +1108,7 @@ function startSelectedMode() {
   const solo = modeCards[selectedMode].solo;
   if (!solo) return;
   if (prefs['school-audio']) unlockSchoolAudio();
-  if (!rc07) return enterCurrentSoloMap(solo);
+  if (!localOnly) return enterCurrentSoloMap(solo);
   location.hash = solo;
 }
 for (const [mode, card] of Object.entries(modeCards)) {
@@ -1116,3 +1141,17 @@ initMenu();
 window.addEventListener('hashchange', route);
 window.addEventListener('pagehide', closeRoom);
 route();
+
+if (!localOnly) {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(roomMapHandoff) || 'null');
+    sessionStorage.removeItem(roomMapHandoff);
+    if (pending?.path === location.pathname && pending.until > Date.now() &&
+        pending.code === (initialRoomCode || '') && area === 'play') {
+      $('room-capacity').value = pending.capacity === '8' ? '8' : '12';
+      $('room-public').checked = pending.published === true;
+      $('room-first-caught').checked = pending.firstCaught === true;
+      void startRoom(pending.code || undefined, true);
+    }
+  } catch {}
+}

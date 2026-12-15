@@ -94,6 +94,16 @@ for (const file of result.outputFiles) {
   }
 }
 
+// Same UI as the existing lobby. Relative gameplay assets stay pinned in
+// this subdirectory, while shared lobby styling can be cached from root.
+const lobbySource = await readFile(at('dist/index.html'), 'utf8');
+const rc07Lobby = lobbySource.replace('<body>', '<body data-room-map="current">')
+  .replace('href="room-console.css"', 'href="/room-console.css"')
+  .replace('src="_build/app.js"', 'src="_solo/app.js"');
+if (rc07Lobby === lobbySource || !rc07Lobby.includes('data-room-map="current"') ||
+    !rc07Lobby.includes('src="_solo/app.js"')) throw Error('Cannot generate the RC07 lobby');
+await emit(at(mapDir + 'online.html'), Buffer.from(rc07Lobby));
+
 // Optional streamed view of the same verified RC07 source.
 const {buildRC07Stream} = await import('./build-map-stream.mjs');
 await buildRC07Stream(fileURLToPath(root), {check});

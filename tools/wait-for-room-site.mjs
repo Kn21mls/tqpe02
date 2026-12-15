@@ -10,7 +10,24 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export async function releaseFingerprints(sha) {
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Expected the GitHub release SHA.');
-  const staticFiles = ['index.html', 'school-map.json', 'room-service.json'];
+  const currentMapPath = 'room-305/school-map.json';
+  const {version} = JSON.parse(await readFile('dist/' + currentMapPath, 'utf8'));
+  if (!/^[a-f0-9]{64}$/.test(version)) throw new Error('Invalid RC07 manifest version.');
+  const staticFiles = ['index.html', 'school-map.json', 'room-service.json',
+    'room-305/online.html', currentMapPath, `room-305/maps/nav-network-v1-${version}.json`];
+  // Same RC07 build drives solo and negotiated network play. Probe the exact
+  // public entry and all its immutable imports before announcing the map.
+  const current = 'room-305/_solo/';
+  const seen = new Set();
+  async function markCurrent(file) {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = await readFile('dist/' + current + file, 'utf8');
+    staticFiles.push(current + file);
+    const imports = [...source.matchAll(/["']\.\/(chunks\/[a-z0-9-]+\.js|[a-z0-9]+(?:-[a-z0-9]+)+\.js)["']/gi)];
+    await Promise.all(imports.map(([,name]) => markCurrent(file.startsWith('chunks/') && !name.startsWith('chunks/') ? 'chunks/' + name : name)));
+  }
+  await markCurrent('app.js');
   const fixed = await Promise.all(staticFiles.map(async file => [file, hash(await readFile('dist/' + file))]));
   // Vercel can report its packaging checkout as dirty; this bit is diagnostic
   // only. Compile both possibilities from the same verified source and SHA so

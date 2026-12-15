@@ -4,7 +4,8 @@ import {arenaTile, createClearStep, createNavigationArena} from './hunt-arena.js
 // Bump this when runtime navigation rules change. Missing old caches fall back
 // to the live graph without changing the map version used by room clients.
 const format = 1;
-export const navigationURL = map => `maps/nav-v${format}-${map.version}.json`;
+export const navigationURL = (map, {currentRoom = false} = {}) =>
+  `maps/nav${currentRoom ? "-network" : ""}-v${format}-${map.version}.json`;
 
 // Same node/link layout as the existing Worker arena metadata, no clipped BVH.
 export function serializeArenaNavigation(arena, origin) {
@@ -54,11 +55,11 @@ export function readArenaNavigation(data, map, hit) {
   return createNavigationArena(start, nodes, nodes[0], nodes[hunter], tasks.map(index => nodes[index]), createClearStep(hit));
 }
 
-export async function loadArenaNavigation(map, hit, {fetchAsset = fetch, timeout = 1500} = {}) {
+export async function loadArenaNavigation(map, hit, {fetchAsset = fetch, timeout = 1500, currentRoom = false} = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetchAsset(navigationURL(map), {signal: controller.signal, priority: 'low'});
+    const response = await fetchAsset(navigationURL(map, {currentRoom}), {signal: controller.signal, priority: 'low'});
     if (!response.ok) return null;
     return readArenaNavigation(await response.json(), map, hit);
   } catch {

@@ -8,19 +8,74 @@ import {createArenaBoundary} from './hunt-arena.js';
 export const arenaMagic = 0x53494e41;
 const headerBytes = 24;
 
-export function readArenaCollision(bytes, mapVersion) {
-  if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < headerBytes) throw new Error('Invalid arena collision');
-  const [magic, format, jsonBytes, positionCount, indexCount, treeBytes] = new Uint32Array(bytes, 0, 6);
-  const positionsAt = headerBytes + jsonBytes;
-  const indicesAt = positionsAt + positionCount * 4;
-  const treeAt = indicesAt + indexCount * 4;
-  const ownersAt = treeAt + treeBytes, ownershipBytes = bytes.byteLength - ownersAt;
+function collisionLayout(header, size) {
+  if (header.byteLength !== headerBytes || !Number.isSafeInteger(size) || size < headerBytes) {
+    throw new Error('Invalid arena collision');
+  }
+  const [magic, format, jsonBytes, positionCount, indexCount, treeBytes] = new Uint32Array(header, 0, 6);
+  const lengths = [jsonBytes, positionCount * 4, indexCount * 4, treeBytes];
+  const ownershipBytes = size - headerBytes - lengths.reduce((n, length) => n + length, 0);
   if (magic !== arenaMagic || (format !== 1 && format !== 2) || jsonBytes % 4 || positionCount % 3 || !positionCount ||
       indexCount % 3 || !indexCount || !treeBytes || treeBytes % 32 || ownershipBytes < 0 ||
       (format === 1 ? ownershipBytes !== 0 : ownershipBytes % 12 !== 0)) {
     throw new Error('Invalid arena collision sections');
   }
-  const info = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, headerBytes, jsonBytes)));
+  lengths.push(ownershipBytes);
+  return {format, positionCount, lengths};
+}
+
+export function readArenaCollision(bytes, mapVersion) {
+  if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < headerBytes) throw new Error('Invalid arena collision');
+  const layout = collisionLayout(bytes.slice(0, headerBytes), bytes.byteLength);
+  let offset = headerBytes;
+  const sections = layout.lengths.map((length, i) => {
+    const buffer = i === 3 ? bytes.slice(offset, offset + length) : new Uint8Array(bytes, offset, length);
+    offset += length;
+    return buffer;
+  });
+  return parseArenaCollision(layout, sections, mapVersion);
+}
+
+// Stream directly into the final geometry/BVH buffers. Keeping two packed
+// previews plus separate copies of both roots exceeds a Worker memory budget.
+export async function readArenaCollisionStream(stream, size, mapVersion, onChunk, integrity) {
+  const header = new ArrayBuffer(headerBytes);
+  let targets = [new Uint8Array(header)], total = 0, position = 0, section = 0, layout;
+  const reader = stream.getReader();
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > size) throw new Error('Oversized arena collision');
+      onChunk(value);
+      for (let at = 0; at < value.byteLength;) {
+        const amount = Math.min(targets[section].byteLength - position, value.byteLength - at);
+        targets[section].set(value.subarray(at, at + amount), position);
+        at += amount;
+        position += amount;
+        if (position !== targets[section].byteLength) continue;
+        if (!layout) {
+          layout = collisionLayout(header, size);
+          targets = layout.lengths.map(n => new Uint8Array(n));
+        } else section++;
+        position = 0;
+      }
+    }
+    if (!layout || total !== size || !integrity()) throw new Error('Arena collision does not match its pin');
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  targets[3] = targets[3].buffer;
+  return parseArenaCollision(layout, targets, mapVersion);
+}
+
+function parseArenaCollision(layout, sections, mapVersion) {
+  const {format, positionCount} = layout;
+  const [json, vertexBytes, indexBytes, root, ownershipBytes] = sections;
+  const words = bytes => new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+  const info = JSON.parse(new TextDecoder().decode(json));
   if (info.version !== mapVersion || !/^[0-9a-f]{64}$/.test(mapVersion)) throw new Error('Arena and map versions differ');
   const propCodes = new Map();
   let owners;
@@ -33,7 +88,7 @@ export function readArenaCollision(bytes, mapVersion) {
       if (propCodes.has(id)) throw new Error('Duplicate arena ownership name');
       propCodes.set(id, code);
     }
-    owners = new Uint32Array(bytes, ownersAt, ownershipBytes / 4);
+    owners = words(ownershipBytes);
     let previous = 0;
     for (let i = 0; i < owners.length; i += 3) {
       const a = owners[i], b = owners[i + 1], code = owners[i + 2];
@@ -73,9 +128,9 @@ export function readArenaCollision(bytes, mapVersion) {
   };
 
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(bytes, positionsAt, positionCount), 3));
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertexBytes.buffer, vertexBytes.byteOffset, positionCount), 3));
   const tree = MeshBVH.deserialize({
-    roots: [bytes.slice(treeAt, ownersAt)], index: new Uint32Array(bytes, indicesAt, indexCount)
+    roots: [root], index: words(indexBytes)
   }, geometry);
   const ray = new Ray();
   function hit(position, heading, distance, ignorePropId) {

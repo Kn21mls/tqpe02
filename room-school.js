@@ -39,14 +39,14 @@ export function createSchoolInteractions(layout, hit) {
     entry: new Vector3().fromArray(entry).addScaledVector(down, eye),
     threshold: new Vector3().fromArray(threshold),
   }]));
-  const doors = new Map((layout?.doors ?? []).map(({key, center, matrix, min, max}) => {
+  const doors = new Map((layout?.doors ?? []).map(({key, pair, center, matrix, min, max}) => {
     const closed = new Matrix4().fromArray(matrix);
     const box = new Box3(new Vector3().fromArray(min), new Vector3().fromArray(max)).expandByScalar(.026);
     const poses = new Map([-1, 1].map(side => {
       const open = closed.clone().multiply(new Matrix4().makeRotationY(side * Math.PI / 2));
       return [side, {matrix: open, inverse: open.clone().invert()}];
     }));
-    return [key, {center: new Vector3().fromArray(center), box, closed: closed.clone().invert(), poses}];
+    return [key, {pair, center: new Vector3().fromArray(center), box, closed: closed.clone().invert(), poses}];
   }));
   const enabled = Boolean(layout);
   const point = new Vector3(), target = new Vector3();
@@ -220,8 +220,16 @@ export function createSchoolInteractions(layout, hit) {
       const range = heading.length();
       if (range > .35 && hit(point, heading.divideScalar(range), range - .27)) return false;
       const side = message.side === -1 ? -1 : 1;
-      if (!state.doors.has(message.key) && propBlocksDoor(game, message.key, side)) return false;
-      if (!state.doors.delete(message.key)) state.doors.set(message.key, side);
+      const other = doors.get(message.key).pair;
+      const pair = other && doors.get(other)?.pair === message.key ? other : null;
+      if (!state.doors.has(message.key) && !(pair && state.doors.has(pair))) {
+        if (propBlocksDoor(game, message.key, side) || (pair && propBlocksDoor(game,pair,-side))) return false;
+        state.doors.set(message.key, side);
+        if (pair) state.doors.set(pair, -side);
+      } else {
+        state.doors.delete(message.key);
+        if (pair) state.doors.delete(pair);
+      }
       state.revision++;
       return true;
     },

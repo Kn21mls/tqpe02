@@ -57,3 +57,15 @@ test('a keyed cache miss, timeout or invalid data allows normal graph constructi
     signal.addEventListener('abort', () => reject(new Error('timeout')), {once: true}));
   assert.equal(await loadArenaNavigation(map, hit, {fetchAsset: abort, timeout: 1}), null);
 });
+
+test('current multiplayer and Solo do not share navigation sidecars', async () => {
+  const path = 'maps/nav-network-v1-' + map.version + '.json';
+  assert.equal(navigationURL(map, {currentRoom: true}), path);
+  const requests = [];
+  const result = await loadArenaNavigation(map, hit, {
+    currentRoom: true,
+    fetchAsset: async url => { requests.push(url); return {ok: false}; },
+  });
+  assert.equal(result, null);
+  assert.deepEqual(requests, [path]);
+});

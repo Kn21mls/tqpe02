@@ -1,5 +1,6 @@
 import {fieldDigest} from './school-field.js';
 import {recessLk3Entrance} from './lk3-recess.js';
+import {closeNetworkRoomDoors, withRC07PortalOpen} from './rc07-network-map.js';
 import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming-budget.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
@@ -844,7 +845,7 @@ export async function prepare(options = {}) {
   }
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
   const navigation = !huntArena && (options.mode === 'hunt' || arenaMode)
-    ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast)).catch(() => null)
+    ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast, {currentRoom: rc07 && arenaMode})).catch(() => null)
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
   await Promise.all(assets);
@@ -857,7 +858,7 @@ export async function prepare(options = {}) {
     loading('arena');
     if (!huntArena || !schoolCovers) {
       await afterPaint();
-      huntArena ??= prepareArena();
+      huntArena ??= prepareArena(rc07 && arenaMode);
       schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
     }
   }
@@ -881,8 +882,9 @@ function withClosedArenaDoors(build) {
   }
 }
 
-function prepareArena() {
-  return withClosedArenaDoors(() => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena);
+function prepareArena(currentRoom = false) {
+  const build = () => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
+  return withClosedArenaDoors(() => currentRoom ? withRC07PortalOpen(doors, build) : build());
 }
 
 let cachedArenaHit;
@@ -976,7 +978,10 @@ async function load(state, network){
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
-  if (rc07) recessLk3Entrance(g.scene, hinges);
+  if (rc07) {
+    recessLk3Entrance(g.scene, hinges);
+    if (network) closeNetworkRoomDoors(hinges);
+  }
   g.scene.updateMatrixWorld(true);
   const collisionMeshes = [];
   g.scene.traverse(mesh => {
@@ -2791,7 +2796,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'multiplayer') {
     let arena;
     if (options.networkMode && options.networkMode !== 'free') {
-      huntArena ??= prepareArena();
+      huntArena ??= prepareArena(rc07);
       arena = huntArena;
     }
     startMultiplayer(options, arena);
