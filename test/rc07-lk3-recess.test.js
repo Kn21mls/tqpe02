@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {Raycaster, Vector3} from 'three';
 import {DoorSwings, installDoors, pairedRoomLeaf} from '../doors.js';
-import {lk3Frame, lk3PanelProjection, lk3RecessDepth, recessLk3Entrance} from '../lk3-recess.js';
+import {lk3Frame, lk3PanelLateralShift, lk3PanelProjection, lk3PanelWidthRatio, lk3RecessDepth, recessLk3Entrance} from '../lk3-recess.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 test('LK3 recess moves existing doors and adjacent facade, widens the panel behind the column and keeps the open route clear',async()=>{
@@ -23,8 +23,13 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
   };
   const unchanged=scene.getObjectsByProperty('isMesh',true).filter(m=>['granite','leather_red'].includes(m.material?.name)).map(m=>[m,m.geometry,m.matrixWorld.clone()]);
   assert.ok(unchanged.length>0);
-  const closed=[-4.30,-3.74,-3.34,-2.82,-2.42,-1.65].map(u=>cast(u,-.42,-3.05,5));
+  const closed=[-4.30,-3.74,-3.34,-2.82,-2.58,-1.65].map(u=>cast(u,-.42,-3.05,5));
   assert.ok(closed.every(Boolean));
+  const horizontalPoints=panel=>{
+    const p=panel.geometry.attributes.position;
+    return Array.from(new Set(panel.geometry.index.array),i=>panel.localToWorld(new Vector3().fromBufferAttribute(p,i)).sub(origin).dot(across));
+  };
+  const before=horizontalPoints(f.panel);
   const prior=pair.map(h=>h.getWorldPosition(new Vector3()));
   assert.equal(recessLk3Entrance(scene,doors),true);
   assert.equal(recessLk3Entrance(scene,doors),false);
@@ -46,14 +51,22 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
   const col=row.intersectObjects(unchanged.map(x=>x[0]).filter(m=>m.material.name==='granite'),false);
   assert.ok(col.length>0 && depth(col.at(-1).point)<-lk3PanelProjection-.1,'front face remains behind the unchanged column');
   const panel=scene.getObjectsByProperty('isMesh',true).find(m=>m.material.name==='values_panel');
-  const p=panel.geometry.attributes.position;
-  const horizontal=Array.from({length:p.count},(_,i)=>panel.localToWorld(new Vector3().fromBufferAttribute(p,i)).sub(origin).dot(across));
+  const horizontal=horizontalPoints(panel);
   assert.ok(Math.max(...horizontal)-Math.min(...horizontal)>4.35);
+  for(const edge of [Math.min,Math.max]){
+    const baseline=(edge(...before)+1.85)*lk3PanelWidthRatio-1.85;
+    assert.ok(Math.abs(edge(...horizontal)-baseline-lk3PanelLateralShift)<1e-5);
+  }
+  for(const u of [Math.min(...horizontal)-.04, Math.max(...horizontal)+.04]){
+    const ray=new Raycaster(world(u,0,-3.05),inward,0,1);
+    const hit=ray.intersectObject(scene.getObjectByName('RC07 LK3 panel backing front'),false)[0];
+    assert.ok(hit,'both artwork edges sit on the continuous wall face');
+  }
   for(let i=0;i<2;i++){
     const delta=pair[i].getWorldPosition(new Vector3()).sub(prior[i]);
     assert.ok(delta.distanceTo(inward.clone().multiplyScalar(lk3RecessDepth))<1e-7);
   }
-  for(const [i,u] of [-4.30,-3.74,-3.34,-2.82,-2.42,-1.65].entries()){
+  for(const [i,u] of [-4.30,-3.74,-3.34,-2.82,-2.58,-1.65].entries()){
     const current=cast(u,-.42,-3.05,5);
     assert.ok(current,'closed wall and door cannot become holes');
     const shift=depth(current.point)-depth(closed[i].point);

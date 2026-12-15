@@ -6,6 +6,7 @@ import {BoxGeometry, BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Vecto
 export const lk3RecessDepth = .72;
 export const lk3PanelProjection = 2.65;
 export const lk3PanelWidthRatio = 1.19;
+export const lk3PanelLateralShift = -.44;
 const wallNames = new Set(['wall_int', 'wall_class', 'wall_stair', 'skirting']);
 const names = new Set([...wallNames, 'door_oak', 'frame_gold']);
 const moved = new WeakSet();
@@ -95,7 +96,7 @@ export function recessLk3Entrance(model, doors) {
       const u=q.dot(across),d=q.dot(inward);
       if (mesh !== frame.panel && (u < -2 || u > 1.98 || Math.abs(d) > .045 || Math.abs(q.y) > 1.43)) continue;
       p.addScaledVector(inward,-lk3PanelProjection)
-       .addScaledVector(across,(u+1.85)*(lk3PanelWidthRatio-1)).applyMatrix4(inverse);
+       .addScaledVector(across,(u+1.85)*(lk3PanelWidthRatio-1)+lk3PanelLateralShift).applyMatrix4(inverse);
       a.setXYZ(i,p.x,p.y,p.z);
     }
     a.needsUpdate=true;
@@ -105,9 +106,26 @@ export function recessLk3Entrance(model, doors) {
   }
   const up = new Vector3(0,1,0);
   const basis = new Matrix4().makeBasis(across, up, inward.clone().negate());
-  function solid(name,u,h,d,width,height,length,material) {
+  function solid(name,u,h,d,width,height,length,material,frontShift=0) {
     const mid=origin.clone().addScaledVector(across,u).addScaledVector(inward,d).addScaledVector(up,h);
-    const g=new BoxGeometry(width,height,length).applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
+    const g=new BoxGeometry(width,height,length);
+    if(frontShift){
+      const positions=g.attributes.position;
+      for(let i=0;i<positions.count;i++){
+        const weight=Math.max(0,Math.min(1,positions.getZ(i)/length+.5));
+        positions.setX(i,positions.getX(i)+frontShift*weight);
+      }
+      // Transform face normals by the inverse transpose of the shear.
+      const normals=g.attributes.normal;
+      const normal=new Vector3();
+      for(let i=0;i<normals.count;i++){
+        normal.fromBufferAttribute(normals,i);
+        normal.z-=frontShift/length*normal.x;
+        normal.normalize();
+        normals.setXYZ(i,normal.x,normal.y,normal.z);
+      }
+    }
+    g.applyMatrix4(basis).translate(mid.x,mid.y,mid.z);
     if (material.vertexColors) {
       const color = new Uint8Array(g.attributes.position.count*4);
       for (let i=0;i<color.length;i+=4) color.set([218,218,218,255],i);
@@ -119,10 +137,17 @@ export function recessLk3Entrance(model, doors) {
     return mesh;
   }
   const rightOuter = -lk3PanelProjection+.014, rightInner = lk3RecessDepth+.055;
-  solid('panel return',-2.02,-.056,(rightOuter+rightInner)*.5,.14,2.94,rightInner-rightOuter,wall);
+  // Move only the decorative frontage; blend it back into the existing
+  // return before the monitor and leave the doorway/landing untouched.
+  const join=-1.43;
+  const frontage=(name,u,width,front,back)=>{
+    solid(name,u,-.056,(join+back)*.5,width,2.94,back-join,wall);
+    solid(name+' front',u,-.056,(front+join)*.5,width,2.94,join-front,wall,lk3PanelLateralShift);
+  };
+  frontage('panel return',-2.02,.14,rightOuter,rightInner);
   const panelRight=-1.85+3.7*lk3PanelWidthRatio+.075;
   const panelLeft=-1.956, panelBack=.104, panelFront=-lk3PanelProjection+.018;
-  solid('panel backing',(panelLeft+panelRight)*.5,-.056,(panelBack+panelFront)*.5,panelRight-panelLeft,2.94,panelBack-panelFront,wall);
+  frontage('panel backing',(panelLeft+panelRight)*.5,panelRight-panelLeft,panelFront,panelBack);
   // Continue the rear seating wall to the left before closing its hidden end.
   // No near-jamb left wing protrudes into the long approach.
   solid('left continuation',-5.34,-.056,lk3RecessDepth+.134,1.17,2.94,.16,wall);
