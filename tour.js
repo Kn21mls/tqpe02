@@ -46,7 +46,7 @@ import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
 import {groundContactMaterial, groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
-import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
+import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor, waitForCoverRelease, confirmCoverRelease} from './cover.js';
 import {schoolItems} from './school-items.js';
 import {createItemWheel} from './item-wheel.js';
 import {itemPointerTime, itemPointerRelease, throwHoldMs} from './item-input-timing.js';
@@ -1641,11 +1641,12 @@ function syncSchoolInteractions(game, serverTime, now, ownPose) {
     multiplayer.schoolRound = game.round;
     dirty = true;
   }
-  if (!captureView?.network && game.myCover !== multiplayer.confirmedCover) {
+  if (!captureView?.network && game.myCover !== undefined && game.myCover !== multiplayer.confirmedCover) {
     multiplayer.confirmedCover = game.myCover;
     const spot = coverIndex.get(game.myCover);
     if (spot && !enterCover(spot)) sendCoverExit(spot, spot.exit);
-    if (!game.myCover && cover) {
+    if (!game.myCover && cover && (game.caught.includes(multiplayer.self) ||
+        !confirmCoverRelease(coverMotion, game.myCover, ownPose))) {
       if (ownPose) resetToNetworkSpawn(ownPose);
       else leaveCover();
     }
@@ -1664,7 +1665,7 @@ function sendCoverExit(spot, position) {
   if (!networkSchool() || multiplayer.confirmedCover !== spot.id) return;
   const feet = position.toArray();
   feet[1] -= standingEye;
-  multiplayer.command('cover-leave', {key: spot.id, feet, round: multiplayer.game.round});
+  return multiplayer.command('cover-leave', {key: spot.id, feet, round: multiplayer.game.round});
 }
 
 function advanceRemoteCovers(time) {
@@ -1726,7 +1727,8 @@ function leaveCover() {
     return;
   }
   hunt?.leaveCover(cover);
-  coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, elapsed: 0, leaving: true};
+  coverMotion = {from: camera.position.clone(), outside: exit, startYaw: yaw, startPitch: pitch, elapsed: 0,
+    leaving: true, needsRelease: networkSchool() && multiplayer.confirmedCover === cover.id};
   playDoor(true,0,undefined,cover.type);
   dirty = true;
 }
@@ -1740,10 +1742,12 @@ function clearCover() {
   if (camera && camera.near !== .1) { camera.near = .1; camera.updateProjectionMatrix(); }
 }
 
-function advanceCover(dt) {
+function advanceCover(dt, now) {
   if (!coverMotion) return;
   const motion = coverMotion;
-  const progress = Math.min(1, (motion.elapsed += dt) / (motionReduced() ? .48 : .98));
+  const duration = motionReduced() ? .48 : .98;
+  const waiting = motion.needsRelease && !motion.released;
+  const progress = Math.min(waiting ? .26 : 1, (motion.elapsed += dt) / duration);
   const ease = (value, start, end) => T.MathUtils.smoothstep(value, start, end);
   setCoverDoor(cover, ease(progress, 0, .26) * (1 - ease(progress, .80, 1)));
   if (progress >= .26 && !motion.checked) {
@@ -1755,6 +1759,22 @@ function advanceCover(dt) {
       look();
       nextPromptCheck = performance.now() + 900;
       emitPrompt({kind:'blocked', key: '', action: say('Проход перекрыт', 'Passage blocked')});
+      return;
+    }
+  }
+  if (waiting && progress >= .26) {
+    motion.elapsed = duration * .26;
+    if (!waitForCoverRelease(motion, now, () => sendCoverExit(cover, motion.outside))) {
+      // No confirmation: remain hidden and allow another attempt. A late
+      // authoritative release still reaches resetToNetworkSpawn normally.
+      camera.position.copy(motion.from);
+      yaw = motion.startYaw;
+      pitch = motion.startPitch;
+      setCoverDoor(cover, 0);
+      coverMotion = null;
+      look();
+      nextPromptCheck = performance.now() + 900;
+      emitPrompt({kind:'blocked', key:'', action:say('Выход не подтверждён', 'Exit not confirmed')});
       return;
     }
   }
@@ -1775,10 +1795,7 @@ function advanceCover(dt) {
   const near = enclosed ? .035 : .1;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
   if (progress === 1) {
-    if (motion.leaving) {
-      sendCoverExit(cover, motion.outside);
-      clearCover();
-    }
+    if (motion.leaving) clearCover();
     else { yaw = cover.yaw; pitch = -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
@@ -3664,7 +3681,7 @@ function frame(time) {
 
     streamCovers(time);
     advanceRemoteCovers(time);
-    advanceCover(clockDelta);
+    advanceCover(clockDelta, time);
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
