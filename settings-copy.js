@@ -1,6 +1,6 @@
 const labels = {
   picture: ['Изображение', 'Picture'], quality: ['Качество изображения', 'Graphics preset'],
-  adaptive: ['Адаптивное', 'Adaptive'], potato: ['Potato · без VHS', 'Potato · no VHS'],
+  adaptive: ['Адаптивное', 'Adaptive'], potato: ['Potato', 'Potato'],
   low: ['Низкое', 'Low'], medium: ['Среднее', 'Medium'], high: ['Высокое', 'High'],
   potatoOutput: ['Рендер в Potato', 'Potato renderer'], direct: ['Прямой (по умолчанию)', 'Direct (default)'],
   offscreen: ['Через буфер (эксперимент)', 'Offscreen (experimental)'],
@@ -20,7 +20,7 @@ const labels = {
 
 const qualityNotes = {
   adaptive: ['Подстраивает разрешение рендера под нагрузку.', 'Adjusts render resolution to match the workload.'],
-  potato: ['Для слабых устройств. Отключает VHS, не меняет управление и коллизии.', 'For slower devices. Disables VHS, but keeps controls and collisions unchanged.'],
+  potato: ['Для слабых устройств: понижает разрешение, не меняя управление и коллизии.', 'For slower devices: lowers resolution without changing controls or collisions.'],
   low: ['Меньше нагрузка на графику.', 'Lighter graphics workload.'],
   medium: ['Баланс детализации и частоты кадров.', 'Balances detail and frame rate.'],
   high: ['Больше деталей, выше нагрузка на графику.', 'More detail, higher graphics workload.'],

@@ -664,7 +664,7 @@ export function configure(settings){
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
-  nightOutput?.configure(prefs.quality, prefs.effects, potatoOutput());
+  nightOutput?.configure(prefs.quality, potatoOutput());
   updateAudio();
   if(renderer){
     const profile = renderQuality(prefs.quality);
@@ -2563,7 +2563,6 @@ function stopLocalMode(keepPhysics = false) {
   hunt = null;
   solo?.dispose();
   solo = null;
-  nightOutput?.advanceTracking(0, true);
   if (!savedDoors) return;
   for (const [hinge, angle] of savedDoors.angles) {
     hinge.rotation.y = angle;
@@ -2628,10 +2627,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     solo = createSoloSession({
       scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
       onObserverStep: position => playBotStep(position),
-      onRecognized: line => {
-        hushBallast();
-        if (!motionReduced() && !prefs['reduced-capture']) nightOutput.loseTracking(line);
-      },
+      onRecognized: hushBallast,
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
@@ -3646,8 +3642,6 @@ function frame(time) {
   // Use the same capped simulation dt as the local gait. An over-budget
   // frame is not a camera cut; regularly slow devices still need full motion.
   if (!strideAllowed() && strideCamera.reset()) dirty=true;
-  if (solo && nightOutput.advanceTracking(clockDelta,
-    paused || document.hidden || motionReduced() || prefs['reduced-capture'])) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {

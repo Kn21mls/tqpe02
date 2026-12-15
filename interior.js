@@ -6,7 +6,6 @@ import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
-const nightExposure = 1.04;
 const bakedExposure = { value: rc07Lighting ? .133 : .114 };
 if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.nisBakedExposure = bakedExposure;  // review hook
 const look = {
@@ -31,10 +30,10 @@ const floorLevels = { f1: 0, f2: 3.55 };
 
 export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = rc07Lighting ? 1.14 : nightExposure;
-  scene.background = new T.Color(rc07Lighting ? 0x14191d : 0x080706);
+  renderer.toneMappingExposure = 1.14;
+  scene.background = new T.Color(0x14191d);
   // Use soft neutral bounce, not camera-distance darkening or a new light pass.
-  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, rc07Lighting ? .22 : .17));
+  scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, .22));
 }
 
 function shadeFloor(material, bake, gain) {

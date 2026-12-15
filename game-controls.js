@@ -88,7 +88,8 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   byId('reset').title = text.resetTitle;
 
   for (const id of ['quality', 'fov', 'sensitivity', 'touch-sensitivity', 'effects', 'counter', 'school-audio', 'reduced-capture']) {
-    const label = byId(id).closest('label');
+    const label = byId(id)?.closest('label');
+    if (!label) continue;
     label.firstChild.textContent = text[id === 'school-audio' ? 'audio' : id] + ' ';
   }
   byId('sensitivity-reset').textContent = text.sensitivityReset;

@@ -302,7 +302,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
     },
     // A short tape glitch on the OSD. Skipped with reduced motion or the effects switch off.
     cue() {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.matches('.effects-off,.game-reduced-motion')) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.matches('.clean-game,.effects-off,.game-reduced-motion')) return;
       hud.classList.remove('is-cue');
       void hud.offsetWidth;
       hud.classList.add('is-cue');

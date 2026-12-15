@@ -1,9 +1,8 @@
 # RC07: clean, lighter Free Play rendering
 
-This replaces the game-side tape look described in the previous evening lighting
-note. The menu and its Look Around mode keep their existing presentation. RC07's
-game does not read the menu's tape setting or rewrite the old network client's
-effects preference.
+This replaces the tape look described in the previous evening lighting note.
+Game modes no longer apply a visual VHS setting. Single-player Hunt now uses
+the same current map as Free Play.
 
 - Ambient bounce and moderate exposure lift the corridor between sources; baked
   gradients, opaque materials, and local fixture cues remain. No camera-distance
