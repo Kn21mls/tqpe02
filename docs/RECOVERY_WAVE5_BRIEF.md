@@ -36,3 +36,17 @@ unavailable room or player knowledge. Refer to the owner's NIS Director
    `test:api` and Node tests green without weakening them. Surface
    any gap in proof instead of increasing effect intensity or staging
    fake gameplay. Do not claim the perceptual result for real players.
+
+## Initial defect log
+
+| Observation | Local correction | Acceptance and budget |
+|---|---|---|
+| Diagonal stair shader paints a bright analytic daytime window and cool daylight into an evening school. The owner's reference separates dark glass, visible steps and a warm wall return. | Tune the **existing** stair receivers with a localized evening window and plausible indoor fill; preserve the edge fade, maps and related lighting. | Same actual browser viewpoints on stairs plus unchanged atrium control. Readable tread edges and rail before/after. No new passes, lights, textures or draws; report measured frame pacing separately. |
+| The authored F3 linoleum is grouped with granite in the runtime footstep palette. Same sound on materially different surfaces flattens the sense of place. | Map the actual material to a soft vinyl profile via the current footstep source and output bus. | Map material names, one step event, reduced/muted paths, hear or capture live game output where possible. No extra mixer, AudioContext, per-frame probes or downloaded tracks. |
+
+Reference reviewed privately: selected frames at 13–15 s show dark glazing
+with readable rails and stairs; at 37–43 s the further corridors read as
+cooler stretches between working indoor lamps. Short listening samples
+suggest using intervals of silence and a meaningful near contact rather
+than constant ambience. This cinematic reference is not evidence of the
+browser game's color, camera pose or sound.
