@@ -90,6 +90,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       }
     `;
     const glassPanel = `
+      ${upperGlass ? 'float topPane;' : ''}
       float ceilingPanel(vec3 ray, float height, vec2 tile) {
         if (ray.y < .025 || height < panelWorld.y) return 0.;
         float travel = (height - panelWorld.y) / ray.y;
@@ -98,7 +99,10 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         vec2 uv = (hit - vec2(4., 0.)) / vec2(128., 96.);
         if (any(lessThanEqual(uv, vec2(0.))) || any(greaterThanEqual(uv, vec2(1.)))) return 0.;
         vec2 fixture = texture2D(panelAtlas, (uv + tile) / vec2(3., 2.)).rg;
-        return fixture.r * panelLit(hit, tile.x + tile.y * 3., 0., fixture.r) * (1. - smoothstep(9., 19., travel));
+        // Both footprints are in the same atlas fetch. Frost the reflection
+        // only on a transom; leave clear windows and door inserts sharp.
+        float footprint = ${upperGlass ? 'mix(fixture.r,fixture.g,.54*topPane)' : 'fixture.r'};
+        return footprint * panelLit(hit, tile.x + tile.y * 3., 0., footprint) * (1. - smoothstep(9., 19., travel));
       }
     `;
     shader.fragmentShader = transom + `
@@ -109,6 +113,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       vec3 incidence = normalize(panelWorld - cameraPosition);
       vec3 reflected = reflect(incidence, reflectNormal);
       float cosView = abs(dot(incidence, reflectNormal));
+      ${upperGlass ? 'topPane = transom * smoothstep(.78,.98,1.-abs(reflectNormal.y));' : ''}
       ${glass ? '' : `
         floorRough = clamp(roughnessFactor, .05, 1.);
         vec2 view = panelWorld.xz - cameraPosition.xz;
@@ -128,11 +133,13 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       ${upperGlass ? `
         // A dark transom transmits less of the HDR lamps in the next
         // room. Keep the visible-side reflection, particularly at a rake.
-        float topPane = transom * smoothstep(.78,.98,1.-abs(reflectNormal.y));
         float clearAlpha = min(.75, diffuseColor.a + panel*(.16+.2*grazing));
-        diffuseColor.a = mix(clearAlpha,.89+.07*grazing,topPane);
-        outgoingLight *= 1.-.38*topPane;
-        outgoingLight += vec3(1.,.98,.95)*panel*mix(.22+.2*grazing,.095+.15*grazing,topPane);
+        diffuseColor.a = mix(clearAlpha,.923+.045*grazing,topPane);
+        // A faint, broad return from the room prevents near-black glass
+        // between luminaires without lifting the shadows on any other finish.
+        vec3 roomReturn = vec3(.0078,.0076,.0073)*(1.+.24*grazing);
+        outgoingLight = mix(outgoingLight,outgoingLight*.77+roomReturn,topPane);
+        outgoingLight += vec3(1.,.98,.95)*panel*mix(.22+.2*grazing,.085+.12*grazing,topPane);
       ` : glass ? `
         diffuseColor.a = clamp(diffuseColor.a + panel * (.16 + grazing * .2), 0., .75);
         outgoingLight += vec3(1., .97, .93) * panel * (0.22 + grazing * .2);

@@ -40,6 +40,19 @@ light, vignette, or VHS compensating for the scene.
 - Geometry/physics hotfix PR #199 is independent from this branch's lighting
   setup and remains a prerequisite when deploying the current main.
 
+- V2 Medium fresh-context loopback comparison, 1120 × 630, software
+  Chromium (ANGLE SwiftShader), identical settings: 8.721 s to solo readiness
+  before and 9.063 s after, 26.440 MB and 26.461 MB transferred, 1.43 GiB and
+  1.45 GiB peak summed browser-process RSS through load. These are individual
+  runs, not target-network or GPU gameplay benchmarks. No WebGL loss or page
+  errors in either run.
+- Independent visual review confirmed more localized fixture contrast and
+  readable surfaces. It identified excessive transom black levels and hard
+  pane streaks in V2; those are local material/output issues, not a reason to
+  change global exposure.
+- V2 Vercel deployment from draft PR #200 is a protected preview. The separate
+  stair-access hotfix #199 is on production; the evening light is not.
+
 ## Gates
 1. Compare actual WebGL output at identical camera, FOV, settings, and engine,
    with VHS disabled in the main comparison. Label any app/web engine fallback

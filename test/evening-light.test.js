@@ -72,10 +72,14 @@ test('transom transmission cannot change door or railing glass programs', () => 
     new MeshStandardMaterial({name, transparent:true}));
   prepare(upper, rail, door);
   assert.match(compile(upper).vertexShader, /transom = smoothstep/);
-  assert.match(compile(upper).fragmentShader, /diffuseColor.a = mix\(clearAlpha/);
+  const {fragmentShader} = compile(upper);
+  assert.match(fragmentShader, /diffuseColor.a = mix\(clearAlpha/);
+  assert.equal(fragmentShader.match(/texture2D\(panelAtlas/g)?.length, 1);
+  assert.match(fragmentShader, /mix\(fixture.r,fixture.g,.+topPane\)/);
+  assert.match(fragmentShader, /outgoingLight = mix\(outgoingLight,.+roomReturn,topPane\)/);
   for (const pane of [rail, door]) {
     assert.notEqual(upper.customProgramCacheKey(), pane.customProgramCacheKey());
-    assert.doesNotMatch(compile(pane).fragmentShader, /transom/);
+    assert.doesNotMatch(compile(pane).fragmentShader, /varying float transom|roomReturn|topPane/);
   }
 });
 
