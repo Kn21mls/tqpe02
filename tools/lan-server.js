@@ -21,10 +21,12 @@ import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {buildSite} from './build-site.mjs';
-import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
+import {isPrivateIPv4, lanPerfDocument, lanPerfMeta} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
 const loopback = process.argv.includes('--loopback');
+const recoveryWave4 = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
+  process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
 await buildSite();
 if (rc07) await import('./build-room305-preview.mjs');
 
@@ -48,14 +50,15 @@ const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, s
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    recoveryWave4,
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
-  seek: createArenaRoomRules('seek', arena, hit, interactions),
+  seek: createArenaRoomRules('seek', arena, hit, interactions, {recoveryWave4}),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+const hub = createRoomHub({mapVersion: map.version, recoveryWave4, modes: {
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, recoveryWave4, map}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
@@ -68,7 +71,10 @@ if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
-const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+// Explicit loopback modes cannot serve other interfaces. In a restricted
+// test environment the OS can deny this lookup even though loopback works.
+const localBinding = Boolean(devRoomSocket || loopback);
+const interfaces = localBinding ? [] : Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
 );
 const preferred = interfaces.find(info => /^(en0|wlan|wi-fi|wireless)/i.test(info.name)) ?? interfaces[0];
@@ -113,7 +119,8 @@ const server = createServer(async (req, res) => {
       ? {kind: 'online', socketURL: devRoomSocket}
       : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms',
+      ...(recoveryWave4 ? {recoveryWave4: 1} : {}), ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
     if (url.searchParams.get('capabilities') === '1') {
@@ -144,12 +151,12 @@ const server = createServer(async (req, res) => {
       return res.writeHead(500).end();
     }
   }
-  if (sharePerf && (url.pathname === '/' || url.pathname === '/index.html')
-      && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
+  const perfDocument = lanPerfDocument(url, sharePerf);
+  if (perfDocument) {
     // Serve the opt-in page uncached and only on this already host-validated origin.
     // Other routes, the room protocol and the public static build remain unchanged.
     try {
-      const index = await readFile(resolve(dist, 'index.html'), 'utf8');
+      const index = await readFile(resolve(dist, perfDocument), 'utf8');
       const html = index.replace('<head>', '<head>\n' + lanPerfMeta);
       res.writeHead(200, {'Content-Type': types['.html'], 'Cache-Control': 'no-store',
         'Content-Length': Buffer.byteLength(html)});
@@ -219,12 +226,12 @@ sockets.on('connection', socket => {
 const ticks = setInterval(() => hub.tick(), snapshotInterval);
 const pulses = setInterval(() => { for (const socket of sockets.clients) socket.pulse(); }, 12000);
 server.on('close', () => { clearInterval(ticks); clearInterval(pulses); });
-server.listen(httpPort, devRoomSocket || loopback ? '127.0.0.1' : '0.0.0.0', () => {
+server.listen(httpPort, localBinding ? '127.0.0.1' : '0.0.0.0', () => {
   const port = server.address().port;
-  const hostname = devRoomSocket || loopback ? '127.0.0.1' : preferred?.address || '127.0.0.1';
+  const hostname = localBinding ? '127.0.0.1' : preferred?.address || '127.0.0.1';
   const link = 'http://' + hostname + ':' + port + '/';
   console.log('NIS Files · ' + (devRoomSocket ? 'локальный тест игрового сервера' : 'общий Wi-Fi') + ' · ' + link);
-  if (!devRoomSocket && !loopback) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
+  if (!localBinding) for (const {address} of interfaces) console.log('  http://' + address + ':' + port + '/');
   if (sharePerf) for (const {address} of interfaces) {
     if (isPrivateIPv4(address)) console.log('  Профиль на доверенном Wi-Fi: http://' + address + ':' + port + '/?perf=1');
   }

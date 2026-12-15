@@ -65,3 +65,26 @@ test('the shipped map door fixture catches contact before the first old sample',
   assert.equal(school.command(game, player, {type: 'door', key: door.key, side: 1}, 200, true), false);
   assert.deepEqual(school.snapshot(game).doorsOpen, []);
 });
+
+test('closing checks the stored arc and blocks both leaves before mutating either', () => {
+  const leaf = (key, x, pair) => ({key, center: [x + .75, 1, 0], pair,
+    matrix: new Matrix4().makeTranslation(x, 0, 0).toArray(), min: [0, 0, -.02], max: [1.5, 2, .02]});
+  for (const paired of [false, true]) for (const side of [-1, 1]) {
+    const doors = paired ? [leaf('a', 0, 'b'), leaf('b', 1.5, 'a')] : [leaf('a', 0)];
+    const school = createSchoolInteractions({doors}, () => null);
+    const player = {id: 'host', pose: [1, 0, -1, 0]}, game = {items: new Map()};
+    const toggle = (sign, time) => school.command(game, player, {type: 'door', key: 'a', side: sign}, time, true);
+    assert.equal(toggle(side, 200), true);
+    const opened = school.snapshot(game);
+    // After opening, furniture arrives halfway through the return path. The
+    // client is now on the other side; its proposed sign must be ignored.
+    const id = 'chair_wood#barricade';
+    const p = [paired ? 2.3 : .8, .45, (paired ? side : -side) * .8];
+    game.items.set(id, {id, state: paired ? 'push' : 'idle', p});
+    assert.equal(toggle(-side, 400), false, 'the open leaf must not close through a prop');
+    assert.deepEqual(school.snapshot(game), opened, 'no partial close or revision bump');
+    p[2] *= -1;
+    assert.equal(toggle(-side, 600), true, 'a prop across the closed plane does not block the return');
+    assert.deepEqual(school.snapshot(game), {schoolRevision: 2, doorsOpen: []});
+  }
+});

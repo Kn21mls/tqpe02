@@ -86,7 +86,7 @@ export function createSchoolInteractions(layout, hit) {
     return distance < length;
   }
 
-  // A barricade: a prop standing where the leaf would swing keeps that door shut. Only props at
+  // A barricade: a prop standing in the swept arc blocks the swing. Only props at
   // rest or being pushed count; a carried one moves with its player.
   const inLeaf = new Vector3(), expandedLeaf = new Box3();
   function propBlocksDoor(game, key, side) {
@@ -227,6 +227,12 @@ export function createSchoolInteractions(layout, hit) {
         state.doors.set(message.key, side);
         if (pair) state.doors.set(pair, -side);
       } else {
+        // A prop can enter the sweep after opening. Both leaves must be
+        // clear along their actual arcs, not a side proposed by the closer.
+        const opened = state.doors.get(message.key);
+        const paired = pair && state.doors.get(pair);
+        if ((opened && propBlocksDoor(game, message.key, opened)) ||
+            (paired && propBlocksDoor(game, pair, paired))) return false;
         state.doors.delete(message.key);
         if (pair) state.doors.delete(pair);
       }
