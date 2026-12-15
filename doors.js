@@ -269,6 +269,18 @@ export function roomDoorKeys(doors) {
   }));
 }
 
+// A close and a reopen from the other side can fit between two snapshots.
+// Preserve each authoritative sign, including the mirrored leaf of a pair.
+export function syncSchoolDoorAngles(keys, swings, previous, doorsOpen) {
+  const next = new Map(doorsOpen ?? []);
+  for (const key of new Set([...next.keys(), ...(previous?.keys() ?? [])])) {
+    const hinge = keys.get(key);
+    if (!hinge || previous?.get(key) === next.get(key)) continue;
+    swings.setSignedOpen(hinge, next.has(key), !previous, next.get(key));
+  }
+  return next;
+}
+
 // Keep the visible door and the raycast geometry on the same hinge throughout a swing.
 export class DoorSwings {
   moving = new Map();
@@ -290,7 +302,7 @@ export class DoorSwings {
     if (other) this.setOpen(other, open, false, -direction);
   }
 
-  setOpen(hinge, open, immediate = false, direction = 1) {
+  setSignedOpen(hinge, open, immediate = false, direction = 1) {
     const target = Number(open);
     if (immediate) {
       this.moving.delete(hinge);
@@ -299,15 +311,17 @@ export class DoorSwings {
       hinge.updateMatrixWorld(true);
       return;
     }
-    if (hinge.userData.roomDoor) {
-      // A barely ajar door still opens AWAY from the player. Interpolate from
-      // its current signed angle even when that means crossing zero.
-      const from = hinge.rotation.y;
-      const to = target ? (Math.sign(direction) || 1) * Math.PI / 2 : 0;
-      this.moving.set(hinge, {from, to, target, progress: 0,
-        duration: Math.max(.15, .55 * Math.abs(to - from) / (Math.PI / 2))});
-      return;
-    }
+    // A door can reopen from the opposite side, even on legacy network maps.
+    // Continue from the visible angle through zero, not from a shared open bit.
+    const from = hinge.rotation.y;
+    const to = target ? (Math.sign(direction) || 1) * Math.PI / 2 : 0;
+    this.moving.set(hinge, {from, to, target, progress: 0,
+      duration: Math.max(.15, .55 * Math.abs(to - from) / (Math.PI / 2))});
+  }
+
+  setOpen(hinge, open, immediate = false, direction = 1) {
+    if (immediate || hinge.userData.roomDoor) return this.setSignedOpen(hinge, open, immediate, direction);
+    const target = Number(open);
     const progress = this.moving.get(hinge)?.progress ?? (.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.abs(hinge.rotation.y) / (Math.PI / 2))) / 3));
     const side = Math.sign(hinge.rotation.y) || Math.sign(direction) || 1;
     this.moving.set(hinge, {progress, target, side});
@@ -316,7 +330,7 @@ export class DoorSwings {
   update(seconds, reducedMotion, obstructed, onMove, onBlocked) {
     if (!this.moving.size) return false;
     for (const [hinge, swing] of this.moving) {
-      if (hinge.userData.roomDoor) {
+      if (swing.duration !== undefined) {
         const p = reducedMotion ? 1 : Math.min(1, swing.progress + seconds / swing.duration);
         const before = hinge.rotation.y;
         const next = p === 1 ? swing.to : swing.from + (swing.to - swing.from) * p*p*(3 - 2*p);

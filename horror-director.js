@@ -1,13 +1,16 @@
-// One bounded opportunity per 45–90 seconds of active Free Play. The 8% roll
-// is a ceiling: an unsuitable location or busy player never forces a cue.
-export function createHorrorDirector({tryCue, random = Math.random}) {
+// One opportunity per 45–90 active seconds, with an optional longer opening
+// for Free Play. An obstructed point or muted voice consumes the opportunity.
+// Never turn a missed or unheard cue into a guaranteed appearance.
+export function createHorrorDirector({tryCue, trySound, random = Math.random, opening = 0}) {
   const interval = () => 45 + 45 * random();
-  let remaining = interval();
+  let remaining = opening || interval();
   let quiet = 0, pending = 0, cooldown = 0, disposed = false;
+  let elapsed = 0, older = -Infinity, latest = -Infinity;
 
   return {
-    update(dt, eligible) {
+    update(dt, eligible, intensity = 1) {
       if (disposed || !Number.isFinite(dt) || dt <= 0) return false;
+      elapsed += dt;
       quiet = eligible ? quiet + dt : 0;
       cooldown = Math.max(0, cooldown - dt);
       pending = Math.max(0, pending - dt);
@@ -16,12 +19,20 @@ export function createHorrorDirector({tryCue, random = Math.random}) {
         // A busy frame should not discard the entire window. Keep the option
         // briefly, not the cue: no rolls until the next quiet period.
         remaining = interval();
-        pending = cooldown > 0 ? 0 : 14;
+        pending = cooldown > 0 || !intensity ? 0 : 14;
       }
+      if (!intensity) pending = 0;
       if (pending <= 0 || !eligible || quiet < 4) return false;
       pending = 0;
-      // A failed roll or obstructed geometry consumes the window.
-      if (random() >= .08 || !tryCue()) return false;
+      // One draw, disjoint outcomes. Never chain a voice with a visual.
+      const roll = random();
+      if (roll < .08 && intensity === 1) {
+        // At most two visual reservations in any 15 minutes. A reservation
+        // is an upper bound, not proof that a player saw a submitted mesh.
+        if (elapsed - older < 900 || !tryCue()) return false;
+        older = latest;
+        latest = elapsed;
+      } else if (roll >= .22 * intensity || !trySound?.()) return false;
       quiet = 0;
       cooldown = 120;
       return true;

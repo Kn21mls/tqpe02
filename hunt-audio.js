@@ -30,6 +30,7 @@ export function networkHuntSignal(game, caught) {
 export function createHuntAudio({output, intensity, random = Math.random}) {
   const voices = new Set();
   let air, heart, owner, phase = null, started = 0, closeUntil = 0;
+  let touchesLeft = 0, restUntil = 0;
   let nextPulse = Infinity, nextAlarm = 0, nextAir = Infinity, nextStrike = 0;
 
   function disconnect(voice) {
@@ -46,6 +47,7 @@ export function createHuntAudio({output, intensity, random = Math.random}) {
       disconnect(voice);
     }
     phase = null;
+    touchesLeft = restUntil = 0;
     closeUntil = nextAlarm = nextStrike = 0;
     nextPulse = nextAir = Infinity;
   }
@@ -150,23 +152,27 @@ export function createHuntAudio({output, intensity, random = Math.random}) {
       const from = phase;
       phase = signal;
       started = now;
+      closeUntil = restUntil = touchesLeft = 0;
       nextAir = nextPulse = Infinity;
       if (phase === 'chase') {
+        touchesLeft = calm ? 1 : 3;
         nextPulse = now + .28;
         // No discovery sting on reconnect, resume or mid-chase unmute.
         if (from && !calm && now >= nextAlarm) {
           nextAlarm = now + 8;
           nextPulse = now + .72;
-          play(route, 'air', 1860, 355, .155 * gain, .062, .68);
-          play(route, 'bow', 233, 85, .059 * gain, .080, .87);
+          play(route, 'air', 1480, 355, .106 * gain, .12, .68);
+          play(route, 'bow', 233, 85, .036 * gain, .16, .87);
         }
       } else if (phase === 'search' || phase === 'quiet') {
         if (from === 'chase') play(route, 'air', 930, 260, .114 * gain, .22, 2.05);
-        if (phase === 'search') nextAir = now + 1.3 + random() * 2.7;
+        // A remote distraction or an unseen patrol choice is not a player
+        // perception. Only release the tension of an actual pursuit.
+        if (phase === 'search' && from === 'chase') nextAir = now + 1.3 + random() * 2.7;
       } else if (from && phase === 'caught' && !calm) {
         // The existing contact thump is diegetic. Only its receding breath
         // belongs here. A final result must not retrigger the capture.
-        play(route, 'air', 370, 1400, .14 * gain, .17, 1.18);
+        play(route, 'air', 370, 980, .094 * gain, .23, 1.18);
       } else if (from && phase === 'won') {
         play(route, 'air', 590, 1820, .078 * gain, .14, 1.58);
       } else if (from && phase === 'lost') {
@@ -178,12 +184,23 @@ export function createHuntAudio({output, intensity, random = Math.random}) {
         play(route, 'air', 1080, 270, .115 * gain, .037, .32);
       }
     }
+    // Leave room to hear the real feet and route: an initial short cluster,
+    // then at most two extra contacts *after* a newly audible close step.
+    // A long chase alone cannot run a perpetual heartbeat loop.
+    if (phase === 'chase' && !calm && !touchesLeft && now >= restUntil && now < closeUntil) {
+      touchesLeft = 2;
+      nextPulse = now + .22;
+    }
     if (now >= nextPulse) {
       // Escalate on pursuit duration and recently audible clear footsteps,
       // not on the monitor's private destination or unseen distance.
       const pressure = Math.min(1, (now - started) / 8) * .63 + (now < closeUntil ? .37 : 0);
       nextPulse = now + .85 - .31 * pressure + .09 * random();
       play(route, 'pulse', null, null, (.056 + pressure * .047) * gain, .003, .385);
+      if (--touchesLeft <= 0) {
+        nextPulse = Infinity;
+        restUntil = now + 4.8;
+      }
     }
     if (now >= nextAir) {
       // A single wordless rustle; the rest of a search is left empty.

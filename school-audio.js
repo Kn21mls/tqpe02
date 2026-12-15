@@ -1,6 +1,8 @@
 import {fillStudentExhale} from './student-exertion-audio.js';
 import {fillTennisCatch, tennisCatchSeconds} from './tennis-catch-audio.js';
 import {createBallastCue, createBuildingAudio, loadBuildingAir} from './building-audio.js';
+import {roomBeatPCM} from './room-beat-foley.js';
+import {panelContactPCM} from './panel-contact-foley.js';
 import {readSoundMix, soundFader} from './sound-mix.js';
 import {fillOperatorCue, operatorCueProfile, roundFeedbackProfile} from './operator-sound-cues.js';
 import {loadFoley} from './school-foley.js';
@@ -61,6 +63,7 @@ const fadeParam = (param, value, time, smoothing = .075) => {
   param.setTargetAtTime(value, time, smoothing);
 };
 function clearLocalSound() {
+  activeBeat?.cancel();
   building.stop();
   effects.clear();
   furnitureCues.clear();
@@ -180,6 +183,7 @@ export function setSchoolAudio(active) {
 
 export function setSchoolAudioMix(value) {
   const next = readSoundMix(value);
+  if (next.ambience === 0 || next.intensity === 0) activeBeat?.cancel();
   if (bus) {
     for (const [key, node] of Object.entries(channelBuses)) {
       if (next[key] !== soundMix[key]) fadeParam(node.gain, soundFader(next[key]), context.currentTime);
@@ -219,6 +223,7 @@ export function setCorridorLampLoss(loss) {
 }
 
 export function setCoverAudio(covered) {
+  if (covered) activeBeat?.cancel();
   insideCover = covered;
   exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
   if (bus) fadeParam(bus.gain, masterLevel(), context.currentTime, .12);
@@ -230,6 +235,7 @@ export function updateSchoolListener(position, forward) {
 }
 export function setSchoolAcoustics(value) {
   if (enclosed === value) return;
+  activeBeat?.cancel();
   enclosed = value;
   reverb?.setEnclosed(value);
   const zone = value === true ? 'room' : value;
@@ -250,6 +256,7 @@ export function groundContactMaterial(contact) {
 export function groundStepSurface(material, monitor = false) {
   if (monitor) return 'monitor';
   if (typeof material !== 'string') return 'hard';
+  if (material === 'f3_lino_light') return 'lino';
   // Both paint layers on the shipped gym floor coat the same sports surface.
   if (material === 'V15 • спортивное покрытие' || material === 'V15 • синяя разметка' ||
       material === 'court_white') return 'sport';
@@ -260,12 +267,14 @@ export function groundStepSurface(material, monitor = false) {
 
 const stepProfile = Object.freeze({
   hard: [.91, 3100, .34], wood: [.91, 1350, .34], soft: [.91, 580, .34],
+  // The same shoe and stride as tile, with a softer edge on resilient flooring.
+  lino: [.91, 1500, .34 * .90],
   sport: [.87, 1950, .34 * .88], monitor: [.68, 1000, .34],
 });
 
 export function playStep(strength = 1, pan = 0, surface = 'hard', worldSource) {
   if (!schoolAudioRunning()) return;
-  const recorded = foley?.(surface === 'monitor' ? 'hard' : surface);
+  const recorded = foley?.(surface === 'monitor' || surface === 'lino' ? 'hard' : surface);
   const sample = recorded || steps[Math.floor(Math.random() * steps.length)];
   const [pitch, frequency, gain] = Object.hasOwn(stepProfile, surface) ? stepProfile[surface] : stepProfile.hard;
   playBuffered(sample, strength * gain, pitch + Math.random() * .19, pan, recorded ? frequency*1.55 : frequency, 'lowpass', false, worldSource, undefined, !worldSource);
@@ -317,6 +326,23 @@ export function playTennisCatch() {
   playBuffered(tennisCatchBuffers[variant], .26, 1, .13, 1900, 'lowpass');
 }
 
+const panelContacts = new Map();
+let lastPanelContact = -Infinity;
+export function playPanelContact(kind) {
+  if (!schoolAudioRunning() || soundMix.effects === 0 || (kind !== 'lid' && kind !== 'switch')) return;
+  const now = context.currentTime;
+  if (now - lastPanelContact < .065) return;
+  lastPanelContact = now;
+  if (!panelContacts.has(kind)) {
+    const pcm = panelContactPCM(kind, context.sampleRate);
+    const sample = context.createBuffer(1, pcm.length, context.sampleRate);
+    sample.getChannelData(0).set(pcm);
+    panelContacts.set(kind, sample);
+  }
+  playBuffered(panelContacts.get(kind), kind === 'lid' ? .16 : .090, 1, .04, 2550, 'lowpass',
+    false, undefined, undefined, true);
+}
+
 export function playSpark(worldSource) {
   if (!worldSource || !schoolAudioRunning()) return;
   if (!sparkSample) {
@@ -352,6 +378,72 @@ export function playLampStarter(source) {
 let doorOpenSample, doorCloseSample, throwSample;
 const impactSamples = new Map();
 
+// Free director only: one local interruption of an existing sound, not a
+// global mute. Keep the lamp return independent of cover, voice and effects.
+// Never feed these sounds into AI hearing, multiplayer or recordings.
+let activeBeat;
+const beatSamples = new Map();
+export function createRoomToneBeat({random = Math.random} = {}) {
+  let pending, voice;
+  function play(kind, location, amount) {
+    const variant = random() < .5 ? 0 : 1, key = kind + variant;
+    if (!beatSamples.has(key)) {
+      const pcm = roomBeatPCM(kind, context.sampleRate, variant);
+      const sample = context.createBuffer(1, pcm.length, context.sampleRate);
+      sample.getChannelData(0).set(pcm);
+      beatSamples.set(key, sample);
+    }
+    voice = playBuffered(beatSamples.get(key), (kind === 'step' ? .118 : .071) * amount,
+      .96 + random() * .08, 0, kind === 'step' ? 1560 : 1150, 'lowpass',
+      false, location, 12, false, 'ambience');
+    return Boolean(voice);
+  }
+  function cancel() {
+    if (!pending) return;
+    if (pending.kind !== 'step') fadeParam(humReturn.gain, 1, context.currentTime, .16);
+    if (voice) fadeParam(voice.gain, 0, context.currentTime, .012);
+    voice = pending = activeBeat = null;
+  }
+  const beat = {
+    start(kind, source, intensity = 1) {
+      if (activeBeat || !canHearBuilding() || !soundMix.intensity || !Number.isFinite(intensity) || intensity <= 0 ||
+          !['hush', 'after', 'step'].includes(kind)) return false;
+      const point = source?.point;
+      if (kind !== 'hush' && (!point || ![point.x,point.y,point.z].every(Number.isFinite))) return false;
+      const amount = Math.min(1, intensity);
+      // School rays are scratch vectors; keep the world point fixed as the player turns.
+      const location = point && {point:{x:point.x, y:point.y, z:point.z}, blocked:Boolean(source.blocked)};
+      const now = context.currentTime;
+      let hold = 0;
+      if (kind === 'step') {
+        if (!play(kind, location, amount)) return false;
+      } else {
+        hold = (kind === 'after' ? 3.1 : 1.6) + random() * 1.65;
+        fadeParam(humReturn.gain, 1 - .95 * amount, now, .19);
+        // Restore even if the renderer stalls. A missed accent is never replayed.
+        humReturn.gain.setTargetAtTime(1, now + hold, .52);
+      }
+      pending = {kind, location, amount, now, end:hold ? hold + 2.6 : .55,
+        tick:kind === 'after' ? .95 + random() * 1.1 : Infinity};
+      activeBeat = beat;
+      return true;
+    },
+    update(dt, active = true) {
+      if (!pending) return false;
+      if (!active || !canHearBuilding()) { cancel(); return false; }
+      const age = context.currentTime - pending.now;
+      if (age >= pending.end) { cancel(); return false; }
+      if (age >= pending.tick) {
+        if (age - pending.tick < .25) play('after', pending.location, pending.amount);
+        pending.tick = Infinity;
+      }
+      return true;
+    },
+    cancel,
+  };
+  return beat;
+}
+
 function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterType = 'lowpass', important = false, worldSource, maxDistance, reflectLocal = false, channel = 'effects') {
   if (!schoolAudioRunning()) return;
   const target = Object.hasOwn(channelBuses, channel) ? channel : 'effects';
@@ -361,11 +453,13 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
   if (soundMix[target] === 0) return;
   const output = channelBuses[target];
   const reflectOnEffects = target === 'effects';
-  effects.play(important, () => {
+  let volumeNode;
+  const accepted = effects.play(important, () => {
     const source = context.createBufferSource();
     source.buffer = sample;
     source.playbackRate.value = rate;
     const gain = context.createGain();
+    volumeNode = gain;
     gain.gain.value = volume * (worldSource?.blocked ? .37 : 1);
     const nodes = [source, gain];
     let tail = source;
@@ -396,6 +490,7 @@ function playBuffered(sample, volume, rate = 1, pan = 0, filterFreq = 0, filterT
     } else gain.connect(output);
     return {source, nodes};
   });
+  return accepted ? volumeNode : null;
 }
 
 // Sample is an observable body pose/speed with material and optional collision impulse.
