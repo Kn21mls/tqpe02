@@ -561,3 +561,14 @@ test('Hunt rejects post-deadline panel input before the next simulation tick (le
     assert.equal(student.snapshot.game.winner, 'monster');
   }
 });
+
+test('Step capability alone cannot opt an unsupported student into Hunt stations', () => {
+  for (const missing of ['huntLid', 'panelRepair', 'huntTasks']) {
+    const context = huntRoom(undefined, {playtestStations:true});
+    const monitor = context.peer();
+    const student = context.peer(monitor.welcome.code, {...stepCaps, [missing]:false});
+    context.start([monitor, student]);
+    assert.equal(student.snapshot.game.huntSteps, undefined);
+    assert.equal(student.snapshot.game.huntTaskSet, undefined);
+  }
+});

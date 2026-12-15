@@ -45,7 +45,7 @@ const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
 ]);
 const arena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
 const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
-const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
+const playtestStations = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
