@@ -606,12 +606,12 @@ function updateModeCard() {
 
 const seekSearchHints = {
   ru: {
-    seeker: 'Подойди лицом к игроку. Проверяй шкафчики и парты. Для поиска на слух остановись.',
+    seeker: 'Повернись к игроку и подойди вплотную. Проверяй шкафчики. Остановись, чтобы прислушаться.',
     hider: 'Спрячься. Брось обманку на ходу или замри в укрытии, когда тебя слушают.',
     spectator: 'Ты видишь только ищущего. В следующем раунде роли сменятся.',
   },
   en: {
-    seeker: 'Face players and close in. Check lockers and desks. Stop to listen.',
+    seeker: 'Face players and close in. Check lockers. Stop to listen.',
     hider: 'Hide. Toss a decoy on the move or hold still in cover when the seeker listens.',
     spectator: 'You can only see the seeker. Roles rotate next round.',
   },
