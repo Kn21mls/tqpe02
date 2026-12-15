@@ -6,7 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createStudentBody} from '../student-body.js';
 import {withFirstPersonRecoveryAnchor} from '../first-person-student.js';
-import {createStudentActor} from '../student-model.js';
+import {createStudentActor, studentModelURL} from '../student-model.js';
 
 const weights = {crouch: 0, air: 0, carry: 0, reach: 0};
 const meshes = root => {
@@ -14,7 +14,7 @@ const meshes = root => {
   root.traverse(mesh => { if (mesh.isSkinnedMesh) result.push(mesh); });
   return result;
 };
-async function asset(name = "student-v2.glb") {
+async function asset(name = studentModelURL.split("/").pop()) {
   const url = new URL('../dist/characters/' + name, import.meta.url);
   const bytes = await readFile(url);
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -22,7 +22,7 @@ async function asset(name = "student-v2.glb") {
 }
 
 test('local body masks only the head and neck; full remote glTF and hands are unchanged', async () => {
-  const model = await asset();
+  const model = await asset("student-v2.glb");
   const body = createStudentBody(model);
   const remote = createStudentActor(model);
   try {
@@ -164,4 +164,44 @@ test('local trouser and shoe finishes follow the bind pose, not remote materials
       assert.ok(top > (name==='shoes' ? -.48 : -.62), name+' must be in view when looking down');
     }
   } finally {body.dispose(); remote.dispose();}
+});
+
+test('both routes ship identical v3, with only the head group hidden on the local rig', async () => {
+  const file = dir => readFile(new URL('../dist/' + dir + studentModelURL, import.meta.url));
+  assert.deepEqual(await file(''), await file('room-305/'));
+  const model = await asset();
+  const body = createStudentBody(model);
+  const remote = createStudentActor(model);
+  try {
+    const full = new Map(meshes(remote.root).map(m => [m.material.name, m]));
+    assert.equal(full.size, 10);
+    let triangles = 0;
+    for (const part of meshes(body.root)) {
+      const name = part.material.name;
+      const other = full.get(name);
+      assert.equal(other.visible, true);
+      assert.equal(part.geometry, other.geometry);
+      assert.notEqual(part.material, other.material);
+      assert.equal(part.visible, !['face', 'hair', 'features'].includes(name), name);
+      triangles += part.geometry.index.count / 3;
+      assert.ok(part.geometry.attributes.color);
+    }
+    assert.ok(triangles < 8500);
+  } finally { body.dispose(); remote.dispose(); }
+});
+
+test('all v2 keyframes survive packing by joint name, including left/right limb tracks', async () => {
+  const base = await asset('student-v2.glb');
+  const current = await asset();
+  assert.equal(current.animations.length, base.animations.length);
+  for (const clip of base.animations) {
+    const next = current.animations.find(c => c.name === clip.name);
+    assert.equal(next.duration, clip.duration);
+    assert.equal(next.tracks.length, clip.tracks.length);
+    for (const track of clip.tracks) {
+      const other = next.tracks.find(t => t.name === track.name);
+      assert.deepEqual(other.times, track.times);
+      assert.deepEqual(other.values, track.values);
+    }
+  }
 });

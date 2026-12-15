@@ -23,7 +23,7 @@ function sampleShoes(root) {
   const {position, skinIndex} = shoes.geometry.attributes;
   const side = ['foot.L', 'foot.R'].map(name => Array.from({length: position.count}, (_, i) => i)
     .filter(i => shoes.skeleton.bones[skinIndex.getX(i)].userData.name === name));
-  assert.deepEqual(side.map(ids => ids.length), [66, 66]);
+  assert.deepEqual(side.map(ids => ids.length), [132, 132]);
   const point = new Vector3();
   return () => {
     root.updateMatrixWorld(true);

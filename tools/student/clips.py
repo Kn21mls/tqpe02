@@ -245,5 +245,5 @@ rig.select_set(True); body.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.export_scene.gltf(filepath=str(OUT / "student.glb"), export_format="GLB", use_selection=True, export_animations=True,
                           export_animation_mode="NLA_TRACKS", export_skins=True, export_yup=True, export_apply=False,
-                          export_force_sampling=True, export_frame_range=False)
+                          export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_force_sampling=True, export_frame_range=False)
 print("clips:", sorted(ACTIONS), "axis hips:", AXIS["hips"], "thigh:", AXIS["thigh.L"], "arm:", AXIS["upper_arm.R"])

@@ -50,7 +50,10 @@ test('local seating uses the real rig without moving the player world anchor', a
     const surfaces = [];
     body.root.traverse(item => { if (item.isSkinnedMesh) surfaces.push(item); });
     assert.equal(surfaces.find(mesh => mesh.material.name === 'hair').visible, false);
-    assert.ok(surfaces.find(mesh => mesh.material.name === 'skin').geometry.index.count < 1428);
+    for (const name of ['face', 'features']) {
+      assert.equal(surfaces.find(mesh => mesh.material.name === name).visible, false);
+    }
+    assert.equal(surfaces.find(mesh => mesh.material.name === 'skin').visible, true);
     const hip = joint(body.root, 'hips');
     const knee = joint(body.root, 'shinL');
     const ankle = joint(body.root, 'footL');

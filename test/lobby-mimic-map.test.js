@@ -1,3 +1,4 @@
+import {studentModelURL} from '../student-model.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Scene} from 'three';
@@ -33,11 +34,7 @@ test('a real school node hosts a visual-only replay on the bundled student rig',
   }
   assert.ok(chosen,'No safe mimic anchor near actual school starting nodes');
   assert.ok(arena.contains(chosen.cue.pose[0], chosen.cue.pose[2], chosen.cue.pose[1]));
-  // During migration v2 falls back to v1 on older checkouts.
-  const bytes=await readFile('dist/characters/student-v2.glb').catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-    return readFile('dist/characters/student-v1.glb');
-  });
+  const bytes=await readFile('dist/'+studentModelURL);
   const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
   assert.ok(gltf.animations.some(a=>a.name==='wave'));
   const scene=new Scene(), replay=createMimicActor(scene,gltf);

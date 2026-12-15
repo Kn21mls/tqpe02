@@ -1,3 +1,4 @@
+import {studentModelURL} from '../student-model.js';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -50,7 +51,7 @@ test('door film angles apply only within replay rendering and restore on an erro
 });
 
 test('the authored student rig anchors to accepted replay feet, not the lens marker', async () => {
-  const bytes = await readFile(new URL('../dist/characters/student-v2.glb', import.meta.url));
+  const bytes = await readFile(new URL('../dist/' + studentModelURL, import.meta.url));
   const model = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const scene = new Scene();

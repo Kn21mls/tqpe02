@@ -1,10 +1,10 @@
 import {BufferAttribute, Vector3} from 'three';
 
-// The shipped NIS student rigs use one skin primitive for hands, face and
+// The legacy NIS student rigs use one skin primitive for hands, face and
 // neck, plus a separate hair primitive. v1 and v2 share the topology but not
 // the packed joint indices. Verify the authored bind-space regions, not the
 // animation or the bone names, before removing local triangles.
-export function maskFirstPersonHead(root) {
+function maskLegacyHead(root) {
   let skin, hair;
   let recognized = true;
   root.updateMatrixWorld(true);
@@ -55,13 +55,49 @@ export function maskFirstPersonHead(root) {
   geometry.setIndex(new BufferAttribute(index.array.constructor.from(kept), 1));
   skin.geometry = geometry;
   hair.visible = false;
+  return () => geometry.dispose();
+}
+
+// V3 keeps hands and facial details in separate primitives. Hide only the local
+// clone. Refuse mixed or incomplete rigs rather than rendering face fragments.
+export function maskFirstPersonHead(root) {
+  root.updateMatrixWorld(true);
+  const parts = new Map();
+  let duplicate = false;
+  root.traverse(part => {
+    if (!part.isSkinnedMesh) return;
+    if (parts.has(part.material.name)) duplicate = true;
+    parts.set(part.material.name, part);
+  });
+  if (duplicate) return null;
+  let dispose;
+  if (parts.has('face') || parts.has('features')) {
+    const head = ['hair', 'face', 'features'];
+    const required = [...head, 'skin', 'jacket', 'trousers', 'shoes', 'shirt', 'tie', 'badge'];
+    if (parts.size !== required.length || !required.every(name => parts.has(name))) return null;
+    const p = new Vector3();
+    for (const name of [...head, 'skin']) {
+      const mesh = parts.get(name);
+      const {position} = mesh.geometry.attributes;
+      if (!position?.count) return null;
+      for (let i = 0; i < position.count; i++) {
+        const {y} = p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        if (!(name === 'skin' ? y > .67 && y < .89 : y > 1.47 && y < 1.80)) return null;
+      }
+    }
+    for (const name of head) parts.get(name).visible = false;
+    dispose = () => {};
+  } else {
+    dispose = maskLegacyHead(root);
+    if (!dispose) return null;
+  }
   // Only local, independently cloned materials get the near-view treatment.
   root.traverse(part => {
     if (part.isSkinnedMesh && ['shoes', 'trousers'].includes(part.material.name)) {
       finishFirstPersonLegs(part.material, part.matrixWorld.clone());
     }
   });
-  return () => geometry.dispose();
+  return dispose;
 }
 
 // Shift the stance under the lens without drawing shoulders over the near plane.

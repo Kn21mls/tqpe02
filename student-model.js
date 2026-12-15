@@ -9,7 +9,7 @@ import {createGripArmIK} from './grip-arm-ik.js';
 import {crouchRate, isGroundedCrouch, withGroundedCrouch} from './student-crouch.js';
 
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
-export const studentModelURL = 'characters/student-v2.glb';
+export const studentModelURL = 'characters/student-v3.glb';
 
 let pending;
 export function prepareStudentModel() {
@@ -95,20 +95,20 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
   const root = clone(gltf.scene);
   // Each actor gets its own colours, so teams and complexions differ without extra models.
   root.updateMatrixWorld(true);
-  const dye = new Color(teams[team] ?? 0x2b3d5e);
+  const dye = new Color(teams[team] ?? 0x202e44);
   const own = new Map();
   root.traverse(object => {
     if (!object.isMesh) return;
     const original = object.material;
     if (!own.has(original)) {
       const copy = original.clone();
-      if (original.name === 'skin') copy.color = new Color(skin[seed % skin.length]);
+      if (original.name === 'skin' || original.name === 'face') copy.color = new Color(skin[seed % skin.length]);
       if (original.name === 'hair') copy.color = new Color(hair[seed % hair.length]);
       if (original.name === 'jacket') copy.color = dye.clone();
       // The night lighting is baked into the map; a character gets a faint glow of its own colour
       // so a player never turns into a black silhouette.
       copy.emissive = copy.color.clone().multiplyScalar(.42).addScalar(.012);
-      finishStudent(copy,object.matrixWorld.clone(),dye);
+      finishStudent(copy);
       lightSchoolMaterial(copy);
       own.set(original, copy);
     }

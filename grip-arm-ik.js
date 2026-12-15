@@ -13,7 +13,11 @@ const settledHandAngle = MathUtils.degToRad(110);
 
 export function createGripArmIK(root) {
   const bones = new Map();
-  root.traverse(b => { if (b.isBone) bones.set(b.name.replace(/[._](?=[LR]$)/, ''), b); });
+  let fingered = false;
+  root.traverse(b => {
+    if (b.isBone) bones.set(b.name.replace(/[._](?=[LR]$)/, ''), b);
+    if (b.isSkinnedMesh && b.material.name === 'features') fingered = true;
+  });
   const arms = [1, -1].map(sign => {
     const side = sign > 0 ? 'L' : 'R';
     const upper = bones.get('upper_arm' + side), lower = bones.get('forearm' + side);
@@ -86,7 +90,7 @@ export function createGripArmIK(root) {
       .addScaledVector(side, Math.sin(pitch) * sign).lerp(forward, top);
     fingers.addScaledVector(outward, -fingers.dot(outward)).normalize();
     if (fingers.lengthSq() < .5) return 0;
-    const clearance = MathUtils.lerp(.036, .023, top);
+    const clearance = fingered ? .037 : MathUtils.lerp(.036, .023, top);
     wristContact.copy(aim).addScaledVector(outward, clearance).addScaledVector(fingers, -palmCenter);
     // Slightly overreaching still benefits from turning the hand onto the
     // face; fade rather than snap back to the wrist-only pose at full reach.
@@ -98,24 +102,31 @@ export function createGripArmIK(root) {
   function orientPalm(arm, blend) {
     const {hand} = arm;
     hand.getWorldQuaternion(animatedHand);
-    handZ.copy(outward);
-    handX.crossVectors(fingers, handZ).normalize();
-    handRotation.setFromRotationMatrix(handBasis.makeBasis(handX, fingers, handZ));
-    // The current pupil has symmetric mitten geometry, no finger/palm rig.
-    // Use the nearer thin face, but keep that choice while grip persists
-    // so arm motion cannot cause a one-frame 180-degree flip.
-    if (!arm.faceSign) {
-      otherFace.setFromRotationMatrix(handBasis.makeBasis(handX.negate(), fingers, handZ.negate()));
-      arm.faceSign = animatedHand.angleTo(handRotation) <= animatedHand.angleTo(otherFace) ? 1 : -1;
-      handX.negate();
-      handZ.negate();
+    if (fingered) {
+      // V3 thumbs point towards the body. The thin axis is X in hand space.
+      handX.copy(outward).multiplyScalar(arm.sign);
+      handZ.crossVectors(handX, fingers).normalize();
+      handRotation.setFromRotationMatrix(handBasis.makeBasis(handX, fingers, handZ));
+    } else {
+      handZ.copy(outward);
+      handX.crossVectors(fingers, handZ).normalize();
+      handRotation.setFromRotationMatrix(handBasis.makeBasis(handX, fingers, handZ));
+      // The legacy v2 pupil has symmetric mitten geometry, no finger/palm rig.
+      // Use the nearer thin face, but keep that choice while grip persists
+      // so arm motion cannot cause a one-frame 180-degree flip.
+      if (!arm.faceSign) {
+        otherFace.setFromRotationMatrix(handBasis.makeBasis(handX.negate(), fingers, handZ.negate()));
+        arm.faceSign = animatedHand.angleTo(handRotation) <= animatedHand.angleTo(otherFace) ? 1 : -1;
+        handX.negate();
+        handZ.negate();
+      }
+      if (arm.faceSign < 0)
+        handRotation.setFromRotationMatrix(handBasis.makeBasis(handX.negate(), fingers, handZ.negate()));
     }
-    if (arm.faceSign < 0)
-      handRotation.setFromRotationMatrix(handBasis.makeBasis(handX.negate(), fingers, handZ.negate()));
     hand.parent.getWorldQuaternion(parentRotation).invert();
     handRotation.premultiply(parentRotation);
     const angle = hand.quaternion.angleTo(handRotation);
-    hand.quaternion.slerp(handRotation, blend * Math.min(1, settledHandAngle / Math.max(angle, .001)));
+    hand.quaternion.slerp(handRotation, fingered ? blend : blend * Math.min(1, settledHandAngle / Math.max(angle, .001)));
     hand.updateWorldMatrix(false, true);
   }
 

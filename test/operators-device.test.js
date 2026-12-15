@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {Group, Scene, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-import {createStudentActor} from '../student-model.js';
+import {createStudentActor, studentModelURL} from '../student-model.js';
 import {createOperatorCamera, deviceWrist} from '../operator-camera.js';
 import {lensContains, finderProfile} from '../operator-device.js';
 import {createOperatorsRound} from '../operators-round.js';
@@ -126,8 +126,8 @@ test('resuming on an already recording snapshot is silent until a real change', 
 });
 
 
-test('the shipped v2 sleeve ends reach the handset and release to normal animation', async () => {
-  const bytes = await readFile(new URL('../dist/characters/student-v2.glb', import.meta.url));
+test('the shipped sleeve ends reach the handset and release to normal animation', async () => {
+  const bytes = await readFile(new URL('../dist/' + studentModelURL, import.meta.url));
   const model = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const avatar = createStudentActor(model), scene = new Scene(), body = new Group();

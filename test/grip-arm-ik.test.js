@@ -24,7 +24,7 @@ function settle(actor, advance, grip, frames = 30) {
   }
 }
 
-for (const version of [1, 2]) test(`authored v${version} hands track an actual reachable world contact and release`, async () => {
+for (const version of [1, 2, 3]) test(`authored v${version} hands track an actual reachable world contact and release`, async () => {
   const rig = await loadRig(version);
   const body = createStudentBody(rig);
   try {
@@ -52,7 +52,7 @@ for (const version of [1, 2]) test(`authored v${version} hands track an actual r
 });
 
 test('unreachable contact preserves actual upper-arm and forearm lengths and falls cancel the pose', async () => {
-  const actor = createStudentActor(await loadRig(2));
+  const actor = createStudentActor(await loadRig(3));
   try {
     const grip = {id: 'desk', world: [0, .7, -2], effort: 1};
     settle(actor, gripping => actor.update(dt, {speed: .5, gripping}), grip);
@@ -68,7 +68,7 @@ test('unreachable contact preserves actual upper-arm and forearm lengths and fal
 });
 
 for (const measured of [false, true]) test(`grip leaves the camera near field clear (measured: ${measured})`, async () => {
-  const body = createStudentBody(await loadRig(2));
+  const body = createStudentBody(await loadRig(3));
   try {
     const ray = new Raycaster(), meshes = [];
     let hair;
@@ -94,7 +94,7 @@ for (const measured of [false, true]) test(`grip leaves the camera near field cl
 });
 
 test('measured brace moves the offhand onto the verified surface and keeps its authored pose at an edge', async () => {
-  const body = createStudentBody(await loadRig(2));
+  const body = createStudentBody(await loadRig(3));
   const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
   const lead = [.15, 1.24, -.14], brace = [-.09, 1.25, -.18];
   try {
@@ -108,8 +108,8 @@ test('measured brace moves the offhand onto the verified surface and keeps its a
   } finally { body.dispose(); }
 });
 
-test('v2 visible offhand eases off a vanishing brace without pulling the lead wrist off contact', async t => {
-  const body = createStudentBody(await loadRig(2));
+test('v3 visible offhand eases off a vanishing brace without pulling the lead wrist off contact', async t => {
+  const body = createStudentBody(await loadRig(3));
   const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
   const target = {id:'same-piece', world:[.15,1.24,-.14], normal:[0,0,1],
     brace:{left:null,right:[-.09,1.25,-.18]}};
@@ -171,11 +171,11 @@ function skinEnvelope(body, side, contact, normal) {
   return {range: [Math.min(...depths), Math.max(...depths)], count: depths.length};
 }
 
-for (const fixture of [
+for (const version of [2, 3]) for (const fixture of [
   {name: 'vertical face', contact: [.15,1.24,-.18], brace: [-.09,1.25,-.18], normal: [0,0,1], other: [.5,0,.8660254]},
   {name: 'top surface', contact: [.15,1.22,-.28], brace: [-.09,1.22,-.28], normal: [0,1,0], other: [0,1,0]},
-]) test(`measured ${fixture.name} fits actual v2 hand skin without changing arm lengths`, async t => {
-  const body = createStudentBody(await loadRig(2));
+]) test(`measured ${fixture.name} fits actual v${version} hand skin without changing arm lengths`, async t => {
+  const body = createStudentBody(await loadRig(version));
   const update = gripping => body.update(dt, 0, 0, false, 0, weights, {gripping});
   const grip = {id: 'face', world: fixture.contact, normal: fixture.normal,
     effort: .7, brace:{left:null,right:fixture.brace}};
@@ -194,7 +194,7 @@ for (const fixture of [
       assert.ok(Math.abs(shoulder.distanceTo(elbow) - .30) < .001);
       assert.ok(Math.abs(elbow.distanceTo(wrist) - .26) < .001);
     }
-    if (fixture.name === 'vertical face') {
+    if (version === 2 && fixture.name === 'vertical face') {
       assert.ok(before.every(p => p.range[0] < -.09), 'legacy wrist-only pose really buried the visible hands');
     }
     settle(body, update, null, 52);

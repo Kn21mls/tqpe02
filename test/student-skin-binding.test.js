@@ -14,8 +14,8 @@ const bytes=await readFile(new URL('../dist/'+studentModelURL,import.meta.url));
 const rig=()=>new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   .parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
 
-test('the corrective glTF edit preserves the original packed v2 data outside two skin views', () => {
-  const {json,binary}=readStudentGlb(bytes);
+test('the corrective glTF edit preserves the original packed v2 data outside two skin views', async () => {
+  const {json,binary}=readStudentGlb(await readFile(new URL('../dist/characters/student-v2.glb',import.meta.url)));
   const excluded=[2,3];
   const structure={...json,buffers:json.buffers.map((b,i)=>i===0?{}:b),
     bufferViews:json.bufferViews.map((view,i)=>excluded.includes(i)?{}:view)};
@@ -41,7 +41,7 @@ test('packed pupil vertices follow their real foot, hand and head bones during a
     ['shoes','foot.R','run',p=>p.x<-.05],
     ['skin','hand.L','clap',p=>p.x>.17 && p.y<.9],
     ['skin','hand.R','wave',p=>p.x<-.17 && p.y<.9],
-    ['skin','head','crouch_idle',p=>p.y>1.62],
+    ['face','head','crouch_idle',p=>p.y>1.62],
     ['hair','head','getup',()=>true],
   ];
   for(const [material,boneName,clipName,select] of cases) {

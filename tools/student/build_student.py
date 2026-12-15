@@ -2,8 +2,10 @@
 
     blender -b -P tools/student/build_student.py -- build/student
 
-Writes <out>/student.glb and preview PNGs; pass --no-preview after the output path for export only. The character faces +Y in Blender, which the glTF
-exporter turns into -Z, the game's forward. Heights are metres: eye at 1.62, top of head 1.72.
+    node tools/student/pack_student.mjs build/student/student.glb
+
+Blender writes <out>/student.glb and preview PNGs; pass --no-preview after the output path for export only. The character faces +Y in Blender, which the glTF
+exporter turns into -Z, the game's forward. Heights are metres: eye at 1.62, top of hair 1.76.
 """
 import math
 import sys
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Euler, Matrix, Vector
+from mathutils import Vector
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = Path(next((arg for arg in ARGS if not arg.startswith("--")), "build/student")).resolve()
@@ -23,11 +25,6 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = 24
 
-NAVY, WHITE, BURGUNDY = (0.045, 0.07, 0.14, 1), (0.9, 0.9, 0.88, 1), (0.42, 0.06, 0.12, 1)
-TROUSERS, SHOES, SKIN, HAIR = (0.05, 0.06, 0.09, 1), (0.08, 0.08, 0.09, 1), (0.62, 0.42, 0.31, 1), (0.1, 0.07, 0.06, 1)
-GOLD = (0.78, 0.62, 0.28, 1)
-
-
 def material(name, colour, rough=.85):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -38,8 +35,13 @@ def material(name, colour, rough=.85):
     return mat
 
 
-MATS = {n: material(n, c) for n, c in [("jacket", NAVY), ("shirt", WHITE), ("tie", BURGUNDY), ("trousers", TROUSERS),
-                                        ("shoes", SHOES), ("skin", SKIN), ("hair", HAIR), ("badge", GOLD)]}
+# Linear base colours. Small details use the Col attribute instead of extra materials.
+MATS = {name: material(name, (*colour, 1)) for name,colour in {
+    "jacket": (.014,.027,.058), "shirt": (1,1,1), "tie": (1,1,1),
+    "trousers": (.013,.021,.038), "shoes": (.018,.019,.023),
+    "skin": (.68,.38,.24), "face": (.68,.38,.24), "hair": (.037,.022,.016),
+    "features": (1,1,1), "badge": (1,1,1)
+}.items()}
 SLOT = {name: i for i, name in enumerate(MATS)}
 
 # ---- geometry: each part is (bmesh pieces, material, deform hint)
@@ -60,94 +62,11 @@ def part(tag):
     CURRENT[0] = TAGS.index(tag)
 
 
-
-def finish(geom_faces, mat):
-    for face in geom_faces:
-        face.material_index = SLOT[mat]
-        face.smooth = True
-        for vert in face.verts:
-            vert[tag_layer] = CURRENT[0]
-
-
-def box(centre, size, mat, bevel=0.012, taper=None):
-    result = bmesh.ops.create_cube(bm, size=1.0)
-    verts = result["verts"]
-    for v in verts:
-        v.co.x *= size[0]; v.co.y *= size[1]; v.co.z *= size[2]
-        if taper:   # (top scale x, top scale y) applied by height
-            t = (v.co.z / size[2] + .5)
-            v.co.x *= 1 + (taper[0] - 1) * t; v.co.y *= 1 + (taper[1] - 1) * t
-        v.co += Vector(centre)
-    faces = list({f for v in verts for f in v.link_faces})
-    edges = list({e for v in verts for e in v.link_edges})
-    if bevel:
-        res = bmesh.ops.bevel(bm, geom=verts + edges + faces, offset=bevel, segments=1, affect="EDGES")
-        faces = [g for g in res["faces"]] + faces
-    finish([f for f in bm.faces if f.index == -1 or f.material_index == 0 and f in faces or f in faces], mat)
-
-
-def cylinder(p0, p1, r0, r1, mat, segments=10, cap=True):
-    p0, p1 = Vector(p0), Vector(p1)
-    direction = (p1 - p0)
-    length = direction.length
-    result = bmesh.ops.create_cone(bm, cap_ends=cap, cap_tris=False, segments=segments, radius1=r0, radius2=r1, depth=length)
-    verts = result["verts"]
-    rotation = Vector((0, 0, 1)).rotation_difference(direction.normalized()).to_matrix().to_4x4()
-    bmesh.ops.transform(bm, matrix=Matrix.Translation((p0 + p1) / 2) @ rotation, verts=verts)
-    finish(list({f for v in verts for f in v.link_faces}), mat)
-
-
-def ellipsoid(centre, radii, mat, u=12, v=8):
-    result = bmesh.ops.create_uvsphere(bm, u_segments=u, v_segments=v, radius=1.0)
-    for vert in result["verts"]:
-        vert.co.x *= radii[0]; vert.co.y *= radii[1]; vert.co.z *= radii[2]
-        vert.co += Vector(centre)
-    finish(list({f for vert in result["verts"] for f in vert.link_faces}), mat)
-
-
-# torso: tapered jacket, shirt front, tie, collar, badge
-part("torso")
-box((0, 0, 1.24), (.37, .22, .52), "jacket", .03, taper=(1.12, 1.0))
-box((0, .108, 1.30), (.11, .012, .30), "shirt", .004)
-box((0, .116, 1.28), (.04, .012, .26), "tie", .003)
-box((0, .12, 1.43), (.058, .02, .045), "tie", .004)
-box((0, .0, 1.485), (.15, .13, .035), "shirt", .01)
-box((-.11, .112, 1.36), (.05, .01, .045), "badge", .003)
-part("pelvis")
-box((0, 0, .98), (.35, .21, .16), "jacket", .03)
-box((0, 0, .93), (.34, .21, .15), "trousers", .03)
-for side in (-1, 1):
-    n = "L" if side > 0 else "R"
-    x = side * .095
-    part(f"leg.{n}")
-    cylinder((x, 0, .90), (x, 0, .50), .082, .066, "trousers")
-    cylinder((x, 0, .50), (x, 0, .075), .066, .05, "trousers")
-    part(f"shoe.{n}")
-    box((x, .045, .04), (.095, .26, .085), "shoes", .018)
-    ellipsoid((x, .13, .05), (.047, .075, .04), "shoes", 8, 6)
-    ax = side * .225
-    part(f"shoulder.{n}")
-    ellipsoid((ax, 0, 1.425), (.07, .07, .06), "jacket", 8, 6)
-    part(f"sleeve.{n}")
-    cylinder((ax, 0, 1.41), (ax, 0, 1.13), .056, .047, "jacket", 8)
-    cylinder((ax, 0, 1.13), (ax, 0, .87), .047, .04, "jacket", 8)
-    cylinder((ax, 0, .875), (ax, 0, .84), .042, .042, "shirt", 8)
-    part(f"hand.{n}")
-    ellipsoid((ax, .005, .775), (.036, .026, .065), "skin", 8, 6)
-# neck and head
-part("neck")
-cylinder((0, 0, 1.49), (0, 0, 1.57), .045, .042, "skin", 8)
-part("head")
-ellipsoid((0, .005, 1.64), (.092, .1, .115), "skin", 14, 10)
-ellipsoid((0, -.012, 1.685), (.098, .108, .082), "hair", 14, 8)
-ellipsoid((0, -.055, 1.62), (.09, .07, .09), "hair", 10, 7)
-ellipsoid((-.034, .092, 1.645), (.011, .008, .008), "hair", 6, 4)
-ellipsoid((.034, .092, 1.645), (.011, .008, .008), "hair", 6, 4)
-ellipsoid((0, .1, 1.61), (.012, .016, .014), "skin", 6, 4)
+exec(Path(__file__).with_name("uniform.py").read_text())
 bm.to_mesh(mesh)
 bm.free()
-for poly in mesh.polygons:
-    poly.use_smooth = True
+mesh.color_attributes.active_color = mesh.color_attributes["Col"]
+mesh.color_attributes.render_color_index = 0
 
 # ---- armature. Bones point up (or down the limbs); names follow common rigs.
 arm_data = bpy.data.armatures.new("StudentRig")
@@ -215,12 +134,10 @@ def weights_for(tag, p):
         return w
     if kind == "shoe":
         return {f"foot.{side}": 1.0}
-    if kind == "shoulder":
-        return {f"upper_arm.{side}": .75, "chest": .25}
     if kind == "sleeve":
         k = ramp(z, 1.07, 1.19)         # elbow: upper arm above, forearm below
-        wrist = ramp(z, .84, .9)
-        return {f"upper_arm.{side}": k, f"forearm.{side}": (1 - k) * wrist, f"hand.{side}": (1 - k) * (1 - wrist) * .6, **({f"forearm.{side}": (1 - k) * wrist + (1 - k) * (1 - wrist) * .4} if False else {})}
+        shoulder = ramp(z, 1.39, 1.47) * (1-ramp(abs(p.x), .16, .24))
+        return {f"upper_arm.{side}": k-shoulder, f"forearm.{side}": 1-k, "chest": shoulder}
     if kind == "hand":
         return {f"hand.{side}": 1.0}
     return {"hips": 1.0}
@@ -271,4 +188,4 @@ if PREVIEW:
 bpy.ops.object.select_all(action="DESELECT")
 rig.select_set(True); body.select_set(True)
 bpy.context.view_layer.objects.active = rig
-exec(open(Path(__file__).with_name("clips.py")).read())
+exec(Path(__file__).with_name("clips.py").read_text())
