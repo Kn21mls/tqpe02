@@ -51,7 +51,8 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     next.onopen = () => {
       if (closed || socket !== next) return;
       const {mapVersion: _routeOnly, ...entryOptions} = options;
-      send({type: 'enter', version, code, ticket, ...entryOptions, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
+      const huntSteps = config.kind === 'lan' && config.huntSteps && (entryOptions.mode === 'hunt' || code);
+      send({type: 'enter', version, code, ticket, ...entryOptions, ...(huntSteps ? {huntSteps:true} : {}), format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;

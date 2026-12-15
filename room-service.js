@@ -27,6 +27,7 @@ export function readRoomService(data, pageOrigin) {
       listingURL = url.href;
     }
     return {listingURL, kind: data.kind, modes: data.modes.filter(mode => data.kind === 'lan' || mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
+      ...(data.kind === 'lan' && data.huntSteps === true ? {huntSteps:true} : {}),
       localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;
