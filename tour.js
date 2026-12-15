@@ -35,6 +35,7 @@ import {createLocalAchievements, nextBinPrecisionTarget} from './local-achieveme
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
+import {repairExitText, leaveRepairOnMovement, soloPanelObjective} from './hunt-decision.js';
 import {huntObjective, solvesHuntObjective, toggleCircuit} from './hunt-objectives.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
@@ -43,7 +44,7 @@ import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.j
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
 import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {groundContactMaterial, groundStepSurface, hushBallast, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {createRoomToneBeat, playPanelContact, groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from './cover.js';
@@ -422,6 +423,7 @@ function toast(key) {
 // heard footsteps for the Hall Monitor, sparking panels for the monitor (everybody near hears the crackle).
 function huntSnapshot(game, old) {
   markers ??= createHuntMarkers(scene);
+  if (repairPanel.open && repairRound === game.round) syncRepairExit();
   let changed = markers.show('monitor', game.marked ? [game.marked] : []);
   changed = markers.show('heard', game.heard ?? []) || changed;
   const sparks = game.sparks ?? [];
@@ -574,6 +576,7 @@ const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const strideCamera = createBodyCamera();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && strideCamera.reset()) dirty = true;
+  if (document.hidden && solo?.resetCorridor()) dirty = true;
 });
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const motionReduced = () => reducedMotion.matches || prefs?.['hud-reduced-motion'] === true;
@@ -899,6 +902,7 @@ async function load(state, network){
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
     perfDiagnostics?.attach(renderer);
     renderer.domElement.addEventListener('webglcontextlost', () => {
+      solo?.resetCorridor();
       adaptiveResolution?.clear();
       adaptiveResolution = null;
       qualitySampling = false;
@@ -1081,7 +1085,10 @@ function startLid(task, round = null) {
   if (lid?.task === task) return;
   lid = {task, round, elapsed: 0, noise: .5, needed: round === null ? huntRules.lidSeconds : lidSecondsFor(togetherAt(task))};
   if (round !== null) multiplayer.command('lid', {index: task, round});
-  else hunt?.panelLidNoise(camera.position, task);
+  else {
+    hunt?.panelLidNoise(camera.position, task);
+    playPanelContact('lid');
+  }
 }
 
 function updateHuntActions(dt) {
@@ -1096,6 +1103,7 @@ function updateHuntActions(dt) {
       const agreed = lid.round === null ? null : multiplayer.game.lidHold;
       if (agreed?.index === lid.task && [huntRules.lidSeconds, huntRules.lidTogetherSeconds].includes(agreed.seconds)) {
         lid.needed = agreed.seconds;
+        if (!lid.heard) { lid.heard = true; playPanelContact('lid'); }
       }
       lid.elapsed += dt;
       lid.noise -= dt;
@@ -1163,13 +1171,19 @@ export function huntAbility() {
   }
 }
 
+function syncRepairExit() {
+  const button = $('repair-close');
+  const text = repairExitText(language, repairRound, repairTask, multiplayer);
+  if (button.textContent !== text) button.textContent = text;
+}
+
 function startRepair(task, round = null) {
   const panel = $('repair-panel');
   if (panel.open) return;
   repairTask = task;
   repairRound = round;
   repairObjective = round === null
-    ? huntObjective(Math.floor(Math.random() * 6), 0, false)
+    ? soloPanelObjective(hunt, task)
     : huntObjective(round, task, multiplayer.game.huntTaskSet === 1);
   repairInputs = [];
   repairCircuit = repairObjective.initial ?? 0;
@@ -1187,7 +1201,7 @@ function startRepair(task, round = null) {
   $('repair-code').textContent = repairObjective.kind === 'sequence' ? repairObjective.sequence.join(' · ')
     : repairObjective.kind === 'diagnose' ? repairObjective.readings.map((v, i) => (i + 1) + ': ' + v + ' V').join(' · ') : '';
   updateRepairProgress();
-  $('repair-close').textContent = english ? 'Close' : 'Закрыть';
+  syncRepairExit();
   keys.clear();
   velocity.set(0, 0);
   resetTouch();
@@ -1215,6 +1229,7 @@ for (const button of repairPanel.querySelectorAll('[data-switch]')) {
     const target = repairRound === null ? hunt?.taskAt(camera.position) : networkPanel();
     if (target !== repairTask || !repairObjective) return repairPanel.close();
     const input = Number(button.dataset.switch);
+    playPanelContact('switch');
     const {kind} = repairObjective;
     const wrongSequence = kind === 'sequence' && input !== repairObjective.sequence[repairInputs.length];
     repairInputs.push(input);
@@ -1235,6 +1250,7 @@ for (const button of repairPanel.querySelectorAll('[data-switch]')) {
   };
 }
 repairPanel.addEventListener('keydown', event => {
+  if (leaveRepairOnMovement(event, boundKey(event.code))) return repairPanel.close();
   if (!event.repeat && /^[1-3]$/.test(event.key)) repairPanel.querySelector('[data-switch="' + event.key + '"]').click();
 });
 
@@ -2031,8 +2047,8 @@ function showCapture(monitor, shot) {
     repairPanel.close();
     emitPrompt(null);
     player.root.visible = false;
-    captureView = {rotation: camera.quaternion.clone(), monitor, shot};
-    if (!shot.gentle) playImpact(.4, 0);
+    captureView = {monitor, shot};
+    if (!shot.gentle && schoolAudioHorrorIntensity() > 0) playImpact(.32 * schoolAudioHorrorIntensity(), 0);
   }
   if (shot.spot && shot.spot.type !== 'desk') {
     setCoverDoor(shot.spot, T.MathUtils.smoothstep(shot.progress, .07, .34));
@@ -2133,14 +2149,12 @@ function renderFrame() {
   }
   if (captureView) {
     nameplates?.hide();
-    const {rotation, monitor, shot} = captureView;
+    const {monitor, shot} = captureView;
     emoteCamera.copy(camera, false);
     monitor.withCaptureFraming(emoteCamera.position, () => {
-      monitor.focus(emoteFocus);
-      if (shot.spot) emoteFocus.y = Math.min(emoteFocus.y, shot.spot.threshold.y + .24);
-      emoteCamera.lookAt(emoteFocus);
-      emoteCamera.quaternion.slerp(rotation, 1 - T.MathUtils.smoothstep(shot.progress, 0, shot.gentle ? .85 : .42));
-      renderSchoolView(emoteCamera, camera.near < .05 ? .77 : 1);
+      // Keep the player's gaze at contact. The existing close-range body
+      // mask prevents clipping without turning the lens toward the actor.
+      renderSchoolView(emoteCamera, shot.gentle ? 1 : camera.near < .05 ? .77 : 1);
     });
     return;
   }
@@ -2224,6 +2238,12 @@ function setFlying(on) {
   dirty = true;
 }
 function look(){dirty=true;camera.rotation.set(pitch,yaw,0,'YXZ');}
+let presenceSeed;
+function roomRandom() {
+  if (presenceSeed === undefined) return Math.random;
+  let seed = presenceSeed;
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+}
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisScene=()=>({scene,renderer,camera,requestRender() { dirty = true; }});
@@ -2243,6 +2263,18 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisNetworkPose=()=>multiplayer?.players?.find(peer => peer.id === multiplayer.self)?.pose ?? null;
   window.nisHallMonitor=()=>hunt?.monitor;
   window.nisObserver=()=>solo?.observer;
+  if (streamQuery.get('presenceQA') === '1') {
+    const n = streamQuery.get('presenceSeed');
+    if (/^\d{1,9}$/.test(n)) presenceSeed = Number(n);
+    window.nisPresenceQA = kind => {
+      if (!active || paused || document.hidden || multiplayer || hunt || !solo || !grounded ||
+          cover || coverMotion || flying || ragdollActive() || perfRouteRun || wheel.open || itemAction) return false;
+      camera.updateMatrixWorld();
+      const started = solo.reviewCue(kind);
+      if (started && kind !== 'seen') dirty = true;
+      return started;
+    };
+  }
   window.nisMonitorView=()=>monitorView?.actor.root;
   window.nisCapture=()=>captureView ? {
     progress: captureView.shot.progress, cover: captureView.shot.spot?.id, gentle: captureView.shot.gentle,
@@ -2624,10 +2656,19 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       const ceiling = hit(position, up, 2.1);
       if (ceiling?.distance > .55 && corridorFixtureMaterial(ceiling.object?.material?.name ?? '')) return ceiling.point;
     }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss, point => playLampStarter(schoolSoundAt(point, 9))) : null;
+    const random = roomRandom();
     solo = createSoloSession({
-      scene, hit, studentModel, observer: !options.schoolLobby, directed, corridorCue,
-      onObserverStep: position => playBotStep(position),
-      onRecognized: hushBallast,
+      scene, hit, studentModel, observer: directed, directed, corridorCue,
+      directorRandom: random, opening: directed ? 90 + 90 * random() : 0,
+      roomTone: directed ? createRoomToneBeat({random}) : null,
+      hearBuilding: () => Boolean(schoolAudioOutput('ambience')),
+      confirmDraw: directed,
+      available: () => hoopChallenge?.state().phase !== 'running' && bottleChallenge?.state().phase !== 'running' &&
+        tennisVolley?.state().phase !== 'running' && !renderer.getContext().isContextLost(),
+      intensity: () => {
+        if (!directed || prefs['free-atmosphere'] === 'off' || !schoolAudioHorrorIntensity()) return 0;
+        return motionReduced() || prefs['free-atmosphere'] === 'quiet' ? .42 : 1;
+      },
       onStatus: options.schoolLobby ? undefined : status => {
         if ((status.bestDistance ?? 0) > planeRecord) {
           planeRecord = status.bestDistance;
@@ -3768,9 +3809,10 @@ function frame(time) {
     }
     if (solo) {
       camera.updateMatrixWorld();
-      const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView);
+      const corridorBlocked = Boolean(cover || coverMotion || flying || ragdollActive() || monitorView || captureView ||
+        perfRouteRun || !grounded || wheel.open || itemAction || solo.dancer);
       const walking = grounded && velocity.lengthSq() >= .12;
-      const observerEligible = !corridorBlocked && !itemAction && !wheel.open && velocity.lengthSq() < .12;
+      const observerEligible = !corridorBlocked && velocity.lengthSq() <= 2.8 ** 2;
       if (solo.update(dt, camera, eye, clockDelta, observerEligible, walking, corridorBlocked, !document.hidden)) dirty = true;
     }
     if (hunt) {
