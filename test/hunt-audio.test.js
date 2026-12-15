@@ -172,3 +172,29 @@ test('pursuit reuses a short bounded two-contact sample and leaves a slot for ca
   s.tick('caught', .5);
   assert.equal(s.sources.length, before + 1);
 });
+
+test('a distant investigation stays inaudible; sustained alarm leaves room for real steps', () => {
+  const s = sound();
+  const advance = (signal, seconds) => {
+    for (let frame=0; frame<Math.round(seconds*20); frame++) s.tick(signal);
+  };
+  advance('quiet', 2);
+  advance('search', 6);
+  assert.equal(s.sources.length, 0, 'no remote investigation signal');
+  advance('quiet', 1);
+  advance('chase', 5);
+  assert.equal(s.sources.length, 5, 'one discovery pair and three contacts');
+  advance('chase', 20);
+  assert.equal(s.sources.length, 5, 'no sustained heartbeat bed');
+  s.audio.nearStep();
+  advance('chase', 3);
+  assert.equal(s.sources.length, 7, 'new clear close step can renew pressure once');
+  s.audio.nearStep();
+  advance('chase', 6);
+  assert.equal(s.sources.length, 7, 'no catch-up for a step during rest');
+  advance('search', 6);
+  assert.equal(s.sources.length, 9, 'a breath after pursuit, then return to silence');
+  advance('quiet', 12);
+  assert.equal(s.sources.length, 9);
+  assert(s.nodes.every(node => !node.target));
+});

@@ -5,10 +5,13 @@ const down = new Vector3(0, -1, 0);
 const up = new Vector3(0, 1, 0);
 const distances = [5.4, 7.2, 4.3];
 const edgeOffsets = [.82, .96, 1.06];
+const longSight = [10.4, 8, 13.2];
+const insideEdge = [.79, .89, .72];
 const moveAngles = [Math.PI / 2, -Math.PI / 2, 0];
+const withdrawal = 1.26, exitSpeed = 1.68;
 export const detectionTime = .2;
 
-export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false} = {}) {
+export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false, confirmDraw = false, now = () => performance.now()} = {}) {
   const figure = rig.root;
   // The same pupil silhouette catches the corridor lamps. Keep the face
   // unreadable and let only the shirt collar return a little more light.
@@ -16,8 +19,23 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
   const collar = new MeshStandardMaterial({color:0x3e4443,roughness:1});
   lightSchoolMaterial(shadow);
   lightSchoolMaterial(collar);
+  let submitted = false, firstDrawAt = null;
+  let floorMesh, floorParent;
   figure.traverse(part => {
-    if (part.isMesh) part.material = part.material.name === 'shirt' ? collar : shadow;
+    if (part.isMesh) {
+      part.material = part.material.name === 'shirt' ? collar : shadow;
+      if (confirmDraw) {
+        const after = part.onAfterRender;
+        part.onAfterRender = function(...args) {
+          after.apply(this, args);
+          // A placement request is not a rendered sighting. Ignore depth passes.
+          if (!submitted && figure.visible && (args[4] === shadow || args[4] === collar)) {
+            submitted = true;
+            firstDrawAt = now();
+          }
+        };
+      }
+    }
     if (part.isBone && part.userData.name === 'head') part.rotation.z -= .092;
   });
   figure.visible = false;
@@ -27,6 +45,8 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
   const screen = new Vector3(), direction = new Vector3(), floorPoint = new Vector3();
   const lastSpot = new Vector3(), lastHead = new Vector3(), lastGaze = new Vector3();
   const stepOrigin = new Vector3(), stepDirection = new Vector3();
+  const lateral = new Vector3(), offsetFoot = new Vector3(), retreat = new Vector3();
+  let moveAt = Infinity, exposure = 0, queuedAt = 0;
   let time = 0, eligibleAt = directed ? 0 : 24 + random() * 21, sampleAt = 0;
   let expiry = 0, seenFor = 0, unseenFor = 0, wasSeen = false, relocated = false;
   let sampled = false, wasMoving = false, appeared = false, steps = 0, stepAt = 0;
@@ -42,9 +62,20 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     return distance > .1 && !hit(camera.position, direction.divideScalar(distance), distance - .04);
   }
 
+  function floorReady() {
+    if (floorMesh?.parent !== floorParent || floorMesh?.material?.visible === false) return false;
+    for (let node = floorMesh; node; node = node.parent) if (node.visible === false) return false;
+    return true;
+  }
+
   function floorAt(x, z, fromY, feetY) {
     const floor = hit(probe.set(x, fromY, z), down, fromY - feetY + .65);
     if (!floor || Math.abs(floor.point.y - feetY) > .45) return false;
+    if (directed) {
+      floorMesh = floor.object;
+      floorParent = floorMesh?.parent;
+      if (!floorReady()) return false;
+    }
     floorPoint.copy(floor.point);
     probe.copy(floorPoint).y += .07;
     return !hit(probe, up, 1.58);
@@ -56,13 +87,77 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     return Boolean(hit(probe, direction, .95) || hit(probe, direction.negate(), .95));
   }
 
+  // Require a visible head AND torso, two feet on the same landing and
+  // usable shoulder room. Only run these probes on a rare, eligible roll.
+  function framed(camera, angle) {
+    target.copy(floorPoint).y += 1.47;
+    if (!project(camera, target) || Math.abs(screen.x) > .93 || Math.abs(screen.y) > .83 ||
+        !visibleFrom(camera, target)) return false;
+    const top = screen.y;
+    target.y -= .62;
+    if (!project(camera, target) || Math.abs(screen.x) > .94 || Math.abs(screen.y) > .88 ||
+        !visibleFrom(camera, target)) return false;
+    if (!project(camera, floorPoint) || top - screen.y < .10 || top - screen.y > .56 || screen.y < -.97) return false;
+    lateral.set(Math.cos(angle), 0, -Math.sin(angle));
+    for (const side of [1, -1]) {
+      offsetFoot.copy(floorPoint).addScaledVector(lateral, .155 * side).y += .23;
+      const support = hit(offsetFoot, down, .31);
+      if (!support || Math.abs(support.point.y - floorPoint.y) > .075) return false;
+      offsetFoot.copy(support.point).y += .04;
+      if (hit(offsetFoot, up, 1.62) || hit(target, direction.copy(lateral).multiplyScalar(side), .31)) return false;
+    }
+    return true;
+  }
+
+  // A desk edge across the chest isn't a convincing exit. Test a whole
+  // stride envelope behind one opaque surface, including the trailing foot.
+  function maskedExit(camera) {
+    let mask;
+    for (const dx of [-.52, .52, 0]) {
+      for (const y of [1.4, .08, .45, .92, 1.68]) {
+        target.copy(retreat).addScaledVector(stepDirection, dx).y += y;
+        const distance = direction.subVectors(target, camera.position).length();
+        const block = hit(camera.position, direction.divideScalar(distance), distance - .36);
+        if (!block?.object || mask && mask !== block.object) return false;
+        mask = block.object;
+        const material = Array.isArray(mask.material) ? mask.material[block.face?.materialIndex] : mask.material;
+        if (!material || material.transparent || material.visible === false ||
+            material.opacity < .98 || material.alphaTest > 0 || material.transmission > 0) return false;
+        for (let node = mask; node; node = node.parent) if (node.visible === false) return false;
+      }
+    }
+    return true;
+  }
+
+  // Only later observations can walk away. The support and path must
+  // continue behind the occluder, never through it.
+  function planExit(camera) {
+    const from = figure.position;
+    lateral.subVectors(from, camera.position).setY(0).normalize().applyAxisAngle(up, Math.PI / 2);
+    for (const side of [1, -1]) {
+      stepDirection.copy(lateral).multiplyScalar(side);
+      retreat.copy(from).addScaledVector(stepDirection, withdrawal);
+      if (!maskedExit(camera)) continue;
+      if (![.18, .82, 1.44].every(y =>
+        !hit(stepOrigin.copy(from).addScaledVector(up,y), stepDirection, withdrawal + .31))) continue;
+      if (![.25, .5, .75, 1].every(progress => {
+        offsetFoot.copy(from).addScaledVector(stepDirection,withdrawal * progress).y += .23;
+        const support = hit(offsetFoot, down, .3);
+        return support && Math.abs(support.point.y - from.y) < .06;
+      })) continue;
+      return true;
+    }
+    return false;
+  }
+
   function findSpot(camera, eye) {
     const forward = Math.atan2(gaze.x, gaze.z);
     const field = Math.tan(camera.getEffectiveFOV() * Math.PI / 360) * camera.aspect;
     const side = random() < .5 ? -1 : 1;
     let best = -Infinity;
-    for (const length of distances) {
-      for (const offset of edgeOffsets) {
+    if (directed && Math.abs(gaze.y) > .7) return false;
+    for (const length of directed ? longSight : distances) {
+      for (const offset of directed ? insideEdge : edgeOffsets) {
         for (const sign of [side, -side]) {
           const angle = forward + Math.atan(field * offset) * sign;
           const x = camera.position.x + Math.sin(angle) * length;
@@ -72,6 +167,11 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
           target.copy(floorPoint).y += 1.28;
           if (!project(camera, target) || Math.abs(screen.x) < .70 || Math.abs(screen.x) > 1.09 || Math.abs(screen.y) > .8 ||
               !visibleFrom(camera, target)) continue;
+          if (directed) {
+            if (!framed(camera, angle)) continue;
+            figure.position.copy(floorPoint);
+            return true;
+          }
           const score = (byOpening(angle) ? 1 : 0) - Math.abs(Math.abs(screen.x) - .88) + random() * .22;
           if (score <= best) continue;
           best = score;
@@ -108,13 +208,22 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     figure.rotation.y = Math.atan2(figure.position.x - camera.position.x, figure.position.z - camera.position.z);
   }
 
-  function appear(camera, eye) {
+  function appear(camera, eye, longLook = appeared && random() < .55, requireExit = false) {
     if (!camera || figure.visible) return false;
     camera.getWorldDirection(gaze);
     if (!findSpot(camera, eye)) return false;
+    const hasExit = directed && longLook && rig.update && planExit(camera);
+    if (requireExit && !hasExit) return false;
     lastSpot.copy(figure.position);
     appeared = true;
-    expiry = time + 6.5 + random() * 3.5;
+    submitted = !confirmDraw;
+    firstDrawAt = null;
+    exposure = 0;
+    queuedAt = time;
+    moveAt = hasExit ? .96 + .20 * random() : Infinity;
+    expiry = directed ? (hasExit ? moveAt + withdrawal / exitSpeed + .03 : .34 + random() * .16) : 6.5 + random() * 3.5;
+    if (!directed) expiry += time;
+    if (directed) rig.update?.(.4, {speed: 0});
     seenFor = unseenFor = steps = 0;
     relocated = wasSeen = false;
     facePlayer(camera);
@@ -122,8 +231,19 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     return true;
   }
 
+  function cancel() {
+    const visible = figure.visible;
+    figure.visible = false;
+    submitted = false;
+    floorMesh = floorParent = undefined;
+    steps = 0;
+    return visible;
+  }
+
   return {
     root: figure,
+    cancel,
+    get submitted() { return figure.visible && submitted; },
     requestAppearance: appear,
     update(dt, camera, eye) {
       if (!camera) return false;
@@ -133,19 +253,48 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         target.copy(figure.position).y += 1.28;
         const projected = project(camera, target);
         const hasView = projected && Math.abs(screen.x) < 1.15 && Math.abs(screen.y) < 1.12 && visibleFrom(camera, target);
+        if (directed) {
+          // A turn or an intervening door masks withdrawal immediately. Never
+          // carry an unseen placement into another view or replay it later.
+          // A sleeve or a shoe may still be visible when the chest has
+          // crossed the jamb. Finish the already validated stride instead.
+          if ((!hasView && exposure < moveAt) || !projected || Math.abs(screen.x) > 1.13 || Math.abs(screen.y) > 1.02 ||
+              !floorReady() || figure.position.distanceToSquared(camera.position) < 5 ** 2 ||
+              !submitted && time - queuedAt > .25) return cancel();
+          // A cold first draw can occupy most of a frame. Don't charge
+          // placement rays / shader compilation to the player's glimpse.
+          if (firstDrawAt !== null) {
+            exposure += Math.min(dt, Math.max(0, now() - firstDrawAt) / 1000);
+            firstDrawAt = null;
+          } else if (submitted) exposure += dt;
+          if (exposure >= expiry) return cancel();
+          if (exposure >= moveAt - .14) {
+            const turn = Math.atan2(-stepDirection.x, -stepDirection.z) - figure.rotation.y;
+            figure.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 17));
+            if (exposure < moveAt) return true;
+          }
+          if (exposure >= moveAt) {
+            const left = figure.position.distanceTo(retreat);
+            stepOrigin.copy(figure.position).y += .82;
+            if (hit(stepOrigin, stepDirection, left + .24)) return cancel();
+            figure.position.addScaledVector(stepDirection, Math.min(left, dt * exitSpeed));
+            rig.update(dt, {speed: exitSpeed});
+            return true;
+          }
+        }
         const direct = hasView && Math.abs(screen.x) < .31 && Math.abs(screen.y) < .48;
         seenFor = direct && wasSeen ? seenFor + dt : 0;
         wasSeen = direct;
         unseenFor = hasView ? 0 : unseenFor + dt;
         const recognized = seenFor + 1e-9 >= detectionTime;
-        if (recognized || (time >= expiry && (!hasView || time >= expiry + 4))) {
+        if (recognized || (!directed && time >= expiry && (!hasView || time >= expiry + 4))) {
           figure.visible = false;
           if (!directed) eligibleAt = time + 55 + random() * 55;
           // Pass only the affected tape line. Never hint at an unseen exit or relocation.
           if (recognized) onRecognized?.(screen.y * .5 + .5);
           return true;
         }
-        if (!hasView && unseenFor >= .85 && !relocated) {
+        if (!directed && !hasView && unseenFor >= .85 && !relocated) {
           relocated = true;
           if (random() < .28 && moveOutOfSight(camera)) {
             steps = random() < .36 ? 2 : 0;
@@ -174,6 +323,6 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
       eligibleAt = time + 3.5;
       return appear(camera, eye);
     },
-    dispose() { figure.removeFromParent(); shadow.dispose(); collar.dispose(); }
+    dispose() { cancel(); figure.removeFromParent(); shadow.dispose(); collar.dispose(); }
   };
 }
