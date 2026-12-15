@@ -1,6 +1,6 @@
 // Only the isolated Solo build imports this adapter. RC07 has baked out Blender's
 // projection nodes, but has not exported their UVs. Preserve all authored UVs.
-import {BufferAttribute, Matrix3, Matrix4, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3} from 'three';
+import {BufferAttribute, LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, Matrix3, Matrix4, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3} from 'three';
 import bindings from './rc07-materials.json' with {type:'json'};
 import {readParts} from './rc07-transfer.js';
 import {fieldDigest} from './school-field.js';
@@ -95,11 +95,26 @@ export async function parseGeometry(loader, bytes) {
   return gltf;
 }
 
-// Sharpen oblique floor/wood surfaces with hardware filtering rather than
-// resampling the existing artwork. Leave packed irradiance/field textures alone.
-export function sharpenFinishes(renderer, finishes) {
-  const samples = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  for (const texture of finishes.values()) {
+// Filter only mipmapped base color maps. Packed lighting, masks, normal
+// maps, and signs with deliberately non-mipped art keep their authored setup.
+export function sharpenFinishes(renderer, finishes, model, quality = 'medium') {
+  const max = renderer.capabilities.getMaxAnisotropy();
+  const desired = quality === 'potato' ? 1 : quality === 'low' || quality === 'adaptive' ? 4 : 8;
+  const samples = Math.max(1, Math.min(desired, max));
+  const textures = new Set(finishes.values());
+  model?.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    for (const material of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
+      if (material?.isMeshStandardMaterial && !material.transparent && material.alphaTest === 0) {
+        const map = material.map;
+        if (map?.colorSpace === SRGBColorSpace && map !== material.emissiveMap) textures.add(map);
+      }
+    }
+  });
+  for (const texture of textures) {
+    if (texture.magFilter !== LinearFilter ||
+      ![LinearMipmapLinearFilter, LinearMipmapNearestFilter].includes(texture.minFilter) ||
+      (!texture.generateMipmaps && !texture.mipmaps?.length)) continue;
     if (texture.anisotropy !== samples) {
       texture.anisotropy = samples;
       texture.needsUpdate = true;

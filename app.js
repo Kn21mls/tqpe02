@@ -1,4 +1,5 @@
-import {renderQuality} from './render-quality.js';
+import {initialRenderQuality, renderQuality} from './render-quality.js';
+import {livingTapeProfile} from './living-tape.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
@@ -28,7 +29,10 @@ const $ = id => document.getElementById(id);
 const guide = mountGameGuide($('tour'), $('options'));
 const currentPlayerName = () => null; // Guests only: the old photo-report profile is gone from the menu.
 const defaultSensitivity = 100;
-const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: 'medium', 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'stride-camera': true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
+const prefs = {sensitivity: defaultSensitivity, touchSensitivity: defaultSensitivity, quality: initialRenderQuality(rc07, navigator), 'potato-output': 'direct', fov: 72, counter: false, effects: true, 'stride-camera': true, 'reduced-capture': false, 'school-audio': true, 'player-nameplates': true};
+// Seed Solo's checkbox from Look Around on the first visit only. A
+// previously saved in-game choice still wins; do not rewrite the menu.
+if (rc07) prefs.effects = livingTapeProfile().preset !== 'off';
 try { Object.assign(prefs, JSON.parse(localStorage.tapeSettings || '{}')); } catch {}
 prefs.sensitivity = Number.isFinite(prefs.sensitivity)
   ? Math.max(25, Math.min(250, Math.round(prefs.sensitivity / 5) * 5))

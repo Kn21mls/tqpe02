@@ -1,4 +1,5 @@
 import {recessLk3Entrance} from './lk3-recess.js';
+import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming-budget.js';
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
@@ -637,7 +638,7 @@ $('touch-crouch').onclick = () => {
   touchCrouch = !touchCrouch;
   $('touch-crouch').setAttribute('aria-pressed', String(touchCrouch));
 };
-let prefs, adaptiveResolution;
+let prefs, adaptiveResolution, refreshTextureFiltering;
 const qualityPosition = new T.Vector3();
 let qualityYaw, qualityPitch, qualityLastRender, adaptiveCpuMs, qualitySampling = false;
 const viewportSize = new T.Vector2();
@@ -656,7 +657,9 @@ export function configure(settings){
     qualitySampling = false;
     adaptiveCpuMs = undefined;
   }
+  const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
+  if (qualityChanged) refreshTextureFiltering?.(prefs.quality);
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -783,15 +786,16 @@ function afterPaint() {
 }
 
 let classroomLight;
-const tryStream = rc07 && new URLSearchParams(location.search).get('mapStream') === '1' &&
-  !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
-// GPU culling and shader pre-linking are a separate opt-in experiment:
-// software rasterizers and mobile drivers can pay more here than they save.
-const streamRender = tryStream && new URLSearchParams(location.search).get('mapStreamRender') === '1';
+const streamQuery = new URLSearchParams(location.search);
+const streamingCapability = !!globalThis.crypto?.subtle && typeof DecompressionStream === 'function';
+// GPU culling and shader pre-linking remain separate explicit experiments.
+const streamRender = streamQuery.get('mapStream') === '1' && streamQuery.get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
 async function coldLoad(spawnId, network) {
-  if (!tryStream) return load(undefined, network);
+  const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
+    quality:prefs?.quality, userAgent:navigator.userAgent});
+  if (mode === 'full' || network) return load(undefined, network);
   const controller = new AbortController();
   streamLoad = controller;
   const state = {signal:controller.signal, spawnId};
@@ -801,8 +805,13 @@ async function coldLoad(spawnId, network) {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
+    const retry = canRetryFullMap(mode, controller.signal, state.published, renderer?.getContext().isContextLost());
     controller.abort();
     state.stream?.session.dispose();
+    if (retry) {
+      performance.mark('nis-stream:fallback');
+      return load(undefined, network);
+    }
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -958,7 +967,8 @@ async function load(state, network){
   adapter?.restore(g, finishes, bake);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
-  adapter?.sharpenFinishes(renderer, finishes);
+  const filterTextures = adapter?.sharpenFinishes.bind(null, renderer, finishes, g.scene);
+  filterTextures?.(prefs.quality);
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
@@ -984,10 +994,12 @@ async function load(state, network){
   }
   // Publish only after the core, full collision BVHs, lighting and local
   // high-resolution textures are complete. A failed load owns no live meshes.
+  if (state) state.published = true;
   doors = hinges;
   classroomLight = light;
   if (rc07) roomHinges = new Set(hinges.values());
   surfaceFinish = finish;
+  refreshTextureFiltering = filterTextures;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
@@ -2040,7 +2052,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   try {
     ranges?.begin(view);
     glass?.begin();
-    nightOutput.render(scene, view, exposure);
+    nightOutput.render(scene, view, exposure, rc07 && (motionReduced() || prefs['reduced-capture']));
   } finally {
     glass?.end();
     ranges?.end();
@@ -2849,12 +2861,16 @@ export async function firstSoloFrame() {
   if (!active) return;
   // enter() already submitted the actual view. Do not replay a second,
   // identical school/transmission pass if the view has not changed.
-  if (!roomStream || dirty) renderFrame();
+  const viewport = $('viewport');
+  renderer.getSize(viewportSize);
+  if (viewport.clientWidth > 0 && viewport.clientHeight > 0 &&
+      (viewport.clientWidth !== viewportSize.x || viewport.clientHeight !== viewportSize.y)) resize();
+  if (dirty) { renderFrame(); dirty = false; }
   if (renderer.getContext().isContextLost()) throw Error('WebGL context lost');
   await afterPaint();
   if (active) {
     renderer.setAnimationLoop(frame);
-    roomStream?.start(camera);
+    roomStream?.start();
   }
 }
 export function leave() {
@@ -2889,6 +2905,7 @@ export function pause() {
   if (!active || hunt?.finished || paused) return;
   stopPerfRoute('interrupted');
   paused = true;
+  roomStream?.suspend();
   hoverLook = null;
   syncActivityClocks();
   solo?.resetCorridor();
@@ -3815,9 +3832,11 @@ function frame(time) {
     }
     dirty = false;
   }
+  if (roomStream) roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
+    active && !paused && !document.hidden && !perfRouteRun && !captureView && streamDetailsAllowed(prefs.quality));
   frames++;
   if (time - last > 650) {
-    $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
+    if (prefs.counter) $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
     last = time;
     frames = 0;
   }

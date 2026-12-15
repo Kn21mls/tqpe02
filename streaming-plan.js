@@ -4,10 +4,11 @@ import {partBytes} from './rc07-transfer.js';
 // These are texture receivers in world metres, not collision/visibility cells.
 // Include adjacent floors and the farthest sampled atrium sightline (~19 m).
 const spawnRadius = 20;
+const detailRadius = 20;
 // Pin the entire receiver table, including lighting, not just the GLB hash:
 // an omitted image or a forged far-away bound must never pass as ready.
 const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
-const rc07Index = '08bf3cd51d4941d17edeff9b49b4c54b5a604c0a46f73962259e3c8788d5653c';
+const rc07Index = 'a8a621e0f44f1bb8e51ed78e8a7fa866f5f2a46ad017f65d7b4d43017ea56269';
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const formats = {'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp'};
 
@@ -69,6 +70,23 @@ function distance(chunk, point) {
     min = Math.min(min, dx*dx + dz*dz);
   }
   return min;
+}
+
+// A small real-motion lookahead (not camera aim) prioritizes the next area
+// without downloading distant floors/tile art while an avatar stands still.
+function nearbyDetail(pending, unavailable, point, velocity) {
+  const dx = velocity?.x ?? 0, dz = velocity?.z ?? velocity?.y ?? 0;
+  const scale = Math.min(1.4, 5 / (Math.hypot(dx, dz) || 1));
+  const ahead = {x:point.x + dx * scale, z:point.z + dz * scale};
+  let best, score = Infinity;
+  for (const chunk of pending) {
+    if (unavailable.has(chunk)) continue;
+    const here = distance(chunk, point), forward = distance(chunk, ahead);
+    if (Math.min(here, forward) > detailRadius ** 2) continue;
+    const rank = Math.min(here, forward + 9);
+    if (rank < score) { best = chunk; score = rank; }
+  }
+  return best;
 }
 
 function cancelled(signal) {
@@ -177,47 +195,39 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {}}
     return validateStreamingPlan(map,JSON.parse(new TextDecoder().decode(bytes)));
   });
   const core = await readCore(manifest.core,signal,report);
-  const pending = new Set(manifest.chunks);
+  const pending = new Set(manifest.chunks), unavailable = new Set();
   let controller, disposed = false;
   function stop() {
     controller?.abort();
     controller = null;
   }
-  async function run(apply, getPosition, background, onError) {
+  async function preload(apply, point) {
     stop();
     if (disposed) throw Error('Streaming plan disposed');
     const job = controller = new AbortController();
     const {signal} = job;
-    const queue = [...pending];
+    const queue = point === '*' ? [...pending] : [...pending]
+      .filter(chunk => distance(chunk, point) <= spawnRadius ** 2)
+      .sort((a,b) => distance(a,point) - distance(b,point));
     // Limited read-ahead; only one decoder/upload callback in flight at a time.
     let tail = Promise.resolve();
     async function worker() {
       while (queue.length) {
         cancelled(signal);
-        const point = getPosition();
-        if (point !== '*') {
-          queue.sort((a,b) => distance(a,point) - distance(b,point));
-          if (!background && distance(queue[0],point) > spawnRadius**2) return;
-        }
         const chunk = queue.shift();
-        try {
-          const data = await readAsset(chunk,signal,background ? 'low' : 'high');
-          const task = tail.then(async () => {
-            cancelled(signal);
-            await apply(chunk,data.buffer,signal);
-            cancelled(signal);
-            pending.delete(chunk);
-          });
-          tail = task.catch(() => {});
-          await task;
-        } catch (error) {
-          if (signal.aborted || !background) throw error;
-          onError(error,chunk); // Keep the preview; retry on next entry.
-        }
+        const data = await readAsset(chunk, signal, 'high');
+        const task = tail.then(async () => {
+          cancelled(signal);
+          await apply(chunk, data.buffer, signal);
+          cancelled(signal);
+          pending.delete(chunk);
+        });
+        tail = task.catch(() => {});
+        await task;
       }
     }
     try {
-      await Promise.all(Array.from({length:background ? 2 : 3},worker));
+      await Promise.all([worker(),worker(),worker()]);
     } finally {
       if (controller === job) stop();
     }
@@ -228,18 +238,36 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {}}
     preload(apply, target = spawn ?? map.defaultSpawnId) {
       const entry = typeof target === 'string' ? map.spawns.find(item => item.id === target) : target;
       if (target !== '*' && !entry?.position) throw Error('Unknown streaming spawn');
-      return run(apply, () => target === '*' ? '*' : entry.position,false);
+      return preload(apply, target === '*' ? '*' : entry.position);
     },
-    start(apply,getPosition,onError = console.warn) {
-      return run(apply,getPosition,true,onError).catch(error => {
-        if (error.name !== 'AbortError') onError(error);
-      });
+    resetDetailFailures() { unavailable.clear(); },
+    async replenish(apply, point, velocity, onError = console.warn) {
+      if (disposed || controller) return false;
+      const chunk = nearbyDetail(pending, unavailable, point, velocity);
+      if (!chunk) return false;
+      const job = controller = new AbortController();
+      try {
+        const data = await readAsset(chunk, job.signal, 'low');
+        await apply(chunk, data.buffer, job.signal);
+        cancelled(job.signal);
+        pending.delete(chunk);
+        return true;
+      } catch (error) {
+        if (!job.signal.aborted && error.name !== 'AbortError') {
+          unavailable.add(chunk); // Keep its authored mip until the next entry.
+          onError(error, chunk);
+        }
+        return false;
+      } finally {
+        if (controller === job) stop();
+      }
     },
     dispose() {
       stop();
       disposed = true;
       this.core = null;
       pending.clear();
+      unavailable.clear();
     },
   };
 }

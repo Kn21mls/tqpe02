@@ -1,10 +1,11 @@
-import {PerspectiveCamera} from 'three';
+import {Group, Mesh, MeshStandardMaterial, PerspectiveCamera, SRGBColorSpace, Texture} from 'three';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createNightOutput} from '../night-output.js';
-import {renderQuality} from '../render-quality.js';
+import {createNightOutput, rc07ClaritySettings} from '../night-output.js';
+import {sharpenFinishes} from '../rc07.js';
+import {initialRenderQuality, renderQuality} from '../render-quality.js';
 
-function fixture(onPassTiming) {
+function fixture(onPassTiming, rc07) {
   const scene = {}, view = new PerspectiveCamera(72,1,.1,350), calls = [];
   const renderer = {
     toneMappingExposure: .8,
@@ -14,7 +15,7 @@ function fixture(onPassTiming) {
     setRenderTarget(target) { this.target = target; },
     render(scene, view) { calls.push({scene, view, target: this.target, tone: this.toneMappingExposure}); },
   };
-  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming)};
+  return {scene, view, calls, renderer, output: createNightOutput(renderer, onPassTiming, rc07)};
 }
 
 test('Potato is opt-in and cuts sized buffers without changing the other presets', () => {
@@ -141,4 +142,52 @@ test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alter
   output.render(scene, view, .77);
   assert.equal(calls.length, 5);
   assert.deepEqual([calls[3].target.width, calls[3].target.height], [576, 324]);
+});
+
+test('RC07 uses the existing composite for edge AA, not a larger target or another pass', () => {
+  const {scene, view, calls, output} = fixture(undefined, true);
+  for (const quality of ['low','adaptive','medium','high','potato']) {
+    calls.length = 0;
+    output.configure(quality, false);
+    output.render(scene, view);
+    assert.equal(calls.length, quality === 'potato' ? 1 : 2);
+    if (quality === 'potato') continue;
+    const {target} = calls[0];
+    const post = calls[1].scene.children[0].material;
+    assert.deepEqual([target.width,target.height], [576,324]);
+    assert.equal(Boolean(post.defines.EDGE_AA), quality !== 'high');
+    assert.equal(target.samples, quality === 'high' ? 2 : 0);
+  }
+  assert.equal(rc07ClaritySettings('high', 0).edgeAA, true);
+  assert.equal(rc07ClaritySettings('medium', 0).fastReflection, false);
+  for (const q of ['low','adaptive','potato']) assert.equal(rc07ClaritySettings(q, 0).fastReflection, true);
+});
+
+test('RC07 clamps color sampling to preset and hardware, leaving masks, lights and nonmipped art alone', () => {
+  const model = new Group(), filter = new Texture(), baked = new Texture(), sprite = new Texture(), transparent = new Texture();
+  for (const t of [filter,sprite,transparent]) t.colorSpace = SRGBColorSpace;
+  sprite.generateMipmaps = false;
+  model.add(new Mesh(undefined, new MeshStandardMaterial({map:filter, lightMap:baked})));
+  model.add(new Mesh(undefined, new MeshStandardMaterial({map:sprite})));
+  model.add(new Mesh(undefined, new MeshStandardMaterial({map:transparent,transparent:true})));
+  const renderer = {capabilities:{getMaxAnisotropy:()=>6}};
+  const finishes = new Map();
+  sharpenFinishes(renderer, finishes, model);
+  assert.equal(filter.anisotropy,6);
+  assert.equal(baked.anisotropy,1);
+  assert.equal(sprite.anisotropy,1);
+  assert.equal(transparent.anisotropy,1);
+  sharpenFinishes(renderer, finishes, model, 'adaptive');
+  assert.equal(filter.anisotropy,4);
+  sharpenFinishes(renderer, finishes, model, 'potato');
+  assert.equal(filter.anisotropy,1);
+});
+
+test('only RC07 chooses adaptive as the initial setting for weak devices', () => {
+  assert.equal(initialRenderQuality(false, {hardwareConcurrency: 2,deviceMemory: 2}), 'medium');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 4}), 'adaptive');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 8,deviceMemory: 4}), 'adaptive');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 8,deviceMemory: 8}), 'medium');
+  assert.equal(initialRenderQuality(true, {}), 'medium');
+  assert.equal(initialRenderQuality(true, {hardwareConcurrency: 0,deviceMemory: null}), 'medium');
 });
