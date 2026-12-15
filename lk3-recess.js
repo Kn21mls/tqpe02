@@ -152,7 +152,15 @@ export function recessLk3Entrance(model, doors) {
   // Keep the outside edge fixed; trim the inside end away from the shifted jamb.
   solid('left continuation',-5.54,-.056,lk3RecessDepth+.134,.77,2.94,.16,wall);
   solid('remote wall closure',-5.94,-.056,(lk3RecessDepth+.18)*.5,.12,2.94,lk3RecessDepth+.16,wall);
-  if(floor) solid('threshold floor',-3.79+shift,-1.532,(lk3RecessDepth-.12)*.5,3.46,.022,lk3RecessDepth+.12,floor);
+  // Keep the overlapping threshold cap a few millimetres above the source
+  // floor so the two surfaces do not compete in the depth buffer.
+  if(floor) solid('threshold floor',-3.79+shift,-1.529,(lk3RecessDepth-.12)*.5,3.46,.028,lk3RecessDepth+.12,floor);
+  // Close the hairline along the foot of the two new wall faces with a
+  // narrow plinth; the doorway and its existing sill remain untouched.
+  const plinth=new MeshStandardMaterial({name:'LK3 neutral skirting',color:0x9b9787,
+    emissive:0x9b9787,emissiveIntensity:.41,roughness:.86});
+  solid('side skirting',-2.02+shift,-1.477,(rightOuter+rightInner)*.5,.152,.078,rightInner-rightOuter,plinth);
+  solid('display skirting',(panelLeft+panelRight)*.5+shift,-1.477,panelFront+.004,panelRight-panelLeft,.078,.026,plinth);
   // Recreate the off wall-mounted monitor with the game's own finishes.
   // The reference's screen is on the side return, beside the jamb, and the
   // separate hanging monitor in the atrium is deliberately left alone.

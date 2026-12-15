@@ -79,6 +79,18 @@ test('LK3 recess moves existing doors and adjacent facade, widens the panel behi
       assert.ok(cast(u,h,-3.05,5),'closed facade has no new hole');
     }
   }
+  const sill=scene.getObjectByName('RC07 LK3 threshold floor');
+  const skirting=scene.getObjectByName('RC07 LK3 side skirting');
+  const down=new Vector3(0,-1,0);
+  for(const d of [-.08,.12,.37,.69]){
+    const hit=new Raycaster(world(-2.8+lk3EntranceLateralShift,-1.45,d),down,0,.10)
+      .intersectObject(sill,false)[0];
+    assert.ok(hit && Math.abs(hit.point.y-origin.y+1.515)<1e-5,'threshold caps the floor joint without a step');
+  }
+  for(const d of [-2.55,-1.7,-.8,.2]){
+    const ray=new Raycaster(world(-2.28+lk3EntranceLateralShift,-1.46,d),across,0,.3);
+    assert.ok(ray.intersectObject(skirting,false).length,'wall base is sealed along the return');
+  }
   const swing=new DoorSwings(), [a]=pair;
   const from=world(-2.80+lk3EntranceLateralShift,-.4,-1.3);
   swing.toggle(a,a.parent.worldToLocal(from).z);
