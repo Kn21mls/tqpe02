@@ -10,7 +10,7 @@ const forward = new Vector3(0, 0, -1);
 export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
   mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
-export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, onObserverStep, onRecognized, directed = true, directorRandom = Math.random, corridorCue,
+export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, unknownStudentModel = null, onObserverStep, onRecognized, directed = true, directorRandom = Math.random, corridorCue,
   roomTone, hearBuilding, intensity = () => 1, opening = 0, confirmDraw = false, available = () => true}) {
   const lights = directed ? corridorCue : null;
   const actors = new Group();
@@ -20,11 +20,12 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);
-  const witness = observer && studentModel ? createStudentActor(studentModel) : null;
+  const witnessModel = unknownStudentModel ?? studentModel;
+  const witness = observer && witnessModel ? createStudentActor(witnessModel, {authored: !!unknownStudentModel}) : null;
   // One still pose. The watcher never runs a permanent animation loop.
   witness?.update(.47,{speed:0});
   const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit,
-    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed, random: directorRandom, confirmDraw}) : null;
+    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed, random: directorRandom, confirmDraw, authored: !!unknownStudentModel}) : null;
   // Camera and eligibility are provided by the existing Free Play update, never a timer.
   let observerCamera, observerEye, walkingNow, disposed = false, ready = false, current = 0, lighting = false;
   const memory = presence && directed && roomTone ? createRoomMemory(hit, roomTone, directorRandom, hearBuilding) : null;

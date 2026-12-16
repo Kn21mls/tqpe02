@@ -11,25 +11,26 @@ const moveAngles = [Math.PI / 2, -Math.PI / 2, 0];
 const withdrawal = 1.26, exitSpeed = 1.68;
 export const detectionTime = .2;
 
-export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false, confirmDraw = false, now = () => performance.now()} = {}) {
+export function createUnknownStudent(parent, rig, hit, {random = Math.random, onStep, onRecognized, directed = false, confirmDraw = false, authored = false, now = () => performance.now()} = {}) {
   const figure = rig.root;
-  // The same pupil silhouette catches the corridor lamps. Keep the face
-  // unreadable and let only the shirt collar return a little more light.
-  const shadow = new MeshStandardMaterial({color:0x10151d,roughness:1});
-  const collar = new MeshStandardMaterial({color:0x3e4443,roughness:1});
-  lightSchoolMaterial(shadow);
-  lightSchoolMaterial(collar);
+  // The authored noir textures carry the face, fabric, crest and silk tie.
+  // Keep the legacy dark materials only when the optional model can't load.
+  const shadow = authored ? null : new MeshStandardMaterial({color:0x10151d,roughness:1});
+  const collar = authored ? null : new MeshStandardMaterial({color:0x3e4443,roughness:1});
+  if (shadow) lightSchoolMaterial(shadow);
+  if (collar) lightSchoolMaterial(collar);
   let submitted = false, firstDrawAt = null;
   let floorMesh, floorParent;
   figure.traverse(part => {
     if (part.isMesh) {
-      part.material = part.material.name === 'shirt' ? collar : shadow;
+      if (shadow) part.material = part.material.name === 'shirt' ? collar : shadow;
+      const visibleMaterials = new Set([part.material].flat());
       if (confirmDraw) {
         const after = part.onAfterRender;
         part.onAfterRender = function(...args) {
           after.apply(this, args);
           // A placement request is not a rendered sighting. Ignore depth passes.
-          if (!submitted && figure.visible && (args[4] === shadow || args[4] === collar)) {
+          if (!submitted && figure.visible && visibleMaterials.has(args[4])) {
             submitted = true;
             firstDrawAt = now();
           }
@@ -323,6 +324,6 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
       eligibleAt = time + 3.5;
       return appear(camera, eye);
     },
-    dispose() { cancel(); figure.removeFromParent(); shadow.dispose(); collar.dispose(); }
+    dispose() { cancel(); figure.removeFromParent(); shadow?.dispose(); collar?.dispose(); }
   };
 }

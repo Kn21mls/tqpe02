@@ -1,7 +1,7 @@
 import {createStudentContact} from './student-contact.js';
 import {finishStudent} from './student-finish.js';
 import {lightSchoolMaterial} from './school-field.js';
-import {AnimationClip, AnimationMixer, Color, LoopOnce, LoopRepeat, MathUtils} from 'three';
+import {AnimationClip, AnimationMixer, Color, LoadingManager, LoopOnce, LoopRepeat, MathUtils, TextureLoader} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -11,7 +11,33 @@ import {crouchRate, isGroundedCrouch, withGroundedCrouch} from './student-crouch
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
 export const studentModelURL = 'characters/student-v3.glb';
 
-let pending;
+let pending, unknownPending;
+export function prepareUnknownStudentModel() {
+  if (!unknownPending) {
+    const manager = new LoadingManager();
+    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+    // The game's CSP permits embedded images via img, not fetch(blob:).
+    loader.register(parser => {
+      if (parser.json.images?.some(image => image.uri) || parser.json.buffers?.some(buffer => buffer.uri)) {
+        throw new Error('Unknown Student must use embedded assets');
+      }
+      parser.textureLoader = new TextureLoader(manager);
+      return {name:'UnknownStudentEmbeddedImages'};
+    });
+    unknownPending = loader.loadAsync('characters/unknown-student-noir-v1.glb').then(gltf => {
+      let hasTie = false, hasCrest = false, missingMap = false;
+      gltf.scene.traverse(part => {
+        if (!part.isMesh) return;
+        missingMap ||= !part.material?.map;
+        hasTie ||= part.material?.name === 'NIS • navy and wine silk';
+        hasCrest ||= part.material?.name === 'NIS • embroidered cloth';
+      });
+      if (missingMap || !hasTie || !hasCrest) throw new Error('Unknown Student uniform textures are incomplete');
+      return gltf;
+    }).catch(error => { unknownPending = null; throw error; });
+  }
+  return unknownPending;
+}
 export function prepareStudentModel() {
   pending ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(studentModelURL)
     .then(gltf => gltf)
@@ -91,7 +117,7 @@ function withGripClips(clips) {
   return result;
 }
 
-export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
+export function createStudentActor(gltf, {seed = 0, team = null, authored = false} = {}) {
   const root = clone(gltf.scene);
   // Each actor gets its own colours, so teams and complexions differ without extra models.
   root.updateMatrixWorld(true);
@@ -102,13 +128,15 @@ export function createStudentActor(gltf, {seed = 0, team = null} = {}) {
     const original = object.material;
     if (!own.has(original)) {
       const copy = original.clone();
-      if (original.name === 'skin' || original.name === 'face') copy.color = new Color(skin[seed % skin.length]);
-      if (original.name === 'hair') copy.color = new Color(hair[seed % hair.length]);
-      if (original.name === 'jacket') copy.color = dye.clone();
-      // The night lighting is baked into the map; a character gets a faint glow of its own colour
-      // so a player never turns into a black silhouette.
-      copy.emissive = copy.color.clone().multiplyScalar(.42).addScalar(.012);
-      finishStudent(copy);
+      if (!authored) {
+        if (original.name === 'skin' || original.name === 'face') copy.color = new Color(skin[seed % skin.length]);
+        if (original.name === 'hair') copy.color = new Color(hair[seed % hair.length]);
+        if (original.name === 'jacket') copy.color = dye.clone();
+        // The night lighting is baked into the map; a character gets a faint glow of its own colour
+        // so a player never turns into a black silhouette.
+        copy.emissive = copy.color.clone().multiplyScalar(.42).addScalar(.012);
+        finishStudent(copy);
+      }
       lightSchoolMaterial(copy);
       own.set(original, copy);
     }

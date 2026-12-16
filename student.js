@@ -28,7 +28,7 @@ export function createStudentModels() {
     return surface;
   }
   const navy = color(0x18243b), trousers = color(0x171c28), white = color(0xf0eeee),
-    burgundy = color(0x851c36), gold = color(0xdcb667), teal = color(0x1d5147),
+    tieGreen = color(0x24744b), gold = color(0xdcb667), teal = color(0x1d5147),
     shoes = color(0x252326), eyes = color(0x22191c);
   const skin = [0xc48c69, 0xa76d52, 0xd6a17b, 0x93614e].map(color);
   const hair = [0x252021, 0x302625, 0x38281d].map(color);
@@ -61,8 +61,8 @@ export function createStudentModels() {
     // The rig's face points along local −Z.
     part(body, chest, navy, 0, 1.057, 0);
     part(body, shirt, white, 0, 1.067, -.082);
-    part(body, tie, burgundy, 0, 1.054, -.105).rotation.z = -.035;
-    part(body, knot, burgundy, 0, 1.199, -.108).rotation.z = .23;
+    part(body, tie, tieGreen, 0, 1.054, -.105).rotation.z = -.035;
+    part(body, knot, tieGreen, 0, 1.199, -.108).rotation.z = .23;
     for (let i = 0; i < 8; i++) part(body, stripe, i % 2 ? white : navy, 0, .95 + i * .028, -.115).rotation.z = -.46;
     for (const side of [-1, 1]) part(body, lapel, navy, side * .068, 1.09, -.1).rotation.z = side * .23;
     part(body, patch, teal, .108, 1.13, -.09);
