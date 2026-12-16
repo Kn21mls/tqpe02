@@ -22,6 +22,7 @@ import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {navigationURL, readArenaNavigation, makeArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
+import {fitLegacyDoors} from './legacy-room-doors.js';
 import {buildSite} from './build-site.mjs';
 import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
@@ -54,7 +55,7 @@ const arena = zones ? buildZoneArena(map, classicArena, meshes, doors) : classic
 const zoneBytes = zones ? Buffer.from(JSON.stringify(makeArenaNavigation(map, arena, arena.first.position))) : null;
 const zoneRevision = zones ? createHash('sha256').update(zoneBytes).digest('hex') : undefined;
 const zoneGzip = zones ? gzipSync(zoneBytes, {level: 2}) : null;
-const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
+const interactions = fitLegacyDoors(map, cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes}), doors);
 const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),

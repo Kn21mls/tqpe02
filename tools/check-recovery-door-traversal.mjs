@@ -6,17 +6,39 @@ import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Matrix4, Vector3} from 'three';
 import {WebSocket, WebSocketServer} from 'ws';
-import {prepareSourceArena} from './export_arena_collision.js';
+import {readFile} from 'node:fs/promises';
+import {prepareSourceArena, readArenaMap} from './export_arena_collision.js';
+import {fitLegacyDoors} from './legacy-room-doors.js';
+import {loadMapCollision} from './check_map_geometry.js';
+import {readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
+import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createArenaRoomRules} from '../room-arena.js';
 
-const {map, arena, hit, interactions} = await prepareSourceArena(true);
-const pair = interactions.doors.filter(d => d.pair);
-assert.equal(pair.length, 2);
-const [door, sister] = pair;
-assert.equal(door.pair, sister.key);
-assert.equal(sister.pair, door.key);
+async function legacyScenario() {
+  const {map, bytes} = await readArenaMap(false);
+  const {hit, doors} = await loadMapCollision(bytes, {extended:true});
+  const asset = async url => JSON.parse(await readFile(new URL('../dist/' + url, import.meta.url)));
+  const arena = readArenaNavigation(await asset(navigationURL(map)), map, hit);
+  const packed = readSchoolInteractions(await asset(schoolInteractionsURL(map)), map);
+  const interactions = fitLegacyDoors(map, packed, doors);
+  const distance = row => new Vector3(...row.center).distanceToSquared(arena.first.position);
+  const fitted = interactions.doors.filter((d,i) => d !== packed.doors[i]);
+  const nearest = fitted.sort((a,b) => distance(a) - distance(b))[0];
+  assert.ok(nearest, 'no diagonal Legacy door for this map');
+  return {map, arena, hit, interactions, pair:[nearest]};
+}
+const legacy = process.argv.includes('--legacy');
+const data = await (legacy ? legacyScenario() : prepareSourceArena(true));
+const {map, arena, hit, interactions} = data;
+const pair = data.pair ?? interactions.doors.filter(d => d.pair);
+const [door, sister=door] = pair;
+if (!legacy) {
+  assert.equal(pair.length, 2);
+  assert.equal(door.pair, sister.key);
+  assert.equal(sister.pair, door.key);
+}
 const middle = new Vector3(...door.center).lerp(new Vector3(...sister.center), .5);
 const normal = new Vector3(0, 0, 1).transformDirection(new Matrix4().fromArray(door.matrix));
 const down = new Vector3(0, -1, 0);
@@ -32,9 +54,10 @@ const nearest = p => arena.nodes.reduce((a,b) =>
 const route = [1, -1].map(sign => {
   const approach = gate(sign * 1.34);
   const path = arena.route(arena.first, nearest(approach)).map(n => n.position);
-  assert.ok(path.length && path.at(-1).distanceTo(approach) < .6);
+  if (!path.length || path.at(-1).distanceTo(approach) >= .6) return null;
   return {sign, path: [arena.first.position, ...path, approach]};
-}).sort((a,b) => a.path.length - b.path.length)[0];
+}).filter(Boolean).sort((a,b) => a.path.length - b.path.length)[0];
+assert.ok(route, 'no supported approach to the expected gate');
 const {sign, path} = route;
 const hub = createRoomHub({mapVersion: map.version,
   modes: {chaos: createArenaRoomRules('chaos', arena, hit, interactions)}});
@@ -111,7 +134,8 @@ try {
     if (revision % 2) {
       const expected = revision === 1 ? sign : -sign;
       assert.equal(new Map(open).get(door.key), expected);
-      assert.equal(new Map(open).get(sister.key), -expected);
+      assert.equal(open.length, pair.length);
+      if (!legacy) assert.equal(new Map(open).get(sister.key), -expected);
     } else assert.equal(open.length, 0);
   }
 
@@ -135,7 +159,7 @@ try {
   await turn(sister.key, sign, false, 1);
   await walk(gate(-sign*1.34));
   await turn(sister.key, sign, true, 2);
-  await turn(sister.key, sign, true, 3);
+  await turn(sister.key, legacy ? -sign : sign, true, 3);
   await walk(gate(sign*1.34));
   await turn(door.key, sign, true, 4);
   for (const point of path.slice(0,-1).reverse()) await walk(point);
