@@ -1,4 +1,4 @@
-import { animate, createScope, createTimeline, engine, stagger } from 'animejs';
+import { animate, createScope, createTimeline, engine } from 'animejs';
 // Godot owns mode, focus and all input after the first frame of its real menu.
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas'), foyer = byId('status'), message = byId('message');
@@ -10,18 +10,20 @@ function localStorageLanguage() {
 const say = (ru,en) => english ? en : ru;
 if (english) {
   document.documentElement.lang = 'en';
-  byId('legacy-entry').textContent = 'Multiplayer in the previous version ↗';
+  byId('legacy-entry').textContent = 'Multiplayer in the previous version';
+  byId('collection').textContent = 'School video archive';
+  byId('edition').textContent = 'After the last bell';
+  byId('caption').textContent = 'Corridor outside Room 305';
   retry.textContent = 'Retry';
   progress.setAttribute('aria-label','Loading');
 }
-message.textContent = say('Открываем школу…','Opening the school…');
+message.textContent = say('Чтение архива…','Reading the archive…');
 engine.pauseOnDocumentHidden = true;
 const scope = createScope({ root: foyer, mediaQueries: { quiet: '(prefers-reduced-motion: reduce)' } });
 scope.add(({matches}) => {
   if (matches.quiet) return;
   createTimeline({defaults:{ease:'outCubic'}})
-    .add('h1 path',{ opacity:[0,1], y:[5,0], duration:265, delay:stagger(43) },0)
-    .add('footer',{opacity:[0,1], duration:180},85);
+    .add('figure img',{opacity:[0.58,1],duration:235},0);
 });
 let closed = false, watchdog;
 // Mirror the language only, so refresh and errors match the user's last choice.
@@ -71,7 +73,7 @@ function onProgress(current,total) {
   progress.setAttribute('aria-valuenow',n);
   byId('bar').style.transform = 'scaleX(' + (n/100) + ')';
   percent.textContent = n+'%';
-  if (n===100) message.textContent = say('Открываем двери…','Opening the doors…');
+  if (n===100) message.textContent = say('Открываем архив…','Opening the archive…');
 }
 try {
   const missing = Engine.getMissingFeatures({threads:false});

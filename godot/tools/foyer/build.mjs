@@ -11,7 +11,7 @@ const js = await build({entryPoints:[fileURLToPath(here('entrance.js'))],bundle:
   define:{NIS_GODOT_CONFIG:JSON.stringify(config)}});
 const license = await readFile(here('../../../node_modules/animejs/LICENSE.md'),'utf8');
 const script = '/*! Anime.js\n'+license+'*/\n'+js.outputFiles[0].text;
-const mark = await readFile(here('wordmark.svg'),'utf8');
+const still = (await readFile(here('../../../dist/night-corridor-800.webp'))).toString('base64');
 const shell = (await readFile(here('index.html'),'utf8'))
-  .replace('<!--WORDMARK-->',()=>mark).replace('/*NIS_FOYER*/',()=>script.replace(/<\/script/gi,'<\\/script'));
+  .replace('<!--LOBBY_STILL-->',()=>still).replace('/*NIS_FOYER*/',()=>script.replace(/<\/script/gi,'<\\/script'));
 await writeFile(target,shell);
