@@ -1,7 +1,7 @@
 import {callbackBreakdown, gpuTimer, observeLongTasks, sampleWindow, stallJournal} from './perf-metrics.js';
 import {perfRouteCoverage, perfRouteId} from './perf-route.js';
 import {createStartupTrace} from './perf-startup.js';
-import {sharePerformanceSnapshot} from './perf-share.js';
+import {performanceResourceType, sharePerformanceSnapshot} from './perf-share.js';
 
 const build = typeof NIS_BUILD_IDENTITY === 'undefined' ? null : NIS_BUILD_IDENTITY;
 
@@ -76,7 +76,7 @@ export function createPerfDiagnostics() {
     const firstRender = startup.snapshot();
     const interestingResource = entry => {
       const path = new URL(entry.name).pathname;
-      return /\.(?:gltf|glb|wasm|ktx2|webp|png|jpe?g|js|json)$/i.test(path);
+      return performanceResourceType(path) !== 'other';
     };
     const now = performance.now(), windows = [];
     if (loaded?.startedAtMs !== undefined) windows.push([loaded.startedAtMs, loaded.readyAtMs]);
