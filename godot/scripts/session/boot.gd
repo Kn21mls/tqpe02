@@ -37,6 +37,27 @@ var _inspect_finger := -1
 var _hint_until := 0
 var _classroom_prompt_at := 0
 var _classroom_prompt := ""
+var _web_page := ""
+var _web_selection := -1
+var _web_language := ""
+var _web_reduced := false
+
+func _web_state() -> void:
+	# One hand-off for the HTML entrance. Never drive game state from DOM.
+	if not OS.has_feature("web") or (_web_page == menu.page and _web_selection == menu.selected and _web_language == prefs.lang and _web_reduced == prefs.reduced): return
+	var doc := JavaScriptBridge.get_interface("document")
+	if doc == null: return
+	var surface: Variant = doc.getElementById("canvas")
+	if surface == null: return
+	_web_page = menu.page
+	_web_selection = menu.selected
+	_web_language = prefs.lang
+	_web_reduced = prefs.reduced
+	surface.setAttribute("data-nis-mode",Menu.MODES[menu.selected])
+	surface.setAttribute("data-nis-reduced",str(prefs.reduced).to_lower())
+	surface.setAttribute("data-nis-lang",prefs.lang)
+	surface.setAttribute("data-nis-page",menu.page)
+
 
 func _ready() -> void:
 	var transport: Script = load(TRANSPORT_PATH) if ResourceLoader.exists(TRANSPORT_PATH) else FALLBACK
@@ -468,6 +489,7 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 
 
 func _process(_dt: float) -> void:
+	_web_state()
 	var now := Time.get_ticks_msec()
 	var stamp := Time.get_ticks_usec()
 	var elapsed := float(stamp-_last_frame_usec) * 0.000001 if _last_frame_usec > 0 else 0.0

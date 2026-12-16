@@ -208,6 +208,8 @@ def export_web(godot, env, preset, path):
     finally:
         descriptor.unlink()
 
+    run_checked(["node", str(PROJECT / "tools" / "foyer" / "build.mjs"), str(path)], env)
+
     # Isolate res:// in the export directory; otherwise FileAccess could fall
     # through to source-tree assets and hide an incomplete release.
     run_checked([godot[0], "--headless", "--path", str(path.parent),
