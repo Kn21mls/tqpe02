@@ -40,7 +40,7 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     const ambience = hush.next, master = ambience.next;
     assert.equal(filter.type, 'lowpass');
     assert.equal(filter.frequency.value, 275);
-    assert.equal(texture.gain.value, .88 * .88);
+    assert.equal(texture.gain.value, .88 * .56);
     assert.equal(lamp.gain.value, .021 * .85);
     assert.equal(master.gain.value, 0);
     setSchoolAcoustics('room');
@@ -50,7 +50,7 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     assert.deepEqual(filter.frequency.targets.at(-1), [390, 1, .14]);
     clock.currentTime = 2;
     setSchoolAcoustics('gym');
-    assert.deepEqual(texture.gain.targets.at(-1), [.88 * .83, 2, .38]);
+    assert.deepEqual(texture.gain.targets.at(-1), [.88 * .55, 2, .38]);
     assert.deepEqual(filter.frequency.targets.at(-1), [630, 2, .38]);
     clock.currentTime = 2.1;
     setCorridorLampLoss(1);
@@ -59,7 +59,7 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     clock.currentTime = 2.2;
     setSchoolAcoustics('atrium');
     assert.deepEqual(filter.frequency.targets.at(-1), [160, 2.2, .38], 'zone cannot relight a dark lamp');
-    assert.deepEqual(texture.gain.targets.at(-1), [.88 * .74, 2.2, .38]);
+    assert.deepEqual(texture.gain.targets.at(-1), [.88 * .37, 2.2, .38]);
     assert.deepEqual(lamp.gain.targets.at(-1), [.021 * .7, 2.1, .16]);
     assert.deepEqual(hush.gain.targets, [[.12, 2.1, .025], [1, 2.1 + .32, .17]]);
     setCorridorLampLoss(0);
@@ -71,7 +71,7 @@ test('local room tone follows accepted zones, preserving the lamp, hush and mute
     clock.currentTime = 5;
     for (const zone of ['corridor', 'stairs', 'open', false, 'unknown', 'constructor']) setSchoolAcoustics(zone);
     assert.equal(texture.gain.targets.length, changes, 'unchanged voicing cannot keep restarting the fade');
-    assert.deepEqual(texture.gain.targets.at(-1), [.88, 4, .38]);
+    assert.deepEqual(texture.gain.targets.at(-1), [.88 * .67, 4, .38]);
     assert.deepEqual(filter.frequency.targets.at(-1), [820, 4, .38]);
     assert.deepEqual(ambience.gain.targets, []);
     assert.deepEqual(master.gain.targets, [[.72, 1, .08]]);
