@@ -1,3 +1,4 @@
+import {createAfterHoursAudio} from './after-hours-audio.js';
 import {fillStudentExhale} from './student-exertion-audio.js';
 import {fillTennisCatch, tennisCatchSeconds} from './tennis-catch-audio.js';
 import {createBallastCue, createBuildingAudio, loadBuildingAir} from './building-audio.js';
@@ -26,7 +27,8 @@ const ballastProfiles = {
   atrium: {level: .37, cutoff: 270},
 };
 let lampLoss = 0, ballastTexture, ballastRoomProfile = corridorBallast;
-const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
+let afterHours, hushLoss = 0;
+const ballastGain = () => ballastLevel * (1 - .30 * lampLoss) * (1 - .94 * hushLoss);
 const ballastCutoff = amount => ballastRoomProfile.cutoff - (ballastRoomProfile.cutoff - 160) * amount;
 const ballastTextureLevel = () => .88 * ballastRoomProfile.level;
 let channelBuses, soundMix = readSoundMix(), foreground = true, suspendTimer;
@@ -37,7 +39,7 @@ const furnitureSamples = new Map();
 const lampCue = createBallastCue();
 const canHearBuilding = () => schoolAudioRunning() && !insideCover && soundMix.master > 0 && soundMix.ambience > 0;
 const building = createBuildingAudio({
-  canPlay: canHearBuilding,
+  canPlay: () => canHearBuilding() && !afterHours?.busy,
   prepare: () => loadBuildingAir(context),
   play: sample => playBuffered(sample, .19, .96 + Math.random() * .09, 0, 770, 'lowpass', false, undefined, undefined, false, 'ambience'),
 });
@@ -65,6 +67,7 @@ const fadeParam = (param, value, time, smoothing = .075) => {
   param.setTargetAtTime(value, time, smoothing);
 };
 function clearLocalSound() {
+  afterHours?.stop();
   activeBeat?.cancel();
   building.stop();
   effects.clear();
@@ -186,6 +189,8 @@ export function setSchoolAudio(active) {
 export function setSchoolAudioMix(value) {
   const next = readSoundMix(value);
   if (next.ambience === 0 || next.intensity === 0) activeBeat?.cancel();
+  if (!next.ambience) afterHours?.stop();
+  else if (!next.intensity || !next.threat) afterHours?.silence();
   if (bus) {
     for (const [key, node] of Object.entries(channelBuses)) {
       if (next[key] !== soundMix[key]) fadeParam(node.gain, soundFader(next[key]), context.currentTime);
@@ -197,6 +202,22 @@ export function setSchoolAudioMix(value) {
   if (bus && masterChanged) fadeParam(bus.gain, masterLevel(), context.currentTime);
   syncBuilding();
   if (masterChanged) syncClock();
+}
+
+// A local presentation layer. Never send these contacts into AI, player
+// movement, replay, or the shared reverb that returns through Effects.
+export function updateAfterHoursAudio(frame) {
+  if (!schoolAudioRunning() || !soundMix.ambience) {
+    afterHours?.stop();
+    return;
+  }
+  afterHours ??= createAfterHoursAudio(context, channelBuses.ambience, effects, loss => {
+    hushLoss = loss;
+    fadeParam(hum.gain, ballastGain(), context.currentTime, loss ? .18 : .63);
+  });
+  const intensity = insideCover ? 0 : schoolAudioHorrorIntensity() * soundFader(soundMix.threat);
+  afterHours.update(frame, intensity);
+  if (afterHours.busy) activeBeat?.cancel();
 }
 
 export function schoolAudioHorrorIntensity() { return soundMix.intensity / 100; }
@@ -225,7 +246,7 @@ export function setCorridorLampLoss(loss) {
 }
 
 export function setCoverAudio(covered) {
-  if (covered) activeBeat?.cancel();
+  if (covered) { activeBeat?.cancel(); afterHours?.silence(); }
   insideCover = covered;
   exterior?.frequency.setTargetAtTime(covered ? 780 : 22000, context.currentTime, .12);
   if (bus) fadeParam(bus.gain, masterLevel(), context.currentTime, .12);
@@ -408,7 +429,7 @@ export function createRoomToneBeat({random = Math.random} = {}) {
   }
   const beat = {
     start(kind, source, intensity = 1) {
-      if (activeBeat || !canHearBuilding() || !soundMix.intensity || !Number.isFinite(intensity) || intensity <= 0 ||
+      if (activeBeat || afterHours?.busy || !canHearBuilding() || !soundMix.intensity || !Number.isFinite(intensity) || intensity <= 0 ||
           !['hush', 'after', 'step'].includes(kind)) return false;
       const point = source?.point;
       if (kind !== 'hush' && (!point || ![point.x,point.y,point.z].every(Number.isFinite))) return false;

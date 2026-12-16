@@ -1,3 +1,6 @@
+import {buildEveningField, installEveningField} from './after-hours-field.js';
+import {createEveningScene} from './after-hours-scene.js';
+let eveningScene, acousticHint;
 import {fieldDigest} from './school-field.js';
 import {recessLk3Entrance} from './lk3-recess.js';
 import {closeNetworkRoomDoors, withRC07PortalOpen} from './rc07-network-map.js';
@@ -617,6 +620,7 @@ let roomHinges;
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const strideCamera = createBodyCamera();
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && eveningScene) { eveningScene.reset(); dirty = true; }
   if (document.hidden && strideCamera.reset()) dirty = true;
   if (document.hidden && solo?.resetCorridor()) dirty = true;
 });
@@ -1036,6 +1040,8 @@ async function load(state, network){
     restoreLoungeF2(g.scene);
   }
   adapter?.restore(g, finishes, bake);
+  const eveningField = buildEveningField(g.scene);
+  installEveningField(eveningField);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
   if (!network && adapter) {
@@ -1075,6 +1081,8 @@ async function load(state, network){
   // high-resolution textures are complete. A failed load owns no live meshes.
   if (state) state.published = true;
   doors = hinges;
+  eveningScene?.dispose();
+  eveningScene = createEveningScene({field:eveningField,map,scene,doors,cast:nearestMeshHit,random:roomRandom()});
   classroomLight = light;
   if (rc07) roomHinges = new Set(hinges.values());
   surfaceFinish = finish;
@@ -1492,7 +1500,8 @@ function updateAudioPose(time) {
   updateSchoolListener(camera.position, camera.getWorldDirection(audioForward));
   if (time < nextAcousticCheck) return;
   nextAcousticCheck = time + acousticProbeInterval;
-  setSchoolAcoustics(acousticZone.update(schoolAcousticZone(camera.position, eye, nearestMeshHit)));
+  acousticHint = acousticZone.update(schoolAcousticZone(camera.position, eye, nearestMeshHit));
+  setSchoolAcoustics(acousticHint);
 }
 
 function schoolSoundAt(point, limit) {
@@ -2397,6 +2406,10 @@ function roomRandom() {
 }
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+  window.nisAfterHours=()=>eveningScene?.state();
+  if (streamQuery.get('presenceQA') === '1') {
+    window.nisEveningCue=kind=>!!(active && !paused && !multiplayer && solo && !hunt && eveningScene?.review(kind));
+  }
   window.nisScene=()=>({scene,renderer,camera,requestRender() { dirty = true; }});
   window.nisRemoteStudents=()=>multiplayer?.students?.review();
   window.nisFurniture=()=>sandbox?.reviewFurniture();
@@ -2718,6 +2731,10 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
+  eveningScene?.reset();
+  acousticZone.clear();
+  acousticHint = undefined;
+  nextAcousticCheck = 0;
   huntOutcome = '';
   huntAudio.stop();
   if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
@@ -2814,7 +2831,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       roomTone: directed ? createRoomToneBeat({random}) : null,
       hearBuilding: () => Boolean(schoolAudioOutput('ambience')),
       confirmDraw: directed,
-      available: () => hoopChallenge?.state().phase !== 'running' && bottleChallenge?.state().phase !== 'running' &&
+      available: () => !eveningScene?.busy && hoopChallenge?.state().phase !== 'running' && bottleChallenge?.state().phase !== 'running' &&
         tennisVolley?.state().phase !== 'running' && !renderer.getContext().isContextLost(),
       intensity: () => {
         if (!directed || prefs['free-atmosphere'] === 'off' || !schoolAudioHorrorIntensity()) return 0;
@@ -3839,6 +3856,24 @@ function strideAllowed() {
     !hunt?.capturing && !hunt?.finished && !networkStopped();
 }
 
+function updateEvening(dt) {
+  if (!eveningScene) return false;
+  const game=multiplayer?.game;
+  const mode=multiplayer ? multiplayer.mode : hunt ? 'hunt' : solo ? 'free' : null;
+  const playing=active && !paused && !document.hidden && !networkStopped() && !inSchoolLobby() &&
+    !captureView && !monitorView && !hunt?.finished && !hunt?.capturing &&
+    (!multiplayer?.arena || game?.phase==='round');
+  const disabled=!schoolAudioHorrorIntensity() || (mode==='free' && prefs['free-atmosphere']==='off');
+  const threat=mode==='hunt' && (hunt ? soloHuntSignal(hunt,huntOutcome) : networkHuntSignal(game,multiplayer?.caught));
+  const blocked=disabled || cover || coverMotion || flying || ragdollActive() || wheel.open || itemAction ||
+    perfRouteRun || solo?.dancer || solo?.ambientBusy || (threat && threat!=='quiet') ||
+    hoopChallenge?.state().phase==='running' || bottleChallenge?.state().phase==='running' ||
+    tennisVolley?.state().phase==='running';
+  return eveningScene.tick(dt,{camera,eye,mode,game,active:playing,blocked,disabled,shared:!!multiplayer,
+    players:multiplayer?.players?.length || 1,zoneHint:acousticHint,low:prefs.quality==='potato',
+    quietMode:motionReduced() || (mode==='free' && prefs['free-atmosphere']==='quiet')});
+}
+
 function frame(time) {
   const perfStartedAt = perfDiagnostics ? performance.now() : undefined;
   const cadenceStart = adaptiveResolution?.policy === 'cadence' && active && !paused && !document.hidden
@@ -4015,6 +4050,7 @@ function frame(time) {
     const signal = hunt ? soloHuntSignal(hunt, huntOutcome) : networkHuntSignal(multiplayer.game, multiplayer.caught);
     huntAudio.update(signal, prefs['reduced-capture'] || motionReduced());
   }
+  if (updateEvening(clockDelta)) dirty=true;
   if (dirty) {
     const adaptive = adaptiveResolution;
     if (adaptive) {

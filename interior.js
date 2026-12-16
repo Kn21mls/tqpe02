@@ -1,3 +1,4 @@
+import {eveningReceiver} from './after-hours-field.js';
 import {lightSchoolMaterial, rc07Lighting} from './school-field.js';
 import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
@@ -487,6 +488,7 @@ export function finishSurfaces(model, renderer, bake) {
       stoneGrain(material, stone, worldPosition);
     }
     if (hasStairLanding) lightStairLanding(material, worldPosition);
+    eveningReceiver(material);
     material.needsUpdate = true;
   }
 }
