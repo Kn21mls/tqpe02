@@ -50,8 +50,9 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      const {mapVersion: _routeOnly, ...entryOptions} = options;
-      send({type: 'enter', version, code, ticket, ...entryOptions, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
+      const {mapVersion: _routeOnly, recoveryWave4: _explicitOnly, ...entryOptions} = options;
+      send({type: 'enter', version, code, ticket, ...entryOptions, format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true,
+        ...(config.kind === 'lan' && config.recoveryWave4 === true ? {recoveryWave4: true} : {})});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;

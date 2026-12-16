@@ -1,12 +1,14 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
+import {createChaosCircuit, circuitOrder, legMs} from './chaos-circuit.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
 import {createRagdollClearance} from './ragdoll-clearance.js';
 import {createRoomRps} from './room-rps.js';
 import {createLobbyMimic} from './room-mimic.js';
 import {createSeekProximity} from './seek-proximity.js';
+import {createSeekSearch, facingSeekTarget, seekWatcher} from './seek-search.js';
 import {findSeekDecoyCue, seekDecoyEar, seekDecoyHeight} from './seek-decoy-audio.js';
 import {poseAirborne, poseDown, poseCarryingPeer} from './room-snapshots.js';
 import {emoteIds} from './student.js';
@@ -32,7 +34,7 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom} = {}) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, recoveryWave4 = false} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
@@ -43,7 +45,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   }) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover, isSeek ? seekCanSeeItem : undefined,
     isHunt ? {onImpact: recordHuntImpact} : undefined);
+  const circuit = isChaos && recoveryWave4 ? createChaosCircuit(arena, hit, school, items) : null;
   const proximity = isSeek ? createSeekProximity() : null;
+  const search = isSeek && recoveryWave4 ? createSeekSearch(school) : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
       && !room.game.fallen?.has(player.id));
@@ -185,6 +189,15 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
 
   // Keep pose-bearing events and snapshots on the same Seek visibility rule.
   function seekCanSeePose(game, viewer, subjectId, pose) {
+    if (game.seekSearch && viewer.id !== subjectId) {
+      if (seekWatcher(game, viewer.id)) return subjectId === game.hunter && game.phase === 'round';
+      if (viewer.id === game.hunter) {
+        if (game.phase !== 'round' || !viewer.pose || !pose || !facingSeekTarget(viewer.pose, pose, .22)) return false;
+        playerPoint(from, viewer, 1.15);
+        to.fromArray(pose).y += 1.15;
+        return from.distanceToSquared(to) <= 20 ** 2 && school.bodyMotionClear(game, from, to);
+      }
+    }
     if (!isSeek || viewer.id !== game.hunter || viewer.id === subjectId) return true;
     if (game.phase === 'prep') return false;
     if (game.phase !== 'round') return true;
@@ -196,6 +209,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
 
   function seekCanSeeItem(room, viewer, item) {
     const {game} = room;
+    if (seekWatcher(game, viewer.id)) return false;
+    if (game.seekSearch && viewer.id === game.hunter && (game.phase !== 'round' ||
+        !viewer.pose || !item.p || !facingSeekTarget(viewer.pose, item.p, .22))) return false;
     if (viewer.id !== game.hunter || !['prep','round'].includes(game.phase)) return true;
     if (game.phase === 'prep' || !viewer.pose || !Array.isArray(item.p)) return false;
     if (item.owner && item.owner !== viewer.id) {
@@ -219,7 +235,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Never knock down a lobby guest or a teammate, and do not send a forced
     // fall to older clients that cannot start their local body from authority.
     return isChaos && game.phase === 'round' && Number.isFinite(game.until) &&
-      time >= game.until - roundTime + shoveSpawnGrace && time < game.until &&
+      time >= game.until - (game.chaosCircuit ? legMs : roundTime) + shoveSpawnGrace && time < game.until &&
       shoveParticipant(game, actor) && !carry.carrying(game, actor.id) && time >= (actor.nextShoveAt ?? 0);
   }
 
@@ -390,6 +406,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const cue = findSeekDecoyCue(arena, playerPoint(from, seeker, seekDecoyEar), to.fromArray(source),
         (a, b) => school.visible(game, a, b));
       if (!cue) continue;
+      if (game.seekSearch && game.seekPulse?.origin && at <= game.seekPulse.ends) game.seekPulse.knock = true;
       room.broadcast({type: 'event', action: 'seek-decoy', round: game.round, ...cue},
         recipient => recipient.id === seeker.id);
     }
@@ -417,10 +434,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Room option «Первый пойманный водит»: the first student caught last round hunts next.
     if (isHunt && room.firstCaughtLeads && peers.some(player => player.id === game.firstCaught)) hunter = game.firstCaught;
     const studentCount = peers.length - (hunter ? 1 : 0);
-    // Chaos keeps its three panels; the Hunt scales them with the number of students.
-    const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
-    const route = isChaos && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
-    const trial = isChaos ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
+    const contest = circuit?.plan(room.code, game.round + 1);
+    if (circuit && (!contest || contest.court.starts.length < peers.length ||
+        !peers.every(p => p.chaosDelivery && p.recoveryWave4))) return false;
+    const panels = contest ? 0 : isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
+    const route = isChaos && !contest && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
+    const trial = isChaos && !contest ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
@@ -429,25 +448,29 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: trial?.kind === 'relay' && panels >= 2,
       chaosTrial: trial,
+      chaosCircuit: contest,
       chaosDelivery: trial?.kind === 'delivery' ? route : null,
       seekTools: isSeek && peers.every(peer => peer.seekTools),
+      ...(search ? {seekSearch: peers.every(peer => peer.recoveryWave4 && peer.seekTools), seekPulse: null, seekNext: 0} : {}),
       panels, quota: isHunt ? panelQuota(panels, studentCount) : panels, startStudents: studentCount,
       firstCaught: null, sparks: [], markUntil: 0, heard: null, impacts: isHunt ? [] : null,
       witnessed: new Map(), captures: new Map(), lastAttackAt: null,
       fallen: new Map(), carry: null, seekDecoys: null, seekInspection: null,
     });
     school.reset(game);
-    items.reset(game);
+    if (contest) circuit.reset(game, time);
+    else items.reset(game);
     if (game.chaosDelivery) for (const [team, id] of Object.entries(deliveryCrates)) {
       items.seedTrialItem(game, id, game.chaosDelivery[team], time);
     }
-    peers.forEach((player, index) => {
+    const entrants = contest ? circuitOrder(peers,game.round-1) : peers;
+    entrants.forEach((player, index) => {
       const monster = player.id === hunter;
       const spawn = monster ? arena.hunterStart.position : starts[index].position;
       game.roster.set(player.id, {
-        spawn: [...spawn, -Math.PI / 2],
+        spawn: contest ? contest.court.starts[index] : [...spawn, -Math.PI / 2],
         role: isChaos ? 'student' : isSeek ? (monster ? 'seeker' : 'hider') : (monster ? 'monitor' : 'student'),
-        team: isChaos ? (index % 2 === 0 ? 'blue' : 'red') : null,
+        team: isChaos ? ((index + (contest ? game.round - 1 : 0)) % 2 === 0 ? 'blue' : 'red') : null,
       });
       player.pose = null;
       player.body = undefined;
@@ -467,13 +490,18 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (!game.ready.has(id)) game.roster.delete(id);
       }
       if (game.roster.size < 2 || (game.hunter && !game.roster.has(game.hunter))) return finish(game, 'abandoned', 'not-ready');
+      if (game.chaosCircuit) {
+        // Rebalance only before the whistle when a slow peer missed loading.
+        let i = game.round - 1;
+        for (const record of game.roster.values()) record.team = i++ % 2 === 0 ? 'blue' : 'red';
+      }
       game.phase = 'prep';
       game.until = time + prepTime;
     }
     if (game.phase === 'prep') {
       if (time < game.until) return;
       game.phase = 'round';
-      game.until = time + roundTime;
+      game.until = time + (game.chaosCircuit ? legMs : roundTime);
       if (isSeek && game.roster.has(game.hunter)) {
         const seeker = room.players.get(game.hunter);
         if (seeker) seeker.seekTurns = (seeker.seekTurns ?? 0) + 1;
@@ -496,7 +524,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     } else if (time >= game.until) return finish(game, 'students', 'time');
 
     const targets = students(game).filter(id => !game.caught.has(id));
-    if (hunter?.socket && hunter.pose) {
+    if (hunter?.socket && hunter.pose && !(game.seekSearch && game.fallen?.has(hunter.id))) {
       playerPoint(from, hunter, 1.1);
       for (const id of targets) {
         const target = room.players.get(id);
@@ -506,7 +534,13 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           if (!isHunt || !game.witnessed?.has(id) || time - game.witnessed.get(id) < 1000) continue;
           to.copy(school.coverEntry(game, id)).y += 1.1;
         } else playerPoint(to, target, 1.1);
-        if (from.distanceToSquared(to) >= huntRules.catchDistance ** 2 || !school.visible(game, from, to)) continue;
+        if (from.distanceToSquared(to) >= huntRules.catchDistance ** 2) continue;
+        if (game.seekSearch) {
+          if (!facingSeekTarget(hunter.pose, target.pose, .52) || !school.bodyMotionClear(game, from, to)) continue;
+          retireHider(room, target, time);
+          continue;
+        }
+        if (!school.visible(game, from, to)) continue;
         game.caught.add(id);
         game.firstCaught ??= id;
         if (target.lid) target.lid = null;
@@ -519,6 +553,17 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
     }
     if (targets.every(id => game.caught.has(id))) finish(game, 'monster', 'all-caught');
+  }
+
+  function retireHider(room, player, time) {
+    const {game} = room;
+    game.caught.add(player.id);
+    game.firstCaught ??= player.id;
+    game.fallen?.delete(player.id);
+    game.seekDecoys?.delete(player.id);
+    search.forget(game, player.id);
+    school.release(game, player, time);
+    items.release(game, player.id, time, room);
   }
 
   function witnessedEntry(game, hunter, student, time) {
@@ -614,14 +659,16 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     // Do not displace a supported player mid-round with an incompatible client.
     rejoinAllowed: ({game}, options, player) => game.phase === 'wait' || game.phase === 'final' ||
-      ((!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
+      ((!game.chaosCircuit || (options.chaosDelivery === true && options.recoveryWave4 === true)) &&
+        (!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true))),
     attached(room, player, time) {
       // A fresh socket has none of the previous page's local grip inputs
       // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
-        item.coast?.owner === player.id || item.grips?.has(player.id)))
+        item.coast?.owner === player.id || item.grips?.has(player.id) ||
+        (room.game.chaosCircuit && item.trial && item.owner === player.id)))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
@@ -635,6 +682,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     },
     disconnected(room, player, time) {
       const {game} = room;
+      if (game.seekSearch) search.forget(game, player.id);
       carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       school.release(game, player, time);
@@ -645,6 +693,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     },
     removed(room, player) {
       const {game} = room;
+      if (game.seekSearch) search.forget(game, player.id);
       carry.clearPlayer(game, player.id);
       rps.release(game, player.id);
       // Expiring a restored ticket can remove a cover holder without a live disconnect.
@@ -666,15 +715,18 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     },
     tick(room, time) {
       items.tick(room, time);
+      if (room.game.chaosCircuit) circuit.tick(room, time);
       evaluate(room, time);
       if (isSeek) tickDecoys(room, time);
       carry.maintain(room, time);
-      proximity?.tick(room, time, school.coverEntry);
+      if (room.game.seekSearch) search.tick(room, time);
+      else proximity?.tick(room, time, school.coverEntry);
       rps.tick(room, time);
       mimic?.tick(room, time);
     },
     acceptPose(room, player, pose, time) {
       const {game} = room;
+      if (game.seekSearch && game.phase === 'round' && time >= game.until) return false;
       if (game.fallen?.has(player.id)) return false;
       if (school.ownCover(game, player.id)) return false;
       if (game.phase === 'wait' && (isChaos || isSeek)) {
@@ -710,6 +762,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       }
       if (isHunt && player.lid && !atPanel(game, {pose}, player.lid.index)) player.lid = null;
       carry.follow(room, player, pose, time);
+      if (game.seekSearch) search.moved(game, player, pose, time);
       items.motion(room, player, pose, time);
       return true;
     },
@@ -717,6 +770,14 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const {game} = room;
       if (message.type === 'start' && player.id === room.owner && ['wait', 'final'].includes(game.phase)) return begin(room, time);
       if (message.round !== game.round) return false;
+      if (game.seekSearch) {
+        if (seekWatcher(game, player.id) || game.phase === 'final' ||
+            (game.phase === 'loading' && message.type !== 'ready') ||
+            (game.phase === 'prep' && player.id === game.hunter) ||
+            (game.phase === 'round' && time >= game.until)) return false;
+        if (message.type === 'seek-listen' || message.type === 'seek-hold')
+          return search.command(room, player, message.type, time);
+      }
       if (message.type === 'rps') return rps.command(room, player, message, time);
       if (message.type === 'fall') return fallDown(room, player, message, time);
       if (message.type === 'stand') return standUp(room, player, message, time);
@@ -737,7 +798,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         game.seekInspection = {by: player.id, key: message.key, until: searched.until};
         const target = room.players.get(searched.occupant);
         const found = Boolean(target?.socket && game.ready.has(target.id) && !game.caught.has(target.id));
-        if (found) {
+        if (found && game.seekSearch) {
+          retireHider(room, target, time);
+          // Last valid inspection wins even if the next simulation tick
+          // falls beyond the search deadline.
+          if (students(game).every(id => game.caught.has(id))) finish(game, 'monster', 'all-caught');
+        } else if (found) {
           game.caught.add(target.id);
           game.firstCaught ??= target.id;
           school.release(game, target, time);
@@ -756,8 +822,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
       const team = message.type === 'item' ? deliveryTeam(message.id) : null;
+      if (game.chaosCircuit && message.type === 'item' &&
+          (message.lap !== game.chaosCircuit.lap || time >= game.until)) return false;
       if (typeof message.id === 'string' && message.id.startsWith('chaos-crate:') && !team) return false;
       const itemAllowed = !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter));
+      if (team && game.chaosCircuit) return circuit.command(room, player, message, time, itemAllowed);
       if (team && (!game.chaosDelivery || !isChaos || !itemAllowed ||
           game.phase !== 'round' || time >= game.until || !player.chaosDelivery)) return false;
       const heldCrate = team && message.action === 'drop' && game.items?.get(message.id)?.owner === player.id &&
@@ -778,7 +847,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
       if (schoolInteraction !== null) {
-        if (schoolInteraction && isSeek && message.type === 'cover-enter') items.release(game, player.id, time, room);
+        if (schoolInteraction && (isSeek || game.chaosCircuit) && message.type === 'cover-enter') items.release(game, player.id, time, room);
+        if (schoolInteraction && game.seekSearch && message.type === 'cover-leave')
+          game.seekPulse?.muted?.delete(player.id);
         if (schoolInteraction && isHunt && game.phase === 'round') {
           if (message.type === 'cover-enter') {
             player.lid = null;
@@ -807,7 +878,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         const handled = huntCommand(room, player, message, time);
         if (handled !== null) return handled;
       }
-      if (message.type !== 'panel' || isSeek || !player.pose ||
+      if (message.type !== 'panel' || isSeek || game.chaosCircuit || !player.pose ||
           game.caught.has(player.id) || player.id === game.hunter || (player.nextActionAt ?? 0) > time) return false;
       player.nextActionAt = time + 240;
       const panel = message.index;
@@ -860,6 +931,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const time = snapshot.serverTime;
       const record = game.roster.get(self.id);
       const seeker = isSeek && self.id === game.hunter;
+      const watcher = seekWatcher(game, self.id);
       const players = snapshot.players.map(peer => {
         const caught = game.caught.has(peer.id);
         const fallen = game.fallen?.get(peer.id);
@@ -872,11 +944,25 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           role: game.roster.get(peer.id)?.role, team: game.roster.get(peer.id)?.team};
       });
       const extra = {...school.forPlayer(game, self, time), ...carry.view(room, self, time)};
-      const visibleItems = isSeek && seeker ? snapshot.game.items?.filter(item => seekCanSeeItem(room, self, item))
+      const visibleItems = isSeek && (seeker || watcher) ? snapshot.game.items?.filter(item => seekCanSeeItem(room, self, item))
         : snapshot.game.items;
       if (self.grip2) extra.grip2 = true;
       if (visibleItems) extra.items = items.withGrips(game, self, players, visibleItems, time);
+      if (game.seekSearch) {
+        search.view(game, self, time, extra);
+        if (watcher || seeker) extra.items ??= [];
+        if (watcher || (seeker && game.phase !== 'round')) {
+          extra.doorsOpen = [];
+          extra.schoolRevision = -1;
+        }
+        if (watcher) {
+          extra.seekWatching = true;
+          delete extra.busyCovers;
+          delete extra.coverMotions;
+        }
+      }
       const checkpoint = relayTarget(game, record?.team);
+      if (game.chaosCircuit) extra.chaosCircuit = circuit.view(game,self,time);
       if (checkpoint !== null) {
         // Reuse the disabled-panel view so older clients can still play.
         extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== checkpoint);
@@ -947,7 +1033,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
           }
         }
       }
-      return {...snapshot, players, game: {...snapshot.game, ...record, nearby: proximity?.forPlayer(room, self.id) ?? null, ...extra}};
+      return {...snapshot, players, game: {...snapshot.game, ...record,
+        nearby: game.seekSearch ? null : proximity?.forPlayer(room, self.id) ?? null, ...extra}};
     }
   };
 }
