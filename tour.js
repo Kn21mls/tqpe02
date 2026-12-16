@@ -64,7 +64,7 @@ import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
 import {makeFlightClearance, makeFlightMeshSweep, playerSweepHeights} from './player-clearance.js';
-import {createStudentActor,prepareStudentModel} from './student-model.js';
+import {createStudentActor,prepareStudentModel,prepareUnknownStudentModel} from './student-model.js';
 import {DoorSwings,installDoors,roomDoorKeys,syncSchoolDoorAngles} from './doors.js';
 import {fitLibraryEntrance,registerLibraryDoors} from './structural-library.js';
 import {clearF2CorridorBlocker} from './structural-corridor-f2.js';
@@ -87,7 +87,7 @@ import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
-let player, emoteCamera, studentModel = null;
+let player, emoteCamera, studentModel = null, unknownStudentModel = null;
 let nightOutput, surfaceFinish;
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
@@ -842,6 +842,9 @@ export async function prepare(options = {}) {
     work.catch(() => { if (pending === work) pending = null; });
   }
   const assets = [pending];
+  if (directorMode(options)) {
+    assets.push(prepareUnknownStudentModel().then(gltf => { unknownStudentModel = gltf; }).catch(() => {}));
+  }
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
   if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
     assets.push(import('./school-physics.js').then(async physics => {
@@ -2674,7 +2677,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     }, corridorFade, walledCorridor, clearCorridorSegment, setCorridorLampLoss, point => playLampStarter(schoolSoundAt(point, 9))) : null;
     const random = roomRandom();
     solo = createSoloSession({
-      scene, hit, studentModel, observer: directed, directed, corridorCue,
+      scene, hit, studentModel, unknownStudentModel, observer: directed, directed, corridorCue,
       directorRandom: random, opening: directed ? 90 + 90 * random() : 0,
       roomTone: directed ? createRoomToneBeat({random}) : null,
       hearBuilding: () => Boolean(schoolAudioOutput('ambience')),
