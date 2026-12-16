@@ -224,7 +224,7 @@ def export_web(godot, env, preset, path, world_release=None):
         descriptor.unlink()
 
     run_checked(["node", str(PROJECT / "tools" / "foyer" / "build.mjs"), str(path)], env)
-    shutil.copyfile(PROJECT / "assets" / "ui_archive" / "OFL.txt", path.parent / "FIRA-OFL.txt")
+    shutil.copyfile(PROJECT / "assets" / "ui_archive" / "PLEX-OFL.txt", path.parent / "PLEX-OFL.txt")
 
     # Isolate res:// in the export directory; otherwise FileAccess could fall
     # through to source-tree assets and hide an incomplete release.

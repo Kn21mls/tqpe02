@@ -8,15 +8,17 @@ const EN := ["Free play","Hall Monitor Hunt","School Chaos","Hide and Seek","Ope
 const DARK := Color("151718")
 const INK := Color("eeede7")
 const SOFT_INK := Color("b2b2a8")
-const STOCK := Color("272929")
+const STOCK := Color("121812")
 const MILK := Color("f1efe7")
 const FAINT := Color("d9d9d2")
-const RULE := Color("4a4d4d")
-const PAPER_RULE := Color("484b4a")
+const RULE := Color("667065")
+const PAPER_RULE := Color("435048")
 const STAMP := Color("e0c68f")
-const DOCUMENT := Color("1d1f20")
-const REGULAR_PATH := "res://assets/ui_archive/FiraSans-Regular.ttf"
-const DISPLAY_PATH := "res://assets/ui_archive/FiraSansCondensed-Heavy.ttf"
+const DOCUMENT := Color("171d1a")
+const SCREEN := Color("101811")
+const LCD := Color("e1dfc9")
+const REGULAR_PATH := "res://assets/ui_archive/PlexSansCondensed-Medium.ttf"
+const DISPLAY_PATH := "res://assets/ui_archive/PlexMono-Medium.ttf"
 
 var prefs: Preferences
 var selected := 0
@@ -32,7 +34,6 @@ var _display: Font
 var _meta: FontVariation
 var _scroll: ScrollContainer
 var _surface: Control
-var _wash: ColorRect
 var _section: Label
 var _legacy: Button
 var _go: Button
@@ -50,12 +51,15 @@ var _message: Label
 var _loading_title: Label
 var _values: Dictionary[String, Label] = {}
 var _notice: Label
+var _mode_help: Label
+var _mode_meta: Label
+var _monitor: PanelContainer
 
 func _ready() -> void:
 	_font = ResourceLoader.load(REGULAR_PATH) as Font if ResourceLoader.exists(REGULAR_PATH) else ThemeDB.fallback_font
 	_display = ResourceLoader.load(DISPLAY_PATH) as Font if ResourceLoader.exists(DISPLAY_PATH) else ThemeDB.fallback_font
 	_meta = FontVariation.new()
-	_meta.base_font = _font
+	_meta.base_font = _display
 	_meta.spacing_glyph = 1
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_queue_layout)
@@ -82,6 +86,9 @@ func _reset(next: String) -> void:
 	_message = null
 	_loading_title = null
 	_notice = null
+	_mode_help = null
+	_mode_meta = null
+	_monitor = null
 	_scroll = null
 	_surface = null
 	_sheet = null
@@ -105,13 +112,6 @@ func _viewport_scroll() -> void:
 	_surface = Control.new()
 	_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scroll.add_child(_surface)
-
-func _mist(color: Color) -> void:
-	_wash = ColorRect.new()
-	_wash.color = color
-	_wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_wash)
-	_wash.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
 func _label(text: String, pixels: int, color: Color, kind := "regular") -> Label:
 	var item := Label.new()
@@ -153,8 +153,8 @@ func _skin(item: Button, kind: String, active := false) -> void:
 		color = MILK
 		pad = 9
 	elif kind == "ink":
-		base = Color("343737")
-		hover = Color("414545")
+		base = Color("314339")
+		hover = Color("44594b")
 		edge = RULE
 		edge_width = 1
 	elif kind == "ghost":
@@ -233,6 +233,7 @@ func main() -> void:
 		_rows.append(line)
 	_go = _button("","play",23,"chapter",_surface)
 	_how = _button(tr2("Как играть","How to play"),"info",16,"ghost",_surface)
+	_make_mode_monitor()
 	for pair in [
 		["look",tr2("Осмотреться","Look around")], ["rooms",tr2("Комнаты","Rooms")],
 		["options",tr2("Настройки","Settings")], ["language",tr2("EN","RU")], ["full","[ ]"]
@@ -260,7 +261,45 @@ func _focus_chain(items: Array[Control]) -> void:
 		item.focus_previous = item.get_path_to(items[posmod(i-1,items.size())])
 		item.focus_next = item.get_path_to(items[(i+1)%items.size()])
 
+func _console_shell(padding := 19) -> StyleBoxFlat:
+	var shell := _box(DOCUMENT,RULE,1,1,padding)
+	shell.border_width_top = 2
+	shell.border_width_right = 1
+	shell.shadow_color = Color(0.01,0.014,0.011,.55)
+	shell.shadow_size = 7
+	shell.shadow_offset = Vector2(2,5)
+	shell.content_margin_top = padding
+	shell.content_margin_bottom = padding
+	return shell
+
+func _display_well(padding := 12) -> StyleBoxFlat:
+	var well := _box(SCREEN,Color("#48564a"),1,1,padding)
+	well.border_width_top = 2
+	well.border_width_right = 1
+	well.content_margin_top = 10
+	well.content_margin_bottom = 10
+	return well
+
+func _make_mode_monitor() -> void:
+	_monitor = PanelContainer.new()
+	_monitor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_monitor.add_theme_stylebox_override("panel",_display_well(13))
+	_surface.add_child(_monitor)
+	var feed := VBoxContainer.new()
+	feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feed.add_theme_constant_override("separation",4)
+	_monitor.add_child(feed)
+	_mode_meta = _label("",12,STAMP,"meta")
+	feed.add_child(_mode_meta)
+	_mode_help = _label("",17,LCD)
+	_mode_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	feed.add_child(_mode_help)
+
 func _update_selection() -> void:
+	_mode_meta.text = [tr2("ОДИНОЧНАЯ ИГРА","SOLO"),tr2("СОЛО / СЕТЬ","SOLO / ONLINE"),tr2("СЕТЕВАЯ ИГРА","ONLINE")][mini(selected,2)]
+	var ru := ["Исследуй школу без таймера.","Почини три щитка, не попадаясь Дежурному.","Доставь предмет в зону команды.","Найди укрытие до начала поиска.","Сними эпизод и посмотри запись в 305-м."]
+	var en := ["Explore the school without a timer.","Repair three breakers without getting caught.","Deliver an item to your team's zone.","Find cover before the search starts.","Film an incident and replay it in Room 305."]
+	_mode_help.text = (en if prefs.lang == "en" else ru)[selected]
 	_go.text = [
 		tr2("Войти в школу","Enter school"),
 		tr2("Играть","Play"),
@@ -365,6 +404,9 @@ func _layout_main() -> void:
 	_place(_go,Rect2(play_x,play_y,play_w,45.0))
 	_place(_how,Rect2(play_x,play_y+45.0,play_w,44.0 if portrait or compact else 36.0))
 	_action_area = Rect2(play_x,play_y,play_w,89.0)
+	_monitor.visible = not portrait and not compact and width >= 820.0
+	if _monitor.visible:
+		_place(_monitor,Rect2(right-260.0,resume_bottom-122.0,260.0,78.0))
 	var height := maxf(view.y,maxf(_chapter_area.end.y,_action_area.end.y)+maxf(21.0,gutter*.45)+safe.w)
 	if is_instance_valid(_legacy):
 		if portrait:
@@ -409,31 +451,51 @@ func _draw_chapters() -> void:
 
 func _document(next: String, _caption: String, heading: String) -> void:
 	_reset(next)
-	_mist(Color(0.033,0.038,0.041,.72))
+	# No global blackout: the frozen (or live menu) view is still the real feed.
 	_viewport_scroll()
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_sheet = PanelContainer.new()
-	var stock := _box(DOCUMENT,Color.TRANSPARENT,0,0,24)
-	stock.content_margin_top = 18
-	stock.content_margin_bottom = 20
-	_sheet.add_theme_stylebox_override("panel",stock)
+	_sheet.add_theme_stylebox_override("panel",_console_shell(20))
 	_surface.add_child(_sheet)
 	_sheet.resized.connect(_update_doc_extent)
 	_body = VBoxContainer.new()
-	_body.add_theme_constant_override("separation",10)
+	_body.add_theme_constant_override("separation",9)
 	_sheet.add_child(_body)
-	var head := _item_label(heading,32,INK,"display")
+	var well := PanelContainer.new()
+	well.add_theme_stylebox_override("panel",_display_well())
+	_body.add_child(well)
+	var readout := VBoxContainer.new()
+	readout.add_theme_constant_override("separation",4)
+	well.add_child(readout)
+	var meta := _label(_channel_name(next),12,STAMP,"meta")
+	readout.add_child(meta)
+	var head := _label(heading,26,LCD,"display")
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_sep()
+	readout.add_child(head)
 	_queue_layout()
+
+func _channel_name(target: String) -> String:
+	match target:
+		"pause": return tr2("Ⅱ   КАДР УДЕРЖАН","Ⅱ   FRAME HOLD")
+		"result": return tr2("■   СЕАНС ЗАКОНЧЕН","■   SESSION ENDED")
+		"loading": return tr2("●   ЗАПУСК","●   STARTUP")
+		"error": return tr2("!   ЗАПУСК ПРЕРВАН","!   STARTUP INTERRUPTED")
+		"wait": return tr2("○   ОЖИДАНИЕ ИГРОКОВ","○   WAITING FOR PLAYERS")
+		"lobby": return tr2("○   СЕТЕВОЕ ПОДКЛЮЧЕНИЕ","○   ONLINE CONNECTION")
+		"options": return tr2("КАНАЛЫ СИГНАЛА","SIGNAL CHANNELS")
+		_: return title().to_upper()
 
 func _layout_doc() -> void:
 	_unit = maxf(1.0,1.0/_pixel_scale())
 	_scale_tree(_sheet)
 	var safe := _insets()
 	var margin := clampf(size.x*.049,18.0*_unit,64.0*_unit)
-	var sheet_w := maxf(260.0*_unit,minf(520.0*_unit,size.x-margin*2.0-safe.x-safe.z))
+	var compact := page in ["pause","hunt","loading","error","result"]
+	var sheet_w := maxf(240.0*_unit,minf((394.0 if compact else 520.0)*_unit,size.x-margin*2.0-safe.x-safe.z))
 	_sheet.size = Vector2(sheet_w,0)
-	_sheet.position = Vector2(margin+safe.x,maxf(24.0*_unit,margin*.88)+safe.y)
+	var top := maxf(24.0*_unit,margin*.88) + safe.y
+	if page == "pause": top = maxf(top,size.y*.24)
+	_sheet.position = Vector2(margin+safe.x,top)
 	_update_doc_extent()
 
 func _update_doc_extent() -> void:
@@ -550,7 +612,10 @@ func status(value: String) -> void:
 
 func pause_menu() -> void:
 	_document("pause",_subfile(),tr2("Пауза","Pause"))
-	_command(tr2("Продолжить →","Resume →"),"resume",true)
+	var context := _item_label(title(),16,FAINT)
+	context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var resume := _command(tr2("▶  Продолжить","▶  Resume"),"resume",true)
+	resume.tooltip_text = tr2("Продолжить · Esc","Resume · Esc")
 	_command(tr2("Настройки","Settings"),"options")
 	_command(tr2("В главное меню","Main menu"),"back")
 

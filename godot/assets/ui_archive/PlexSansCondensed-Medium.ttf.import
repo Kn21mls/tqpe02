@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://b6y5hli6rckxg"
-path="res://.godot/imported/FiraSansCondensed-Heavy.ttf-7e2228a0e25ad08deb8305a455c41824.fontdata"
+uid="uid://dxr8o40gqwujb"
+path="res://.godot/imported/PlexSansCondensed-Medium.ttf-02488ba95816eafef74e68b629f2321b.fontdata"
 
 [deps]
 
-source_file="res://assets/ui_archive/FiraSansCondensed-Heavy.ttf"
-dest_files=["res://.godot/imported/FiraSansCondensed-Heavy.ttf-7e2228a0e25ad08deb8305a455c41824.fontdata"]
+source_file="res://assets/ui_archive/PlexSansCondensed-Medium.ttf"
+dest_files=["res://.godot/imported/PlexSansCondensed-Medium.ttf-02488ba95816eafef74e68b629f2321b.fontdata"]
 
 [params]
 

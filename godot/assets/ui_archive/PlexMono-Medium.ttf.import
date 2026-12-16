@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cty4roq3q242o"
-path="res://.godot/imported/FiraSans-Regular.ttf-ac51da09e28f5207e8c9556153e051ad.fontdata"
+uid="uid://dnrwj6g0u0xrs"
+path="res://.godot/imported/PlexMono-Medium.ttf-ac2d065ebc5c2adbcb6d8e9feecef71f.fontdata"
 
 [deps]
 
-source_file="res://assets/ui_archive/FiraSans-Regular.ttf"
-dest_files=["res://.godot/imported/FiraSans-Regular.ttf-ac51da09e28f5207e8c9556153e051ad.fontdata"]
+source_file="res://assets/ui_archive/PlexMono-Medium.ttf"
+dest_files=["res://.godot/imported/PlexMono-Medium.ttf-ac2d065ebc5c2adbcb6d8e9feecef71f.fontdata"]
 
 [params]
 

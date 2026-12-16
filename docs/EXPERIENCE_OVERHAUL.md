@@ -27,3 +27,7 @@ node godot/tools/preview.mjs /path/to/archive-export/web
 ```
 
 Both RC07 PCKs are copied from one previously verified release, checked against the file-name SHA-256, mounted and content-verified by Godot. This prevents an unrelated re-bake of cover metadata. World, game camera, and original foley are preserved. Do not push any rollout to production without explicit approval for this revision.
+
+### Panel revision: frame hold
+
+User feedback on the chapter-menu preview identified flat dialogs and apparently unlit fixtures. An independent same-scene check showed that the lamp pixels were immediately as bright in the live scene as in R3; the pause wash, not the light data, was the regression. The revised pause and dialogs preserve the camera frame outside the hardware-style panel. The screen inside each panel describes a real operational state (frame hold, waiting for players, result, interrupted startup) rather than invented camera timestamps. IBM Plex Sans Condensed and Plex Mono are redistributed unchanged under the accompanying SIL OFL.
