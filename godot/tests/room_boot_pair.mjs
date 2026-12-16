@@ -1,0 +1,45 @@
+// GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators]
+// Two separate game processes. Only the existing loopback RC07 service is used.
+// No test hook in the production scene and no admission ticket written to disk.
+import {spawn} from 'node:child_process';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const mode = process.argv[2] ?? 'hunt';
+if (!['hunt','seek','chaos','operators'].includes(mode)) throw new Error('Unknown room mode');
+const dir = await mkdtemp(join(tmpdir(), 'nis-godot-room-'));
+const game = fileURLToPath(new URL('..', import.meta.url));
+const clients = [];
+function start(role) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.env.GODOT || 'godot', [
+      '--headless', '--max-fps', '45', '--path', game, '--log-file', join(dir, role + '.log'),
+      '--script', 'res://tests/room_boot_client.gd', '--', mode, role,
+    ], {env:{...process.env, NIS_ROOM_TEST_DIR:dir, XDG_DATA_HOME:join(dir, role)}, timeout:110000});
+    clients.push(child);
+    let errors = false, passed = false;
+    child.on('error', reject);
+    child.stdout.setEncoding('utf8').on('data', data => {
+      passed ||= data.includes('ROOM_BOOT_PASS');
+      process.stdout.write(role + ': ' + data);
+    });
+    child.stderr.setEncoding('utf8').on('data', data => {
+      errors ||= /(?:SCRIPT )?ERROR:|ROOM_BOOT_FAIL/.test(data);
+      process.stderr.write(role + ': ' + data);
+    });
+    child.on('close', code => {
+      if (code !== 0 || errors || !passed) reject(new Error(role + ' exited without success'));
+      else resolve();
+    });
+  });
+}
+const results = ['host','guest'].map(start);
+try {
+  await Promise.all(results);
+} finally {
+  for (const client of clients) if (client.exitCode === null && client.signalCode === null) client.kill();
+  await Promise.allSettled(results);
+  await rm(dir, {recursive:true, force:true});
+}

@@ -1,0 +1,192 @@
+extends Node3D
+
+signal door_changed(key: String, opened: bool, at: Vector3)
+signal door_blocked(key: String)
+
+const Assets := preload("res://scripts/world/SchoolAssets.gd")
+const Zones := preload("res://scripts/world/SpatialZoneManager.gd")
+const Door := preload("res://scripts/world/Door.gd")
+const DOOR_SCENE := preload("res://scenes/world/Door.tscn")
+## Select before entering the tree. Peer rooms must retain the server profile.
+@export var solo := false
+var markers: Dictionary = {}
+var marker_directions: Dictionary = {}
+var interactions: Dictionary = {}
+var navigation: Dictionary = {}
+var doors: Dictionary = {}
+var assets := Assets.new()
+var zones := Zones.new()
+var _graph := AStar3D.new()
+var _start := Vector3.ZERO
+var _valid := false
+
+
+func _ready() -> void:
+	if not assets.open(solo):
+		return
+	var index := assets.manifest
+	interactions = index.interactions
+	navigation = index.navigation
+	_start = Assets.vector(index.floors[index.map.defaultSpawnId])
+	_register(index.map)
+	if DisplayServer.get_name() != "headless":
+		_install_pendants(index.lamps)
+	_build_graph()
+	if not _build_doors(index.doors):
+		return
+	zones.configure($Zones, assets, _start, markers.hunter)
+	_valid = true
+
+
+func _register(map: Dictionary) -> void:
+	var review: Dictionary = map.operatorsReview
+	var records: Array = map.spawns.duplicate()
+	records.append_array(review.seats)
+	records.append_array([review.entry, review.screen])
+	for record: Dictionary in records:
+		markers[record.id] = Assets.vector(record.position)
+		marker_directions[record.id] = Assets.vector(record.direction)
+	markers[review.roomId] = (Assets.vector(review.bounds.min) + Assets.vector(review.bounds.max)) / 2
+	for cover: Dictionary in interactions.covers:
+		markers[cover.id] = Assets.vector(cover.entry)
+	for leaf: Dictionary in interactions.doors:
+		markers[leaf.key] = Assets.vector(leaf.center)
+
+
+func _build_graph() -> void:
+	_graph.reserve_space(navigation.nodes.size())
+	for i in navigation.nodes.size():
+		var row: Array = navigation.nodes[i]
+		_graph.add_point(i, Vector3(row[2], row[3], row[4]))
+	for i in navigation.links.size():
+		for neighbor: float in navigation.links[i]:
+			if i < int(neighbor):
+				_graph.connect_points(i, int(neighbor))
+	markers["hunter"] = _graph.get_point_position(navigation.hunter)
+	for i in navigation.tasks.size():
+		markers["task.%d" % i] = _graph.get_point_position(navigation.tasks[i])
+
+
+func _build_doors(descriptor: Dictionary) -> bool:
+	var surfaces := assets.read_surfaces(descriptor)
+	var by_id := {}
+	for record: Dictionary in interactions.doors:
+		by_id[record.key] = record
+	var start := 0
+	for entry: Dictionary in descriptor.leaves:
+		if not by_id.has(entry.id) or start + entry.parts.size() > surfaces.size():
+			return assets.fail("Mismatched RC07 hinge " + entry.id)
+		var leaf := DOOR_SCENE.instantiate() as Door
+		leaf.configure(by_id[entry.id])
+		for part: Dictionary in entry.parts:
+			var mesh := assets.add_part(leaf, part, surfaces[start])
+			start += 1
+			if mesh.get_surface_count() != 1:
+				leaf.free()
+				return assets.fail("Broken door mesh " + entry.id)
+		leaf.moved.connect(door_changed.emit)
+		leaf.blocked.connect(door_blocked.emit)
+		$Doors.add_child(leaf)
+		doors[entry.id] = leaf
+	if start != surfaces.size() or doors.size() != by_id.size():
+		return assets.fail("RC07 door list does not match the hinge manifest")
+	for leaf: Door in doors.values():
+		if not leaf.pair.is_empty() and (not doors.has(leaf.pair) or doors[leaf.pair].pair != leaf.key):
+			return assets.fail("RC07 broken hinge pair " + leaf.key)
+	return true
+
+
+func _process(_delta: float) -> void:
+	if _valid:
+		zones.pump()
+
+
+func _exit_tree() -> void:
+	zones.dispose()
+
+
+func spawn_point() -> Vector3:
+	return _start
+
+
+func track(point: Vector3) -> void:
+	if _valid:
+		zones.track(point)
+
+
+func track_actor(point: Vector3) -> void:
+	if _valid:
+		zones.track_actor(point)
+
+
+func is_ready_for_play() -> bool:
+	return _valid and zones.is_ready_for_play()
+
+
+func path_between(start: Vector3, end: Vector3) -> PackedVector3Array:
+	if not _valid:
+		return PackedVector3Array()
+	var first := _graph.get_closest_point(start)
+	var last := _graph.get_closest_point(end)
+	return _graph.get_point_path(first, last)
+
+
+func door_at(origin: Vector3, direction: Vector3) -> String:
+	if not _valid or direction.is_zero_approx():
+		return ""
+	var ray := PhysicsRayQueryParameters3D.create(origin, origin + direction.normalized() * 2.8, 1 | 4)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	var leaf := hit.get("collider") as Door
+	return leaf.key if leaf else ""
+
+
+func door_command(origin: Vector3, direction: Vector3) -> Dictionary:
+	var key := door_at(origin, direction)
+	if key.is_empty():
+		return {}
+	var leaf: Door = doors[key]
+	return {"type":"door", "key":key, "side":leaf.side_from(origin)}
+
+
+func use_door(origin: Vector3, direction: Vector3) -> bool:
+	var request := door_command(origin, direction)
+	if request.is_empty():
+		return false
+	var leaf: Door = doors[request.key]
+	var side: int = 0 if leaf.is_open() else request.side
+	leaf.set_side(side)
+	if not leaf.pair.is_empty() and not leaf.independent:
+		doors[leaf.pair].set_side(-side)
+	return true
+
+
+func apply_doors(doors_open: Array, immediate := false) -> void:
+	var sides := {}
+	for row: Variant in doors_open:
+		if row is Array and row.size() == 2 and doors.has(row[0]) and row[1] in [-1,1]:
+			sides[row[0]] = int(row[1])
+	for key: String in doors:
+		var leaf: Door = doors[key]
+		leaf.set_side(sides.get(key, 0), immediate, true)
+
+
+func _install_pendants(points: Array) -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(0.49, 0.49)
+	var glow := ShaderMaterial.new()
+	glow.shader = preload("res://scripts/world/Pendant.gdshader")
+	sheet.material = glow
+	batch.mesh = sheet
+	batch.instance_count = points.size() / 3
+	for i in batch.instance_count:
+		var p := Vector3(points[3 * i], points[3 * i + 1], points[3 * i + 2])
+		batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+	var lights := MultiMeshInstance3D.new()
+	lights.name = "AtriumPendants"
+	lights.multimesh = batch
+	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lights.visibility_range_end = 30.0
+	lights.visibility_range_end_margin = 2.0
+	add_child(lights)
