@@ -221,7 +221,9 @@ test('Listen records only accepted footsteps, not a pose rejected by the wall', 
 });
 
 test('Listen gives the Warden the confirmed door location, not the student position', () => {
-  const center = [.15, 1, 1.6];
+  // The synthetic student spawns at z=1.3 m. Test the sound of a real
+  // accepted swing; leaving the hinge 30 cm away swept through their capsule.
+  const center = [.15, 1, 2.1];
   const context = huntRoom({doors: [{key: 'door.test', center,
     matrix: new Matrix4().makeTranslation(...center).toArray(), min: [-.5, -1, -.04], max: [.5, 1, .04]}]});
   const owner = context.peer();
