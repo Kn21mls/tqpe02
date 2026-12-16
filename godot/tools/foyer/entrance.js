@@ -11,19 +11,16 @@ const say = (ru,en) => english ? en : ru;
 if (english) {
   document.documentElement.lang = 'en';
   byId('legacy-entry').textContent = 'Multiplayer in the previous version';
-  byId('collection').textContent = 'School video archive';
-  byId('edition').textContent = 'After the last bell';
-  byId('caption').textContent = 'Corridor outside Room 305';
   retry.textContent = 'Retry';
   progress.setAttribute('aria-label','Loading');
 }
-message.textContent = say('Чтение архива…','Reading the archive…');
+message.textContent = say('Загрузка игры…','Loading game…');
 engine.pauseOnDocumentHidden = true;
 const scope = createScope({ root: foyer, mediaQueries: { quiet: '(prefers-reduced-motion: reduce)' } });
 scope.add(({matches}) => {
   if (matches.quiet) return;
   createTimeline({defaults:{ease:'outCubic'}})
-    .add('figure img',{opacity:[0.58,1],duration:235},0);
+    .add('figure img',{opacity:[0.86,1],duration:180},0);
 });
 let closed = false, watchdog;
 // Mirror the language only, so refresh and errors match the user's last choice.
@@ -73,7 +70,7 @@ function onProgress(current,total) {
   progress.setAttribute('aria-valuenow',n);
   byId('bar').style.transform = 'scaleX(' + (n/100) + ')';
   percent.textContent = n+'%';
-  if (n===100) message.textContent = say('Открываем архив…','Opening the archive…');
+  if (n===100) message.textContent = say('Запуск игры…','Starting game…');
 }
 try {
   const missing = Engine.getMissingFeatures({threads:false});

@@ -3,47 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
-<meta name="theme-color" content="#171a16">
+<meta name="theme-color" content="#151714">
 <title>NIS Files</title>
 <style>
-:root{--paper:#d9ceae;--ink:#171a16;--muted:#544b3c;--rule:#706754;--oxide:#773527;color-scheme:dark;font:16px/1.4 system-ui,sans-serif;color:var(--paper);background:var(--ink)}
-*{box-sizing:border-box}html,body,#canvas{margin:0;width:100%;height:100%;border:0;overflow:hidden}#canvas{display:block;outline:none;touch-action:none;--nis-safe-top:env(safe-area-inset-top,0px);--nis-safe-right:env(safe-area-inset-right,0px);--nis-safe-bottom:env(safe-area-inset-bottom,0px);--nis-safe-left:env(safe-area-inset-left,0px)}
-#status{position:fixed;inset:0;overflow:auto;display:grid;place-items:center;background:#171a16;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
-#case{width:min(100%,1120px);display:grid;grid-template-columns:minmax(285px,36%) minmax(0,1fr);outline:1px solid #756d58;outline-offset:6px}
-#card{position:relative;min-height:335px;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);padding:clamp(21px,3vw,43px);border-left:5px solid var(--oxide)}
-.index{font:600 13px/1.2 ui-monospace,monospace;letter-spacing:.07em;color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:12px}
-h1{font:850 clamp(45px,6.5vw,88px)/.9 system-ui,sans-serif;letter-spacing:-.095em;margin:.38em 0 .12em}
-#edition{font-weight:600;font-size:clamp(15px,1.3vw,20px);margin:0 0 27px}
-footer{margin-top:auto;display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px 14px}
-#legacy-entry{grid-column:1/-1;color:#492319;text-underline-offset:4px;min-height:44px;display:flex;align-items:center;font-size:14px;font-weight:650;width:fit-content}#legacy-entry:hover{color:#7a2f21}
-#progress{height:4px;grid-column:1/-1;background:#a69d82}#bar{width:100%;height:100%;background:var(--oxide);transform-origin:left;transform:scaleX(0)}
-#percent{font:650 14px/1 ui-monospace,monospace;color:var(--oxide)}#retry{border:1px solid transparent;background:var(--ink);color:var(--paper);min-height:44px;padding:7px 15px;font:650 15px/1.3 system-ui;cursor:pointer;width:max-content}#retry:hover{background:var(--oxide)}:focus-visible{outline:2px solid var(--oxide);outline-offset:4px}
-figure{min-width:0;display:flex;flex-direction:column;margin:0;background:#22241c;border:8px solid #292b22}
-figure img{display:block;width:100%;height:100%;min-height:0;flex:1 1 auto;object-fit:cover;object-position:52% 51%}
-figcaption{display:flex;justify-content:space-between;gap:10px;padding:12px 10px 6px;color:#d3c7a5;font:600 12px/1.25 ui-monospace,monospace;border-top:1px solid #6e654e}
-[hidden]{display:none!important}noscript{position:fixed;left:8vw;top:6vh;z-index:1}#message{overflow-wrap:anywhere}
-@media(max-width:660px){#case{max-width:450px;display:flex;flex-direction:column-reverse}figure img{max-height:min(30svh,240px);aspect-ratio:16/9}#card{min-height:0}h1{font-size:clamp(40px,13vw,70px)}#edition{margin-bottom:20px}}
-@media(max-height:450px) and (min-width:661px){#card{min-height:0;padding:18px 25px}h1{font-size:53px}#edition{margin-bottom:14px}figure img{max-height:74svh}}
+:root{--ink:#151714;--white:#e3dfcf;--alt:#c6bd9d;--mark:#d2bd81;color-scheme:dark;color:var(--white);background:var(--ink);font:16px/1.38 system-ui,sans-serif}
+*{box-sizing:border-box}html,body,#canvas{margin:0;width:100%;height:100%;border:0;overflow:hidden}
+#canvas{display:block;outline:none;touch-action:none;--nis-safe-top:env(safe-area-inset-top,0px);--nis-safe-right:env(safe-area-inset-right,0px);--nis-safe-bottom:env(safe-area-inset-bottom,0px);--nis-safe-left:env(safe-area-inset-left,0px)}
+#status{position:fixed;inset:0;overflow:hidden;background:var(--ink);isolation:isolate;--left:max(22px,5vw,calc(env(safe-area-inset-left) + 13px));--bottom:max(15px,5.3vh,calc(env(safe-area-inset-bottom) + 7px))}
+figure{position:absolute;inset:0;margin:0;z-index:-2}
+figure img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%;filter:brightness(.87)}
+#status::after{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,rgba(12,14,13,.94),rgba(12,14,13,.53) 18%,transparent 44%);pointer-events:none}
+h1{position:absolute;left:var(--left);top:max(14px,4.1vh,calc(env(safe-area-inset-top) + 8px));margin:0;font:800 clamp(17px,2vw,27px)/1.1 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.075em;text-shadow:0 1px 4px #131510}
+footer{position:absolute;left:var(--left);bottom:var(--bottom);width:min(74vw,330px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 10px}
+#message{font:550 15px/1.38 system-ui,sans-serif;overflow-wrap:anywhere}
+#progress{height:2px;grid-column:1/-1;background:#595747}#bar{width:100%;height:100%;background:var(--mark);transform-origin:left;transform:scaleX(0)}
+#percent{font:550 13px/1 ui-monospace,monospace;color:var(--alt)}
+#retry{min-height:44px;background:var(--white);color:var(--ink);border:0;padding:8px 12px;font:700 15px/1.24 system-ui;cursor:pointer}#retry:hover{background:var(--mark)}
+:focus-visible{outline:2px solid var(--mark);outline-offset:4px}
+#legacy-entry{display:inline-flex;min-height:44px;align-items:center;grid-column:1/-1;justify-self:start;color:var(--alt);font-size:13px;text-underline-offset:4px}#legacy-entry:hover{color:var(--white)}
+[hidden]{display:none!important}noscript{position:fixed;left:8vw;top:6vh;z-index:1}
+@media(max-width:550px){figure img{object-position:51% 50%}footer{width:min(78vw,330px)}}
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0" aria-label="NIS Files"></canvas>
 <main id="status">
-<div id="case">
-<section id="card" aria-labelledby="title">
-<div class="index" id="collection">Школьный видеоархив</div>
-<h1 id="title">NIS Files</h1>
-<p id="edition">После последнего звонка</p>
-<footer><span id="message" role="status">Чтение архива…</span><span id="percent" aria-hidden="true"></span>
+<figure><img src="data:image/webp;base64,<!--LOBBY_STILL-->" width="800" height="450" alt="" fetchpriority="low"></figure>
+<h1>NIS Files</h1>
+<footer><span id="message" role="status">Загрузка игры…</span><span id="percent" aria-hidden="true"></span>
 <button hidden id="retry" type="button">Повторить</button>
 <div id="progress" role="progressbar" aria-label="Загрузка" aria-valuemin="0" aria-valuemax="100"><div id="bar"></div></div>
 <a id="legacy-entry" href="https://nisfiles.vercel.app/welcome.html">Сетевая игра в прежней версии</a></footer>
-</section>
-<figure>
-<img src="data:image/webp;base64,<!--LOBBY_STILL-->" width="800" height="450" alt="" fetchpriority="low">
-<figcaption><span id="caption">Коридор у кабинета 305</span><span aria-hidden="true">A / 305</span></figcaption>
-</figure>
-</div>
 </main>
 <noscript>Для игры включите JavaScript. / Enable JavaScript to play.</noscript>
 <script src="index.js"></script>
