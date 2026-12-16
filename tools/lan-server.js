@@ -56,13 +56,14 @@ const zoneBytes = zones ? Buffer.from(JSON.stringify(makeArenaNavigation(map, ar
 const zoneRevision = zones ? createHash('sha256').update(zoneBytes).digest('hex') : undefined;
 const zoneGzip = zones ? gzipSync(zoneBytes, {level: 2}) : null;
 const interactions = fitLegacyDoors(map, cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes}), doors);
+const playtestSearch = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_SEEK_SEARCH === '1';
 const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
-  seek: createArenaRoomRules('seek', arena, hit, interactions),
+  seek: createArenaRoomRules('seek', arena, hit, interactions, {playtestSearch}),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
@@ -132,7 +133,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
-      : {kind: 'lan', ...(playtestStations ? {huntSteps:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, modes: modeIds, zoneRevision, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }

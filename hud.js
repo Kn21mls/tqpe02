@@ -215,13 +215,13 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       } else camera.onclick = mark.onclick = null;
       show(spectate, name);
     },
-    showRole(who, name = '') {
+    showRole(who, name = '', hintOverride = '') {
       role.replaceChildren();
       const card = el('div', 'hud-badge');
       const head = el('p', 'hud-badge-head', text.badge);
       const photo = el('span', 'hud-badge-photo');
       const body = el('div', 'hud-badge-body');
-      const hint = (touch && text.roleTouch[who]) || (text.roleHints[who] || '')
+      const hint = hintOverride || (touch && text.roleTouch[who]) || (text.roleHints[who] || '')
         .replace('{use}', keyHint('E', language)).replace('{ability}', keyHint('Q', language));
       body.append(el('b', '', text.roles[who] || who), el('span', '', name), el('p', '', hint));
       card.append(head, photo, body);

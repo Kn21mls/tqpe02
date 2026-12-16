@@ -81,6 +81,8 @@ export function createRoomHub({mapVersion, modes, zoneRevision, capacity = roomC
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
     player.seekTools = options.seekTools === true;
+    if (room.mode === 'seek') player.seekSearch = player.seekTools && options.seekSearch === true &&
+      options.commandAcks === true && options.ownerEpoch === true;
     player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
