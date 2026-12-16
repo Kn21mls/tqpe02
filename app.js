@@ -1130,6 +1130,12 @@ function route() {
   const previous = area;
   const wasTour = !$('tour').hidden;
   if (wasTour) stopTour();
+  // Do not carry a Split Solo scene into Hunt when manually editing the hash.
+  if (localOnly && hash === '#hunt' && tour?.usesSoloGeometry()) {
+    location.reload();
+    return;
+  }
+
   // A hash/back navigation can bypass leaveTour. Local geometry differs
   // from the worker's; never reuse a prepared scene across that boundary.
   // Keep network -> lobby -> network intact for reconnect and retry codes.

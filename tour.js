@@ -841,20 +841,25 @@ const streamingCapability = !!globalThis.crypto?.subtle && typeof DecompressionS
 const streamRender = streamQuery.get('mapStream') === '1' && streamQuery.get('mapStreamRender') === '1';
 let roomStream, streamLoad;
 
-async function coldLoad(spawnId, network) {
+export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
+
+async function coldLoad(spawnId, network, soloMode) {
   const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
   if (mode === 'full' || network) return load(undefined, network);
   const controller = new AbortController();
   streamLoad = controller;
-  const state = {signal:controller.signal, spawnId};
+  const state = {signal:controller.signal, spawnId,
+    geometryPilot: soloMode && mode === 'explicit' && !streamRender &&
+      document.body.dataset.rc07Solo === 'true' && streamQuery.get('mapGeometry') === '1'};
   const timeout = setTimeout(() => controller.abort(), 120000);
   try {
     await Promise.race([load(state, network), new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
-    const retry = canRetryFullMap(mode, controller.signal, state.published, renderer?.getContext().isContextLost());
+    const retry = canRetryFullMap(state.geometryPilot ? 'automatic' : mode, controller.signal,
+      state.published, renderer?.getContext().isContextLost());
     controller.abort();
     state.stream?.session.dispose();
     if (retry) {
@@ -874,7 +879,7 @@ export async function prepare(options = {}) {
   perfDiagnostics?.beginLoad();
   const reenter = Boolean(pending);
   if (!pending) {
-    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer');
+    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer', options.mode === 'solo');
     work.catch(() => { if (pending === work) pending = null; });
   }
   const assets = [pending];
@@ -985,6 +990,7 @@ async function load(state, network){
   async function loadGeometry() {
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
+        geometryPilot:state.geometryPilot,
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
         parse:bytes => adapter.parseGeometry(loader, bytes),
         signal:state.signal, invalidate:() => { dirty = true; },
@@ -4037,8 +4043,11 @@ function frame(time) {
     }
     dirty = false;
   }
-  if (roomStream) roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
-    active && !paused && !document.hidden && !perfRouteRun && !captureView && streamDetailsAllowed(prefs.quality));
+  if (roomStream) {
+    const playable = active && !paused && !document.hidden && !perfRouteRun && !captureView;
+    roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
+      playable && streamDetailsAllowed(prefs.quality), playable && !monitorView && !multiplayer && !hunt);
+  }
   frames++;
   if (time - last > 650) {
     if (prefs.counter) $('fps').textContent = Math.round(frames * 1000 / (time - last)) + ' FPS';
