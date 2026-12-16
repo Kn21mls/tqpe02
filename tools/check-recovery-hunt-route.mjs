@@ -130,4 +130,3 @@ for(const [profile,arena] of Object.entries({classic,zones})){
 }
 console.log(JSON.stringify(probes,null,2));
 if (!probes.every(p=>p.ok)) process.exitCode=1;
-
