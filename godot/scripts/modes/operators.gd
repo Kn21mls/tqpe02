@@ -26,7 +26,7 @@ func begin() -> void:
 	show_action(KEY_H, say("Лучший момент","Highlight"), _highlight)
 	show_action(KEY_Y, say("Итоги","Results"), _finish)
 	for i in SHOTS.size():
-		show_action(SHOTS[i], "▶", _select.bind(i))
+		show_action(SHOTS[i],say("Дубль","Take"),_select.bind(i))
 
 func apply_snapshot(snapshot: Dictionary, my_id: String) -> void:
 	host = snapshot.get("owner","") == my_id
@@ -107,7 +107,8 @@ func _theater() -> void:
 	enabled(KEY_Z, finder.cinema != null and not ops.clips.is_empty())
 	for i in mini(ops.clips.size(),6):
 		var take: Dictionary = ops.clips[i]
-		_button(SHOTS[i], "▶   %d %s   %0.1f%s" % [take.score,say("оч.","pts"),take.duration/1000.0,say("с","s")])
+		_button(SHOTS[i],"%s   %d %s   %0.1f%s" % [say("Дубль","Take"),take.score,say("оч.","pts"),
+			take.duration/1000.0,say("с","s")])
 	var line := say("Выбери дубль для всех","Pick a take for everyone")
 	if ops.clips.is_empty():
 		line = say("Нет дублей. Снимай от 0,5 с.","No clips. Film for at least 0.5 s.")
