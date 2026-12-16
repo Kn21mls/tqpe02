@@ -7,7 +7,7 @@ const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0);
 // persistent coordinates; all three sounds belong to the existing director.
 export function createRoomMemory(hit, beat, random = Math.random, hearBuilding = () => true) {
   const visits = [], source = new Vector3(), heading = new Vector3(), ray = new Vector3();
-  const origin = new Vector3();
+  const origin = new Vector3(), audibleSource = new Vector3();
   let sample = 0, still = 0, playing = false, lastKind, audibleAt = 0;
   let home;
 
@@ -87,8 +87,10 @@ export function createRoomMemory(hit, beat, random = Math.random, hearBuilding =
       audibleAt -= dt;
       if (audibleAt <= 0) {
         audibleAt = .24;
-        const d = ray.subVectors(origin, at).length();
-        if (d > .45 && hit(at, ray.divideScalar(d), d)) return cancel();
+        // Occlude against the fixed emitter, not the original listener.
+        // A moving door can cover the cue even if the listener hasn't moved.
+        const d = ray.subVectors(audibleSource, at).length();
+        if (d > .10 && hit(at, ray.divideScalar(d), d - .06)) return cancel();
       }
       playing = beat.update(dt, true);
     },
@@ -96,13 +98,18 @@ export function createRoomMemory(hit, beat, random = Math.random, hearBuilding =
       if (playing || !(intensity > 0) || !hearBuilding()) return false;
       // A return can remain completely ordinary. Some breaks have no
       // aftermath; others have just one mechanical response and no figure.
-      const kind = requested ?? (home?.left && random() < .65 ? 'hush' :
+      const familiar = !requested && returned(camera.position);
+      const kind = requested ?? (familiar && random() < .65 ? 'hush' :
         still >= 1.2 && random() < .52 ? 'step' : 'after');
       if (!requested && kind === lastKind) return false;
-      const point = locate(kind, camera, eye);
+      // A failed cue still consumes this window. Do not reroll after
+      // geometry or the mixer refuses the one sound selected.
+      const point = familiar && kind === 'hush' ?
+        {point: home.at.clone(), blocked: false} : locate(kind, camera, eye);
       if (!point || !beat.start(kind, point, intensity)) return false;
       if (kind === 'hush') home.used = true;
       origin.copy(camera.position);
+      audibleSource.copy(point.point);
       audibleAt = .24;
       lastKind = kind;
       playing = true;
