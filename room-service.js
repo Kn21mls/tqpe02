@@ -34,6 +34,7 @@ export function readRoomService(data, pageOrigin) {
       ...(data.kind === 'lan' && data.zoneRevision ? {zoneRevision: data.zoneRevision} : {}),
       ...(data.kind === 'lan' && data.seekSearch === true ? {seekSearch:true} : {}),
       ...(localLan && data.chaosCircuit === true ? {chaosCircuit:true} : {}),
+      ...(localLan && data.operatorsAssignment === true ? {operatorsAssignment:true} : {}),
       localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;

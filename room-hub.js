@@ -16,7 +16,7 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit = false, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit = false, playtestAssignment = false, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
   if (fixedRoomCode != null && (typeof fixedRoomCode !== 'string' || !roomCodePattern.test(fixedRoomCode))) {
     throw new TypeError('Invalid fixed room code');
   }
@@ -81,6 +81,7 @@ export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit 
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
     if (playtestCircuit && room.mode === 'chaos') player.chaosCircuit = true;
+    if (playtestAssignment && room.mode === 'operators') player.operatorsAssignment = true;
     player.seekTools = options.seekTools === true;
     if (room.mode === 'seek') player.seekSearch = player.seekTools && options.seekSearch === true &&
       options.commandAcks === true && options.ownerEpoch === true;
@@ -173,6 +174,8 @@ export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit 
       if (!hasCode && fixedRoomCode && rooms.has(fixedRoomCode)) return fail(socket, 'room-unavailable');
       const mode = hasCode ? rooms.get(message.code)?.mode : message.mode;
       if (playtestCircuit && mode === 'chaos' && !(message.chaosCircuit === true && message.chaosDelivery === true &&
+          message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
+      if (playtestAssignment && mode === 'operators' && !(message.operatorsAssignment === true &&
           message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
       const room = hasCode ? rooms.get(message.code) : newRoom(mode, message);
       if (!room) return fail(socket, 'room-unavailable');

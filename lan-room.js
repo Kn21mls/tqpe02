@@ -50,11 +50,13 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
     openTimer = setTimeout(() => next.close(), 15000);
     next.onopen = () => {
       if (closed || socket !== next) return;
-      const {mapVersion: _routeOnly, chaosCircuit: _serviceOnly, ...entryOptions} = options;
+      const {mapVersion: _routeOnly, chaosCircuit: _circuitFromService, operatorsAssignment: _assignmentFromService, ...entryOptions} = options;
       const seekSearch = config.kind === 'lan' && config.seekSearch && (entryOptions.mode === 'seek' || code);
       const huntSteps = config.kind === 'lan' && config.huntSteps && (entryOptions.mode === 'hunt' || code);
       const chaosCircuit = config.kind === 'lan' && config.chaosCircuit === true && (entryOptions.mode === 'chaos' || code);
-      send({type: 'enter', version, code, ticket, ...entryOptions, ...(chaosCircuit ? {chaosCircuit:true} : {}), ...(seekSearch ? {seekSearch:true} : {}), ...(huntSteps ? {huntSteps:true, huntSync:true} : {}), format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
+      const operatorsAssignment = config.kind === 'lan' && config.operatorsAssignment === true && (entryOptions.mode === 'operators' || code);
+      send({type: 'enter', version, code, ticket, ...entryOptions, ...(chaosCircuit ? {chaosCircuit:true} : {}),
+        ...(operatorsAssignment ? {operatorsAssignment:true} : {}), ...(seekSearch ? {seekSearch:true} : {}), ...(huntSteps ? {huntSteps:true, huntSync:true} : {}), format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
     };
     next.onmessage = ({data}) => {
       if (closed || socket !== next) return;

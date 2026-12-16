@@ -2,6 +2,7 @@ export const gameCopy = {
   ru: {
     modeOperators: 'Операторы · Бета', modeOperatorsShort: 'Съёмка · просмотр',
     operatorsIntro: 'Одна камера на команду. Снимайте прыжки, эмоции и двери, передавайте камеру друг другу и выберите лучший дубль в NIS Tube. Вход по коду.',
+    operatorsAssignmentIntro: 'Снимите два разных действия с разных ракурсов. Поменяйтесь ролями, передав телефон, или снимите с новой позиции. В конце выберите общий дубль на экране 305.',
     operatorsChecking: 'Проверяем, поддерживает ли сервер «Операторов»…',
     operatorsUnavailable: 'Этот сервер не объявляет бета-режим «Операторы». Выбери другой режим.',
     operatorsLegacy: 'Сервер комнат работает, но его версия не поддерживает «Операторов». Остальные режимы доступны.',
@@ -117,6 +118,7 @@ export const gameCopy = {
   en: {
     modeOperators: 'Operators · Beta', modeOperatorsShort: 'Film · watch',
     operatorsIntro: 'One camera for the crew. Film jumps, emotes and doors, pass the camera and pick your best take on NIS Tube. Join by code.',
+    operatorsAssignmentIntro: 'Film two different action types and two camera angles. Pass the phone and swap roles, or move to a new viewpoint. Then pick a shared take on the Room 305 screen.',
     operatorsChecking: 'Checking whether this server supports Operators…',
     operatorsUnavailable: 'This server does not advertise the Operators beta. Choose another mode.',
     operatorsLegacy: 'The room server is online, but its version does not support Operators. Other modes are available.',

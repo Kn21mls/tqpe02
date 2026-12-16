@@ -2,7 +2,7 @@ import {createOperatorsRound, operatorsRules} from './operators-round.js';
 
 // Private rooms only. Clips are requested separately from compact snapshots.
 // Supply map collision and a trusted accepted-pose-to-lens mapper when wiring it.
-export function createOperatorsRoomRules({visible, cameraPose, school}) {
+export function createOperatorsRoomRules({visible, cameraPose, school, operatorsAssignment = false, manifest}) {
   if (typeof visible !== 'function' || typeof cameraPose !== 'function') {
     throw new TypeError('Operators requires explicit visibility and lens rules');
   }
@@ -10,6 +10,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
   const rounds = new WeakMap();
   const pullAfter = new WeakMap();
   const make = (room, team, at, archive) => createOperatorsRound(team, at, {
+    assignment:room.game.operatorsWave4 ? {v:1, manifest, round:room.game.round, seed:room.game.shotSeed} : null,
     findWitness: school?.findWitness && ((camera, subject) => school.findWitness(room, camera, subject)),
     visible: (from, to) => visible(from, to, room), doors: school?.doors && (() => school.doors(room)), archive,
   });
@@ -37,6 +38,8 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
     restoreGame(room, at) {
       const {operatorsArchive, ...game} = room.game;
       if (game.phase === 'wait') return !operatorsArchive;
+      if (game.operatorsWave4 && (!operatorsAssignment || !Number.isSafeInteger(game.shotSeed) ||
+          operatorsArchive?.assignment?.round !== game.round)) return false;
       if (!operatorsArchive || !Number.isFinite(game.startedAt) || at < operatorsArchive.time ||
           !Number.isSafeInteger(game.round) || !Array.isArray(game.members) ||
           (game.phase === 'final') !== (operatorsArchive.phase === 'review') ||
@@ -52,8 +55,11 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       room.game.phase = rounds.get(room).phase === 'review' ? 'final' : 'filming';
       return true;
     },
+    rejoinAllowed: ({game}, options, player) => !game.operatorsWave4 ||
+      (options.operatorsAssignment === true && game.members.includes(player?.id)),
     joinAllowed: ({game, players}) => game.phase === 'wait' && players.size < operatorsRules.maxPlayers,
     command(room, player, message, at) {
+      if (room.game.operatorsWave4 && message.round !== room.game.round) return false;
       if (typeof message.type === 'string' && message.type.startsWith('operators-') &&
           message.round !== undefined && message.round !== room.game.round) return false;
       if (message.type === 'start' || message.type === 'operators-rematch') {
@@ -71,8 +77,12 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
           }
           school?.rematch?.(room);
         }
+        const optIn = operatorsAssignment && members.every(id => room.players.get(id).operatorsAssignment === true);
+        const round = room.game.round + 1;
+        const seed = room.game.shotSeed == null ? Math.floor(at) % 65536 : (room.game.shotSeed + 1) % 65536;
+        room.game = {...room.game, phase:'filming', round, members, startedAt:at,
+          ...(optIn && {operatorsWave4:true, shotSeed:seed})};
         rounds.set(room, make(room, [player.id, ...members.filter(id => id !== player.id)], at));
-        room.game = {...room.game, phase: 'filming', round: room.game.round + 1, members, startedAt: at};
         return true;
       }
       if (school && message.type === 'emote') {
@@ -129,6 +139,6 @@ export function createOperatorsRoomRules({visible, cameraPose, school}) {
       };
     },
     // Never expose this method to room command dispatch.
-    signal(room, kind, position, at) { return refresh(room, at)?.signal(kind, position, at) ?? false; },
+    signal(room, kind, position, at, actor) { return refresh(room, at)?.signal(kind, position, at, undefined, actor) ?? false; },
   };
 }

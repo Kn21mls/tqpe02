@@ -578,6 +578,7 @@ let huntChasing = false;
 function networkModeIntro(copy, mode) {
   if (mode === 'seek' && roomService?.seekSearch) return copy.seekSearchIntro;
   if (mode === 'chaos' && roomService?.chaosCircuit) return copy.chaosCircuitIntro;
+  if (mode === 'operators' && roomService?.operatorsAssignment) return copy.operatorsAssignmentIntro;
   return copy[modeCards[mode]?.intro];
 }
 

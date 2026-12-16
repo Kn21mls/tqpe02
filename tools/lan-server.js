@@ -33,6 +33,7 @@ if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires 
 const loopback = process.argv.includes('--loopback');
 const playtestCircuit = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
   process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
+const playtestAssignment = playtestCircuit && rc07;
 await buildSite();
 if (rc07) {
   await import('./build-room305-preview.mjs');
@@ -77,8 +78,8 @@ const rules = {
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, playtestAssignment, modes: {
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
@@ -143,7 +144,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
-      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), ...(playtestCircuit ? {chaosCircuit:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), ...(playtestCircuit ? {chaosCircuit:true} : {}),
+        ...(playtestAssignment ? {operatorsAssignment:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, modes: modeIds, zoneRevision, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }
