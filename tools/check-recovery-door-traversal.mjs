@@ -1,24 +1,27 @@
 // Synthetic loopback acceptance, not a browser, human or Internet test.
 // No room-state writes: two real websocket clients use the ordinary room
 // socket, command, pose, snapshot, ticket and map-collision paths.
+// node tools/check-recovery-door-traversal.mjs [--legacy] [--zones]
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Matrix4, Vector3} from 'three';
 import {WebSocket, WebSocketServer} from 'ws';
 import {readFile} from 'node:fs/promises';
-import {prepareSourceArena, readArenaMap} from './export_arena_collision.js';
+import {readArenaMap, describeSchool, buildAuthorityNavigation} from './export_arena_collision.js';
+import {buildZoneArena} from './arena-zones.js';
+import {createHash} from 'node:crypto';
 import {fitLegacyDoors} from './legacy-room-doors.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
-import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
+import {makeArenaNavigation, navigationURL, readArenaNavigation} from '../arena-navigation.js';
 import {createRoomHub, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler, roomMessageLimit} from '../room-socket.js';
 import {createArenaRoomRules} from '../room-arena.js';
 
 async function legacyScenario() {
   const {map, bytes} = await readArenaMap(false);
-  const {hit, doors} = await loadMapCollision(bytes, {extended:true});
+  const {hit, doors, meshes} = await loadMapCollision(bytes, {extended:true});
   const asset = async url => JSON.parse(await readFile(new URL('../dist/' + url, import.meta.url)));
   const arena = readArenaNavigation(await asset(navigationURL(map)), map, hit);
   const packed = readSchoolInteractions(await asset(schoolInteractionsURL(map)), map);
@@ -27,10 +30,19 @@ async function legacyScenario() {
   const fitted = interactions.doors.filter((d,i) => d !== packed.doors[i]);
   const nearest = fitted.sort((a,b) => distance(a) - distance(b))[0];
   assert.ok(nearest, 'no diagonal Legacy door for this map');
-  return {map, arena, hit, interactions, pair:[nearest]};
+  return {map, arena, hit, interactions, pair:[nearest], doors, meshes};
 }
+
+async function rc07Scenario() {
+  const {map, bytes} = await readArenaMap(true);
+  const {hit, doors, meshes, sourceMeshes} = await loadMapCollision(bytes, {extended:true,room305:true,rc07:true});
+  const arena = buildAuthorityNavigation(map, {meshes,doors}, true).arena;
+  const interactions = describeSchool({meshes,doors,hit,sourceMeshes});
+  return {map,arena,hit,interactions,doors,meshes};
+}
+
 const legacy = process.argv.includes('--legacy');
-const data = await (legacy ? legacyScenario() : prepareSourceArena(true));
+const data = await (legacy ? legacyScenario() : rc07Scenario());
 const {map, arena, hit, interactions} = data;
 const pair = data.pair ?? interactions.doors.filter(d => d.pair);
 const [door, sister=door] = pair;
@@ -59,8 +71,14 @@ const route = [1, -1].map(sign => {
 }).filter(Boolean).sort((a,b) => a.path.length - b.path.length)[0];
 assert.ok(route, 'no supported approach to the expected gate');
 const {sign, path} = route;
-const hub = createRoomHub({mapVersion: map.version,
-  modes: {chaos: createArenaRoomRules('chaos', arena, hit, interactions)}});
+// Follow the identical path on both profiles, including the closed door.
+// Never bypass a missing cell by asking a different graph to reroute us.
+const useZones = process.argv.includes('--zones');
+const zones = useZones ? buildZoneArena(map, arena, data.meshes, data.doors) : arena;
+const zoneRevision = useZones ? createHash('sha256')
+  .update(JSON.stringify(makeArenaNavigation(map, zones, zones.first.position))).digest('hex') : undefined;
+const hub = createRoomHub({mapVersion: map.version, zoneRevision,
+  modes: {chaos: createArenaRoomRules('chaos', zones, hit, interactions)}});
 const wss = new WebSocketServer({host: '127.0.0.1', port: 0, maxPayload: roomMessageLimit});
 wss.on('connection', socket => {
   const receive = createRoomMessageHandler(hub, socket);
@@ -89,7 +107,7 @@ async function join(code, ticket) {
     if (packet.type === 'command-ack') peer.ack = packet;
   });
   await once(socket,'open');
-  peer.send({type:'enter', mode:'chaos', version:map.version, code, ticket, commandAcks:true});
+  peer.send({type:'enter', mode:'chaos', version:map.version, zoneRevision, code, ticket, commandAcks:true});
   await wait(() => peer.welcome && peer.snapshot, 'join');
   return peer;
 }
@@ -164,7 +182,8 @@ try {
   await turn(door.key, sign, true, 4);
   for (const point of path.slice(0,-1).reverse()) await walk(point);
   assert.ok(seen(path[0]));
-  console.log({map:map.version, transport:'ws loopback', mode:'chaos wait', observers:2,
+  console.log({map:map.version, profile:useZones ? 'zones' : 'classic', zoneRevision, nodes:zones.nodes.length,
+    transport:'ws loopback', mode:'chaos wait', observers:2,
     acceptedSteps:steps, travelledMetres:metres.toFixed(2), blockedCrossings:1,
     blockedSwings:2, acceptedSwings:4, ticketRejoins:1, returnedToSpawn:true});
 } finally {
