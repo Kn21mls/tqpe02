@@ -25,14 +25,24 @@ export function buildZoneArena(map, base, meshes, doors) {
   if (map.version !== currentRoomMap && map.version !== legacy) throw Error('Unknown zone geometry');
   // Only the dynamic meshes bound to a real, server-addressable door can
   // potentially swing away. Keep frames, unknown leaves and static shells.
-  const leaves = new Set();
-  for (const hinge of roomDoorKeys(doors).values()) hinge.traverse(child => leaves.add(child));
+  const leaves = new Set(), thresholds = [];
+  for (const hinge of roomDoorKeys(doors).values()) {
+    const bounds = hinge.userData.leafBounds;
+    if (!bounds) continue;
+    hinge.traverse(child => leaves.add(child));
+    thresholds.push(hinge.localToWorld(bounds.getCenter(new Vector3())));
+  }
+  // A right-angle detour on the .5 m grid can put a step in the frame
+  // of an oblique doorway. Only try the extra edge near a bound leaf on
+  // this storey. No new floor, passage width or collision exemption.
+  const nearThreshold = p => thresholds.some(c => Math.abs(c.y - p.y - 1) < .34 &&
+    (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < 1.15 ** 2);
   const floorHit = createArenaRaycast(meshes.filter(mesh => !leaves.has(mesh)));
   const arena = buildHuntArena(base.first.position, floorHit, {
     base, allowed: surfaceZone, supported,
     // Skewed upper-floor doorways need a swept diagonal rather than two
     // rectangular corner cuts. Existing bidirectional step checks still apply.
-    diagonal: (a, b) => Math.min(a.y, b.y) > base.first.position.y + 1,
+    diagonal: (a, b) => Math.min(a.y, b.y) > base.first.position.y + 1 || nearThreshold(a) || nearThreshold(b),
   });
   arena.zoneStep = createZoneStep(arena, base, floorHit);
   return arena;
