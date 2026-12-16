@@ -9,11 +9,18 @@ const Game := preload("res://scripts/session/game_session.gd")
 const GAME := preload("res://scenes/GameSession.tscn")
 const TRANSPORT_PATH := "res://scripts/net/room_session.gd"
 const FALLBACK := preload("res://scripts/net/room_transport.gd")
+const Feedback := preload("res://scripts/ui/feedback.gd")
 const Touch := preload("res://scripts/session/touch_input.gd")
 
 @onready var menu: Menu = $Overlay/MainMenu
 @onready var living: Living = $LivingSchool
 var prefs := Preferences.new()
+var feedback := Feedback.new()
+var _joining := false
+var _roster_size := 0
+var _reconnecting := false
+var _last_focus: WeakRef
+var _keyboard_feedback := false
 var budget := Budget.new()
 var _last_frame_usec := 0
 var room: Node
@@ -73,6 +80,7 @@ func _ready() -> void:
 	menu.action.connect(_action)
 	_make_hud()
 	_settings()
+	add_child(feedback)
 	menu.main()
 
 func _settings() -> void:
@@ -89,6 +97,20 @@ func _t(ru: String, en: String) -> String:
 
 func _action(id: String) -> void:
 	match id:
+		"view":
+			if living.index != menu.selected: feedback.cue("view")
+		"done","back","resume": feedback.cue("back")
+		"settings_changed","host","join","language": pass
+		_: feedback.cue("yes")
+	match id:
+		"settings_changed":
+			prefs.save()
+			_settings()
+			if menu.has_method("settings_updated"): menu.call("settings_updated")
+		"retry_load":
+			if menu.page == "error": _enter_game(false)
+		"legacy":
+			OS.shell_open("https://nisfiles.vercel.app/welcome.html")
 		"view":
 			living.select(menu.selected)
 		"play":
@@ -112,17 +134,22 @@ func _action(id: String) -> void:
 		"connect":
 			menu.lobby(room.base)
 		"host", "join":
+			if _joining or menu.page != "lobby": return
 			var address := menu.address.text
 			var name_text := menu.name_field.text
 			var code_text := menu.invite.text if id == "join" else ""
 			if id == "join" and code_text.strip_edges().is_empty():
+				feedback.cue("error")
 				menu.status(_t("Введи код комнаты.","Enter the room code."))
 				return
+			_joining = true
+			feedback.cue("view")
 			room.enter(Menu.MODES[menu.selected],code_text,name_text,address)
 		"start":
 			room.command({"type":"start"})
 		"copy":
 			DisplayServer.clipboard_set(room.code)
+			menu.status(_t("Код скопирован","Code copied") if DisplayServer.clipboard_get() == room.code else _t("Код комнаты  ","Room code  ") + room.code)
 		"resume":
 			_resume()
 		"retry":
@@ -145,18 +172,23 @@ func _action(id: String) -> void:
 			prefs.lang = "en" if prefs.lang == "ru" else "ru"
 			prefs.save()
 			touch_ui.language = prefs.lang
-			menu.main()
+			feedback.cue("view")
+			if menu.page == "options": menu.options()
+			else: menu.main()
 		"full":
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		_:
 			if id.begins_with("less_") or id.begins_with("more_"):
 				_adjust(id.substr(5),-1 if id.begins_with("less_") else 1)
-				menu.options()
+				if menu.has_method("settings_updated"): menu.call("settings_updated")
+				else: menu.options()
 
 func _adjust(key: String, direction: int) -> void:
 	match key:
-		"volume": prefs.volume = clampi(prefs.volume + 5 * direction,0,100)
+		"volume","ui_volume","ambience_volume","effects_volume","music_volume":
+			prefs.set(key,clampi(prefs.get(key) + 5 * direction,0,100))
+		"msaa": prefs.msaa = clampi(prefs.msaa+direction,-1,2)
 		"fov": prefs.fov = clampi(prefs.fov + 3 * direction,55,95)
 		"sensitivity": prefs.sensitivity = clampi(prefs.sensitivity + 10 * direction,25,250)
 		"quality","intensity": prefs.set(key,clampi(prefs.get(key) + direction,0,2))
@@ -206,15 +238,21 @@ func _game_ready(session: Game) -> void:
 	game.set_running(true)
 	_apply_render_scale()
 	_web_ready(true)
+	feedback.cue("start")
 	_pending_click = not _touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	_hint(_t("ЛКМ · захват мыши","Click · capture mouse") if _pending_click else _t("E · действие   Esc · пауза","E · interact   Esc · pause"))
 	_refresh_touch()
 
 func _load_failed(reason: String, session: Game) -> void:
 	if game != session: return
+	var was_online := _network
 	_return_to_menu()
 	_load_error(true)
-	_hint(_t("Карта не загрузилась. ","The map failed to load. ") + reason)
+	feedback.cue("error")
+	var text := _t("Карта не загрузилась. ","The map failed to load. ") + reason
+	if was_online: menu.lobby(room.base,text)
+	elif menu.has_method("error"): menu.call("error",text)
+	else: _hint(text)
 
 func _capture() -> void:
 	if _touch or DisplayServer.get_name() == "headless": return
@@ -258,6 +296,9 @@ func _remove_game() -> void:
 func _return_to_menu() -> void:
 	_remove_game()
 	_network = false
+	_joining = false
+	_reconnecting = false
+	_roster_size = 0
 	_hint("")
 	_started_round = -1
 	room.leave()
@@ -293,10 +334,17 @@ func _result(text: String) -> void:
 	if not is_instance_valid(game): return
 	game.set_running(false)
 	_release()
+	feedback.cue("end")
 	menu.result(text,not _network or room.snapshot.get("owner","") == room.player_id)
 	_refresh_touch()
 
 func _snapshot(packet: Dictionary) -> void:
+	_joining = false
+	var reconnected := _reconnecting
+	if reconnected:
+		_reconnecting = false
+		feedback.cue("join")
+		_hint(_t("Связь восстановлена","Reconnected"))
 	var phase: String = packet.game.get("phase","")
 	var round := int(packet.game.get("round",-1))
 	if phase == "wait":
@@ -307,6 +355,9 @@ func _snapshot(packet: Dictionary) -> void:
 		living.show()
 		living.shot.make_current()
 		if menu.page != "wait": menu.waiting(room.code)
+		var count: int = packet.get("players",[]).size()
+		if count > _roster_size and not reconnected: feedback.cue("join")
+		_roster_size = count
 		menu.roster(packet,room.player_id)
 	elif phase in ["loading","prep","round"] and (not is_instance_valid(game) or round>_started_round):
 		_started_round = round
@@ -320,15 +371,30 @@ func _cover_changed(key: String) -> void:
 func _network_status(info: String) -> void:
 	match info:
 		"connecting": menu.status(_t("Подключение…","Connecting…"))
-		"reconnecting": _hint(_t("Восстанавливаю связь…","Reconnecting…"))
+		"reconnecting":
+			_reconnecting = true
+			var text := _t("Восстанавливаем связь…","Reconnecting…")
+			if menu.page == "wait": menu.status(text)
+			else: _hint(text)
 
 func _network_failed(reason: String) -> void:
+	_joining = false
+	_reconnecting = false
+	_roster_size = 0
+	feedback.cue("error")
+	var notices := {
+		"address":_t("Проверьте адрес сервера.","Check the server address."),
+		"room-version":_t("Версии карты не совпадают. Обновите игру.","Map versions differ. Update the game."),
+		"room-mode":_t("Сервер не поддерживает этот режим.","This server does not support the selected mode."),
+		"room-unavailable":_t("Проверьте код из 10 символов или создайте комнату.","Check the 10-character code or create a room."),
+		"unreachable":_t("Сервис комнат недоступен. Повторите попытку или откройте прежнюю версию.","Room service is offline. Try again or open the previous version."),
+	}
 	if is_instance_valid(game):
 		_remove_game()
 		_release()
 		living.show()
 		living.shot.make_current()
-	menu.lobby(room.base,_t("Комната недоступна: ","Room unavailable: ") + reason)
+	menu.lobby(room.base,notices.get(reason,_t("Комната недоступна · ","Room unavailable · ") + reason))
 	_refresh_touch()
 
 func _make_hud() -> void:
@@ -352,7 +418,7 @@ func _make_hud() -> void:
 	_cover_screen.material = _cover_mat
 	_cover_screen.hide()
 	_aim = ColorRect.new()
-	_aim.color = Color(0.96,0.94,0.88,0.77)
+	_aim.color = Color(0.91,0.87,0.76,0.82)
 	_aim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(_aim)
 	_aim.set_anchors_preset(Control.PRESET_CENTER)
@@ -364,8 +430,11 @@ func _make_hud() -> void:
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hint_label.add_theme_constant_override("shadow_offset_y",2)
-	hint_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	hint_label.add_theme_font_size_override("font_size", 18)
+	hint_label.add_theme_color_override("font_color", Color("#e8dec1"))
+	hint_label.add_theme_color_override("font_outline_color", Color("#171a16"))
+	hint_label.add_theme_constant_override("outline_size", 6)
+	hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hud.add_child(hint_label)
 	hint_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	hint_label.offset_top = -95.0
@@ -401,6 +470,12 @@ func _use() -> void:
 	if is_instance_valid(game): game.interact(room)
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
+		feedback.armed = true
+	if event is InputEventKey and event.pressed:
+		_keyboard_feedback = true
+	elif event is InputEventMouseMotion or event is InputEventMouseButton or event is InputEventScreenTouch:
+		_keyboard_feedback = false
 	if event is InputEventScreenTouch and not _touch:
 		_touch = true
 		_release()
@@ -422,7 +497,9 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_ESCAPE:
 				if living.inspecting: _action("look")
-				elif menu.page == "game": _pause()
+				elif menu.page == "game":
+					if is_instance_valid(game) and game.controls_locked: return
+					_pause()
 				elif menu.page == "pause": _resume()
 				elif menu.page == "options": _action("done")
 				elif menu.page != "main": _action("back")
@@ -431,17 +508,27 @@ func _input(event: InputEvent) -> void:
 				if menu.page == "game": _use()
 			KEY_P:
 				if menu.page == "game" and is_instance_valid(game): game.toggle_paper()
-			KEY_ENTER:
-				if menu.page == "main": _action("play")
+			KEY_ENTER, KEY_KP_ENTER:
+				if menu.page == "main" and (not menu.has_method("accepts_play_shortcut") or menu.call("accepts_play_shortcut")):
+					get_viewport().set_input_as_handled()
+					_action("play")
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+				if menu.page == "main": _select_key(key-KEY_1)
 			KEY_UP, KEY_DOWN:
-				if menu.page == "main": menu.choose(menu.selected + (-1 if key == KEY_UP else 1))
+				if menu.page == "main": _select_key(menu.selected + (-1 if key == KEY_UP else 1))
 				elif living.inspecting:
 					living.offset.y = clampf(living.offset.y + (0.11 if key == KEY_UP else -0.11),-0.52,0.52)
 					get_viewport().set_input_as_handled()
 			KEY_LEFT, KEY_RIGHT:
-				if living.inspecting:
+				if menu.page == "main": _select_key(menu.selected + (-1 if key == KEY_LEFT else 1))
+				elif living.inspecting:
 					living.offset.x = clampf(living.offset.x + (0.13 if key == KEY_LEFT else -0.13),-1.25,1.25)
 					get_viewport().set_input_as_handled()
+func _select_key(index: int) -> void:
+	get_viewport().set_input_as_handled()
+	menu.choose(index)
+	if menu.has_method("focus_selected"): menu.call("focus_selected")
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not living.inspecting: return
 	if event is InputEventScreenTouch:
@@ -490,6 +577,14 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 
 func _process(_dt: float) -> void:
 	_web_state()
+	if menu.visible and feedback.armed and menu.page not in ["game","loading"]:
+		var item := get_viewport().gui_get_focus_owner() if _keyboard_feedback else get_viewport().gui_get_hovered_control()
+		if item is BaseButton and not item.disabled:
+			if not _last_focus or _last_focus.get_ref() != item:
+				_last_focus = weakref(item)
+				feedback.cue("focus")
+		else: _last_focus = null
+	else: _last_focus = null
 	var now := Time.get_ticks_msec()
 	var stamp := Time.get_ticks_usec()
 	var elapsed := float(stamp-_last_frame_usec) * 0.000001 if _last_frame_usec > 0 else 0.0
