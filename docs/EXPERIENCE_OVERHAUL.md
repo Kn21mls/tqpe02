@@ -4,12 +4,12 @@ UI-only iteration on the published Godot R3 build (`cdd3a03`). The follow-up exp
 
 ## Art direction
 
-The source Codex conversation compared three functioning interface prototypes: *After the Bell* emphasized empty space and direct entry; *Class Register* tested an indexed paper form; *Observation Post* tested camera metadata. The final revision combines one evidentiary game view with one practical archival index. The school is recognizable, the recorded view is empty, and the machinery is just ordinary enough to be unsettling. No paper-tape decorations, fake timestamps, constantly running REC/glitch, VHS over labels, glass cards, or AI-generated images.
+The source Codex conversation compared three interface prototypes: *After the Bell* emphasized empty space and direct entry; *Class Register* tested an indexed paper form; *Observation Post* tested camera metadata. The user's review rejected the cream dossier/picture composition as a promotional landing page. It is not shipped. The replacement takes the behavior of an old disc's chapter menu rather than the shape of a modern website: a full-frame empty school, small direct labels and one position marker. Settings remain operational controls, not fictional lore.
 
-- Paper inventory, ink, restrained oxidation. Type: Fira Sans and condensed display (SIL OFL file distributed with the fonts). A numbered row is a real mode; a caption is a real in-game view. The Web foyer shows the existing capture outside 305.
-- Main Godot UI owns navigation, input and settings. The Web loader only owns initial download, recovery, fallback link, and handoff.
-- The five records still open the original mode routes. Free starts directly; Hunt retains solo/room; other modes retain lobby. The classic online path is available from both the menu and the Web lobby and is not marketed as a new Godot production backend.
-- Settings, roles and lobby, roster, help, pause, results and load failures use the same archive document treatment. Important interactions remain plain language. Touch, item wheel, station and HUD presentation use unobtrusive solid surfaces; no scanlines added to gameplay.
+- No dossier blocks, fake timestamps, permanent REC, tape noise or overlays over critical text. The foyer reuses the existing game frame outside 305; NIS Files is a small wordmark.
+- Main Godot UI owns navigation, input and settings. The Web loader only owns download, recovery, fallback link, and handoff.
+- Free starts directly; Hunt retains solo/room; other modes retain lobby. The classic online path is available from both the menu and the Web lobby.
+- Settings, roles, lobby, roster, help, pause, results and load failures have readable dark UI. Touch, item wheel, station and HUD use quiet, solid surfaces.
 
 ## Motion & audio
 
