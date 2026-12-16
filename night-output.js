@@ -1,3 +1,4 @@
+import {disturbance} from './after-hours-field.js';
 import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
@@ -40,11 +41,13 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
       #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader.replace('uniform vec4 corridorFade[3];', '');
     shader.uniforms.corridorFade = corridorFade;
+    shader.uniforms.panelDisturbance = disturbance;
     // Match the atlas encoder's nearest-plane bins. A panel can be several
     // centimetres off the nominal plane; a fixture on a different tile must
     // never extinguish this reflection even at the same X/Z.
     const panelFade = `
       uniform vec4 corridorFade[3];
+      uniform vec4 panelDisturbance;
       float panelLayer(float y) {
         return y <= 4.8 ? 0. : y <= 6.7 ? 1. : y <= 7.35 ? 2.
           : y <= 8.625 ? 3. : y <= 10.175 ? 4. : 5.;
@@ -53,6 +56,10 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         if (sampleEnergy <= 0.) return 1.;
         float fixtureEnergy = 1.;
         ${rc07Lighting ? 'if (layer == 2.) fixtureEnergy -= .94 * eveningPhysicsFootprint(hit);' : ''}
+        if (panelDisturbance.w > 0. && panelLayer(panelDisturbance.y) == layer) {
+          vec2 delta = hit - panelDisturbance.xz;
+          fixtureEnergy *= 1. - .95 * panelDisturbance.w * (1. - smoothstep(.42, 2.85, dot(delta, delta)));
+        }
         if (corridorFade[0].w + corridorFade[1].w + corridorFade[2].w <= 0.) return fixtureEnergy;
         float dim = 0.;
         for (int i = 0; i < 3; i++) {

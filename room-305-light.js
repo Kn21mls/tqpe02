@@ -35,7 +35,7 @@ function patchReceiver(material, power) {
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.power305 = power;
-    shader.fragmentShader = 'uniform float power305;\n' +
+    shader.fragmentShader = '#define EVENING_305\nuniform float power305;\n' +
       shader.fragmentShader.replace('#include <aomap_fragment>', lightChunk);
   };
   material.needsUpdate = true;

@@ -143,6 +143,7 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
       }
       startFlight(flight, new Vector3().fromArray(position), new Vector3().fromArray(direction).normalize());
     },
+    get ambientBusy() { return Boolean(lighting || memory?.playing || presence?.root.visible); },
     get observer() { return presence?.root; },
     get dancer() { return dancer.root.visible ? dancer.root : null; },
     startEmote(id, position, yaw) {
