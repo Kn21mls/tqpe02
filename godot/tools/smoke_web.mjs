@@ -16,9 +16,10 @@ const bootOnly = process.argv.includes('--boot-only');
 const fixedResolution = process.argv.includes('--fixed-resolution');
 const warmReload = process.argv.includes('--warm-reload');
 const rejectSoloOnce = process.argv.includes('--reject-solo-once');
+const entryOnly = process.argv.includes('--entry-only');
 const deferredPattern = process.env.NIS_WEB_EXPECT_DEFERRED ? new RegExp(process.env.NIS_WEB_EXPECT_DEFERRED) : null;
 const logStep = value => { if (process.env.NIS_WEB_QA_TRACE) console.error('[web-qa]',value); };
-const errors = [], warnings = [], engineNotes = [], assets = new Map(), requests = new Map(), phases = {};
+const errors = [], expectedErrors = [], failedRequests = [], warnings = [], engineNotes = [], assets = new Map(), requests = new Map(), phases = {};
 // QA-only instrumentation; no engine runtime/debug commands. This is total
 // Chromium process RSS swept under the Playwright process, not unique/peak GPU
 // memory (shared mappings may be counted more than once).
@@ -82,6 +83,10 @@ page.on('console', value => {
 page.on('request', request => {
   const url = new URL(request.url());
   if (url.origin === origin.origin) requests.set(url.pathname, (requests.get(url.pathname) ?? 0) + 1);
+});
+page.on('requestfailed', request => {
+  const url = new URL(request.url());
+  failedRequests.push({path:url.pathname, loopback:url.origin===origin.origin, error:request.failure()?.errorText});
 });
 page.on('response', response => {
   const url = new URL(response.url());
@@ -161,9 +166,16 @@ try {
       assert.equal(await page.locator('canvas[data-nis-ready="true"]').count(),0,'Never ready with missing Solo pack');
       await capture('01c-deferred-rejected.png');
       rejectedRetry = true;
-      // Only the synthetic network rejection is expected for this step. Actual script/GL errors still fail below.
-      for (let i=errors.length-1;i>=0;i--) {
-        if (/Failed to load resource: net::ERR_FAILED$/.test(errors[i])) errors.splice(i,1);
+      // Verify exactly our own injected request failed before accepting its
+      // two engine/browser diagnostics. Other requests and script errors still fail.
+      assert.equal(failedRequests.length,1,'Only the injected request should fail');
+      assert.ok(failedRequests[0].loopback && soloPattern.test(failedRequests[0].path) &&
+        failedRequests[0].error==='net::ERR_FAILED','Expected synthetic loopback pack failure');
+      const oneOf = [value=>value==='Failed to load resource: net::ERR_FAILED',
+        value=>value.startsWith('TypeError: Failed to fetch') && value.includes('_godot_js_fetch_create')];
+      for (const pattern of oneOf) {
+        const i = errors.findIndex(pattern);
+        if (i>=0) expectedErrors.push(errors.splice(i,1)[0]);
       }
     }
     const freeStart = performance.now();
@@ -194,62 +206,64 @@ try {
     locked = true;
     await page.waitForTimeout(400);
     const before = await capture('02-entered-free.png');
-    await sampleTree();
-    walkStarted = true;
-    await page.evaluate(() => window.qaFrameTimes.length=0);
-    await page.keyboard.down('w'); await page.waitForTimeout(1900); await page.keyboard.up('w');
-    await page.keyboard.down('d'); await page.waitForTimeout(1100); await page.keyboard.up('d');
-    await page.waitForTimeout(400);
-    await page.evaluate(() => window.qaWalkFrames = [...window.qaFrameTimes]);
-    await sampleTree();
-    walkStarted = false;
-    const after = await capture('03-walk.png');
-    // Ignore captions, pause fade and pointer state. Decode a centered world-only
-    // crop and require a meaningful pixel change, not merely different PNG bytes.
-    walkFrameDiff = await page.evaluate(async encoded => {
-      const decode = async base64 => {
-        const bytes = Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
-        const image = await createImageBitmap(new Blob([bytes],{type:'image/png'}));
-        const canvas = new OffscreenCanvas(560,270);
-        const cx = Math.floor((image.width-560)/2), cy = Math.floor((image.height-270)/2);
-        const context = canvas.getContext('2d');
-        context.drawImage(image,cx,cy,560,270,0,0,560,270);
-        image.close();
-        return context.getImageData(0,0,560,270).data;
-      };
-      const [a,b] = await Promise.all(encoded.map(decode));
-      let changed = 0;
-      for (let i=0;i<a.length;i+=4)
-        changed += +(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>=21);
-      return changed/(a.length/4);
-    },[before.toString('base64'),after.toString('base64')]);
-    compared = walkFrameDiff>=0.025;
-    assert.ok(compared, 'walk changed at least 2.5% of a world-only rendered crop');
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
-    await page.waitForTimeout(250); // allow the next UI frame after browser releases lock
-    await capture('04-esc.png');
-    await page.mouse.click(260,238);  // Resume in pause menu
-    await waitForLock(12000);
-    resumed = true;
-    await page.waitForTimeout(800); // the normal post-capture guard
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
-    await page.waitForTimeout(250);
-    await page.mouse.click(260,352);  // Main menu
-    await page.locator('canvas[data-nis-ready="true"]').waitFor({state:'detached',timeout:8000});
-    returned = true;
-    await capture('05-menu-returned.png');
-    if (warmReload) {
-      const beforeWarm = [...requests].filter(([name])=>deferredPattern?.test(name));
-      const warmStart = performance.now();
-      await page.mouse.click(260,505);
-      await waitForWorld();
-      warmMs = Math.round(performance.now()-warmStart);
-      assert.deepEqual([...requests].filter(([name])=>deferredPattern?.test(name)), beforeWarm,
-        'Reentering Solo in the same tab does not fetch deferred packs again');
-      phases.repeatReady = await phaseResources();
-      await capture('06-warm-free.png');
+    if (!entryOnly) {
+      await sampleTree();
+      walkStarted = true;
+      await page.evaluate(() => window.qaFrameTimes.length=0);
+      await page.keyboard.down('w'); await page.waitForTimeout(1900); await page.keyboard.up('w');
+      await page.keyboard.down('d'); await page.waitForTimeout(1100); await page.keyboard.up('d');
+      await page.waitForTimeout(400);
+      await page.evaluate(() => window.qaWalkFrames = [...window.qaFrameTimes]);
+      await sampleTree();
+      walkStarted = false;
+      const after = await capture('03-walk.png');
+      // Ignore captions, pause fade and pointer state. Decode a centered world-only
+      // crop and require a meaningful pixel change, not merely different PNG bytes.
+      walkFrameDiff = await page.evaluate(async encoded => {
+        const decode = async base64 => {
+          const bytes = Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+          const canvas = new OffscreenCanvas(560,270);
+          const cx = Math.floor((image.width-560)/2), cy = Math.floor((image.height-270)/2);
+          const context = canvas.getContext('2d');
+          context.drawImage(image,cx,cy,560,270,0,0,560,270);
+          image.close();
+          return context.getImageData(0,0,560,270).data;
+        };
+        const [a,b] = await Promise.all(encoded.map(decode));
+        let changed = 0;
+        for (let i=0;i<a.length;i+=4)
+          changed += +(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>=21);
+        return changed/(a.length/4);
+      },[before.toString('base64'),after.toString('base64')]);
+      compared = walkFrameDiff>=0.025;
+      assert.ok(compared, 'walk changed at least 2.5% of a world-only rendered crop');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
+      await page.waitForTimeout(250); // allow the next UI frame after browser releases lock
+      await capture('04-esc.png');
+      await page.mouse.click(260,238);  // Resume in pause menu
+      await waitForLock(12000);
+      resumed = true;
+      await page.waitForTimeout(800); // the normal post-capture guard
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
+      await page.waitForTimeout(250);
+      await page.mouse.click(260,352);  // Main menu
+      await page.locator('canvas[data-nis-ready="true"]').waitFor({state:'detached',timeout:8000});
+      returned = true;
+      await capture('05-menu-returned.png');
+      if (warmReload) {
+        const beforeWarm = [...requests].filter(([name])=>deferredPattern?.test(name));
+        const warmStart = performance.now();
+        await page.mouse.click(260,505);
+        await waitForWorld();
+        warmMs = Math.round(performance.now()-warmStart);
+        assert.deepEqual([...requests].filter(([name])=>deferredPattern?.test(name)), beforeWarm,
+          'Reentering Solo in the same tab does not fetch deferred packs again');
+        phases.repeatReady = await phaseResources();
+        await capture('06-warm-free.png');
+      }
     }
   }
   assert.deepEqual(errors, [], 'No engine or browser errors');
@@ -279,8 +293,8 @@ try {
         .reduce((sum, item) => sum+item.transferSize,0),
     };
   }).catch(() => null);
-  const report = {bootOnly, fixedResolution, warmReload, rejectSoloOnce, rejectedRetry, bootMs, freeMs, warmMs, locked, resumed, returned, frameChanged:compared, walkFrameDiff,
-    perf, assets:Object.fromEntries(assets), requests:Object.fromEntries(requests), engineNotes, phases, chromiumProcesses:stats, errors, warnings};
+  const report = {bootOnly, entryOnly, fixedResolution, warmReload, rejectSoloOnce, rejectedRetry, bootMs, freeMs, warmMs, locked, resumed, returned, frameChanged:compared, walkFrameDiff,
+    perf, assets:Object.fromEntries(assets), requests:Object.fromEntries(requests), engineNotes, phases, chromiumProcesses:stats, failedRequests, expectedErrors, errors, warnings};
   await writeFile(resolve(out,'report.json'),JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
   await browser.close();
