@@ -159,6 +159,7 @@ func _skin(item: Button, kind: String, active := false) -> void:
 		edge_width = 1
 	elif kind == "ghost":
 		color = FAINT
+		pad = 3
 	else:
 		edge = RULE
 		edge_width = 1
