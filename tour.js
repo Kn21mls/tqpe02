@@ -38,7 +38,7 @@ import {createLocalAchievements, nextBinPrecisionTarget} from './local-achieveme
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
-import {repairExitText, leaveRepairOnMovement} from './hunt-decision.js';
+import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
 import {stationTask, stationStep, openStation} from './hunt-station.js';
 import {bindStationDialog} from './hunt-station-view.js';
@@ -1159,12 +1159,25 @@ function togetherAt(task) {
     Math.hypot(peer.pose[0] - box.position.x, peer.pose[1] + 1.18 - box.position.y, peer.pose[2] - box.position.z) < huntRules.reach);
 }
 
+// Associate an answer with this exact press, never whichever lid happens
+// to be active on arrival. An ACK alone cannot open a server-owned panel.
+function sendLid(type, attempt) {
+  const sent = multiplayer.command(type, {index: attempt.task, round: attempt.round}, accepted => {
+    if (!accepted) attempt.rejected = true;
+  });
+  if (!sent) attempt.rejected = true;
+}
+
 // First step of a repair: hold E for two seconds (one with a classmate); the lid is heard nearby.
 function startLid(task, round = null) {
-  if (lid?.task === task || opening?.index === task) return;
+  if (lid?.task === task || opening?.task === task) return;
   lid = {task, round, elapsed: 0, noise: .5, needed: round === null ? huntRules.lidSeconds : lidSecondsFor(togetherAt(task))};
-  if (round !== null) multiplayer.command('lid', {index: task, round});
-  else {
+  if (round !== null) {
+    // Like doors and cover, submit the approaching student's feet first.
+    updateMultiplayer(performance.now(), 0, true);
+    if (Array.isArray(multiplayer.game.openLids)) sendLid('lid', lid);
+    else multiplayer.command('lid', {index: task, round}); // pre-shared-lid rooms
+  } else {
     hunt?.panelLidNoise(camera.position, task);
     playPanelContact('lid');
   }
@@ -1174,7 +1187,11 @@ function updateHuntActions(dt, clockDelta) {
   if (opening || repairPanel.open) updateStation();
   if (lid) {
     const near = lid.round === null ? hunt?.taskAt(camera.position) ?? -1 : networkPanel();
-    if (!useHeld || near !== lid.task) {
+    if (lid.rejected) {
+      opening = lid;
+      lid = null;
+      updateStation();
+    } else if (!useHeld || near !== lid.task) {
       if (lid.round !== null && Array.isArray(multiplayer?.game?.openLids)) {
         multiplayer.command('lid-cancel', {index: lid.task, round: lid.round});
       }
@@ -1192,14 +1209,13 @@ function updateHuntActions(dt, clockDelta) {
         hunt?.panelLidNoise(camera.position, lid.task);
       }
       if (lid.elapsed >= lid.needed) {
-        const {task, round} = lid;
+        const attempt = lid;
         lid = null;
-        if (round !== null && Array.isArray(multiplayer?.game?.openLids)) {
-          multiplayer.command('lid-ready', {index: task, round});
-        }
-        if (round !== null && multiplayer.game.huntSteps) {
-          opening = {index: task, round, until: performance.now() + 1800};
-        } else startRepair(task, round);
+        if (attempt.round !== null && Array.isArray(multiplayer?.game?.openLids)) {
+          opening = attempt;
+          opening.until = performance.now() + 1800;
+          sendLid('lid-ready', attempt);
+        } else startRepair(attempt.task, attempt.round);
       }
     }
   }
@@ -1214,6 +1230,7 @@ function updateHuntActions(dt, clockDelta) {
 
 // What E is doing right now, for the HUD prompt.
 export function huntAction() {
+  if (opening) return {kind: 'lid-pending'};
   if (lid) return {kind: 'lid', left: Math.max(0, lid.needed - lid.elapsed)};
   if (listenHold > 0) return {kind: 'listen', left: Math.max(0, huntRules.listenHold - listenHold)};
   return null;
@@ -1311,14 +1328,14 @@ function replayStation() {
 
 function updateStation() {
   if (opening) {
-    const {index, round, until} = opening;
-    if (round !== multiplayer?.game?.round || networkPanel() !== index) opening = null;
-    else if (multiplayer.game.huntSteps?.states[index]) {
-      opening = null;
-      startRepair(index, round);
-    } else if (performance.now() >= until) {
-      opening = null;
-      window.dispatchEvent(new CustomEvent('nis:toast', {detail: {text: say('Крышка не открылась. Повтори.', 'Cover not open. Try again.')}}));
+    const {task, round} = opening;
+    const status = huntLidResult(multiplayer?.game, opening, performance.now());
+    const nearby = networkPanel() === task;
+    if (status !== 'waiting' || !nearby) opening = null;
+    if (status === 'open' && nearby) startRepair(task, round);
+    if (status === 'rejected') {
+      const text = say('Крышка не открылась. Подойди к щитку и повтори.', 'Cover not open. Move closer and retry.');
+      window.dispatchEvent(new CustomEvent('nis:toast', {detail:{text}}));
     }
   }
   if (!repairPanel.open) return;
