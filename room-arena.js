@@ -726,7 +726,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (from.fromArray(start).distanceToSquared(to.fromArray(pose)) > reach ** 2) return false;
         from.y += .65;
         to.y += .65;
-        if (!school.visible(game, from, to)) return false;
+        if (!school.bodyMotionClear(game, from, to)) return false;
         items.motion(room, player, pose, time);
         return true;
       }
@@ -741,7 +741,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (from.distanceToSquared(to) > limit ** 2) return false;
       from.y += .7;
       to.y += .7;
-      if (!school.visible(game, from, to)) return false;
+      if (!school.bodyMotionClear(game, from, to)) return false;
       // Listen reports actual accepted footsteps, not client candidates outside collision.
       if (isHunt && game.phase === 'round' && player.id !== game.hunter && elapsed > 0 &&
           Math.hypot(to.x - from.x, to.z - from.z) / elapsed > 3.4) {
@@ -815,7 +815,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         return interaction;
       }
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
-      const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed);
+      const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed, room.players);
       if (schoolInteraction !== null) {
         if (schoolInteraction && (isSeek || isHunt) && message.type === 'cover-enter') items.release(game, player.id, time, room);
         if (schoolInteraction && isHunt && game.phase === 'round') {

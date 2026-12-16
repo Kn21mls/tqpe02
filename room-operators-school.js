@@ -71,7 +71,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         if (origin.distanceToSquared(target) > (.40 + dt * 6.5) ** 2) return false;
         // Test two body heights. A small packet slack is not clearance to step through a door.
         for (const height of [.32, .88]) {
-          if (!school.visible(room.game, origin.fromArray(previous).addScaledVector(down, -height),
+          if (!school.bodyMotionClear(room.game, origin.fromArray(previous).addScaledVector(down, -height),
             target.fromArray(pose).addScaledVector(down, -height))) return false;
         }
         return true;
@@ -126,7 +126,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         return center ? [...center] : null;
       },
       door(room, player, message, at) {
-        if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;
+        if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true, room.players)) return false;
         return true;
       },
       snapshot(room, player, at) {

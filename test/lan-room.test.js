@@ -490,7 +490,8 @@ test('a locker contributes to the seeker count without exposing its permanent oc
 
 test('waiting in school keeps gameplay idle and reserves each locker for one player', () => {
   const locker = {id: 'locker:a', entry: [0, 1.62, .65], threshold: [0, 1.15, .94]};
-  const door = {key: 'hall', center: [0, 1, 1.7], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1.7, 1],
+  // Put the positive door check within reach but clear of the second lobby spawn.
+  const door = {key: 'hall', center: [0, 1, 2.35], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2.35, 1],
     min: [-.4, 0, -.04], max: [.4, 2, .04]};
   const context = arenaContext('chaos', {covers: [locker], doors: [door]});
   const host = context.peer();
@@ -839,8 +840,9 @@ test('the room freezes a fallen player and accepts only a clear stand nearby', (
 
 test('fallen players release props and cannot interact until the authority accepts recovery', () => {
   for (const mode of ['chaos', 'seek']) {
-    const door = {key: 'hall', center: [.75, 1, 1],
-      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+    // The positive recovery check needs a clear 1.5 m swing, not a leaf through both players.
+    const door = {key: 'hall', center: [.75, 1, 2.1],
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2.1, 1],
       min: [0, 0, -.02], max: [1.5, 2, .02]};
     const cover = {id: 'locker:test', entry: [0, 1.62, 0], threshold: [0, 1, .7]};
     const context = arenaContext(mode, {doors: [door], covers: [cover]});
