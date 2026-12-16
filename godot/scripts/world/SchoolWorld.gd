@@ -19,6 +19,7 @@ var zones := Zones.new()
 var _graph := AStar3D.new()
 var _start := Vector3.ZERO
 var _valid := false
+var _door_parts: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -79,11 +80,8 @@ func _build_doors(descriptor: Dictionary) -> bool:
 		var leaf := DOOR_SCENE.instantiate() as Door
 		leaf.configure(by_id[entry.id])
 		for part: Dictionary in entry.parts:
-			var mesh := assets.add_part(leaf, part, surfaces[start])
+			_door_parts.append({"leaf":leaf, "part":part, "surface":surfaces[start]})
 			start += 1
-			if mesh.get_surface_count() != 1:
-				leaf.free()
-				return assets.fail("Broken door mesh " + entry.id)
 		leaf.moved.connect(door_changed.emit)
 		leaf.blocked.connect(door_blocked.emit)
 		$Doors.add_child(leaf)
@@ -97,8 +95,20 @@ func _build_doors(descriptor: Dictionary) -> bool:
 
 
 func _process(_delta: float) -> void:
-	if _valid:
-		zones.pump()
+	if not _valid or not assets.error_message.is_empty():
+		return
+	# Hinges and collision are permanent and already registered. Upload
+	# their 240+ separate visual surfaces incrementally, even on Web.
+	if not _door_parts.is_empty():
+		var deadline := Time.get_ticks_usec() + Zones.BUDGET_USEC
+		while not _door_parts.is_empty() and Time.get_ticks_usec() < deadline:
+			var item: Dictionary = _door_parts.pop_back()
+			var mesh := assets.add_part(item.leaf, item.part, item.surface)
+			if mesh.get_surface_count() != 1:
+				assets.fail("Broken door mesh " + item.leaf.key)
+				return
+		return
+	zones.pump()
 
 
 func _exit_tree() -> void:
@@ -120,7 +130,11 @@ func track_actor(point: Vector3) -> void:
 
 
 func is_ready_for_play() -> bool:
-	return _valid and zones.is_ready_for_play()
+	return _valid and _door_parts.is_empty() and zones.is_ready_for_play()
+
+
+func is_ready_at(point: Vector3) -> bool:
+	return _valid and _door_parts.is_empty() and zones.is_ready_at(point)
 
 
 func path_between(start: Vector3, end: Vector3) -> PackedVector3Array:

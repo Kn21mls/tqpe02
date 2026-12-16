@@ -1,5 +1,6 @@
 extends Node
 
+const Budget := preload("res://scripts/session/render_budget.gd")
 const Preferences := preload("res://scripts/ui/preferences.gd")
 const Menu := preload("res://scripts/ui/main_menu.gd")
 const Living := preload("res://scripts/ui/living_school.gd")
@@ -12,6 +13,8 @@ const Touch := preload("res://scripts/session/touch_input.gd")
 @onready var menu: Menu = $Overlay/MainMenu
 @onready var living: Living = $LivingSchool
 var prefs := Preferences.new()
+var budget := Budget.new()
+var _last_frame_usec := 0
 var room: Node
 var game: Game
 var hint_label: Label
@@ -29,6 +32,7 @@ var _pending_click := false
 var _was_captured := false
 var _capture_guard := 0
 var _touch := false
+var _inspect_finger := -1
 var _hint_until := 0
 
 func _ready() -> void:
@@ -49,7 +53,10 @@ func _ready() -> void:
 
 func _settings() -> void:
 	prefs.apply(get_viewport())
+	budget.configure(prefs.auto_scale,prefs.quality,OS.has_feature("web"))
+	_apply_render_scale()
 	living.reduced = prefs.reduced
+	if is_instance_valid(touch_ui): touch_ui.language = prefs.lang
 	if is_instance_valid(game): game.apply_settings()
 	if is_instance_valid(_tape): _tape.visible = prefs.vhs and not prefs.reduced
 
@@ -72,6 +79,7 @@ func _action(id: String) -> void:
 		"look":
 			living.inspecting = not living.inspecting
 			living.offset = Vector2.ZERO
+			_inspect_finger = -1
 			if living.inspecting: menu.inspect()
 			else: menu.main()
 		"rooms":
@@ -112,6 +120,7 @@ func _action(id: String) -> void:
 		"language":
 			prefs.lang = "en" if prefs.lang == "ru" else "ru"
 			prefs.save()
+			touch_ui.language = prefs.lang
 			menu.main()
 		"full":
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
@@ -127,11 +136,12 @@ func _adjust(key: String, direction: int) -> void:
 		"fov": prefs.fov = clampi(prefs.fov + 3 * direction,55,95)
 		"sensitivity": prefs.sensitivity = clampi(prefs.sensitivity + 10 * direction,25,250)
 		"quality","intensity": prefs.set(key,clampi(prefs.get(key) + direction,0,2))
-		"reduced","fps","vhs": prefs.set(key,not prefs.get(key))
+		"reduced","fps","vhs","auto_scale": prefs.set(key,not prefs.get(key))
 	prefs.save()
 	_settings()
 
 func _enter_game(network: bool) -> void:
+	_load_error(false)
 	_remove_game()
 	_network = network
 	living.inspecting = false
@@ -144,11 +154,20 @@ func _enter_game(network: bool) -> void:
 	game = session
 	add_child(session)
 	session.ready_to_play.connect(_game_ready.bind(session))
+	if session.has_signal("download_progress"): session.connect("download_progress", _download_progress.bind(session))
 	session.load_failed.connect(_load_failed.bind(session))
 	session.hint.connect(_hint)
 	session.finished.connect(_result)
 	session.lock_controls.connect(_controls)
 	session.start(Menu.MODES[menu.selected],prefs,network)
+
+func _download_progress(received: int, total: int, session: Game) -> void:
+	if game != session or menu.page != "loading" or total <= 0: return
+	var percent := clampi(roundi(100.0*received/total),0,100)
+	if percent < 100:
+		menu.loading_status(_t("Скачиваю карту · %d%%","Downloading school · %d%%") % percent)
+	else:
+		menu.loading_status(_t("Загрузка школы…","Loading school…"))
 
 func _game_ready(session: Game) -> void:
 	if not is_instance_valid(game) or game != session: return
@@ -161,6 +180,7 @@ func _game_ready(session: Game) -> void:
 	menu.clear()
 	_hud.show()
 	game.set_running(true)
+	_apply_render_scale()
 	_web_ready(true)
 	_pending_click = not _touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	_hint(_t("ЛКМ · захват мыши","Click · capture mouse") if _pending_click else _t("E · действие   Esc · пауза","E · interact   Esc · pause"))
@@ -169,6 +189,7 @@ func _game_ready(session: Game) -> void:
 func _load_failed(reason: String, session: Game) -> void:
 	if game != session: return
 	_return_to_menu()
+	_load_error(true)
 	_hint(_t("Карта не загрузилась. ","The map failed to load. ") + reason)
 
 func _capture() -> void:
@@ -179,6 +200,15 @@ func _capture() -> void:
 func _release() -> void:
 	_was_captured = false
 	if DisplayServer.get_name() != "headless": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _load_error(value: bool) -> void:
+	if not OS.has_feature("web"): return
+	var document := JavaScriptBridge.get_interface("document")
+	var canvas: Variant = document.querySelector("canvas") if document != null else null
+	if canvas == null: return
+	if value: canvas.setAttribute("data-nis-load-error","true")
+	else: canvas.removeAttribute("data-nis-load-error")
+
 
 func _web_ready(value: bool) -> void:
 	if not OS.has_feature("web"): return
@@ -198,6 +228,7 @@ func _remove_game() -> void:
 	old.set_running(false)
 	remove_child(old)
 	old.queue_free()
+	_apply_render_scale()
 	touch_ui.player = null
 
 func _return_to_menu() -> void:
@@ -319,6 +350,7 @@ func _make_hud() -> void:
 	_hud.add_child(fps_label)
 	fps_label.position = Vector2(22,15)
 	touch_ui = Touch.new()
+	touch_ui.language = prefs.lang
 	_hud.add_child(touch_ui)
 	touch_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	touch_ui.hide()
@@ -336,6 +368,8 @@ func _hint(value: String) -> void:
 
 func _refresh_touch() -> void:
 	touch_ui.player = game.player if is_instance_valid(game) else null
+	var active_mode: Node = game.director.active if is_instance_valid(game) and is_instance_valid(game.director) else null
+	touch_ui.mode_actions = active_mode.action_strip if is_instance_valid(active_mode) else null
 	touch_ui.paper_button.visible = is_instance_valid(game) and game.mode == "free"
 	touch_ui.visible = _touch and is_instance_valid(game) and menu.page == "game" and game.running and not game.controls_locked
 
@@ -347,6 +381,7 @@ func _input(event: InputEvent) -> void:
 		_touch = true
 		_release()
 		_refresh_touch()
+		if touch_ui.has_method("capture_initial_touch"): touch_ui.capture_initial_touch(event)
 	if is_instance_valid(game) and menu.page == "game" and _pending_click and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_capture()
 		get_viewport().set_input_as_handled()
@@ -370,18 +405,57 @@ func _input(event: InputEvent) -> void:
 				if menu.page == "main": _action("play")
 			KEY_UP, KEY_DOWN:
 				if menu.page == "main": menu.choose(menu.selected + (-1 if key == KEY_UP else 1))
-	if living.inspecting and event is InputEventMouseMotion:
-		living.offset = (living.offset - event.relative * 0.002).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+				elif living.inspecting:
+					living.offset.y = clampf(living.offset.y + (0.11 if key == KEY_UP else -0.11),-0.52,0.52)
+					get_viewport().set_input_as_handled()
+			KEY_LEFT, KEY_RIGHT:
+				if living.inspecting:
+					living.offset.x = clampf(living.offset.x + (0.13 if key == KEY_LEFT else -0.13),-1.25,1.25)
+					get_viewport().set_input_as_handled()
+func _unhandled_input(event: InputEvent) -> void:
+	if not living.inspecting: return
+	if event is InputEventScreenTouch:
+		if event.pressed and _inspect_finger < 0: _inspect_finger = event.index
+		elif not event.pressed and _inspect_finger == event.index: _inspect_finger = -1
+	elif event is InputEventScreenDrag and _inspect_finger == event.index:
+		living.offset = (living.offset-event.relative*0.003).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		living.offset = (living.offset-event.relative*0.002).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		_inspect_finger = -1
+		_pause()
+
+func _apply_render_scale() -> void:
+	var viewport := get_viewport()
+	var live := is_instance_valid(game) and menu.page in ["game","pause","options","result"]
+	var scale := budget.scale() if live else (0.66 if prefs.quality==0 else 1.0)
+	if not is_equal_approx(viewport.scaling_3d_scale,scale):
+		viewport.scaling_3d_scale = scale
+	# Threshold is in output pixels, so account for a reduced 3D render buffer.
+	viewport.mesh_lod_threshold = [2.0,1.25,0.85][prefs.quality] * (1.0/scale if live else 1.0)
+	if OS.has_feature("web"):
+		var document := JavaScriptBridge.get_interface("document")
+		var canvas: Variant = document.querySelector("canvas") if document != null else null
+		if canvas != null:
+			canvas.setAttribute("data-nis-scale",str(roundf(viewport.scaling_3d_scale*100.0)/100.0))
+			canvas.setAttribute("data-nis-auto",str(prefs.auto_scale).to_lower())
 
 func _process(_dt: float) -> void:
 	var now := Time.get_ticks_msec()
+	var stamp := Time.get_ticks_usec()
+	var elapsed := float(stamp-_last_frame_usec) * 0.000001 if _last_frame_usec > 0 else 0.0
+	_last_frame_usec = stamp
 	fps_label.visible = prefs.fps
 	var playing := is_instance_valid(game) and menu.page == "game"
+	if budget.sample(elapsed,playing and game.running and not game.controls_locked):
+		_apply_render_scale()
 	var sheltered := playing and not game.cover.key.is_empty()
 	_cover_screen.visible = sheltered and not game.cover.actual_vents
 	if sheltered: _cover_mat.set_shader_parameter("vented",not game.cover.key.begins_with("under:"))
 	_aim.visible = playing and not sheltered and not game.controls_locked
-	if prefs.fps: fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	if prefs.fps: fps_label.text = "%d FPS · %d%% 3D" % [Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.0)]
 	if now > _hint_until: hint_label.text = ""
 	if not is_instance_valid(game): return
 	game.network_movement = not _network or (room.has_method("can_move") and room.can_move())

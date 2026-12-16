@@ -114,6 +114,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		actions[key].pressed.emit()
 		get_viewport().set_input_as_handled()
 
+func stream_focus(fallback: Vector3) -> Vector3:
+	return fallback
+
 func use() -> bool:
 	return false
 

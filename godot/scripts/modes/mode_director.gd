@@ -29,6 +29,9 @@ func setup(mode: String, world: Node3D, player: CharacterBody3D, camera: Camera3
 	active.lock_controls.connect(lock_controls.emit)
 	active.setup(world, player, camera, lang, online)
 
+func stream_focus(fallback: Vector3) -> Vector3:
+	return active.stream_focus(fallback) if active else fallback
+
 func use() -> bool:
 	return active != null and not active.ended and active.use()
 

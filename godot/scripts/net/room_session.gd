@@ -20,6 +20,9 @@ var _ready_seq := -1
 var _cover_seq := -1
 var _drift_since := -1
 var _reattach := false
+var _placement_pending := true
+var _placement := Vector3.INF
+var _placement_loaded := false
 
 
 func _init() -> void:
@@ -66,6 +69,9 @@ func unbind_game() -> void:
 	_cover_seq = -1
 	_drift_since = -1
 	_reattach = false
+	_placement_pending = true
+	_placement = Vector3.INF
+	_placement_loaded = false
 
 
 func leave() -> void:
@@ -73,8 +79,20 @@ func leave() -> void:
 	super()
 
 
+func _placement_ready() -> bool:
+	if _placement_pending or not _placement.is_finite() or not is_instance_valid(_world):
+		return false
+	if _placement_loaded:
+		return true
+	if _world.has_method("is_ready_at"):
+		_placement_loaded = _world.call("is_ready_at",_placement) == true
+	else:
+		_placement_loaded = _world.call("is_ready_for_play") == true
+	return _placement_loaded
+
+
 func can_move() -> bool:
-	if not is_instance_valid(_player) or not synchronized() or _cover != "":
+	if not is_instance_valid(_player) or not synchronized() or _cover != "" or not _placement_ready():
 		return false
 	var game: Dictionary = snapshot.game
 	if not game.has("spawn") or game.get("seekWatching", false) or player_id in game.get("caught", []):
@@ -108,6 +126,7 @@ func use_cover(key := "") -> bool:
 func _on_status(info: String) -> void:
 	if info == "reconnecting":
 		_reattach = true
+		_placement_pending = true
 		_drift_since = -1
 		if is_instance_valid(peers):
 			# Don't remember a previous visible pose during Seek disconnection.
@@ -127,6 +146,9 @@ func _on_message(packet: Dictionary) -> void:
 
 func _spawn(data: Array, preserve_aim := false) -> void:
 	var point := Vector3(data[0], data[1], data[2])
+	_placement = point
+	_placement_loaded = false
+	_placement_pending = false
 	_world.call("track", point)
 	_player.call("spawn", point, _player.rotation.y if preserve_aim else data[3], _camera.rotation.x if preserve_aim else 0.0)
 	_drift_since = -1
@@ -155,7 +177,7 @@ func _sync(packet: Dictionary) -> void:
 	peers.sync(packet, player_id)
 	var next_cover: String = game.myCover if game.get("myCover") is String else ""
 	var leaving := _cover != "" and next_cover == ""
-	if (first or _reattach or leaving) and game.has("spawn") and next_cover == "":
+	if (first or _reattach or leaving or _placement_pending) and game.has("spawn") and next_cover == "":
 		_spawn(own_pose if not own_pose.is_empty() else game.spawn)
 	_reattach = false
 	if next_cover != _cover:
@@ -174,7 +196,7 @@ func _sync(packet: Dictionary) -> void:
 	if game.phase == "loading" and game.has("spawn") and _ready_at >= 0 and now >= _ready_at and not pending.has(_ready_seq):
 		if not own_pose.is_empty():
 			_ready_at = -1
-		elif _world.call("is_ready_for_play"):
+		elif _placement_ready():
 			_ready_seq = command({"type":"ready"})
 			_ready_at = now + 750
 	_director.call("apply_snapshot", packet, player_id)

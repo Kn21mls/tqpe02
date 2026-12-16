@@ -6,7 +6,8 @@ import {pipeline} from 'node:stream';
 import {createGzip} from 'node:zlib';
 
 const host = '127.0.0.1';
-const port = 4690;
+const port = Number(process.env.NIS_GODOT_PREVIEW_PORT ?? '4690');
+if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid local Godot preview port');
 const origin = `http://${host}:${port}`;
 const lanOrigin = `http://${host}:4682`;
 const socketPath = '/api/lan/socket';
@@ -25,6 +26,10 @@ const types = new Map([
   ['.glb', 'model/gltf-binary'], ['.ico', 'image/x-icon'], ['.ogg', 'audio/ogg'],
   ['.mp3', 'audio/mpeg'], ['.woff2', 'font/woff2'], ['.webmanifest', 'application/manifest+json'],
 ]);
+// Deferred world packs have compressed chunks inside and their exact bytes
+// participate in the URL hash. Serve them identity-encoded and cache by hash;
+// the normal engine shell/index still revalidate across versions.
+const deferredWorldPack = /^\/rc07-(?:shared|solo)-([0-9a-f]{64})\.pck$/;
 const compressible = new Set(['.html', '.css', '.js', '.json', '.wasm', '.pck', '.svg', '.webmanifest']);
 
 function localURL(req) {
@@ -57,18 +62,19 @@ async function sendFile(req, res, url) {
   }
 
   const extension = extname(file);
-  const vary = details.size >= 1024 && compressible.has(extension);
+  const digest = deferredWorldPack.exec(url.pathname)?.[1];
+  const vary = !digest && details.size >= 1024 && compressible.has(extension);
   const gzip = vary && acceptsGzip(req.headers['accept-encoding']);
-  const etag = `W/"${details.size.toString(16)}-${details.mtimeMs}-${gzip ? 'gzip' : 'identity'}"`;
+  const etag = digest ? `"sha256-${digest}"` : `W/"${details.size.toString(16)}-${details.mtimeMs}-${gzip ? 'gzip' : 'identity'}"`;
   const headers = {
     'Content-Type': types.get(extension) ?? 'application/octet-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': digest ? 'public, max-age=31536000, immutable' : 'no-cache',
     ETag: etag,
     ...(vary ? {Vary: 'Accept-Encoding'} : {}),
     ...(gzip ? {'Content-Encoding': 'gzip'} : {'Content-Length': details.size}),
   };
   const match = req.headers['if-none-match']?.split(',').map(tag => tag.trim().replace(/^W\//, ''));
-  if (match?.includes('*') || match?.includes(etag.slice(2))) return res.writeHead(304, headers).end();
+  if (match?.includes('*') || match?.includes(etag.replace(/^W\//, ''))) return res.writeHead(304, headers).end();
   res.writeHead(200, headers);
   if (req.method === 'HEAD') return res.end();
   const source = createReadStream(file);

@@ -1,4 +1,4 @@
-// GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators]
+// GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators] [--objective]
 // Two separate game processes. Only the existing loopback RC07 service is used.
 // No test hook in the production scene and no admission ticket written to disk.
 import {spawn} from 'node:child_process';
@@ -9,6 +9,9 @@ import {fileURLToPath} from 'node:url';
 
 const mode = process.argv[2] ?? 'hunt';
 if (!['hunt','seek','chaos','operators'].includes(mode)) throw new Error('Unknown room mode');
+const objective = process.argv[3] === '--objective';
+if (objective && !['chaos','operators'].includes(mode)) throw new Error('Objective scenario requires chaos or operators');
+const scenario = objective ? `${mode}_match` : 'room_boot_client';
 const dir = await mkdtemp(join(tmpdir(), 'nis-godot-room-'));
 const game = fileURLToPath(new URL('..', import.meta.url));
 const clients = [];
@@ -16,8 +19,8 @@ function start(role) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.env.GODOT || 'godot', [
       '--headless', '--max-fps', '45', '--path', game, '--log-file', join(dir, role + '.log'),
-      '--script', 'res://tests/room_boot_client.gd', '--', mode, role,
-    ], {env:{...process.env, NIS_ROOM_TEST_DIR:dir, XDG_DATA_HOME:join(dir, role)}, timeout:110000});
+      '--script', `res://tests/${scenario}.gd`, '--', mode, role,
+    ], {env:{...process.env, NIS_ROOM_TEST_DIR:dir, XDG_DATA_HOME:join(dir, role)}, timeout:objective ? 175000 : 110000});
     clients.push(child);
     let errors = false, passed = false;
     child.on('error', reject);

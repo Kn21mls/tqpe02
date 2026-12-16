@@ -7,6 +7,9 @@ const RED := Color("fc6653")
 const GOLD := Color("e7f47d")
 const HOLD_MS := 90
 const STEP := 0.52
+const HALF_CRATE := 0.16
+const GOAL_RADIUS := 1.35
+const TOSS_MIN := 2.4
 const CENTER := Vector3.UP * 0.92
 var crates: Dictionary = {}
 var records: Dictionary = {}
@@ -21,6 +24,8 @@ var notice := ""
 var notice_until := 0
 var next_hint := 0.0
 var delivered := false
+var landing := Vector3.INF
+var lower_until := 0
 
 func begin() -> void:
 	show_action(KEY_Q, say("Бросок", "Throw"), _throw)
@@ -90,6 +95,7 @@ func _reset() -> void:
 	lease = ""
 	pending = ""
 	hold_at = 0
+	landing = Vector3.INF
 	notice_until = 0
 	again_at = 0
 
@@ -122,7 +128,7 @@ func update_room() -> void:
 		phase_id = current
 		delivered = state.has("chaosDelivery")
 		if circuit.has("goal"):
-			_goal(position3(circuit.goal), 1.35, -1)
+			_goal(position3(circuit.goal), GOAL_RADIUS, -1)
 		elif delivered:
 			_goal(marker("task.%d" % int(state.chaosDelivery)), 1.45, -1)
 		else:
@@ -152,7 +158,9 @@ func update_room() -> void:
 			crates.erase(key)
 	if (pending == "grab" and not lease.is_empty()) or (pending in ["drop","throw"] and lease.is_empty()):
 		pending = ""
-	enabled(KEY_Q, _allowed() and not lease.is_empty())
+	if lease.is_empty() or not _allowed():
+		landing = Vector3.INF
+	enabled(KEY_Q, _allowed() and not lease.is_empty() and not landing.is_finite())
 	_describe()
 
 func _nearest() -> String:
@@ -185,6 +193,24 @@ func _inside(index: int) -> bool:
 	var p := player.global_position + Vector3.UP * 1.18
 	return index >= 0 and p.distance_to(goals[index] + CENTER) < 1.90 and clear(p, goals[index] + CENTER)
 
+func _cancel_drop() -> void:
+	landing = Vector3.INF
+	notice = say("Нужно свободное место на полу", "Find a clear place on the floor")
+	notice_until = now_ms() + 950
+
+func _drop() -> void:
+	# The authority settles a dropped crate at the submitted centre, without
+	# simulating a fall. Lower it in accepted steps instead of leaving it afloat.
+	var aim := player.global_position + Vector3.UP * 1.25 - player.global_basis.z * 0.88
+	var query := PhysicsRayQueryParameters3D.create(aim, aim + Vector3.DOWN * 1.8, 1 | 4)
+	var floor_hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if floor_hit.is_empty() or floor_hit.normal.y < 0.92:
+		_cancel_drop()
+		return
+	landing = floor_hit.position + Vector3.UP * HALF_CRATE
+	lower_until = now_ms() + 1200
+	_packet(lease,"drop")
+
 func _packet(key: String, verb: String) -> void:
 	if not records.has(key) or not _allowed():
 		return
@@ -195,10 +221,20 @@ func _packet(key: String, verb: String) -> void:
 		# Keep each step within the authority's motion budget even if the
 		# carrier turns abruptly or a packet was lost.
 		var desired := camera.global_position + facing * 0.88 - Vector3.UP * 0.35
-		if verb == "drop":
-			desired.y = player.global_position.y + 0.91
+		var lowering := verb == "drop"
+		if lowering:
+			desired = landing
 		var next := pos.move_toward(desired, STEP)
-		if clear(pos, next) and clear(player.global_position + Vector3.UP, next):
+		var reachable := clear(pos, next) and clear(player.global_position + Vector3.UP, next)
+		if lowering:
+			if not reachable or at > lower_until or player.global_position.distance_to(landing) > 2.1:
+				_cancel_drop()
+				return
+			if not next.is_equal_approx(landing):
+				verb = "hold"
+			else:
+				landing = Vector3.INF
+		if reachable:
 			pos = next
 	var packet := {"type":"item","id":key,"action":verb,"pose":[pos.x,pos.y,pos.z,0,0,0,1]}
 	if not _circuit().is_empty():
@@ -213,16 +249,16 @@ func _packet(key: String, verb: String) -> void:
 	command.emit(packet)
 
 func _throw() -> void:
-	if pending == "" and lease != "":
+	if pending == "" and lease != "" and not landing.is_finite():
 		_packet(lease,"throw")
 
 func use() -> bool:
 	if not _allowed():
 		return false
-	if pending != "":
+	if pending != "" or landing.is_finite():
 		return true
 	if lease != "":
-		_packet(lease,"drop")
+		_drop()
 		return true
 	var key := _nearest()
 	if key != "":
@@ -240,6 +276,22 @@ func use() -> bool:
 func _score() -> String:
 	return say("Синие", "Blue") + "  %d : %d  " % [state.get("blue",0),state.get("red",0)] + say("Красные","Red")
 
+func _circuit_hint(circuit: Dictionary, index: int) -> String:
+	var toss: bool = circuit.kind == "toss"
+	if lease == "" or index < 0:
+		return say("Брось с 2,4 м или дальше", "Toss from 2.4 m or more") if toss else say("Доставь любой ящик", "Deliver either crate")
+	if landing.is_finite():
+		return say("Опускаешь ящик…","Lowering crate…")
+	# Scoring uses horizontal distance from the crate, not from the player.
+	# This is a range hint only. Flight, obstructions and points are server-owned.
+	var to_goal := goals[index] - position3(records[lease].p)
+	var meters := Vector2(to_goal.x,to_goal.z).length()
+	if not toss:
+		return say("В круге · E положить", "In ring · E drop") if meters <= GOAL_RADIUS else say("Неси в круг · E положить", "Carry to ring · E drop")
+	if meters < TOSS_MIN:
+		return say("Отойди: ящик %.1f / 2,4 м", "Step back: crate %.1f / 2.4 m") % meters
+	return say("Q бросить · ящик %.1f м", "Q throw · crate %.1f m") % meters
+
 func _describe() -> void:
 	var own := say("Синие", "Blue") if state.get("team") == "blue" else say("Красные","Red")
 	var title := clock_label(int(state.get("seconds",0))) + "   " + _score() + "    ·    " + own
@@ -248,7 +300,8 @@ func _describe() -> void:
 	var index := _next_goal()
 	if not circuit.is_empty():
 		hint_text = "%d/2  " % circuit.lap
-		hint_text += say("Брось в круг с 2,4 м", "Throw into the ring from 2.4 m") if circuit.kind == "toss" else say("Доставь любой ящик", "Deliver either crate")
+		hint_text += _circuit_hint(circuit,index)
+		title += say("   ·   Я: %d очк. / %d передач", "   ·   Me: %d pts / %d assists") % [circuit.get("points",0),circuit.get("assists",0)]
 	elif delivered:
 		hint_text = say("Свой ящик в круг", "Bring your crate to the ring")
 	else:
@@ -259,7 +312,8 @@ func _describe() -> void:
 		hint_text = notice
 	elif state.get("phase") == "round":
 		if lease != "":
-			hint_text += say("   ·   E положить", "   ·   E drop")
+			if circuit.is_empty() or circuit.kind == "toss":
+				hint_text += say("   ·   E положить", "   ·   E drop")
 			if circuit.has("lease"):
 				hint_text += " %d%s" % [circuit.lease,say("с","s")]
 		elif _nearest() != "":
@@ -275,6 +329,7 @@ func _describe() -> void:
 func handle_event(message: Dictionary) -> void:
 	if message.get("action") == "item-reject" or (message.get("intent") == "item" and not message.get("accepted", true)):
 		pending = ""
+		landing = Vector3.INF
 		notice = say("Не получилось. Подойди ближе.", "Can't reach. Move closer.")
 		notice_until = now_ms() + 800
 
@@ -288,7 +343,7 @@ func _physics_process(delta: float) -> void:
 	if now_ms() >= again_at:
 		pending = ""
 	if _allowed() and lease != "" and pending == "" and now_ms() >= hold_at:
-		_packet(lease, "hold")
+		_packet(lease, "drop" if landing.is_finite() else "hold")
 	next_hint -= delta
 	if next_hint <= 0.0:
 		next_hint = 0.18

@@ -1,11 +1,13 @@
 extends Node3D
 
 signal ready_to_play
+signal download_progress(received: int, total: int)
 signal load_failed(reason: String)
 signal hint(text: String)
 signal finished(text: String)
 signal lock_controls(locked: bool)
 
+const WebWorld := preload("res://scripts/session/web_world.gd")
 const World := preload("res://scripts/world/SchoolWorld.gd")
 const Player := preload("res://scripts/actors/player.gd")
 const Director := preload("res://scripts/modes/mode_director.gd")
@@ -41,6 +43,17 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 	mode = selected
 	_settings = preferences
 	online = network
+	if OS.has_feature("web") and FileAccess.file_exists(WebWorld.MANIFEST):
+		var loader := WebWorld.new()
+		add_child(loader)
+		loader.progress.connect(download_progress.emit)
+		var mounted := await loader.prepare(not online)
+		loader.queue_free()
+		if not is_inside_tree(): return
+		if not mounted:
+			load_failed.emit("Проверь соединение и повтори загрузку карты." if _settings.lang == "ru" \
+				else "Check the connection and retry the map download.")
+			return
 	world = WORLD.instantiate() as World
 	if "solo" in world: world.set("solo",not online)
 	add_child(world)
@@ -77,9 +90,13 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 	ready_to_play.emit()
 
 func _process(_dt: float) -> void:
+	if _entered and is_instance_valid(world) and not world.assets.error_message.is_empty():
+		_entered = false
+		load_failed.emit(world.assets.error_message)
+		return
 	if _entered and is_instance_valid(player):
 		player.enabled = running and not controls_locked and cover.key.is_empty() and network_movement
-		world.track(player.global_position)
+		world.track(director.stream_focus(player.global_position))
 		if is_instance_valid(_after_hours): _after_hours.quiet = not cover.key.is_empty()
 
 func apply_settings() -> void:

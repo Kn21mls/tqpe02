@@ -100,6 +100,10 @@ func _profile(solo: bool) -> void:
 	await physics_frame
 	var zones := world.zones
 	_check(world.doors.size() == (91 if solo else 89), "door count")
+	_check(world._door_parts.is_empty(), "door uploads completed")
+	_check(world.is_ready_at(world.spawn_point()), "spawn ring complete")
+	_check(not world.is_ready_at(Vector3.INF), "invalid placement refused")
+	_check(not world.is_ready_at(Vector3(900, 0, 900)), "outside placement refused")
 	_check(world.interactions.covers.size() == (371 if solo else 383), "cover count")
 	_check(world.path_between(world.spawn_point(), world.markers.hunter).size() > 1, "navigation")
 	_check(zones.physical_triangles == int(world.assets.manifest.audit.collisionTriangles), "physical layer")
@@ -110,9 +114,15 @@ func _profile(solo: bool) -> void:
 	# should cancel stale work; all seven physical support rays must still hit.
 	world.track(world.markers["glass-gallery"])
 	await process_frame
-	world.track(Vector3(117.50, 0, 67.14))
-	for i in 12:
+	var remote := Vector3(117.50, 0, 67.14)
+	world.track(remote)
+	_check(not world.is_ready_at(remote), "remote spawn not acknowledged before upload")
+	for i in 360:
+		if world.is_ready_at(remote):
+			break
 		await process_frame
+	_check(world.is_ready_at(remote), "remote spawn ring complete")
+	_check(not world.is_ready_at(world.spawn_point()), "boot latch does not hide stale view")
 	await physics_frame
 	_check(zones.evicted > 0 and old.get_ref() == null, "old render node released")
 	_check(zones.resident.size() <= zones.MAX_RESIDENT, "resident budget")

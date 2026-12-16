@@ -3,9 +3,11 @@
 import assert from 'node:assert/strict';
 import {endianness} from 'node:os';
 import {deflateSync} from 'node:zlib';
+import {MeshoptSimplifier} from 'meshoptimizer';
 import {Box3, Matrix3, Matrix4, Vector3} from 'three';
 import bindings from '../../rc07-materials.json' with {type: 'json'};
 
+await MeshoptSimplifier.ready;
 export const cellSize = 16;
 const types = {nil:0, array:28, bytes:29, ints:30, vec2:35, vec3:36, color:37};
 const u32 = (...values) => Buffer.from(new Uint32Array(values).buffer);
@@ -15,11 +17,12 @@ function packed(kind, values, components, ArrayType = Float32Array) {
   assert.equal(data.byteLength % 4, 0);
   return Buffer.concat([u32(kind, data.length / components), Buffer.from(data.buffer)]);
 }
-function encodeSurface(s) {
-  return Buffer.concat([u32(types.array, 7), packed(types.vec3, s.p, 3),
+function encodeSurface(s, lod) {
+  return Buffer.concat([u32(types.array, lod ? 8 : 7), packed(types.vec3, s.p, 3),
     packed(types.vec3, s.n, 3), packed(types.vec2, s.uv, 2),
     packed(types.vec2, s.uv2, 2), packed(types.color, s.color, 4),
-    packed(types.bytes, s.finish, 1, Uint8Array), packed(types.ints, s.index, 1, Int32Array)]);
+    packed(types.bytes, s.finish, 1, Uint8Array), packed(types.ints, s.index, 1, Int32Array),
+    ...(lod ? [packed(types.ints,lod,1,Int32Array)] : [])]);
 }
 const byte = value => Math.round(255 * Math.max(0, Math.min(1, value)));
 const v = new Vector3(), n = new Vector3(), world = new Vector3(), axis = new Matrix3();
@@ -157,14 +160,74 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
   return {zones, leaves, bounds, rejected};
 }
 
+// A single 16 m × 16 m surface can span all three levels. A camera inside its
+// AABB never selects a lower index LOD. Only partition the dense, purely
+// decorative meshes, in author space, before encoding. No vertex moves: points
+// shared across the small bins have identical full-precision attributes.
+function* batches(s, detail) {
+  if (!detail || s.index.length < 36000) {
+    yield s;
+    return;
+  }
+  const bins = new Map();
+  for (let i=0;i<s.index.length;i+=3) {
+    const a=s.index[i]*3, b=s.index[i+1]*3, c=s.index[i+2]*3;
+    const cell=(axis,width)=>Math.floor((s.p[a+axis]+s.p[b+axis]+s.p[c+axis])/(3*width));
+    const key=cell(0,8)+'/'+cell(1,4)+'/'+cell(2,8);
+    let dst=bins.get(key);
+    if (!dst) {
+      dst={texture:s.texture,glass:s.glass,solid:s.solid,p:[],n:[],uv:[],uv2:[],
+        color:[],finish:[],index:[],remap:new Map()};
+      bins.set(key,dst);
+    }
+    for (let j=i;j<i+3;j++) {
+      const id=s.index[j];
+      let local=dst.remap.get(id);
+      if (local===undefined) {
+        local=dst.p.length/3;
+        dst.remap.set(id,local);
+        dst.p.push(s.p[id*3],s.p[id*3+1],s.p[id*3+2]);
+        dst.n.push(s.n[id*3],s.n[id*3+1],s.n[id*3+2]);
+        if (s.uv2.length) dst.uv2.push(s.uv2[id*2],s.uv2[id*2+1]);
+        for (let k=0;k<4;k++) {
+          dst.color.push(s.color[id*4+k]);
+          dst.finish.push(s.finish[id*4+k]);
+        }
+      }
+      dst.index.push(local);
+    }
+  }
+  yield* bins.values();
+}
+
+// ErrorAbsolute uses the same metres as the renderer. The single extra index
+// stream references the original vertex buffer. Border locks keep cut edges;
+// never simplify the shell, solids, hinged doors, glass, lettering textures,
+// or the real sight holes of the three locker paints.
+const detailError=0.012;
+function detailLod(s) {
+  if (s.index.length < 1800) return null;
+  const [lod,error]=MeshoptSimplifier.simplifyWithAttributes(
+    new Uint32Array(s.index),new Float32Array(s.p),3,new Float32Array(s.n),3,
+    [0.02,0.02,0.02],null,0,detailError,['ErrorAbsolute','LockBorder','Prune']);
+  if (!lod.length || lod.length > s.index.length*.65 || error>detailError) return null;
+  return lod;
+}
+
 export function encodeZones(zones) {
   const descriptors = [], frames = [];
   for (const {id,bounds,triangles,surfaces} of zones) {
     const parts = [];
     for (const s of surfaces.values()) {
       if (s.collisionOnly) continue;
-      parts.push({texture:s.texture,glass:s.glass,solid:s.solid,triangles:s.index.length/3});
-      frames.push(encodeSurface(s));
+      const detail = /^-?\d+_-?\d+$/.test(id) && !s.glass && !s.solid && !s.texture;
+      for (const batch of batches(s,detail)) {
+        const lod = detail ? detailLod(batch) : null;
+        const part = {texture:s.texture,glass:s.glass,solid:s.solid,triangles:batch.index.length/3};
+        if (lod) part.lod = {error:detailError,triangles:lod.length/3};
+        parts.push(part);
+        frames.push(encodeSurface(batch,lod));
+      }
     }
     descriptors.push({id, min:bounds.min.toArray(), max:bounds.max.toArray(),triangles,parts});
   }

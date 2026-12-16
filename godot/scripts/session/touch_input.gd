@@ -1,59 +1,215 @@
 extends Control
+## Physical touch indices own individual actions. Emulated mouse cannot
+## represent movement, camera and a held action from separate fingers.
 signal use
 signal pause
 signal paper
-var paper_button: Button
 
 const Player := preload("res://scripts/actors/player.gd")
-var player: Player
+const EDGE := 20.0
+const BUTTON_SIZE := Vector2(105.0, 100.0)
+const BUTTON_PITCH := Vector2(116.0, 111.0)
+const STICK_RADIUS := 80.0
+const DISPLAY := {
+	&"use": ["Действие", "Use"],
+	&"jump": ["Прыжок", "Jump"],
+	&"paper": ["Самолёт", "Plane"],
+	&"pause": ["Пауза", "Pause"],
+	&"run": ["Бег", "Run"],
+	&"crouch": ["Присесть", "Crouch"],
+}
+var player: Player:
+	set(value):
+		if player == value: return
+		_reset()
+		player = value
+var language := "ru":
+	set(value):
+		language = value
+		if is_node_ready(): _localize()
+## Gameplay mode HUD lives on a separate CanvasLayer. Register its button
+## container so independent fingers still work after fake mouse is suppressed.
+var mode_actions: Control:
+	set(value):
+		if mode_actions == value: return
+		_mode_touches.clear()
+		mode_actions = value
+var paper_button: Button
+var _buttons: Dictionary[StringName, Button] = {}
+var _action_touches: Dictionary[int, StringName] = {}
+var _mode_touches: Dictionary[int, BaseButton] = {}
 var _stick := -1
 var _look := -1
 var _origin := Vector2.ZERO
+var _stick_offset := Vector2.ZERO
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_button("E",Vector2(-115,-113),func() -> void: use.emit())
-	_button("↑",Vector2(-226,-113),func() -> void:
-		if is_instance_valid(player): player.touch_jump = true)
-	paper_button = _button("P",Vector2(-216,-215),func() -> void: paper.emit())
-	_button("‖",Vector2(-115,21),func() -> void: pause.emit(),true)
-	var run := _button("»",Vector2(-115,-215),func() -> void: pass)
-	run.button_down.connect(func() -> void:
-		if is_instance_valid(player): player.touch_run = true)
-	run.button_up.connect(func() -> void:
-		if is_instance_valid(player): player.touch_run = false)
+	_button(&"use",0,0)
+	_button(&"jump",1,0)
+	paper_button = _button(&"paper",2,1)
+	_button(&"pause",0,0,true)
+	var run := _button(&"run",0,1)
+	run.button_down.connect(_run_down)
+	run.button_up.connect(_run_up)
+	_button(&"crouch",1,1).toggle_mode = true
+	_localize()
 	visibility_changed.connect(_reset)
+	# If native and browser focus is lost, touchcancel is not guaranteed.
+	get_viewport().get_window().focus_exited.connect(_reset)
 
-func _button(title: String, at: Vector2, callback: Callable, top := false) -> Button:
+func _button(action: StringName, col: int, row: int, top := false) -> Button:
 	var button := Button.new()
-	button.text = title
-	button.add_theme_font_size_override("font_size",27)
+	button.name = String(action).capitalize().replace(" ","")
+	button.add_theme_font_size_override("font_size",19)
 	add_child(button)
 	button.set_anchors_preset(Control.PRESET_TOP_RIGHT if top else Control.PRESET_BOTTOM_RIGHT)
-	button.offset_left = at.x
-	button.offset_top = at.y
-	button.offset_right = at.x+82
-	button.offset_bottom = at.y+79
-	button.pressed.connect(callback)
+	button.offset_left = -EDGE - BUTTON_SIZE.x - col * BUTTON_PITCH.x
+	button.offset_right = button.offset_left + BUTTON_SIZE.x
+	button.offset_top = EDGE if top else -EDGE - BUTTON_SIZE.y - row * BUTTON_PITCH.y
+	button.offset_bottom = button.offset_top + BUTTON_SIZE.y
+	if action != &"run":
+		button.pressed.connect(_activate.bind(action,true))
+	_buttons[action] = button
 	return button
+
+func _localize() -> void:
+	for action in _buttons:
+		var title: String = DISPLAY[action][1 if language == "en" else 0]
+		var button := _buttons[action]
+		button.text = title
+		button.tooltip_text = title
 
 func _reset() -> void:
 	_stick = -1
 	_look = -1
-	if is_instance_valid(player): player.axis = Vector2.ZERO
+	_action_touches.clear()
+	_mode_touches.clear()
+	_stick_offset = Vector2.ZERO
+	if is_instance_valid(player):
+		player.axis = Vector2.ZERO
+		player.touch_run = false
+		player.touch_low = false
+		player.touch_jump = false
+	if _buttons.has(&"crouch"): _buttons[&"crouch"].set_pressed_no_signal(false)
+	if is_inside_tree(): queue_redraw()
 
-func _unhandled_input(event: InputEvent) -> void:
+func _run_down() -> void:
+	if is_instance_valid(player): player.touch_run = true
+
+func _run_up() -> void:
+	if is_instance_valid(player): player.touch_run = _action_touches.values().has(&"run")
+
+func _activate(action: StringName, from_button := false) -> void:
+	if not is_visible_in_tree() or not is_instance_valid(player): return
+	match action:
+		&"use": use.emit()
+		&"jump": player.touch_jump = true
+		&"paper": paper.emit()
+		&"pause": pause.emit()
+		&"crouch":
+			var crouch := _buttons[&"crouch"]
+			if not from_button: crouch.set_pressed_no_signal(not crouch.button_pressed)
+			player.touch_low = crouch.button_pressed
+
+## Boot can call this on the first touch which just unhid this control. Ownership
+## is idempotent if the same event also reaches the normal input path.
+func capture_initial_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed and is_visible_in_tree() and is_instance_valid(player) and _touch(event):
+		get_viewport().set_input_as_handled()
+
+func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(player): return
 	if event is InputEventScreenTouch:
-		if not event.pressed:
-			if _stick == event.index:
-				_stick = -1
-				player.axis = Vector2.ZERO
-			if _look == event.index: _look = -1
-		elif event.position.x < size.x * 0.48 and event.position.y > size.y * 0.42 and _stick < 0:
-			_origin = event.position
-			_stick = event.index
-		elif _look < 0: _look = event.index
+		if _touch(event): get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
-		if event.index == _stick: player.axis = ((event.position-_origin)/80.0).limit_length()
-		elif event.index == _look: player.look(event.screen_relative * 1.16)
+		if _drag(event): get_viewport().set_input_as_handled()
+	elif event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		# GUI Buttons remain keyboard/mouse accessible but must not double-fire
+		# when Godot also synthesizes a mouse tap for a physical touch.
+		get_viewport().set_input_as_handled()
+
+func _action_at(point: Vector2) -> StringName:
+	for action in _buttons:
+		var button := _buttons[action]
+		if not button.is_visible_in_tree() or button.disabled: continue
+		var local := button.get_global_transform_with_canvas().affine_inverse() * point
+		if Rect2(Vector2.ZERO,button.size).has_point(local): return action
+	return &""
+
+func _mode_button_at(point: Vector2) -> BaseButton:
+	if not is_instance_valid(mode_actions) or not mode_actions.is_visible_in_tree(): return null
+	for child in mode_actions.get_children():
+		var button := child as BaseButton
+		if button == null or not button.is_visible_in_tree() or button.disabled: continue
+		var local := button.get_global_transform_with_canvas().affine_inverse() * point
+		if Rect2(Vector2.ZERO,button.size).has_point(local): return button
+	return null
+
+func _touch(event: InputEventScreenTouch) -> bool:
+	var index := event.index
+	if not event.pressed or event.canceled:
+		if _mode_touches.has(index):
+			var button := _mode_touches[index]
+			_mode_touches.erase(index)
+			if not event.canceled and is_instance_valid(button) and button == _mode_button_at(event.position):
+				button.pressed.emit()
+			return true
+		if _action_touches.has(index):
+			var action := _action_touches[index]
+			_action_touches.erase(index)
+			if action == &"run": _run_up()
+			elif not event.canceled and action == _action_at(event.position): _activate(action)
+			return true
+		if _stick == index:
+			_stick = -1
+			_stick_offset = Vector2.ZERO
+			player.axis = Vector2.ZERO
+			queue_redraw()
+			return true
+		if _look == index:
+			_look = -1
+			return true
+		return false
+	if _action_touches.has(index) or _mode_touches.has(index) or _stick == index or _look == index: return true
+	var mode_button := _mode_button_at(event.position)
+	if mode_button != null:
+		_mode_touches[index] = mode_button
+		return true
+	var action := _action_at(event.position)
+	if action != &"":
+		_action_touches[index] = action
+		if action == &"run": _run_down()
+		return true
+	var point := get_global_transform_with_canvas().affine_inverse() * event.position
+	if point.x < size.x * 0.48 and point.y > size.y * 0.42:
+		if _stick == -1:
+			_origin = point
+			_stick = index
+			_stick_offset = Vector2.ZERO
+			queue_redraw()
+		return true
+	if _look == -1:
+		_look = index
+		return true
+	return false
+
+func _drag(event: InputEventScreenDrag) -> bool:
+	if _action_touches.has(event.index) or _mode_touches.has(event.index): return true
+	if event.index == _stick:
+		var point := get_global_transform_with_canvas().affine_inverse() * event.position
+		_stick_offset = (point - _origin).limit_length(STICK_RADIUS)
+		var strength := _stick_offset.length() / STICK_RADIUS
+		player.axis = _stick_offset.normalized() * maxf(0.0,(strength - 0.12) / 0.88)
+		queue_redraw()
+		return true
+	if event.index == _look:
+		player.look(event.screen_relative * 1.16)
+		return true
+	return false
+
+func _draw() -> void:
+	if _stick == -1: return
+	draw_circle(_origin,STICK_RADIUS,Color(0.88,0.93,0.86,0.16))
+	draw_arc(_origin,STICK_RADIUS,0.0,TAU,32,Color(0.91,0.95,0.89,0.46),2.0,true)
+	draw_circle(_origin + _stick_offset,28.0,Color(0.91,0.95,0.89,0.55))

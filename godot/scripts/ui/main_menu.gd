@@ -18,6 +18,7 @@ var _status: Label
 var _go: Button
 var _modes_title: Label
 var _message: Label
+var _loading_title: Label
 var _screen := ""
 var name_field: LineEdit
 var invite: LineEdit
@@ -28,6 +29,7 @@ var _nick := ""
 var _invite := ""
 var _font: FontVariation
 var _mono: FontVariation
+var _clock_next := 0
 
 func _ready() -> void:
 	_font = FontVariation.new()
@@ -59,6 +61,7 @@ func _reset(next: String, shade := true) -> void:
 	_status = null
 	_go = null
 	_message = null
+	_loading_title = null
 	visible = true
 	if not shade: return
 	var overlay := ColorRect.new()
@@ -131,6 +134,7 @@ func _pressed(id: String) -> void:
 
 func choose(i: int) -> void:
 	selected = posmod(i,MODES.size())
+	_clock_next = 0
 	for j in _rows.size():
 		var active := j==selected
 		_rows[j].add_theme_stylebox_override("normal",_box(Color("252821cf") if active else Color.TRANSPARENT,AMBER if active else Color.TRANSPARENT))
@@ -162,13 +166,15 @@ func main() -> void:
 	choose(selected)
 
 func _process(_dt: float) -> void:
-	if is_instance_valid(_clock):
+	var now := Time.get_ticks_msec()
+	if is_instance_valid(_clock) and now>=_clock_next:
+		_clock_next = now+1000
 		var place: String = (["АТРИУМ","КОРИДОР ФИЗИКИ","СПОРТЗАЛ","ЛЕСТНИЦА","АКТОВЫЙ ЗАЛ"] if prefs.lang=="ru" else ["ATRIUM","PHYSICS HALL","GYM","STAIRS","AUDITORIUM"])[selected]
 		_clock.text = place + "    |    " + Time.get_time_string_from_system()
 
-func _heading(text: String, y := 105.0) -> void:
+func _heading(text: String, y := 105.0) -> Label:
 	_label("NIS FILES     /     "+title(),83,y-36,620,26,14,AMBER)
-	_label(text,83,y,780,56,34)
+	return _label(text,83,y,780,56,34)
 
 func info() -> void:
 	_reset("info")
@@ -253,23 +259,25 @@ func result(text: String, can_retry: bool) -> void:
 
 func inspect() -> void:
 	_reset("inspect",false)
-	_button(tr2("НАЗАД  ESC","BACK  ESC"),"look",83,578,185,44)
+	var back := _button(tr2("НАЗАД  ESC","BACK  ESC"),"look",83,578,185,44)
+	back.grab_focus()
+	_label(tr2("Мышь, стрелки или свайп","Mouse, arrows or swipe"),83,529,475,42,16)
 
 func options() -> void:
 	_reset("options")
 	_heading(tr2("Настройки","Settings"),78)
-	var keys := ["volume","fov","sensitivity","quality","intensity","reduced","vhs","fps"]
-	var names := ["Звук","Угол обзора","Чувствительность","Графика","Атмосфера","Меньше движения","VHS","Показывать FPS"] if prefs.lang=="ru" else ["Volume","Field of view","Sensitivity","Graphics","Atmosphere","Reduced motion","VHS","Show FPS"]
+	var keys := ["volume","fov","sensitivity","quality","intensity","reduced","vhs","fps","auto_scale"]
+	var names := ["Звук","Угол обзора","Чувствительность","Графика","Атмосфера","Меньше движения","VHS","Показывать FPS","Авторазрешение"] if prefs.lang=="ru" else ["Volume","Field of view","Sensitivity","Graphics","Atmosphere","Reduced motion","VHS","Show FPS","Auto resolution"]
 	for i in keys.size():
 		var key: String = keys[i]
-		var y := 153+54*i
+		var y := 143+50*i
 		_label(names[i],83,y,294,45,18)
 		var value: Variant = prefs.get(key)
 		var text := str(value)
 		match key:
 			"quality": text = ["LOW","MEDIUM","HIGH"][value]
 			"intensity": text = (["Выкл.","Мягкая","Обычная"] if prefs.lang=="ru" else ["Off","Soft","Standard"])[value]
-			"reduced","vhs","fps": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
+			"reduced","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
 		_button("−","less_"+key,335,y,46,44)
 		var v := _label(text,384,y,130,44,17,AMBER)
 		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -279,8 +287,12 @@ func options() -> void:
 
 func loading(message: String) -> void:
 	_reset("loading")
-	_heading(message,300)
+	_loading_title = _heading(message,300)
 	_button(tr2("НАЗАД","BACK"),"back",83,391)
+
+func loading_status(message: String) -> void:
+	if is_instance_valid(_loading_title):
+		_loading_title.text = message
 
 func clear() -> void:
 	_reset("game",false)

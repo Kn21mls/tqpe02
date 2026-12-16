@@ -20,14 +20,15 @@ PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parent
 DEFAULT_OUTPUT = ROOT / "build" / "godot"
 TARGETS = {
-    "web": ("Web", "index.html"),
+    "web": ("Web (split)", "index.html"),
     "linux": ("Linux", "NIS-Files.x86_64"),
     "windows": ("Windows", "NIS-Files.exe"),
     "macos": ("macOS", "NIS-Files-macos.zip"),
 }
 GODOT_ERROR = re.compile(r"^(?:\x1b\[[0-9;]*m)*(?:SCRIPT ERROR|SHADER ERROR|ERROR):", re.MULTILINE)
 TEST_SCRIPTS = ("modes_hunt.gd", "free_interactions.gd", "modes_rooms.gd",
-                "modes_patrol.gd", "boot_smoke.gd")
+                "modes_patrol.gd", "boot_smoke.gd", "render_budget.gd", "touch_input.gd",
+                "camera_response.gd", "spawn_readiness.gd")
 
 
 def prepare_assets():
@@ -180,6 +181,40 @@ def write_checksums(directory):
     (directory / "SHA256SUMS").write_text("".join(lines), encoding="utf-8", newline="\n")
 
 
+def export_web(godot, env, preset, path):
+    """Bind this release to immutable shared/solo PCKs, never a mutable URL."""
+    run_checked([*godot, "--script", "res://tools/web_packs.gd", "--", str(path.parent)], env)
+    manifest = {"version": 1}
+    for kind in ("shared", "solo"):
+        raw = path.parent / f"{kind}.pck"
+        require_file(raw, b"GDPC")
+        with raw.open("rb") as file:
+            sha = hashlib.file_digest(file, "sha256").hexdigest()
+        manifest[kind] = {"sha256": sha, "size": raw.stat().st_size}
+        raw.rename(path.parent / f"rc07-{kind}-{sha}.pck")
+
+    # The temporary descriptor travels inside the main Web PCK only. Exclusive
+    # creation guards against concurrent exporters or a user-owned file.
+    descriptor = PROJECT / "assets" / "generated" / "web_world.json"
+    stream = descriptor.open("x", encoding="utf-8")
+    try:
+        with stream:
+            json.dump(manifest, stream, separators=(",", ":"))
+        run_checked([*godot, "--export-release", preset, str(path)], env)
+    finally:
+        descriptor.unlink()
+
+    # Isolate res:// in the export directory; otherwise FileAccess could fall
+    # through to source-tree assets and hide an incomplete release.
+    run_checked([godot[0], "--headless", "--path", str(path.parent),
+                 "--main-pack", str(path.with_suffix(".pck")),
+                 "--script", str(PROJECT / "tests" / "verify_web_packs.gd"),
+                 "--", str(path.parent)], env)
+    print("Web PCK bytes: menu={}, shared={}, solo={}".format(
+        path.with_suffix(".pck").stat().st_size, manifest["shared"]["size"],
+        manifest["solo"]["size"]), flush=True)
+
+
 def export_projects(godot, env, targets, output):
     output.mkdir(parents=True, exist_ok=True)
     for target in targets:
@@ -196,7 +231,10 @@ def export_projects(godot, env, targets, output):
             working = staging / f"{target}-raw" if packed else destination
             working.mkdir(exist_ok=True)
             path = working / filename
-            run_checked([*godot, "--export-release", preset, str(path)], env)
+            if target == "web":
+                export_web(godot, env, preset, path)
+            else:
+                run_checked([*godot, "--export-release", preset, str(path)], env)
             verify_export(target, path)
             if target == "linux" and platform.system() == "Linux" and platform.machine() == "x86_64":
                 smoke_env = godot_env(staging / "smoke-profile")

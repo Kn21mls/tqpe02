@@ -24,6 +24,17 @@ func _test() -> void:
 	root.add_child(world)
 	var player := CharacterBody3D.new()
 	world.add_child(player)
+	var floor_body := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(5,0.2,5)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	floor_body.position.y = -0.1
+	world.add_child(floor_body)
+	var peers := Node3D.new()
+	peers.name = "RoomPeers"
+	world.add_child(peers)
 	var eye := Camera3D.new()
 	eye.position.y = 1.62
 	player.add_child(eye)
@@ -53,6 +64,20 @@ func _test() -> void:
 	d.apply_snapshot(packet,"a")
 	d.active.actions[KEY_Q].pressed.emit()
 	check(sent.back().action=="throw" and sent.back().velocity[2]<0,"throw")
+	game.itemReset = 1
+	game.chaosCircuit.kind = "intercept"
+	game.items[0].p = [0,1.27,-0.88]
+	d.apply_snapshot(packet,"a")
+	check(d.use() and sent.back().action=="hold","lower before release")
+	for i in 4:
+		if sent.back().action=="drop":
+			break
+		var accepted: Array = sent.back().pose
+		game.items[0].p = accepted.slice(0,3)
+		d.apply_snapshot(packet,"a")
+		d.active.hold_at = 0
+		d.active._physics_process(0.1)
+	check(sent.back().action=="drop" and absf(sent.back().pose[1] - 0.16) < 0.004,"crate rests on floor")
 	game.chaosCircuit.lap = 2
 	game.items = []
 	d.apply_snapshot(packet,"a")
@@ -66,6 +91,7 @@ func _test() -> void:
 	game.clear()
 	game.merge({"phase":"round","round":4,"operators":ops,"seconds":110})
 	d.apply_snapshot(packet,"a")
+	check(d.stream_focus(Vector3.ONE)==Vector3.ONE,"filming follows player")
 	d.active.actions[KEY_V].pressed.emit()
 	check(sent.back().type=="operators-record","record")
 	ops.recording = {"owner":"a","elapsed":2220}
@@ -76,10 +102,14 @@ func _test() -> void:
 	ops.phase="review"
 	ops.recording = null
 	ops.clips = [{"id":1,"duration":800,"score":11}]
+	ops.result = {"score":11,"targetReached":true,"bestClip":1}
 	game.phase="final"
 	game.screeningSeat="seat.305.01"
 	d.apply_snapshot(packet,"a")
 	check(d.active.finder.screen.visible and results.size()==1,"305 before results")
+	check(not peers.visible and d.stream_focus(Vector3.ONE).is_equal_approx(d.active.finder.cinema.global_position),"305 isolation")
+	d.active.actions[KEY_H].pressed.emit()
+	check(sent.back().type=="operators-highlight" and sent.back().clip==1,"shared highlight")
 	d.active.actions[KEY_1].pressed.emit()
 	check(sent.back().type=="operators-play","review command")
 	ops.view = {"clip":1,"at":5000}
@@ -92,9 +122,20 @@ func _test() -> void:
 	d.handle_event(event)
 	check(d.active.clip.is_empty(),"map mismatch")
 	take.manifest = "map-test"
+	take.events = [{"at":0,"witness":[1,0,2]}]
+	d.handle_event(event)
+	check(d.active.clip.is_empty(),"truncated witness")
+	take.events = [{"at":0,"witness":[1,0,2,0.75]}]
+	take.doorTrack = [{"at":0,"delta":[["no side"]]}]
+	d.handle_event(event)
+	check(d.active.clip.is_empty(),"bad door delta")
+	take.doorTrack = [{"at":0,"delta":[]}]
 	d.handle_event(event)
 	d.active.finder.play(d.active.clip,400,0.05)
 	check(d.active.finder.lens.global_position.is_equal_approx(Vector3(1.5,1.62,1)) and d.active.finder.figures.has("b"),"recorded camera interpolation")
+	check(d.stream_focus(Vector3.ONE).is_equal_approx(Vector3(1.5,1.62,1)),"replay lens drives streaming")
+	var ghost: Node3D = d.active.finder.figures["@witness"]
+	check(is_equal_approx(cos(ghost.rotation.y-0.75),-1.0),"recorded witness heading uses model front")
 	d.active.actions[KEY_Y].pressed.emit()
 	check(results.size()==2,"exit screening")
 	world.queue_free()

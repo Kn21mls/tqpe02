@@ -75,6 +75,24 @@ func _tap(key: Key) -> void:
 	await process_frame
 
 
+# Walk the flat test court using the game's actual input and acceleration.
+func _axis_move(axis: Vector3, target: Vector3, plus: Key, minus: Key) -> bool:
+	var distance := (target - _player().global_position).dot(axis)
+	if absf(distance) < 0.18:
+		return true
+	var key := plus if distance > 0.0 else minus
+	_key(key, true)
+	var reached := await _until(func() -> bool:
+		return (target - _player().global_position).dot(axis) * signf(distance) < 0.15, 4000)
+	_key(key, false)
+	await create_timer(0.26).timeout
+	return reached and absf((target - _player().global_position).dot(axis)) < 0.34
+
+func _walk_to(point: Vector3) -> bool:
+	if not await _axis_move(_player().global_basis.x, point, KEY_D, KEY_A):
+		return false
+	return await _axis_move(-_player().global_basis.z, point, KEY_W, KEY_S)
+
 func _film_and_view(host: bool) -> bool:
 	if host:
 		await _tap(KEY_V)

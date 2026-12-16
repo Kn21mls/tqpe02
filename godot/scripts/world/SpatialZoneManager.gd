@@ -2,6 +2,7 @@ extends RefCounted
 ## Resident geometry is intentionally independent from global doors, navigation and gameplay IDs.
 
 const Assets := preload("res://scripts/world/SchoolAssets.gd")
+const SPAWN_RADIUS := 12.0
 const PREFETCH := 30.0
 const RETAIN := 39.0
 const MAX_RESIDENT := 26
@@ -40,7 +41,7 @@ func configure(parent: Node3D, assets: Assets, start: Vector3, hunter: Vector3) 
 			return
 		if tile.collision != null:
 			_collision_pending.append(tile)
-		if tile.id == "shell" or _distance(tile, start) <= 12.0 or _distance(tile, hunter) <= 3.0:
+		if tile.id == "shell" or _distance(tile, start) <= SPAWN_RADIUS or _distance(tile, hunter) <= 3.0:
 			_initial.append(tile.id)
 	track(start)
 
@@ -57,6 +58,21 @@ func is_ready_for_play() -> bool:
 			return false
 	_active = true
 	return true
+
+
+# Joining a room can place us far away from the menu's default spawn.
+# The global physics and initial boot latch alone don't certify this view.
+func is_ready_at(point: Vector3) -> bool:
+	if not point.is_finite() or not _assets.error_message.is_empty() or not is_ready_for_play():
+		return false
+	var found := false
+	for tile in _tiles:
+		if _distance(tile, point) <= SPAWN_RADIUS:
+			if not resident.has(tile.id):
+				return false
+			if tile.id != "shell":
+				found = true
+	return found
 
 
 func _distance(tile: Dictionary, point: Vector3) -> float:
@@ -188,17 +204,23 @@ func pump() -> void:
 			return
 		if Time.get_ticks_usec() >= deadline:
 			return
-	if _current.is_empty() and not _begin():
-		return
-	while _cursor < _parts.size():
-		var part: Dictionary = _current.parts[_cursor]
-		_assets.add_part(_staging, part, _parts[_cursor])
-		_parts[_cursor] = null
-		_cursor += 1
-		if Time.get_ticks_usec() >= deadline:
+	# Spend the remaining budget on small adjacent chunks too. Large buffer
+	# decodes/uploads remain atomic; don't charge another part after a spike.
+	while Time.get_ticks_usec() < deadline:
+		if _current.is_empty() and not _begin():
 			return
-	_owner.add_child(_staging)
-	resident[_current.id] = _staging
-	loaded += 1
-	_staging = null
-	_cancel()
+		while _cursor < _parts.size():
+			if Time.get_ticks_usec() >= deadline:
+				return
+			var part: Dictionary = _current.parts[_cursor]
+			_assets.add_part(_staging, part, _parts[_cursor])
+			if not _assets.error_message.is_empty():
+				_cancel()
+				return
+			_parts[_cursor] = null
+			_cursor += 1
+		_owner.add_child(_staging)
+		resident[_current.id] = _staging
+		loaded += 1
+		_staging = null
+		_cancel()

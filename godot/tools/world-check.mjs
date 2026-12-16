@@ -33,6 +33,7 @@ function block({file,rawBytes,delta}) {
   assert.equal(digest(result),delta.sha256,file);
   return result;
 }
+const lodStats = {surfaces:0, full:0, reduced:0};
 function unpack(tile,parts,add) {
   const data=block(tile);
   let at=0;
@@ -41,7 +42,7 @@ function unpack(tile,parts,add) {
   assert.equal(word(),parts.length);
   for (const part of parts) {
     assert.equal(word(),28);
-    assert.equal(word(),7);
+    assert.equal(word(),part.lod ? 8 : 7);
     const arrays=[];
     for (const bytes of [12,12,8,8,16,1,4]) {
       if (word()===0) { arrays.push(null); continue; }
@@ -51,17 +52,36 @@ function unpack(tile,parts,add) {
     }
     const p=arrays[0],idx=arrays[6];
     assert.equal(idx.length,part.triangles*12);
+    if (part.lod) {
+      assert.ok(tile.id && tile.id!=='shell' && !part.glass && !part.solid && !part.texture);
+      assert.ok(part.lod.error>0 && part.lod.error<=.012);
+      assert.ok(part.lod.triangles>0 && part.lod.triangles<part.triangles);
+      assert.equal(word(),30); // PackedInt32Array; no duplicated vertex streams
+      const size=word();
+      assert.equal(size,part.lod.triangles*3);
+      for (let i=0;i<size;i++) assert.ok(word()<p.length/12);
+      lodStats.surfaces++;
+      lodStats.full+=part.triangles;
+      lodStats.reduced+=part.lod.triangles;
+    }
     add?.(part,new Float32Array(p.buffer,p.byteOffset,p.length/4),new Uint32Array(idx.buffer,idx.byteOffset,idx.length/4));
   }
   assert.equal(data.length,at,tile.file);
 }
 for (const profile of [root,root.solo]) {
+  const before=lodStats.surfaces;
+  let triangles=profile.doors.leaves.reduce((sum,leaf)=>sum+leaf.triangles,0);
   unpack(profile.doors,profile.doors.leaves.flatMap(d=>d.parts));
   for (const tile of profile.tiles) {
     if (tile.collision) block(tile.collision);
+    assert.equal(tile.parts.reduce((sum,part)=>sum+part.triangles,0),tile.triangles);
+    triangles+=tile.triangles;
     if (profile===root) unpack(tile,tile.parts);
   }
+  assert.equal(triangles,profile.audit.triangles);
+  if (profile===root) assert.ok(lodStats.surfaces>before,'Regenerate RC07 detail LODs');
 }
+const networkLods=lodStats.surfaces;
 const count=root.solo.audit.triangles*3;
 const positions=new Float32Array(count*3), indices=new Uint32Array(count);
 const lockerPoints=[], vertexKeys=new Map(), boundary=new Map();
@@ -94,6 +114,8 @@ for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx)=>{
   }
   vertices+=pos.length/3;
 });
+assert.ok(lodStats.surfaces>networkLods,'Solo retains detail LODs');
+console.log({decorativeIndexLODs:lodStats}); // Both profiles, not rendered frame counts.
 const geo=new BufferGeometry();
 geo.setAttribute('position',new BufferAttribute(positions.subarray(0,vertices*3),3));
 geo.setIndex(new BufferAttribute(indices.subarray(0,corners),1));

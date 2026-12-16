@@ -126,10 +126,10 @@ func _update_actor(dt: float) -> void:
 	_fade_move = minf(1.0,_fade_move+dt*1.26)
 	var next := _route_begin.lerp(_route_end,smoothstep(0.0,1.0,_fade_move))
 	var direction := next-_actor.global_position
-	if direction.length_squared()>0.001:
+	if direction.length_squared()>0.0000002:
 		var desired := atan2(-direction.x,-direction.z)
 		_actor.rotation.y = lerp_angle(_actor.rotation.y,desired,minf(1.0,dt*7.0))
-		_actor.animate(1.3,dt)
+		_actor.animate(clampf(direction.length()/maxf(dt,0.001),0.17,2.8),dt)
 	_actor.global_position = next
 	if _fade_move == 1.0:
 		_actor.animate(0.0,dt)

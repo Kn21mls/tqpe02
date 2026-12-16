@@ -16,6 +16,7 @@ var world: Node3D
 var elapsed := 0.0
 var figures: Dictionary = {}
 var last_doors := -1
+var replay_anchor := Vector3.INF
 
 func _mesh(parent: Node3D, mesh: PrimitiveMesh, color: Color, local: Vector3, display := false) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
@@ -190,6 +191,7 @@ func play(clip: Dictionary, time: int, dt: float) -> void:
 	var a: Array = prev.camera
 	var b: Array = after.camera
 	lens.global_position = Vector3(a[0],a[1],a[2]).lerp(Vector3(b[0],b[1],b[2]),t)
+	replay_anchor = lens.global_position
 	lens.global_rotation = Vector3(lerpf(a[4],b[4],t),lerp_angle(a[3],b[3],t),0)
 	for fig: Node3D in figures.values():
 		fig.hide()
@@ -207,7 +209,8 @@ func play(clip: Dictionary, time: int, dt: float) -> void:
 		if ev.has("witness") and age < int(ev.get("held",0) if ev.get("cut",false) else 1800):
 			var ghost := _figure("@witness",true)
 			ghost.global_position = Vector3(ev.witness[0],ev.witness[1],ev.witness[2])
-			ghost.look_at(Vector3(lens.global_position.x,ghost.global_position.y,lens.global_position.z))
+			# The server records +Z as forward; this imported model faces -Z.
+			ghost.rotation.y = ev.witness[3] + PI
 		if ev.has("animation") and age < 1250 and figures.has(ev.animation.id):
 			var action: String = ev.animation.emote
 			figures[ev.animation.id].gesture(action if action in ["wave","clap"] else "dance_a",0.1)

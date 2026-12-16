@@ -23,6 +23,10 @@ var _smoothing := 0.0
 var _step := 0.0
 var _last_jump := false
 var _spent := false
+var _look_tail := Vector2.ZERO
+var _view_roll := 0.0
+var _stride_offset := 0.0
+var _stride_blend := 0.0
 var _last_safe := Vector3.ZERO
 var _standing := CapsuleShape3D.new()
 
@@ -38,12 +42,43 @@ func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
 	rotation.y = yaw
 	eyes.rotation.x = pitch
 	_smoothing = 0.0
+	_look_tail = Vector2.ZERO
+	_view_roll = 0.0
+	_stride_offset = 0.0
+	_stride_blend = 0.0
+	eyes.rotation.z = 0.0
 	reset_physics_interpolation()
 
 func look(relative: Vector2) -> void:
-	if enabled:
-		rotation.y = wrapf(rotation.y-relative.x*0.0023*sensitivity,-PI,PI)
-		eyes.rotation.x = clampf(eyes.rotation.x-relative.y*0.0023*sensitivity,-1.48,1.48)
+	if not enabled: return
+	var radians := relative * (-0.0023*sensitivity)
+	if reduced:
+		_look_tail = Vector2.ZERO
+		_apply_look(radians)
+		return
+	# Always apply over half of mouse input immediately; soften the tail only.
+	# The visible camera's resolved yaw and pitch remain the interaction ray.
+	var tail := _look_tail+radians*0.40
+	_look_tail = tail.clamp(Vector2(-0.25,-0.20),Vector2(0.25,0.20))
+	_apply_look(radians*0.60+tail-_look_tail)
+
+func _apply_look(radians: Vector2) -> void:
+	rotation.y = wrapf(rotation.y+radians.x,-PI,PI)
+	eyes.rotation.x = clampf(eyes.rotation.x+radians.y,-1.48,1.48)
+
+func _process(dt: float) -> void:
+	if not enabled or reduced:
+		_look_tail = Vector2.ZERO
+		_view_roll = 0.0
+		eyes.rotation.z = 0.0
+		return
+	var amount := _look_tail*(1.0-exp(-minf(dt,0.1)*30.0))
+	_look_tail -= amount
+	_apply_look(amount)
+	var lateral := velocity.dot(global_basis.x)
+	var target := clampf(-lateral*0.0035+_look_tail.x*0.055,-0.025,0.025)
+	_view_roll = lerpf(_view_roll,target,1.0-exp(-dt*9.0))
+	eyes.rotation.z = _view_roll
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -129,7 +164,12 @@ func _physics_process(dt: float) -> void:
 			stride.emit(global_position,sprint)
 	_smoothing = move_toward(_smoothing,0.0,dt*1.9)
 	_height = move_toward(_height,0.92 if crouched else 1.62,dt*3.6)
-	eyes.position.y = _height+_smoothing+(0.0 if reduced else sin(_step)*minf(horizontal.length(),3.0)*0.004)
+	var body_speed := horizontal.length()
+	var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
+	_stride_blend = lerpf(_stride_blend,target_bob if grounded and enabled else 0.0,1.0-exp(-dt*10.0))
+	var bob := _stride_blend*(0.84*sin(_step)+0.16*sin(2.0*_step))
+	_stride_offset = lerpf(_stride_offset,bob,1.0-exp(-dt*27.0))
+	eyes.position.y = _height+_smoothing+(0.0 if reduced else _stride_offset)
 	body.crouched = crouched
 	body.airborne = not is_on_floor()
 	body.animate(horizontal.length(),dt)

@@ -182,7 +182,15 @@ func mesh_for(part: Dictionary, data: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_CUSTOM0] = data[5]
 	arrays[Mesh.ARRAY_INDEX] = data[6]
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+	# The near geometry is never replaced. Godot chooses an index-only LOD
+	# per view by the closest point of this decoration's world-space bounds.
+	var lods := {}
+	if part.has("lod"):
+		if data.size() != 8 or not data[7] is PackedInt32Array or data[7].size() != int(part.lod.triangles) * 3:
+			fail("Malformed decoration LOD")
+			return mesh
+		lods[float(part.lod.error)] = data[7]
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods,
 		Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	if DisplayServer.get_name() != "headless":
 		mesh.surface_set_material(0, material(part))
@@ -207,6 +215,8 @@ func set_disturbance(value: Vector4) -> void:
 
 
 func set_reflections(enabled: bool) -> void:
+	if enabled == reflections:
+		return
 	reflections = enabled
 	for mat: ShaderMaterial in materials.values():
 		mat.set_shader_parameter("reflections", enabled)

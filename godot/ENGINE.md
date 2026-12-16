@@ -21,7 +21,7 @@ python3 godot/tools/build.py export all
 
 The installer verifies both archives against the release's SHA256 values before extracting them. It keeps downloads, the editor, and templates under the ignored `build/godot-engine/` directory by default. Use `--editor-only` for import, tests, or editor use without exports. Pass `--toolchain /absolute/path` to both scripts to use a different Linux toolchain location. The build script uses the toolchain's `data`, `config`, and `cache` directories as separate XDG roots.
 
-Import builds the local source assets, runs the school and actor generators, and invokes `godot --headless --path godot --editor --import`. Before tests and exports, the builder checks the generated pack hashes against the school manifest and checks the actor and menu outputs. Tests run the Hunt, Free interaction, room and patrol fixtures and the Boot scene smoke in fresh Godot processes; these are not full rendered playthroughs. Pass `test --suite boot_smoke.gd` (or another fixture name listed by `test --help`) for a focused check. The builder fails on nonzero exit or reported engine/script/shader errors. Use `python3 godot/tools/build.py run` to launch the game locally with a display.
+Import builds the local source assets, runs the school and actor generators, and invokes `godot --headless --path godot --editor --import`. Before tests and exports, the builder checks the generated pack hashes against the school manifest and checks the actor and menu outputs. Tests run the Hunt, Free interaction, room, patrol, render budget, touch input, camera response and authoritative spawn fixtures plus the Boot scene smoke in fresh Godot processes; these are not full rendered playthroughs. Pass `test --suite boot_smoke.gd` (or another fixture name listed by `test --help`) for a focused check. The builder fails on nonzero exit or reported engine/script/shader errors. Use `python3 godot/tools/build.py run` to launch the game locally with a display.
 
 On Windows or macOS, use the corresponding standard editor from the same official release. Set up a [self-contained editor](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html#self-contained-mode) in a writable project-local toolchain directory and put the verified template bundle's contents in its `editor_data/export_templates/4.8.stable/` directory. Pass `--godot` with the editor executable path before the subcommand. Linux CI cross-exports all four targets.
 
@@ -29,12 +29,20 @@ On Windows or macOS, use the corresponding standard editor from the same officia
 
 | Target | Output under `build/godot/` |
 | --- | --- |
-| Web | `web/index.html` with its original JS, PCK and WASM companions |
+| Web | `web/index.html`, JS, WASM, menu `index.pck`, `rc07-shared-<sha256>.pck` and `rc07-solo-<sha256>.pck` |
 | Linux x86_64 | `linux/NIS-Files-linux-x86_64.tar.gz` |
 | Windows x86_64 | `windows/NIS-Files-windows-x86_64.zip` |
 | macOS universal | `macos/NIS-Files-macos.zip`, ad-hoc signed for testing |
 
 Use `export web`, `export linux`, `export windows`, or `export macos` to build one target. Pass an unused directory via `export all --output /absolute/path` for a new set of packages. Each target includes `SHA256SUMS` for its exported files. Linux exports get a short headless start on Linux x86_64 before packaging.
+
+### Web: menu first, map on Play
+
+Use `python3 godot/tools/build.py export web` (or `export all`) to build the split release. The helper calls the pinned editor's [PCKPacker](https://docs.godotengine.org/en/stable/classes/class_pckpacker.html), sorts the verified RC07 entries and packages the same imported textures and binary buffers used on desktop. It embeds the exact lengths and SHA-256 digests in the menu PCK. It then starts Godot headless against the isolated exported PCKs: the map must initially be absent, wrong sizes/digests must fail, the shared pack must load its textures and buffers without Solo, and all Solo buffers must verify after the second mount. An incomplete export fails before the staged directory moves to its final path. The ordinary **Web** preset remains self-contained for the editor's Run in Browser; **Web (split)** needs the build helper. Native clients keep the map in their local package.
+
+- The menu still includes all five Living School views. Only entering a game requests the shared map from the page directory. Free Play and local Hunt also request the Solo changes; online rounds never request them. Within one tab verified mounts survive menu returns and rematches. A failed transfer returns to the menu; Play retries the missing pack, bypassing a damaged cached response. Closing the tab releases the temporary files.
+- This is **mode-level download deferral**, not per-tile networking. The zone manager still controls residency inside the game. Compare menu transfer, Play-to-ready, total cold transfer through first entry, and same-tab re-entry separately; smaller startup bytes alone do not establish higher FPS or faster first play.
+- Serve the entire Web directory atomically, including the two digest PCKs. Send PCKs as `application/octet-stream`; the digest filenames permit immutable caching. Revalidate the HTML, JS, WASM and `index.pck`. Keep the previous build's digest files available while older tabs may enter a match. The local preview server demonstrates the headers; `node godot/tests/preview_split_http.mjs` checks them on loopback.
 
 Serve `web/` as a unit for local browser testing.
 
