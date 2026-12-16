@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
-import {clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverIndex, findCoverSpots, nearestCover, prepareCoverSpots, releaseCoverSpots, setCoverDoor} from '../cover.js';
+import {createSchoolInteractions} from '../room-school.js';
+import {clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverIndex, findCoverSpots, nearestCover, prepareCoverSpots, releaseCoverSpots, setCoverDoor, waitForCoverRelease, confirmCoverRelease} from '../cover.js';
 
 test('a locker offers one entry side, a reachable exit and a facing check', () => {
   const lockerMaterial = new MeshBasicMaterial();
@@ -130,4 +131,40 @@ test('the cover index retains every locker and queries only the current floor an
   const index = createCoverIndex(spots);
   assert.equal(index.get('locker:74'), spots[74]);
   assert.deepEqual(index.near(new Vector3(4, 3.6, 0), 1.8), [spots[27]]);
+});
+
+test('room exit waits for the private release, remains occupied on refusal and can retry', () => {
+  const id = 'locker:confirm';
+  const room = createSchoolInteractions({covers:[{id, entry:[0,1.62,0], threshold:[0,1,1]}]}, (p,d) => {
+    if (d.y === -1) return {point:new Vector3(p.x,0,p.z)};
+    if (d.y === 1 && p.z < -.3) return {distance:.6}; // low overhang known to the server
+    return null;
+  });
+  const game = {}, player = {id:'a', pose:[0,0,-.1,0]};
+  assert.equal(room.command(game,player,{type:'cover-enter',key:id},1000,true),true);
+  const attempt = z => ({leaving:true, outside:new Vector3(0,1.62,z)});
+  const blocked = attempt(-.65);
+  let sent = 0;
+  const dispatch = (motion, now) => waitForCoverRelease(motion,now,() => {
+    sent++;
+    room.command(game,player,{type:'cover-leave',key:id,feet:[0,0,motion.outside.z]},now,true);
+    return true; // send succeeded independent of authority decision
+  });
+  const confirm = (motion,now) => confirmCoverRelease(motion,room.forPlayer(game,player,now).myCover,player.pose);
+  assert.equal(dispatch(blocked,2000),true);
+  assert.equal(dispatch(blocked,2100),true);
+  assert.equal(confirm(blocked,2120),false);
+  assert.equal(dispatch(blocked,3500),false);
+  assert.equal(sent,1);
+  assert.equal(room.ownCover(game,player.id),id);
+  assert.equal(blocked.released,undefined);
+  const retry = attempt(-.06);
+  assert.equal(dispatch(retry,3700),true);
+  assert.equal(sent,2);
+  assert.equal(confirmCoverRelease(retry,undefined,player.pose),false,'missing status is not acceptance');
+  assert.equal(confirmCoverRelease(retry,null,[5,0,5,0]),false,'a forced spawn is not an exit');
+  assert.equal(confirm(retry,3750),true);
+  assert.equal(retry.released,true);
+  assert.equal(room.ownCover(game,player.id),undefined);
+  assert.equal(waitForCoverRelease(attempt(-.1),4000,()=>false),false,'failed send is immediately retryable');
 });
