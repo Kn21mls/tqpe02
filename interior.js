@@ -324,7 +324,10 @@ export async function loadSurfaceTextures(renderer, lighting) {
 }
 
 function shadeCorridorFixture(material) {
-  material.customProgramCacheKey = () => 'corridor-fixture';
+  const classroomFixture = rc07Lighting && material.name === 'fluor_tube';
+  // These materials otherwise share the same Three program defines. The
+  // extra classroom code must not reuse the first corridor lamp's program.
+  material.customProgramCacheKey = () => classroomFixture ? 'corridor-fixture-classroom-v1' : 'corridor-fixture';
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'varying vec3 fixtureWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 fixturePosition = vec4(transformed, 1.);
@@ -335,7 +338,7 @@ function shadeCorridorFixture(material) {
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 fixtureWorld;\n' + shader.fragmentShader;
     corridorShade(shader, 'fixtureWorld', true);
-    if (rc07Lighting && material.name === 'fluor_tube') {
+    if (classroomFixture) {
       addClassroomEvening(shader);
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>

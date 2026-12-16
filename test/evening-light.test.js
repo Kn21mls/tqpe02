@@ -121,3 +121,12 @@ test('the classroom footprint is declared before reflective floor helpers call i
     assert.ok(fragmentShader.indexOf('float panelLit(') < fragmentShader.indexOf('eveningPhysicsFootprint(hit)'));
   }
 });
+
+test('fluorescent tubes do not cache the unmasked corridor lamp shader', () => {
+  const tube = new MeshStandardMaterial({name:'fluor_tube'});
+  const corridor = new MeshStandardMaterial({name:'kz_led_panel_600_off'});
+  prepare(corridor, tube);
+  assert.notEqual(tube.customProgramCacheKey(), corridor.customProgramCacheKey());
+  assert.match(compile(tube).fragmentShader, /eveningPhysicsFootprint\(fixtureWorld.xz\)/);
+  assert.doesNotMatch(compile(corridor).fragmentShader, /eveningPhysicsFootprint/);
+});
