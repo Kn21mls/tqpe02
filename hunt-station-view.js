@@ -42,7 +42,7 @@ export function bindStationDialog(panel, press, replay) {
       font:600 13px/1.1 var(--f-mono);letter-spacing:0;text-transform:none}
     #repair-panel button[hidden]{display:none}
     #repair-panel [data-switch]{font:600 18px/1.1 system-ui,sans-serif;gap:6px;flex-wrap:wrap}
-    #repair-panel kbd{font:14px/1 var(--f-mono);color:#f2dc99}
+    #repair-panel kbd{font:700 14px/1 var(--f-mono);background:#f2dc99;color:#15252b}
     #repair-panel button:hover,#repair-panel button:focus-visible{background:#30464b;outline:1px solid #f2dc99}
     #repair-panel [aria-disabled=true]{opacity:.67;cursor:default}
     @media(max-height:420px){
@@ -53,8 +53,8 @@ export function bindStationDialog(panel, press, replay) {
   `;
   document.head.append(css);
 
-  return function paint(task, state, language, now, replaying, legacy, pending, retry) {
-    const view = stationReadout(task, state, language, now, replaying);
+  return function paint(task, state, language, now, replaying, legacy, pending, retry, actor) {
+    const view = stationReadout(task, state, language, now, replaying, actor);
     const en = language === 'en';
     const copy = (ru, english) => en ? english : ru;
     if (legacy && task.kind === 'sequence') {
@@ -82,5 +82,6 @@ export function bindStationDialog(panel, press, replay) {
       }
       button.setAttribute('aria-disabled', String(pending || view.disabled));
     });
+    return view.next ?? Infinity;
   };
 }

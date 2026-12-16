@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Matrix4, Vector3} from 'three';
 import {createRoomHub} from '../room-hub.js';
-import {stationTask} from '../hunt-station.js';
+import {stationPulse, stationTask} from '../hunt-station.js';
 import {createArenaRoomRules} from '../room-arena.js';
 import {huntRules, panelCount, panelQuota, quotaFor} from '../hunt-rules.js';
 import {huntObjective, solvesHuntObjective} from '../hunt-objectives.js';
@@ -395,12 +395,20 @@ function openShared(context, student, index = 0) {
 }
 
 function finishStation(context, student, index) {
-  const {seed} = student.snapshot.game.huntSteps;
+  const {seed, sync} = student.snapshot.game.huntSteps;
   let moves = 0;
   while (!student.snapshot.game.done.includes(index) && moves++ < 14) {
     const state = student.snapshot.game.huntSteps.states[index];
-    const task = stationTask(seed, index, state.stage);
+    const task = stationTask(seed, index, state.stage, null, sync);
     let input;
+    if (task.kind === 'sync') {
+      const at = state.readyAt + (state.inputs.length ? 3100 : 900);
+      context.tick(Math.max(1, at - student.snapshot.serverTime));
+      const {left} = stationPulse(task, state, at);
+      student.send('panel', {index, input:left, revision:state.revision});
+      context.tick(50);
+      continue;
+    }
     if (task.kind === 'sequence') input = task.sequence[state.inputs.length];
     else if (task.kind === 'diagnose') input = task.choices.findIndex(row => row.join() === task.sample.slice().reverse().join()) + 1;
     else {
@@ -571,4 +579,31 @@ test('Step capability alone cannot opt an unsupported student into Hunt stations
     assert.equal(student.snapshot.game.huntSteps, undefined);
     assert.equal(student.snapshot.game.huntTaskSet, undefined);
   }
+});
+
+test('a full room with matching clocks completes Sync; older steps clients still get their own game', () => {
+  const caps = {...stepCaps, huntSync: true};
+  const context = huntRoom(undefined, {playtestStations: true});
+  const monitor = context.peer();
+  const code = monitor.welcome.code;
+  const student = context.peer(code, caps);
+  context.start([monitor, student]);
+  assert.equal(student.snapshot.game.huntSteps.sync, true);
+  assert.equal(monitor.snapshot.game.huntSteps, undefined);
+  const old = context.peer(code, {...stepCaps, ticket: student.welcome.ticket});
+  assert.equal(old.error, 'room-in-progress');
+  assert.equal(student.socket.readyState, 1);
+  let previous = 1.3;
+  for (const [index, z] of [1.3, 5.2, 9.1].entries()) {
+    walk(context, student, previous, z);
+    previous = z;
+    openShared(context, student, index);
+    finishStation(context, student, index);
+  }
+  assert.equal(student.snapshot.game.winner, 'students');
+  const mixed = huntRoom(undefined, {playtestStations:true});
+  const owner = mixed.peer(), a = mixed.peer(owner.welcome.code, caps), b = mixed.peer(owner.welcome.code, stepCaps);
+  mixed.start([owner, a, b]);
+  assert.ok(a.snapshot.game.huntSteps);
+  assert.equal(a.snapshot.game.huntSteps.sync, undefined);
 });

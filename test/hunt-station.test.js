@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {huntObjective, solvesHuntObjective} from '../hunt-objectives.js';
-import {stationTask, stationStep, openStation, stationReadout} from '../hunt-station.js';
+import {stationPulse, stationTask, stationStep, openStation, stationReadout} from '../hunt-station.js';
 
 const keys = [1, 2, 3];
 function solution(task) {
@@ -105,4 +105,56 @@ test('Abstract display maps all v1 and mixed keys back to accepted legacy answer
       }
     }
   }
+});
+
+test('Sync appears at one final checkpoint only, across all original tasks, with no colour or secret answer needed', () => {
+  const kinds = new Set();
+  for (let seed = 0; seed < 100; seed++) {
+    let added = 0;
+    for (let index = 0; index < 3; index++) {
+      const base = stationTask(seed, index);
+      const enhanced = stationTask(seed, index, 0, null, true);
+      const legacy = huntObjective(seed, index);
+      assert.deepEqual(stationTask(seed, index, 0, legacy, true), stationTask(seed, index, 0, legacy));
+      if (enhanced.stages === base.stages) continue;
+      assert.equal(enhanced.stages, base.stages + 1);
+      kinds.add(base.kind);
+      const task = stationTask(seed, index, base.stages, null, true);
+      assert.equal(task.kind, 'sync');
+      const state = {...openStation(task, 0), stage: base.stages};
+      assert.equal(stationStep(task, state, 1, -1), null);
+      const miss = stationStep(task, state, 1, 0);
+      assert.equal(miss.miss, true);
+      assert.equal(miss.stage, base.stages);
+      const hit = stationPulse(task, miss, 2000);
+      assert.equal(hit.left, hit.right);
+      const view = stationReadout(task, miss, 'ru', 2000);
+      assert.match(view.title, /Синхрон/);
+      assert.match(stationReadout(task, miss, 'en', 2000).title, /In sync/);
+      const first = stationStep(task, miss, hit.left, 2000);
+      assert.equal(first.stage, base.stages);
+      assert.equal(stationStep(task, first, hit.left, 2100), null);
+      assert.equal(stationReadout(task, first, 'ru', 2100).disabled, true);
+      const second = stationStep(task, first, stationPulse(task, first, 4180).left, 4180);
+      assert.equal(second.stage, task.stages);
+      added++;
+    }
+    assert.equal(added, 1);
+  }
+  assert.equal(kinds.size, 3);
+});
+
+test('only a distinct eligible participant can co-confirm the same pulse before the next snapshot', () => {
+  const task = stationTask(0, 0, 2, null, true);
+  const state = {...openStation(task, 0), stage: 2, revision: 7};
+  const key = stationPulse(task, state, 800).left;
+  const first = stationStep(task, state, key, 800, 'one', 7);
+  assert.equal(first.revision, 8);
+  assert.equal(stationStep(task, first, key, 830, 'one', 7), null);
+  assert.equal(stationStep(task, first, key, 830, 'two', 6), null);
+  assert.equal(stationStep(task, first, key, 3100, 'two', 7), null);
+  assert.equal(stationStep(task, first, key % 3 + 1, 830, 'two', 7), null);
+  const second = stationStep(task, first, key, 830, 'two', 7);
+  assert.equal(second.stage, 3);
+  assert.equal(stationStep(task, second, key, 840, 'one', 8), null);
 });

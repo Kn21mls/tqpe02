@@ -73,7 +73,10 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.panelRepair = options.panelRepair === true;
     player.huntLid = options.huntLid === true;
     player.huntTasks = player.huntLid && player.panelRepair && options.huntTasks === true;
-    if (room.mode === 'hunt') player.huntSteps = player.huntTasks && options.huntSteps === true;
+    if (room.mode === 'hunt') {
+      player.huntSteps = player.huntTasks && options.huntSteps === true;
+      player.huntSync = player.huntSteps && options.huntSync === true;
+    }
     player.bodyShove = options.shove === true;
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;

@@ -1222,7 +1222,7 @@ function startRepair(index, round = null) {
     const stations = soloStations.get(hunt);
     state = stations[index] ??= openStation(stationTask(seed, index), performance.now());
   }
-  repair = {index, round, seed, state, legacy, pending: 0, replay: 0};
+  repair = {index, round, seed, state, legacy, sync: round === null || shared?.sync, pending: 0, replay: 0};
   refreshStation();
   keys.clear();
   velocity.set(0, 0);
@@ -1234,9 +1234,11 @@ function startRepair(index, round = null) {
 function refreshStation(retry = false) {
   const {index, seed, state, legacy, pending, replay} = repair;
   const now = stationClock();
-  repair.task = stationTask(seed, index, state.stage, legacy);
+  repair.task = stationTask(seed, index, state.stage, legacy, repair.sync);
   repair.refreshAt = Math.min(...[state.readyAt, pending, replay].filter(t => t > now));
-  paintStation(repair.task, state, language, now, replay > now, legacy, Boolean(pending), retry);
+  const next = paintStation(repair.task, state, language, now, replay > now, legacy, Boolean(pending), retry,
+    repair.round === null ? null : multiplayer?.self);
+  repair.refreshAt = Math.min(repair.refreshAt, next);
 }
 
 function replayStation() {

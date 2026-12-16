@@ -430,7 +430,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       huntOpenLids: isHunt ? new Set() : null,
       // Local LAN opt-in. Mixed or deployed rooms retain the existing v1 contract.
       huntSteps: isHunt && playtestStations && peers.every(peer => peer.id === hunter || peer.huntSteps)
-        ? {seed: (parseInt(room.code, 16) + game.round + 1) >>> 0, states: {}} : null,
+        ? {seed: (parseInt(room.code, 16) + game.round + 1) >>> 0, states: {},
+          ...(peers.every(peer => peer.id === hunter || peer.huntSync) ? {sync:true} : {})} : null,
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: trial?.kind === 'relay' && panels >= 2,
       chaosTrial: trial,
@@ -619,10 +620,10 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       if (!player.huntSteps || !Number.isInteger(panel) || !sharedLids.has(panel)) return false;
       const state = steps.states[panel];
       if (!state ||
-          state.revision !== message.revision || game.done.has(panel) || message.switches !== undefined ||
+          !Number.isInteger(message.revision) || message.revision < 0 || game.done.has(panel) || message.switches !== undefined ||
           !atPanel(game, player, panel)) return false;
-      const task = stationTask(steps.seed, panel, state.stage);
-      const next = stationStep(task, state, message.input, time);
+      const task = stationTask(steps.seed, panel, state.stage, null, steps.sync);
+      const next = stationStep(task, state, message.input, time, player.id, message.revision);
       if (!next) return false;
       if (next.stage === task.stages) {
         game.done.add(panel);
@@ -653,7 +654,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       ((!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true &&
-            (!game.huntSteps || options.huntSteps === true)))),
+            (!game.huntSteps || (options.huntSteps === true && (!game.huntSteps.sync || options.huntSync === true)))))),
     attached(room, player, time) {
       if (isHunt) player.lid = null;
       // A fresh socket has none of the previous page's local grip inputs
