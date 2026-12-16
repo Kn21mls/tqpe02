@@ -49,7 +49,7 @@ import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.j
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
 import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
 import {createHallMonitor, prepareHallMonitor} from './hall-monitor.js';
-import {createRoomToneBeat, playPanelContact, groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, updateSchoolListener} from './school-audio.js';
+import {createRoomToneBeat, playPanelContact, groundContactMaterial, groundStepSurface, playDoor, playFurnitureMotion, playImpact, playJump, playLampStarter, playMonitorBreath, playPhoneSound, playSpark, playStep, playStudentExhale, playTennisCatch, playThrow, schoolAudioRunning, setCoverAudio, setCorridorLampLoss, setSchoolAcoustics, setSchoolAudio, unlockSchoolAudio, unlockSchoolAudioOnGameInput, updateSchoolListener} from './school-audio.js';
 import {worldSoundSource} from './audio-spatial.js';
 import {acousticProbeInterval, createAcousticZoneTracker, schoolAcousticZone} from './audio-zones.js';
 import {aimedCover, clearCoverEntry, clearCoverExit, clearCoverPassage, createCoverCatalogue, prepareCoverSpots, releaseCoverSpots, setCoverDoor, usesReviewedGreyLocker, reviewedGreyLockerPeekPitch, waitForCoverRelease, confirmCoverRelease} from './cover.js';
@@ -85,7 +85,7 @@ import {canUseLightLab,createSchoolLightLab,lightLabMap,lightLabModes,lightLabVi
 import {renderQuality} from './render-quality.js';
 import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
-import {bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
+import {bindable, bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -3225,7 +3225,17 @@ function lock() {
     el.requestPointerLock()?.catch?.(denyMouseCapture);
   } catch { denyMouseCapture(); }
 }
-mouseCapture.onclick = captureMouse;
+function unlockAudioFromPlay(event) {
+  if (active && !paused && !hunt?.finished && !hunt?.capturing && !showingRoundEnd() &&
+      $('tour').classList.contains('live-view')) unlockSchoolAudioOnGameInput(event);
+}
+mouseCapture.onclick = event => {
+  if (canCaptureMouse()) unlockAudioFromPlay(event);
+  captureMouse();
+};
+// Touch activation occurs on release, including a touch that started on a
+// movement/look control instead of in the rendered viewport.
+for (const type of ['pointerup', 'click']) $('pad').addEventListener(type, unlockAudioFromPlay, {capture:true});
 document.addEventListener('pointerlockerror', denyMouseCapture);
 document.addEventListener('pointerlockchange', () => {
   resetMouseRequest();
@@ -3266,6 +3276,7 @@ function rotate(x,y,scale=1){
 }
 $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open) return;
+  unlockAudioFromPlay(event);
   if (event.pointerType !== 'touch' && sandbox) {
     if (event.button === 0 && startItemAction(event)) {
       if (!mouseDenied) lock();
@@ -3283,7 +3294,6 @@ $('viewport').onpointerdown = event => {
   if (drag || (event.pointerType === 'touch' && lookStick.active) || event.button !== 0) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   try { event.currentTarget.setPointerCapture(event.pointerId); } catch {} // the window still clears the drag on release
-  if (prefs['school-audio']) unlockSchoolAudio();
   if (event.pointerType !== 'touch' && !mouseDenied) lock();
 };
 $('viewport').onpointermove = event => {
@@ -3303,7 +3313,10 @@ $('viewport').onpointermove = event => {
 };
 $('viewport').addEventListener('pointerleave', () => { hoverLook = null; });
 $('viewport').onpointerup = $('viewport').onpointercancel = $('viewport').onlostpointercapture = event => {
-  if (drag?.id === event.pointerId) drag = null;
+  if (drag?.id === event.pointerId) {
+    if (event.type === 'pointerup') unlockAudioFromPlay(event);
+    drag = null;
+  }
   if (event.type === 'lostpointercapture') finishItemAction(event, true);
 };
 // A real flick builds up over several events; a lone jump of hundreds of pixels right after slow motion
@@ -3322,6 +3335,7 @@ const movementKeys = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'ControlLeft', 'ControlRight'
 ]);
+const audioGestureKeys = new Set([...movementKeys, ...bindable.map(({code}) => code)]);
 let itemAction = null, furnitureAudioId = null;
 const moveInput = {forward: 0, strafe: 0};
 const gripFrame = {dx: 0, dz: 0, active: false, yaw: 0};
@@ -3504,6 +3518,7 @@ window.addEventListener('keydown', event => {
     $('resume').focus({preventScroll:true});
     return;
   }
+  if (audioGestureKeys.has(key)) unlockAudioFromPlay(event);
   if (movementKeys.has(key)) {
     event.preventDefault();
     // A real movement key supplies the browser gesture, so walking into the

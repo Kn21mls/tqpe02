@@ -176,6 +176,19 @@ export function unlockSchoolAudio() {
   } catch {}
 }
 
+// A launch link can enter a new document, losing its user activation.
+// Unlock its existing gameplay mix from interpreted, trusted inputs only.
+export function unlockSchoolAudioOnGameInput(event) {
+  if (!event?.isTrusted || event.repeat || !outputOpen() || globalThis.document?.hidden ||
+      soundMix.master === 0 || schoolAudioRunning()) return;
+  const {type, pointerType, button} = event;
+  if (type === 'keydown' || type === 'click' ||
+      (type === 'pointerdown' && pointerType === 'mouse' && button === 0) ||
+      (type === 'pointerup' && (pointerType === 'touch' || pointerType === 'pen'))) {
+    unlockSchoolAudio();
+  }
+}
+
 export function setSchoolAudio(active) {
   const next = Boolean(active);
   if (enabled === next) return;
