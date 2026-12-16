@@ -16,7 +16,7 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit = false, playtestAssignment = false, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
   if (fixedRoomCode != null && (typeof fixedRoomCode !== 'string' || !roomCodePattern.test(fixedRoomCode))) {
     throw new TypeError('Invalid fixed room code');
   }
@@ -73,10 +73,18 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     player.panelRepair = options.panelRepair === true;
     player.huntLid = options.huntLid === true;
     player.huntTasks = player.huntLid && player.panelRepair && options.huntTasks === true;
+    if (room.mode === 'hunt') {
+      player.huntSteps = player.huntTasks && options.huntSteps === true;
+      player.huntSync = player.huntSteps && options.huntSync === true;
+    }
     player.bodyShove = options.shove === true;
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
+    if (playtestCircuit && room.mode === 'chaos') player.chaosCircuit = true;
+    if (playtestAssignment && room.mode === 'operators') player.operatorsAssignment = true;
     player.seekTools = options.seekTools === true;
+    if (room.mode === 'seek') player.seekSearch = player.seekTools && options.seekSearch === true &&
+      options.commandAcks === true && options.ownerEpoch === true;
     player.grip2 = options.grip2 === true;
     room.nextLobbySnapshot = 0;
     player.disconnectedAt = null;
@@ -148,6 +156,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     if (type === 'enter') {
       if (entry) return;
       if (message.version !== mapVersion || !versionPattern.test(message.version)) return fail(socket, 'room-version');
+      if (zoneRevision !== undefined && message.zoneRevision !== zoneRevision) return fail(socket, 'room-version');
       const hasCode = message.code != null;
       if (hasCode && (typeof message.code !== 'string' || !roomCodePattern.test(message.code))) return fail(socket, 'room-unavailable');
       if (!hasCode && (typeof message.mode !== 'string' || !Object.hasOwn(modes, message.mode))) {
@@ -163,7 +172,12 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
         if (rooms.size >= 12) return fail(socket, 'room-capacity');
       }
       if (!hasCode && fixedRoomCode && rooms.has(fixedRoomCode)) return fail(socket, 'room-unavailable');
-      const room = hasCode ? rooms.get(message.code) : newRoom(message.mode, message);
+      const mode = hasCode ? rooms.get(message.code)?.mode : message.mode;
+      if (playtestCircuit && mode === 'chaos' && !(message.chaosCircuit === true && message.chaosDelivery === true &&
+          message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
+      if (playtestAssignment && mode === 'operators' && !(message.operatorsAssignment === true &&
+          message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
+      const room = hasCode ? rooms.get(message.code) : newRoom(mode, message);
       if (!room) return fail(socket, 'room-unavailable');
       if (hasCode && message.ticket) {
         const player = [...room.players.values()].find(record => record.ticket === message.ticket);

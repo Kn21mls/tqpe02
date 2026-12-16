@@ -1,4 +1,5 @@
 import {phone, lensContains} from './operator-device.js';
+import {createShotLedger, takeNotes} from './operators-assignment.js';
 // Map- and renderer-independent VHS round. Callers provide accepted world poses
 // and gameplay signals; this module never reads a screen, microphone or device.
 export const operatorsRules = Object.freeze({
@@ -19,11 +20,12 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const copyPose = p => [round3(p[0]), round3(p[1]), round3(p[2]),
   round3(angle(0, p[3])), round3(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, p[4] ?? 0)))];
 
-export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, findWitness} = {}) {
+export function createOperatorsRound(ids, now, {visible = () => false, doors, archive, findWitness, assignment} = {}) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length ||
       !ids.every(validId) || !Number.isFinite(now)) throw new TypeError('Invalid Operators team or clock');
   const team = [...ids];
-  const target = {kind:'simulatedViews', amount:viewTargets[team.length]};
+  const ledger = assignment && createShotLedger(assignment.seed, team);
+  const target = ledger?.target ?? {kind:'simulatedViews', amount:viewTargets[team.length]};
   const poses = new Map();
   const clips = [];
   const lastSignal = new Map();
@@ -50,10 +52,18 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
           (archive.view.offset != null && (!Number.isFinite(archive.view.offset) || archive.view.offset < 0 ||
             archive.view.offset > archive.clips.find(clip => clip.id === archive.view.clip).duration)) ||
           !team.includes(archive.view.by)))) throw new TypeError('Invalid Operators archive');
+    if (archive.assignment?.v !== assignment?.v || archive.assignment?.seed !== assignment?.seed ||
+        archive.assignment?.manifest !== assignment?.manifest) throw new TypeError('Wrong Operators assignment');
     time = archive.time;
     phase = archive.phase;
     clips.push(...structuredClone(archive.clips));
-    for (const clip of clips) for (const event of clip.events) covered.add(originalityKey(event));
+    for (const clip of clips) {
+      if (ledger) {
+        if (clip.shots !== 1 || clip.manifest !== assignment.manifest ||
+            ledger.scoreTake(clip.events, clip.frames, clip.owner) !== clip.score ||
+            clip.views !== clip.score * 100) throw new TypeError('Wrong Operators ledger');
+      } else for (const event of clip.events) covered.add(originalityKey(event));
+    }
     for (const pair of Array.isArray(archive.opened) ? archive.opened.slice(0,operatorsRules.maxClips) : []) {
       if (!Array.isArray(pair) || pair.length !== 2) continue;
       const [id, members] = pair;
@@ -74,13 +84,17 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     const duration = Math.round(stamp - active.start);
     if (frames.length >= 2 && duration >= 500) {
       let score = 0;
-      for (const event of events) {
+      if (ledger) {
+        for (const [i,e] of events.entries()) e.id = assignment.round + ':' + (clips.length + 1) + ':' + (i + 1);
+        score = ledger.scoreTake(events,frames,active.owner);
+      } else for (const event of events) {
         const key = originalityKey(event);
         event.original = !covered.has(key);
         if (event.original) { covered.add(key); score += weights[event.kind]; }
       }
-      const views = Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
+      const views = ledger ? score * 100 : Math.min(100_000, score * 12 + Math.floor(score ** 1.35));
       clips.push({id: clips.length + 1, version: operatorsRules.version, owner: active.owner, duration, frames, events, score, views,
+        ...(ledger && {shots:1, manifest:assignment.manifest}),
         ...(doorTrack.length && {doorTrack})});
     }
     active = null;
@@ -166,14 +180,31 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
   // A long uninterrupted two-person shot can reveal a third pupil only
   // on tape. The server picks a real location and never sends it live.
   function holdFrame(camera, actors, elapsed) {
-    if (!findWitness || active.witness || active.events.length >= 16) return;
+    if (!findWitness) return;
+    if (active.witness) {
+      const event = active.witness;
+      if (ledger && !event.cut && elapsed-event.at < 1800) {
+        if (elapsed-active.lastFrame > 260 || !inFrame(camera,event.position)) event.cut = true;
+        else event.held = elapsed - event.at;
+        active.lastFrame = elapsed;
+      }
+      return;
+    }
+    if (active.events.length >= 16) return;
     const subject = actors.find(([id]) => id === active.subject) ?? actors[0];
     if (!subject || subject[0] !== active.subject || elapsed - active.lastFrame > 400) {
       active.subject = subject?.[0];
       active.since = elapsed;
     }
     active.lastFrame = elapsed;
-    if (!subject || elapsed - active.since < 3000 || elapsed < (active.retry ?? 0) ||
+    // The optional anomaly follows an action, not AFK framing. A side
+    // passage and subject clearance must exist in the real simulation.
+    const delay = ledger ? 2600 + (assignment.seed % 5) * 300 : 3000;
+    if (ledger && relative(time) < 12000 + (assignment.seed % 13)*1000) return;
+    if (ledger && !active.events.some(e => e.actor === active.subject &&
+        (e.kind === 'stunt' || e.kind === 'comedy') && e.at >= active.since &&
+        elapsed - e.at >= 500 && elapsed - e.at < 7000)) return;
+    if (!subject || elapsed - active.since < delay || elapsed < (active.retry ?? 0) ||
         clips.some(clip => clip.events.some(e => e.witness))) return;
     active.retry = elapsed + 1100;
     const spot = findWitness(camera, subject[1]);
@@ -181,6 +212,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     const position = [spot[0], spot[1]+1.24, spot[2]];
     if (!inFrame(camera, position)) return;
     active.witness = {at:elapsed, kind:'creature', position:position.map(round3),
+      ...(ledger && {held:0}),
       witness: [...spot.map(round3), round3(Math.atan2(camera[0]-spot[0], camera[2]-spot[2]))]};
     active.events.push(active.witness);
   }
@@ -209,6 +241,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
       result.score += clip.score;
       result.simulatedViews += clip.views;
       for (const event of clip.events) {
+        if (ledger && !event.original && event.reason !== 'repeat') continue;
         if (event.original === false) result.repeatedEvents++;
         else result.originalEvents++;
       }
@@ -217,14 +250,14 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     }
     result.teamRequesters = requesters.size;
     result.bestClip = best?.id ?? null;
-    result.targetReached = result.simulatedViews >= target.amount;
+    result.targetReached = ledger ? ledger.met() : result.simulatedViews >= target.amount;
     return result;
   }
 
   return {
     get phase() { return phase; },
     checkpoint() {
-      return structuredClone({version:operatorsRules.version, phase, time, clips, view,
+      return structuredClone({version:operatorsRules.version, phase, time, clips, view, ...(ledger && {assignment}),
         opened:[...opened].map(([id,members])=>[id,[...members]])});
     },
     finish(stamp) {
@@ -327,7 +360,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
     },
     captureDoors(stamp) { if (advance(stamp)) recordDoors(); },
     // Only the authoritative mode invokes this, never a socket command.
-    signal(kind, position, stamp, animation) {
+    signal(kind, position, stamp, animation, participant) {
       if (!Object.hasOwn(weights, kind) || !validVector(position, [3]) || !advance(stamp) || !active ||
           active.events.length >= 16 || time - (lastSignal.get(kind) ?? -Infinity) < 2500) return false;
       const camera = livePose(holder);
@@ -340,7 +373,19 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         recordedAnimation = {id, emote};
       }
       if (!camera || !inFrame(camera, position)) return false;
+      const actor = recordedAnimation?.id ?? participant;
+      if (ledger) {
+        if (!['comedy','stunt','door'].includes(kind)) return false;
+        if (kind !== 'door') {
+          const subject = livePose(actor);
+          if (!subject || actor === holder || !team.includes(actor) || distance(subject, position)>1.3 ||
+              !inFrame(camera, subject) || kind === 'comedy' && !recordedAnimation) return false;
+          if (kind === 'stunt' && !poses.get(actor).motion) return false;
+        }
+      }
       active.events.push({at: Math.round(time - active.start), kind, position: position.map(round3),
+        ...(ledger && kind !== 'door' && {actor}),
+        ...(ledger && kind === 'stunt' && {floor:poses.get(actor).motion[0]}),
         ...(recordedAnimation && {animation:recordedAnimation})});
       lastSignal.set(kind, time);
       return true;
@@ -355,6 +400,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         device: holder ? device : 'stowed', passing: !!handoff,
         lensPitch: holder && device !== 'stowed' ? livePose(holder)?.[4] ?? 0 : 0,
         takeCount: clips.length,
+        ...(ledger && {assignment:ledger.snapshot(livePose(holder),holder)}),
         ...(clips.length >= 2 && reverseShots() && {duet:true}),
         ...(active && findWitness && {framed:active.frames.at(-1)?.actors.length ?? 0,
           locked:!!active.subject && active.lastFrame - active.since >= 3000}),
@@ -362,6 +408,7 @@ export function createOperatorsRound(ids, now, {visible = () => false, doors, ar
         handoff: handoff && [handoff.from, handoff.to].includes(id) ?
           {from: handoff.from, to: handoff.to, expires: relative(handoff.expires)} : null,
         clips: phase === 'review' ? clips.map(({frames, events, doorTrack, ...summary}) => ({...summary,
+          ...(ledger && {notes:takeNotes(events)}),
           kinds:[...new Set(events.map(event => event.kind))], reviewers:opened.get(summary.id)?.size ?? 0})) : [],
         view: view ? {...playing, at:playing.at + delay} : null,
         ...(phase === 'review' && {result:teamResult()}),
@@ -407,8 +454,10 @@ export function sampleOperatorsClip(clip, position) {
   }
   return {
     at, clipId:clip.id, camera: lerp(before.camera, after.camera),
+    ...(clip.shots === 1 && {manifest:clip.manifest, end:at === clip.duration}),
     doors,
-    witness:clip.events.find(event => event.witness && event.at <= at && at-event.at < 1800)?.witness?.slice(),
+    witness:clip.events.find(event => event.witness && event.at <= at &&
+      at-event.at < (event.cut ? event.held : 1800))?.witness?.slice(),
     actors: before.actors.map(([id, pose, motion]) => {
       const next = future.get(id);
       const local = next ? lerp(pose, next.pose) : [...pose];

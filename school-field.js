@@ -1,5 +1,6 @@
 import {Data3DTexture, LinearFilter, RGBAFormat} from 'three';
 import {corridorShade} from './corridor-lights.js';
+import {addClassroomEvening} from './classroom-evening.js';
 
 export const rc07Lighting = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 export const fieldDigest = rc07Lighting
@@ -56,6 +57,7 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         vec2 moment = (sampleLight.ba * 255. - 128.) / 126.;
         vec3 incident = normalize(vec3(moment.x, .68, moment.y));
         vec3 radiance = energy.x * ${evening ? 'vec3(1.,.988,.962)' : 'vec3(.80,.96,1.16)'} + energy.y * vec3(1.45,1.,.58);
+        ${evening ? 'radiance *= 1. - .44 * eveningPhysicsRoom(' + position + ');' : ''}
         // A broad source, a much weaker floor return and a grazing reflection.
         vec3 flux = radiance / (vec3(.39)+radiance);
         float key = max(0., dot(nw,incident));
@@ -70,5 +72,6 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         reflectedLight.indirectSpecular += flux * (material.specularColor * (.23 + lobe*(.48+gloss)) + rim*.075*gloss);
       }
       #include <aomap_fragment>`);
+    if (evening) addClassroomEvening(shader);
   };
 }

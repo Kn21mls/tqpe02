@@ -26,4 +26,5 @@ internet/assets/*.bin.gz
 
 # Generated from content-pinned experimental stream inputs.
 /dist/room-305/maps/stream-v1-*.json
+/dist/room-305/maps/geometry-v2-*.json
 /dist/room-305/maps/stream-*/

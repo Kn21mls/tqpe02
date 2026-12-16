@@ -1,6 +1,7 @@
 import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
+import {addClassroomEvening} from './classroom-evening.js';
 import * as T from 'three';
 
 const rc07FastReflection = {value: false};
@@ -49,8 +50,10 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
           : y <= 8.625 ? 3. : y <= 10.175 ? 4. : 5.;
       }
       float panelLit(vec2 hit, float layer, float blur, float sampleEnergy) {
-        if (sampleEnergy <= 0. ||
-            corridorFade[0].w + corridorFade[1].w + corridorFade[2].w <= 0.) return 1.;
+        if (sampleEnergy <= 0.) return 1.;
+        float fixtureEnergy = 1.;
+        ${rc07Lighting ? 'if (layer == 2.) fixtureEnergy -= .94 * eveningPhysicsFootprint(hit);' : ''}
+        if (corridorFade[0].w + corridorFade[1].w + corridorFade[2].w <= 0.) return fixtureEnergy;
         float dim = 0.;
         for (int i = 0; i < 3; i++) {
           vec4 fade = corridorFade[i];
@@ -63,7 +66,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
             dim = max(dim, fade.w * (1. - smoothstep(.72, outer * outer, dot(offset, offset))));
           }
         }
-        return 1. - dim;
+        return fixtureEnergy * (1. - dim);
       }
     `;
     const floorPanel = `
@@ -160,6 +163,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         float fresnel = .092 + .908 * pow(1. - cosView, 5.);
         outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
+    if (rc07Lighting) addClassroomEvening(shader);
   };
 }
 

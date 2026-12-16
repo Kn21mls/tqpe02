@@ -4,10 +4,12 @@ import {operatorsRules} from './operators-round.js';
 import {createSchoolInteractions} from './room-school.js';
 import {poseAirborne, poseCrouched} from './room-snapshots.js';
 import {emoteIds} from './student.js';
+import {validateOperatorsReview} from './school-review.js';
 
 const standing = 1.62, crouching = .92;
 
-export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
+export function createSchoolOperatorsRoomRules({arena, hit, interactions, operatorsAssignment = false, map}) {
+  const screening = operatorsAssignment && map?.operatorsReview ? validateOperatorsReview(map.operatorsReview) : null;
   const school = createSchoolInteractions(interactions, hit);
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
   const origin = new Vector3(), target = new Vector3();
@@ -34,18 +36,21 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
 
   const floorAt = ([x, y, z]) => hit(groundProbe.set(x, y + .24, z), down, 1.45)?.point;
   const rules = createOperatorsRoomRules({
+    operatorsAssignment, manifest:map?.version,
     visible(from, to, room) { return school.visible(room.game, origin.fromArray(from), target.fromArray(to)); },
     cameraPose([x, y, z, yaw], body, id, pitch) {
       return pitch === undefined ? null : [x, y + (body & poseCrouched ? crouching : standing), z, yaw, pitch];
     },
     school: {
       findWitness(room, camera, subject) {
+        if (room.game.operatorsWave4 && starts.some(p => Math.hypot(camera[0]-p.x,camera[2]-p.z)<4)) return;
         const dx = subject[0]-camera[0], dz = subject[2]-camera[2], distance = Math.hypot(dx,dz);
         if (distance < .65) return;
         const x = dx/distance, z = dz/distance;
         // Leave a clear silhouette beside the subject, never inside a desk,
         // a closed door, under the floor or on another storey.
-        for (const behind of [4.8, 3.3, 2.1]) for (const side of [1.25,-1.25,.86,-.86]) {
+        for (const behind of [4.8, 3.3, 2.1]) for (const offset of [1.25,-1.25,.86,-.86]) {
+          const side = room.game.operatorsWave4 && room.game.shotSeed % 2 ? -offset : offset;
           const px = subject[0]+behind*x-side*z, pz = subject[2]+behind*z+side*x;
           const floor = floorAt([px, subject[1] - .85, pz]);
           if (!floor || Math.abs(subject[1]-floor.y-1.3) > .57 || !arena.contains(px,pz,floor.y)) continue;
@@ -69,9 +74,10 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         target.fromArray(pose);
         const dt = player.pose ? Math.max(0, Math.min(.42, (at - player.poseAt) / 1000)) : 0;
         if (origin.distanceToSquared(target) > (.40 + dt * 6.5) ** 2) return false;
+        if (arena.zoneStep && !arena.zoneStep(previous, pose, floor.y)) return false;
         // Test two body heights. A small packet slack is not clearance to step through a door.
         for (const height of [.32, .88]) {
-          if (!school.visible(room.game, origin.fromArray(previous).addScaledVector(down, -height),
+          if (!school.bodyMotionClear(room.game, origin.fromArray(previous).addScaledVector(down, -height),
             target.fromArray(pose).addScaledVector(down, -height))) return false;
         }
         return true;
@@ -91,7 +97,10 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
           if (room.game.phase === 'filming' && state.jumpHeight >= .28 &&
               at - state.launchedAt >= 120 && at - state.launchedAt <= 950 && at - state.lastJump > 1500) {
             state.lastJump = at;
-            rules.signal(room, 'stunt', [player.pose[0], player.pose[1] + .76, player.pose[2]], at);
+            if (!room.game.operatorsWave4 || state.launchedAt >= room.game.startedAt) {
+              const height = room.game.operatorsWave4 ? 1.2 : .76;
+              rules.signal(room, 'stunt', [player.pose[0], player.pose[1] + height, player.pose[2]], at, player.id);
+            }
           }
           state.jumpHeight = 0;
           state.launchedAt = undefined;
@@ -126,14 +135,16 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         return center ? [...center] : null;
       },
       door(room, player, message, at) {
-        if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true)) return false;
+        if (!['wait', 'filming'].includes(room.game.phase) || !school.command(room.game, player, message, at, true, room.players)) return false;
         return true;
       },
       snapshot(room, player, at) {
         const spawn = start(room, player);
         const game = room.game;
         const current = player.pose ?? spawn;
-        return {...school.snapshot(game), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
+        const seat = game.operatorsWave4 && game.phase === 'final' && screening &&
+          screening.seats.find(s => s.id === 'seat.305.0' + (game.members.indexOf(player.id)+1));
+        return {...school.snapshot(game), ...(seat && {screeningSeat:seat.id}), ...(game.phase === 'wait' ? {lobbySpawn:spawn} : {spawn:current}),
           seconds: game.phase === 'filming' ? Math.max(0, Math.ceil((game.startedAt + operatorsRules.roundMs - at) / 1000)) : 0};
       },
     },

@@ -17,11 +17,13 @@ let context, bus, exterior, hum, humReturn, steps, foley, ballastFilter, lampSta
 const ballastLevel = .021;
 // Voicing of the direct fluorescent sound only, independent of the wet
 // return. Open space, stairs and unknown areas keep the original corridor.
-const corridorBallast = {level: 1, cutoff: 820};
+// The direct carrier should sit behind footsteps. The high-ceiling atrium
+// sounds more distant than the corridor under a row of actual fixtures.
+const corridorBallast = {level: .67, cutoff: 820};
 const ballastProfiles = {
-  room: {level: .88, cutoff: 390},
-  gym: {level: .83, cutoff: 630},
-  atrium: {level: .74, cutoff: 270},
+  room: {level: .56, cutoff: 390},
+  gym: {level: .55, cutoff: 630},
+  atrium: {level: .37, cutoff: 270},
 };
 let lampLoss = 0, ballastTexture, ballastRoomProfile = corridorBallast;
 const ballastGain = () => ballastLevel * (1 - .30 * lampLoss);
@@ -121,7 +123,7 @@ function setup() {
   const textureTime = context.createOscillator(), textureDepth = context.createGain();
   const textureDrift = context.createOscillator(), driftDepth = context.createGain();
   textureTime.frequency.value = .078;
-  textureDepth.gain.value = .093;
+  textureDepth.gain.value = .052;
   textureDrift.frequency.value = .113;
   driftDepth.gain.value = .024;
   textureDrift.connect(driftDepth).connect(textureTime.frequency);

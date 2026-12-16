@@ -3,6 +3,7 @@ import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
+import {addClassroomEvening} from './classroom-evening.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
@@ -79,11 +80,13 @@ function shadeFloor(material, bake, gain) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
         // Lift the toe of the bake while compressing isolated hotspots near fixtures.
         radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
+        ${rc07Lighting && material.name === 'room_lab' ? 'radiance *= 1. - .24 * eveningPhysicsRoom(surfaceWorld);' : ''}
         vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
     corridorShade(shader, 'surfaceWorld');
+    if (rc07Lighting && material.name === 'room_lab') addClassroomEvening(shader);
   };
 }
 
@@ -180,7 +183,9 @@ function bakedAmbient(material, bake, gain) {
         vec2 tile = bakeWorld.y < 3.3 ? vec2(0.,0.) :
           bakeWorld.y < 7.4 ? vec2(1.,0.) : upperReceiver ? vec2(2.,1.) : vec2(1.,1.);
         vec2 sampleXZ = bakeWorld.xz + worldNormal.xz * .30;
-        float pool = fixturePool(sampleXZ,tile);
+        float evening = eveningPhysicsRoom(bakeWorld);
+        bounce *= 1. - .18 * evening;
+        float pool = fixturePool(sampleXZ,tile) * (1. - .60 * evening);
         float reach = worldNormal.y < -.5 ? 1.15 : smoothstep(.9,2.8,height);
         float corner = mix(.76,1.,smoothstep(0.,.34,height));
         vec3 ambient = (vec3(.050,.049,.047) + bounce*facing*coverage) * corner;
@@ -212,6 +217,7 @@ function bakedAmbient(material, bake, gain) {
         reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
     corridorShade(shader, 'bakeWorld');
+    if (rc07Lighting) addClassroomEvening(shader);
   };
 }
 
@@ -318,7 +324,10 @@ export async function loadSurfaceTextures(renderer, lighting) {
 }
 
 function shadeCorridorFixture(material) {
-  material.customProgramCacheKey = () => 'corridor-fixture';
+  const classroomFixture = rc07Lighting && material.name === 'fluor_tube';
+  // These materials otherwise share the same Three program defines. The
+  // extra classroom code must not reuse the first corridor lamp's program.
+  material.customProgramCacheKey = () => classroomFixture ? 'corridor-fixture-classroom-v1' : 'corridor-fixture';
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'varying vec3 fixtureWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 fixturePosition = vec4(transformed, 1.);
@@ -329,6 +338,14 @@ function shadeCorridorFixture(material) {
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 fixtureWorld;\n' + shader.fragmentShader;
     corridorShade(shader, 'fixtureWorld', true);
+    if (classroomFixture) {
+      addClassroomEvening(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        if (fixtureWorld.y > 6.74 && fixtureWorld.y < 6.85)
+          totalEmissiveRadiance *= 1. - .94 * eveningPhysicsFootprint(fixtureWorld.xz);
+      `);
+    }
   };
 }
 
@@ -355,6 +372,8 @@ export function finishSurfaces(model, renderer, bake) {
     for (const surface of surfaces) materials.add(surface);
   });
   const hasStairLanding = [...materials].some(m => m.name === 'V74 • Стенки лестницы по фото');
+  const tactileReference = rc07Lighting && [...materials].find(m => m.name === 'tactile_yellow' &&
+    m.color?.r > m.color.g && m.color.g > m.color.b);
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -373,6 +392,14 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoatRoughness = .1;
     }
     if (material.name === 'granite') material.roughness = .45;
+    // The gallery strip has a white placeholder but no texture. Match the
+    // existing tactile finish from the same map instead of treating the real
+    // strip as a lighting artefact. Keep its authored geometry and collision.
+    if (tactileReference && material.name === 'tactile_yellow2' && !material.map &&
+        Math.min(material.color?.r, material.color?.g, material.color?.b) >= .99) {
+      material.color.copy(tactileReference.color).lerp(new T.Color(.47, .41, .29), .37);
+      material.roughness = Math.max(.68, material.roughness);
+    }
     if (material.name === 'stair') material.roughness = .53;
     if (/^locker_(door|steel)/.test(material.name)) {
       material.roughness = .39;

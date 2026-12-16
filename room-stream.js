@@ -1,5 +1,5 @@
-// Isolated RC07 experiment. The entire authoritative school is always present;
-// only higher mips of the exact same artwork can remain in flight after entry.
+// The authoritative school is always present. The explicit Solo geometry
+// pilot can additionally stream visual detail, never collision or entities.
 import {Frustum, Group, Matrix4, Source} from 'three';
 import {createStreamingPlan} from './streaming-plan.js';
 import {createDetailBudget} from './streaming-budget.js';
@@ -162,10 +162,16 @@ export function replaceStreamTextures(targets, chunk, image, upload) {
   for (const index of chunk.images) targets.get(index).clear();
 }
 
-export async function loadRoomStream({map, spawn, report, parse, renderer, signal, invalidate}) {
-  let plan;
+export async function loadRoomStream({map, spawn, report, parse, renderer, signal, invalidate, geometryPilot = false}) {
+  let plan, geometry;
   try {
-    plan = await createStreamingPlan(map, spawn, {signal,report});
+    const prepareGeometry = geometryPilot ? async io => {
+      const {openGeometryPilot} = await import('./geometry-stream.js');
+      const result = await openGeometryPilot(io, {renderer, invalidate, nextUpload});
+      geometry = result.controller;
+      return result.core;
+    } : undefined;
+    plan = await createStreamingPlan(map, spawn, {signal,report,prepareGeometry});
   } catch (error) {
     if (error.code === 'STREAM_UNAVAILABLE') return null; // 404 before any core bytes only
     throw error;
@@ -204,8 +210,10 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         error => console.warn('Retaining authored preview mip', error)).then(applied => {
           if (applied && !plan.pending()) mark('settled');
         }), stop);
-    const visibility = () => { if (document.hidden) budget.suspend(); };
+    const suspend = () => { budget.suspend(); geometry?.suspend(); };
+    const visibility = () => { if (document.hidden) suspend(); };
     const stopDetail = () => {
+      geometry?.stop();
       budget.stop();
       stop(); // A re-entry preload may also be in flight.
       document.removeEventListener('visibilitychange', visibility);
@@ -225,6 +233,9 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         cancelled(signal);
         mark('zone');
         if (!field || renderer.getContext().isContextLost()) throw Error('School lighting unavailable');
+        // Atomic render-only binding, after collision has been sealed and
+        // before issuing any GPU texture work. Source, BVH and IDs stay.
+        geometry?.bind(gltf);
         // All lighting and authored finishes stay full resolution. Bound preview
         // mips are uploaded on demand by Three when first in the frustum.
         const textures = new Set([field,bake.light1,bake.light2,bake.light3,bake.panelAtlas,bake.panelPool]);
@@ -254,21 +265,27 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, signa
         mark('upload');
       },
       session: {
+        soloGeometry: Boolean(geometry),
         preload(target) { return plan.preload(apply, target); },
         start() {
           mark('control');
           plan.resetDetailFailures();
           budget.start();
+          geometry?.start();
           document.addEventListener('visibilitychange', visibility);
         },
-        tick: budget.tick,
-        suspend: budget.suspend,
+        tick(time, point, velocity, frameMs, eligible, geometryEligible) {
+          geometry?.tick(time, point, velocity, geometryEligible, frameMs);
+          return budget.tick(time, point, velocity, frameMs, eligible && !geometry?.busy());
+        },
+        suspend,
         stop: stopDetail,
-        dispose() { stopDetail(); plan.dispose(); },
+        dispose() { stopDetail(); geometry?.dispose(); plan.dispose(); },
       },
     };
   } catch (error) {
     signal.removeEventListener('abort', stop);
+    geometry?.dispose();
     plan.dispose();
     throw error;
   }

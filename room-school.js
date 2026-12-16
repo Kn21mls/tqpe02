@@ -1,4 +1,5 @@
 import {Box3, Matrix4, Ray, Vector3} from 'three';
+import {poseCrouched} from './room-snapshots.js';
 
 const eye = 1.62;
 // How far a prop reaches from its centre: the server knows a piece by its stable id, whose prefix
@@ -33,6 +34,37 @@ function touchesSwing(x, z, side, {min, max}) {
     edge(min.z, min.x, max.x, false) || edge(max.z, min.x, max.x, false);
 }
 
+// A swept disc against a leaf is the leaf plus two edge strips and four
+// rounded corners. Work in the closed hinge's frame, even when closing.
+// Test the full arc analytically; sampling just the endpoints lets a peer
+// stand between the open and shut leaves and still be swept through.
+const bodyRadius = .30;
+function bodyInSwing(x, z, side, closing, leaf, strip) {
+  const {min, max} = leaf;
+  const distance = (a, b) => Math.hypot(
+    Math.max(min.x - a, 0, a - max.x), Math.max(min.z - b, 0, b - max.z));
+  const closed = distance(x, z), open = distance(-side*z, side*x);
+  if ((closing ? closed : open) < bodyRadius) return true;
+  // As in the first-person collision solver, a player already against the
+  // latch may push it away but cannot make it pass through their shoulder.
+  const radius = Math.min(bodyRadius, (closing ? open : closed) - 1e-6);
+  if (radius <= 0) return true;
+  strip.copy(leaf);
+  strip.min.x -= radius; strip.max.x += radius;
+  if (touchesSwing(x,z,side,strip)) return true;
+  strip.copy(leaf);
+  strip.min.z -= radius; strip.max.z += radius;
+  if (touchesSwing(x,z,side,strip)) return true;
+  const r = Math.hypot(x,z);
+  for (const a of [min.x,max.x]) for (const b of [min.z,max.z]) {
+    // If the corner bearing is in the swept quadrant, its nearest approach
+    // is the radial gap. Otherwise the closest point is one of the endpoints.
+    if (x*a + z*b >= 0 && side*(x*b - z*a) >= 0 &&
+        Math.abs(r - Math.hypot(a,b)) < radius) return true;
+  }
+  return false;
+}
+
 export function createSchoolInteractions(layout, hit) {
   const covers = new Map((layout?.covers ?? []).map(({id, entry, threshold, prop}) => [id, {
     prop,
@@ -41,12 +73,15 @@ export function createSchoolInteractions(layout, hit) {
   }]));
   const doors = new Map((layout?.doors ?? []).map(({key, pair, center, matrix, min, max}) => {
     const closed = new Matrix4().fromArray(matrix);
-    const box = new Box3(new Vector3().fromArray(min), new Vector3().fromArray(max)).expandByScalar(.026);
+    const leaf = new Box3(new Vector3().fromArray(min), new Vector3().fromArray(max));
+    const box = leaf.clone().expandByScalar(.026);
+    const reachSq = (Math.hypot(Math.max(Math.abs(min[0]), Math.abs(max[0])),
+      Math.max(Math.abs(min[2]), Math.abs(max[2]))) + bodyRadius) ** 2;
     const poses = new Map([-1, 1].map(side => {
       const open = closed.clone().multiply(new Matrix4().makeRotationY(side * Math.PI / 2));
       return [side, {matrix: open, inverse: open.clone().invert()}];
     }));
-    return [key, {pair, center: new Vector3().fromArray(center), box, closed: closed.clone().invert(), poses}];
+    return [key, {pair, leaf, reachSq, center: new Vector3().fromArray(center), box, closed: closed.clone().invert(), poses}];
   }));
   const enabled = Boolean(layout);
   const point = new Vector3(), target = new Vector3();
@@ -97,6 +132,25 @@ export function createSchoolInteractions(layout, hit) {
       const {x, y, z} = inLeaf.fromArray(item.p).applyMatrix4(door.closed);
       expandedLeaf.copy(door.box).expandByScalar(propRadius(item.id) * .85);
       if (y >= expandedLeaf.min.y && y <= expandedLeaf.max.y && touchesSwing(x, z, side, expandedLeaf)) return true;
+    }
+    return false;
+  }
+
+  function swingBlocked(game, players, key, side, closing) {
+    if (propBlocksDoor(game, key, side)) return true;
+    const door = doors.get(key);
+    if (!players || !door) return false;
+    for (const peer of players.values()) {
+      // A ticket or an entry pose left behind by a hidden player is not a
+      // body. In particular it must not become a cover occupancy oracle.
+      if (!peer.socket || game.caught?.has(peer.id) || ownCover(game, peer.id)) continue;
+      const fallen = game.fallen?.get(peer.id);
+      const feet = fallen?.feet ?? peer.pose;
+      if (!feet) continue;
+      const {x, y, z} = inLeaf.fromArray(feet).applyMatrix4(door.closed);
+      const height = fallen ? .42 : peer.body & poseCrouched ? .98 : eye + .06;
+      if (y > door.leaf.max.y || y + height < door.leaf.min.y || x*x + z*z > door.reachSq) continue;
+      if (bodyInSwing(x, z, side, closing, door.leaf, expandedLeaf)) return true;
     }
     return false;
   }
@@ -172,7 +226,7 @@ export function createSchoolInteractions(layout, hit) {
     visible,
     propMotionClear,
     bodyMotionClear,
-    command(game, player, message, time, allowed) {
+    command(game, player, message, time, allowed, players) {
       if (!['cover-enter', 'cover-leave', 'door'].includes(message.type)) return null;
       if (!enabled || !player.pose) return false;
       const state = school(game);
@@ -223,10 +277,17 @@ export function createSchoolInteractions(layout, hit) {
       const other = doors.get(message.key).pair;
       const pair = other && doors.get(other)?.pair === message.key ? other : null;
       if (!state.doors.has(message.key) && !(pair && state.doors.has(pair))) {
-        if (propBlocksDoor(game, message.key, side) || (pair && propBlocksDoor(game,pair,-side))) return false;
+        if (swingBlocked(game, players, message.key, side, false) ||
+            (pair && swingBlocked(game, players, pair, -side, false))) return false;
         state.doors.set(message.key, side);
         if (pair) state.doors.set(pair, -side);
       } else {
+        // Closing retraces the accepted signed arc, never a new client sign.
+        // Check the sister leaf before committing either half of the portal.
+        const opened = state.doors.get(message.key);
+        const paired = pair && state.doors.get(pair);
+        if ((opened && swingBlocked(game, players, message.key, opened, true)) ||
+            (paired && swingBlocked(game, players, pair, paired, true))) return false;
         state.doors.delete(message.key);
         if (pair) state.doors.delete(pair);
       }

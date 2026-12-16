@@ -14,3 +14,10 @@ export function perfAccess(host, search, lanOptIn = false) {
   return new URLSearchParams(search).get('perf') === '1'
     && (host === 'localhost' || host === '127.0.0.1' || (lanOptIn === true && isPrivateIPv4(host)));
 }
+
+// Resolve only known gameplay entries; the caller must still validate the host.
+export function lanPerfDocument(pathname, rc07) {
+  if (pathname === '/' || pathname === '/index.html') return 'index.html';
+  if (rc07 && pathname === '/room-305/index.html') return 'room-305/index.html';
+  return null;
+}

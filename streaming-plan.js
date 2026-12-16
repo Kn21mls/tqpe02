@@ -182,7 +182,7 @@ async function readCore(core, signal, report) {
   }
 }
 
-export async function createStreamingPlan(map, spawn, {signal,report = () => {}} = {}) {
+export async function createStreamingPlan(map, spawn, {signal,report = () => {}, prepareGeometry} = {}) {
   if (!globalThis.crypto?.subtle) throw Error('Secure context required for streaming');
   check(validHash(map.geometry.sha256));
   const url = 'maps/stream-v1-' + map.geometry.sha256.slice(0,16) + '.json';
@@ -194,7 +194,19 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {}}
     if (map.geometry.sha256 === rc07Source) await verify(bytes,rc07Index);
     return validateStreamingPlan(map,JSON.parse(new TextDecoder().decode(bytes)));
   });
-  const core = await readCore(manifest.core,signal,report);
+  // An optional, independently pinned visual split consumes the same V1
+  // lighting, image slots, transport and abort semantics. Resolve it before
+  // any model is decoded or published: a release can never mix two scenes.
+  let core;
+  if (prepareGeometry) {
+    try {
+      core = await prepareGeometry({map,manifest,signal,report,request,verify,readCore,readAsset});
+    } catch (error) {
+      cancelled(signal);
+      console.warn('Visual split unavailable; using the original school core', error);
+    }
+  }
+  core ??= await readCore(manifest.core,signal,report);
   const pending = new Set(manifest.chunks), unavailable = new Set();
   let controller, disposed = false;
   function stop() {

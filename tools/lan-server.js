@@ -1,4 +1,6 @@
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
+import {buildZoneArena} from './arena-zones.js';
 import {createReadStream} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
 import {networkInterfaces} from 'node:os';
@@ -17,16 +19,29 @@ import {buildAuthorityNavigation, describeSchool, readArenaMap} from './export_a
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
-import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
+import {navigationURL, readArenaNavigation, makeArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
+import {fitLegacyDoors} from './legacy-room-doors.js';
 import {buildSite} from './build-site.mjs';
-import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
+import {buildLivingLanding} from './build-living-landing.mjs';
+import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
+const zones = process.argv.includes('--zones');
+if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
+const playtestCircuit = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
+  process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
+const playtestAssignment = playtestCircuit && rc07;
 await buildSite();
-if (rc07) await import('./build-room305-preview.mjs');
+if (rc07) {
+  await import('./build-room305-preview.mjs');
+  // The game landing links directly to the current map; serve it only when
+  // the corresponding RC07 entry was actually built. Keep the LAN root and
+  // invite routes unchanged for both current and classic clients.
+  await buildLivingLanding();
+}
 
 // Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');
@@ -43,19 +58,28 @@ const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
   readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
   readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
 ]);
-const arena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
-const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
+const classicArena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
+const arena = zones ? buildZoneArena(map, classicArena, meshes, doors) : classicArena;
+// A LAN-only, content-addressed graph. Never replace the public map, pre-built
+// browser sidecars, clipped Worker collision or the solo navigation profile.
+const zoneBytes = zones ? Buffer.from(JSON.stringify(makeArenaNavigation(map, arena, arena.first.position))) : null;
+const zoneRevision = zones ? createHash('sha256').update(zoneBytes).digest('hex') : undefined;
+const zoneGzip = zones ? gzipSync(zoneBytes, {level: 2}) : null;
+const interactions = fitLegacyDoors(map, cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes}), doors);
+const playtestSearch = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_SEEK_SEARCH === '1';
+const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
-  hunt: createArenaRoomRules('hunt', arena, hit, interactions),
+  hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    playtestCircuit,
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
-  seek: createArenaRoomRules('seek', arena, hit, interactions),
+  seek: createArenaRoomRules('seek', arena, hit, interactions, {playtestSearch}),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, playtestAssignment, modes: {
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
@@ -68,7 +92,8 @@ if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
-const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+// Loopback-only testing does not need access to the host's interface list.
+const interfaces = loopback ? [] : Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
 );
 const preferred = interfaces.find(info => /^(en0|wlan|wi-fi|wireless)/i.test(info.name)) ?? interfaces[0];
@@ -108,12 +133,21 @@ const server = createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!url) { res.writeHead(400).end(); return; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
+  if (zones && url.pathname === '/api/lan/navigation/' + zoneRevision) {
+    const gzip = acceptsGzip(req.headers['accept-encoding']);
+    const body = gzip ? zoneGzip : zoneBytes;
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+      'Content-Length': body.length, 'X-Nis-Zones': zoneRevision, 'Vary': 'Accept-Encoding',
+      ...(gzip ? {'Content-Encoding': 'gzip'} : {})});
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
-      : {kind: 'lan', base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), ...(playtestCircuit ? {chaosCircuit:true} : {}),
+        ...(playtestAssignment ? {operatorsAssignment:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, zoneRevision, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
     if (url.searchParams.get('capabilities') === '1') {
@@ -144,12 +178,12 @@ const server = createServer(async (req, res) => {
       return res.writeHead(500).end();
     }
   }
-  if (sharePerf && (url.pathname === '/' || url.pathname === '/index.html')
-      && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
+  const perfPage = sharePerf && lanPerfDocument(url.pathname, rc07);
+  if (perfPage && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
     // Serve the opt-in page uncached and only on this already host-validated origin.
     // Other routes, the room protocol and the public static build remain unchanged.
     try {
-      const index = await readFile(resolve(dist, 'index.html'), 'utf8');
+      const index = await readFile(resolve(dist, perfPage), 'utf8');
       const html = index.replace('<head>', '<head>\n' + lanPerfMeta);
       res.writeHead(200, {'Content-Type': types['.html'], 'Cache-Control': 'no-store',
         'Content-Length': Buffer.byteLength(html)});

@@ -9,6 +9,7 @@ import {DoorSwings, installDoors} from '../doors.js';
 import {createHuntSession} from '../hunt.js';
 import {createArenaRaycast} from '../hunt-arena.js';
 import {findSchoolPanelSites, pickSchoolPanels} from '../hunt-layout.js';
+import {makeFlightMeshSweep} from '../player-clearance.js';
 import {recessLk3Entrance} from '../lk3-recess.js';
 import {createNearestHit} from '../nearest-hit.js';
 import {restoreOralHall} from '../oral-hall.js';
@@ -39,7 +40,7 @@ test('Solo Hunt on packed RC07: a real closed leaf is inspected, obstructible an
   const ray = new Raycaster();
   ray.firstHitOnly = true;
   const hit = createNearestHit(ray, meshes);
-  const layout = pickSchoolPanels(findSchoolPanelSites(map.spawns, hit), () => 0);
+  const layout = pickSchoolPanels(findSchoolPanelSites(arena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, .30)), 0);
   const swings = new DoorSwings();
   const student = arena.first.position.clone().add(new Vector3(0, 1.62, 0));
   let door, approachSide, attempts = 0, denied = 0, status;
