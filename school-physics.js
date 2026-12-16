@@ -4,6 +4,7 @@ import {courtArc, courtChargeTime, shotVelocity} from './court-shot.js';
 import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {scanSchoolProps} from './school-props.js';
+import {createLoungeContact, loungeContactCandidates} from './lounge-contact.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {deliveryTeam} from './chaos-delivery.js';
 import {createItemMesh, schoolItems} from './school-items.js';
@@ -298,6 +299,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     entry.cell = cellKey(entry.centre.x, entry.centre.z);
     entriesInCell(entry.cell).push(entry);
   }
+  const loungeContact = activities ? createLoungeContact(scene, loungeContactCandidates(entries, mapVersion), (x, bottom, z) => {
+    const origin = {x, y: bottom + .045, z};
+    const ray = new RAPIER.Ray(origin, down);
+    const support = world.castRayAndGetNormal(ray, .19, false, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined, undefined, undefined, collider => schoolStatics.has(collider.handle));
+    return support && support.normal.y > .96 ? origin.y - support.timeOfImpact : null;
+  }) : null;
   // Static collision never contains the triangles of a piece: the piece has its own body.
   for (const [mesh, ids] of owned) {
     const source = mesh.geometry.index, kept = [];
@@ -2114,11 +2122,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         } else prop.calm = 0;
       }
       showArc(now);
+      if (loungeContact?.update(camera.position)) dirty = true;
       flushSources();
       return dirty;
     },
     dispose() {
       stopDrawing();
+      loungeContact?.dispose();
       cancelNetworkCoast(false);
       release();
       endRagdoll();
