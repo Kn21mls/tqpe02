@@ -58,6 +58,8 @@ var _monitor: PanelContainer
 func _ready() -> void:
 	_font = ResourceLoader.load(REGULAR_PATH) as Font if ResourceLoader.exists(REGULAR_PATH) else ThemeDB.fallback_font
 	_display = ResourceLoader.load(DISPLAY_PATH) as Font if ResourceLoader.exists(DISPLAY_PATH) else ThemeDB.fallback_font
+	if _font != ThemeDB.fallback_font: _font.fallbacks.assign([ThemeDB.fallback_font])
+	if _display != ThemeDB.fallback_font: _display.fallbacks.assign([_font,ThemeDB.fallback_font])
 	_meta = FontVariation.new()
 	_meta.base_font = _display
 	_meta.spacing_glyph = 1
