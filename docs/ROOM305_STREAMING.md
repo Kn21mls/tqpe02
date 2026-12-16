@@ -89,3 +89,11 @@ Switching to Hunt reloads the normal scene; rooms never use these assets.
   The preinstalled Three.js Meshopt decoder does not encode or simplify.
   No new encoder/wasm dependency reaches the client; the runtime uses
   Three.js's existing GLTFLoader/Meshopt decoder.
+
+Transport recovery can be replayed with
+`node tools/check-geometry-transport.mjs` after the candidate build.
+The harness uses real local HTTP responses and GLTF decoding with synthetic
+time/positions: three intentionally corrupted replies preserve the proxy, a
+subsequent valid package attaches, cancellation leaves earlier detail intact,
+eviction frees it without moving collision, and a poisoned manifest uses
+one verified V1 core. It does not measure browser FPS or real walkability.
