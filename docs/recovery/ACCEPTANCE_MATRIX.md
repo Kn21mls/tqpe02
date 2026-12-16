@@ -2,7 +2,9 @@
 
 **Latest receipts:** [Completion ledger](COMPLETION_LEDGER.md). Below is the original 105-row Wave 6 register, retained with its IDs, original thresholds and earlier evidence. Updated receipts must name the original ID, exact candidate, method and remaining gate. A narrow passing slice does not mark a broader criterion complete.
 
-**Current completion mission:** no change in full-criterion status at preflight. 0 VERIFIED PASS · 0 VERIFIED FAIL · 78 PARTIAL · 15 BLOCKED · 11 UNVERIFIED · 1 SUPERSEDED. See the ledger for newly tested slices, independent review, deployed scope and what is still open. Historical verdicts below describe the earlier candidate, not the state of any newer release.
+**Current completion mission:** 0 VERIFIED PASS · 0 VERIFIED FAIL · 79 PARTIAL · 15 BLOCKED · 10 UNVERIFIED · 1 SUPERSEDED. R6-AUTO moved from UNVERIFIED to PARTIAL after exact-snapshot local build and test evidence; full browser/CI/Worker acceptance is not inferred. The ledger shows scope, independent receipts, deployed version and open gates. Historical verdicts below describe the earlier candidate, not the state of any newer release.
+
+The owner removed the reported classmate laptop from this mission. Historical references in G19, O2-26, W1-A and R6-PERF1 are retained for provenance only: no action, test request, or release gate for that particular device. Other applicable performance evidence remains separate.
 
 ---
 # Wave 6 — Ultimate Acceptance matrix
@@ -15,7 +17,7 @@
 - **Status:** PARTIAL = relevant tested slice, not whole requirement; UNVERIFIED = insufficient evidence; BLOCKED = known prerequisite/input/permission missing; SUPERSEDED = deliberate removal. VERIFIED PASS / VERIFIED FAIL require version/environment/observed evidence; NOT APPLICABLE needs reason. P0/P1 reflect Wave 6 acceptance risk. Owners are functional roles.
 - **How to fill receipts:** row ID, B0 and C build/server SHAs, map/collision/nav/lighting fingerprints, browser/device/OS/preset/resolution/DPR/network/client count, date, actual steps, expected and observed, evidence link, reproducer/independent reviewer finding and next owner. Do not put real school photos/plans, real recorded voices or secrets in a public repository.
 
-**Coverage:** 105 unique checks; PARTIAL 78; BLOCKED 15; UNVERIFIED 11; SUPERSEDED 1. Checklist counts, not completion percentages.
+**Historical Wave 6 coverage:** 105 unique checks; PARTIAL 78; BLOCKED 15; UNVERIFIED 11; SUPERSEDED 1. Checklist counts, not completion percentages.
 
 ## Historical evidence register (not exact-candidate acceptance)
 
@@ -149,7 +151,7 @@
 | R6-NET1 · §10:76 | QA/Net · compatibility · rooms | P0 | PARTIAL | Local two rendered clients in sampled historical sessions; exact Internet/Worker and full roster not proven | Two independent browsers on staging and real LAN; delay/loss/rejoin, late join/host loss, round/seq, scores/props/AI/replay and understandable wrong-version response |
 | R6-NET2 · §10:77 | QA/Net · safety/authority · rooms | P0 | PARTIAL | Sampled older privacy protections only; not comprehensive exact candidate review | Defensive normal-play verification on isolation: reachability, duplicate event resilience, ownership, room/clip privacy, no hidden coordinates or real capture; no offensive/public tests |
 | R6-UI · §10:78 | QA · RU/EN, landscape, navigation · all | P1 | PARTIAL | Historical Chromium/Playwright WebKit checks not full target-device round | Normal menu/join/code/match/timeout/quit, fallback messages, sound/reduced motion, focus/input; native Safari and physical phone separate from emulation |
-| R6-AUTO · §11:81–82 | QA · test/CI/rebuild · all | P0 | UNVERIFIED | Historical counts only; candidate result must be pinned and independent | Record exact package/lock and Node, map, build:arena, build, check:dist, test:api, Node, browser, Worker tests where applicable, exit code/skips; clean rebuild/diff; fix proof red→green |
+| R6-AUTO · §11:81–82 | QA · test/CI/rebuild · all | P0 | PARTIAL | Exact checkpoint `ef2c297a` / tree `ef01e688`: 713/713 local Node, map/arena/collision, build/reproducibility and API passed; see ledger for browser/CI distinctions | Record exact package/lock and Node, map, build:arena, build, check:dist, test:api, Node, browser, Worker tests where applicable, exit code/skips; clean rebuild/diff; fix proof red→green |
 | R6-HUMAN · §12:85–87 | Owner/QA · 30–45 minute playtest · all | P1 | BLOCKED | HUMAN PLAYTEST PENDING; automated or agent-run clients not human | Closed consenting players, ideally weak-laptop peer, independent genuine choices/retry, A/B without steering; collect only minimal anonymous voluntary notes |
 | R6-REVIEW · §13:89–95 | Reviewer · independent verdict · all | P0 | UNVERIFIED | Previous scoped independent work is not final W6 acceptance | Independent non-author tests selected exact candidate and discharges P0/P1 evidence; human and technical evidence separate; candidate or scope requires supported verdict |
 | R6-ROLLBACK · §13:96 | Integration/QA · compatible deploy/rollback · all | P0 | UNVERIFIED | Existing Worker runbook does not show exact W6 restoration rehearsal | Pin frontend/server/map/lighting and active-room rules, backup former artifacts, rehearse restore on isolated environment and confirm versions/entry |
