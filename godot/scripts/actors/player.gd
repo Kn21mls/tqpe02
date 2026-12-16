@@ -161,6 +161,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if is_on_floor():
 		if not grounded and dropping:
+			body.gesture("land",0.24)
 			landed.emit(global_position)
 		if get_floor_normal().y>0.96 and global_position.y > -0.1:
 			_last_safe = global_position
@@ -185,9 +186,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _place_view_body() -> void:
-	# The shipped crouch clips bend the knees relative to the hip without
-	# lowering the root. Match the visual hips to the crouched camera so
-	# the shoes stay near the floor and the waist doesn't cross the view.
-	body.position.y = (_height - STANDING_EYE) * 0.38
-	var duck := inverse_lerp(STANDING_EYE, CROUCHED_EYE, _height)
-	body.position.z = _view_body_back + 0.13 * duck
+	# Same behind-eye fit as the original view. The grounded crouch
+	# clips adjust the visual knees/hips; the body root stays on its floor.
+	var duck := inverse_lerp(STANDING_EYE,CROUCHED_EYE,_height)
+	body.position.z = _view_body_back+0.18*duck

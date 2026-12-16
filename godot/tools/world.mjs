@@ -13,6 +13,7 @@ import {buildEveningField} from '../../after-hours-field.js';
 import {cellSize,deltaBlocks,encodeCollision,encodeZones,packMap} from './world-pack.mjs';
 
 import {loadSoloCollision} from './world-solo.mjs';
+import {bindLockerPeeks} from './world-locker-peek.mjs';
 
 const out = new URL('../assets/world/generated/',import.meta.url);
 const src = new URL('../../dist/room-305/',import.meta.url);
@@ -157,6 +158,7 @@ async function prepare(solo) {
   assert.equal(ids.length,new Set(ids).size,'Duplicate gameplay ID');
   assert.equal(interactions.covers.length,solo?371:383);
   const {zones,leaves,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo});
+  if (solo) bindLockerPeeks(interactions.covers,zones);
   assert.equal(leaves.size,keys.size,'Not every fitted hinge has a visual');
   assert.ok(zones.has('shell') && zones.has('4_2'));
   const tiles = [];

@@ -53,8 +53,10 @@ func _test() -> void:
 
 
 func _check_view_body(a: Player) -> bool:
-	a.spawn(Vector3.ZERO,0.0,-1.48)
+	a.spawn(Vector3.ZERO,0.0,-1.43)
 	var other := Student.instantiate() as Rig
+	var untouched := other.find_children("*","AnimationPlayer",true,false)[0] as AnimationPlayer
+	var original := untouched.get_animation_library(&"")
 	root.add_child(other)
 	var mesh := a.body.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 	var peer := other.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
@@ -62,8 +64,8 @@ func _check_view_body(a: Player) -> bool:
 			or peer.layers != 1 or peer.mesh.get_surface_count() != 10:
 		printerr("Local and peer meshes must use independent layers and surfaces.")
 		return false
-	if mesh.mesh.get_surface_count() != 2 or mesh.skin == null or peer.skin == null:
-		printerr("Local mesh must retain the two skinned lower-body surfaces.")
+	if mesh.mesh.get_surface_count() != 7 or mesh.skin == null or peer.skin == null:
+		printerr("Self-view should retain the full uniform and hands, omitting only the head.")
 		return false
 	for i in mesh.mesh.get_surface_count():
 		var name_ := StringName(mesh.mesh.surface_get_name(i))
@@ -73,46 +75,81 @@ func _check_view_body(a: Player) -> bool:
 			return false
 		var view_arrays: Array = mesh.mesh.surface_get_arrays(i)
 		var peer_arrays: Array = peer.mesh.surface_get_arrays(peer_index)
-		if name_ == &"trousers" and view_arrays[Mesh.ARRAY_INDEX].size() >= peer_arrays[Mesh.ARRAY_INDEX].size():
-			printerr("First-person trousers still contain the detached pelvis shell.")
-			return false
-		if name_ == &"shoes" and view_arrays[Mesh.ARRAY_VERTEX] != peer_arrays[Mesh.ARRAY_VERTEX]:
-			printerr("The first-person fit changed the authored shoes.")
-			return false
+		for slot in [Mesh.ARRAY_INDEX,Mesh.ARRAY_VERTEX,Mesh.ARRAY_BONES,Mesh.ARRAY_WEIGHTS]:
+			if view_arrays[slot] != peer_arrays[slot]:
+				printerr("Self-view altered authored geometry/skin on ",name_)
+				return false
 
 	var clips: AnimationPlayer = a.body.clips
 	clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	var closest_gap := INF
-	for motion in ["idle","walk","run","crouch_idle","crouch_walk","jump","land"]:
+	var closest := INF
+	for motion in ["idle","walk","run","crouch_idle","crouch_walk","jump","land","carry","reach"]:
 		var low: bool = motion.begins_with("crouch")
+		var source := original.get_animation(motion)
+		var local := clips.get_animation(motion)
+		var remote := other.clips.get_animation(motion)
+		if not _same_keys(source,remote) or not _same_keys(source,local,low):
+			printerr("An original animation track or peer was altered: ",motion)
+			return false
+		if motion in Rig.LOOP_CLIPS and source.loop_mode != Animation.LOOP_NONE:
+			printerr("Imported loop mode leaked from a playback copy: ",motion)
+			return false
+		if low and not local.has_meta("grounded_view"):
+			printerr("Local crouch did not select the legacy grounded fit.")
+			return false
 		a._height = Player.CROUCHED_EYE if low else Player.STANDING_EYE
 		a.eyes.position.y = a._height
 		a._place_view_body()
+		if not is_zero_approx(a.body.position.y) \
+				or not is_equal_approx(a.body.position.z,0.415 if low else 0.235):
+			printerr("Self-view moved away from the old stance/floor anchor.")
+			return false
 		clips.play(motion)
 		for sample in [0.12,0.37,0.65,0.88]:
-			clips.seek(clips.get_animation(motion).length * sample,true,true)
+			clips.seek(local.length*sample,true,true)
 			a.body.bones.force_update_all_bone_transforms()
+			var soles := INF
 			var shoes_visible := false
-			var below_frame := false
+			var jacket_visible := false
 			for i in mesh.mesh.get_surface_count():
-				var shoe: bool = mesh.mesh.surface_get_name(i) == "shoes"
-				for vertex in _skin_world_points(mesh, a.body.bones, i):
-					closest_gap = minf(closest_gap, a.eyes.global_position.y - vertex.y)
-					if shoe and a.eyes.is_position_in_frustum(vertex): shoes_visible = true
-					if not shoe and not a.eyes.is_position_behind(vertex):
-						var pixel := a.eyes.unproject_position(vertex)
-						if pixel.y >= root.size.y and pixel.x > 0 and pixel.x < root.size.x:
-							below_frame = true
-			if motion in ["idle","crouch_idle"] and not below_frame:
-				printerr("The legs read as an isolated object inside the view: ",motion)
+				var name_: String = mesh.mesh.surface_get_name(i)
+				for vertex in _skin_world_points(mesh,a.body.bones,i):
+					if name_ == "shoes":
+						soles = minf(soles,vertex.y-a.global_position.y)
+					if not a.eyes.is_position_in_frustum(vertex): continue
+					if name_ == "shoes": shoes_visible = true
+					if name_ == "jacket": jacket_visible = true
+					closest = minf(closest,vertex.distance_to(a.eyes.global_position))
+			if not shoes_visible or (motion == "idle" and not jacket_visible):
+				printerr("Missing first-person uniform/foot silhouette: ",motion)
 				return false
-			if not shoes_visible:
-				printerr("No foot geometry in view at maximum downward pitch: ",motion)
+			if low and absf(soles)>0.012:
+				printerr("Crouch support shoe wandered off the visual floor: ",soles)
 				return false
-	if closest_gap < 0.12:
-		printerr("Local body crosses clearance bound: ",closest_gap)
+	if closest < a.eyes.near*2.0:
+		printerr("A visible self-body point approaches the eye: ",closest)
 		return false
-	print("VIEW_BODY PASS local legs visible in 28 poses; remote shape intact; minimum vertical clearance ",closest_gap)
+	print("VIEW_BODY PASS original 7 surfaces, 10 remote, 36 authored/grounded poses, nearest visible point ",closest)
+	return true
+
+
+func _same_keys(source: Animation, candidate: Animation, allow_legacy_crouch := false) -> bool:
+	if not is_equal_approx(source.length,candidate.length) or source.get_track_count()!=candidate.get_track_count():
+		return false
+	for i in source.get_track_count():
+		var path := source.track_get_path(i)
+		var type := source.track_get_type(i)
+		if path != candidate.track_get_path(i) or type != candidate.track_get_type(i): return false
+		if allow_legacy_crouch and path.get_subname_count() == 1:
+			var bone := str(path.get_subname(0))
+			if (bone == "hips" and type == Animation.TYPE_POSITION_3D) or \
+					(type == Animation.TYPE_ROTATION_3D and bone.get_slice(".",0) in ["thigh","shin","foot"]):
+				continue
+		if source.track_get_key_count(i)!=candidate.track_get_key_count(i): return false
+		for key in source.track_get_key_count(i):
+			if source.track_get_key_time(i,key)!=candidate.track_get_key_time(i,key) \
+					or source.track_get_key_value(i,key)!=candidate.track_get_key_value(i,key):
+				return false
 	return true
 
 

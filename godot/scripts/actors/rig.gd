@@ -1,10 +1,14 @@
 extends Node3D
 
-# Use a dedicated visual layer for legs visible to the player's eyes. Phone
-# and cinema cameras intentionally exclude it; peers use the unmodified rig.
+# Only the player's eyes draw this copy. Peers, hall monitor and playback
+# retain their original full model and untouched authored clips.
 const VIEW_BODY_LAYER := 1 << 16
-const VIEW_SURFACES := [&"trousers", &"shoes"]
+const VIEW_SURFACES := [&"jacket", &"shirt", &"tie", &"trousers", &"shoes", &"skin", &"badge"]
+const LOOP_CLIPS := [&"idle", &"walk", &"run", &"carry", &"crouch_idle", &"crouch_walk", &"sit"]
+const GroundedCrouch := preload("res://scripts/actors/grounded_crouch.gd")
 static var _view_meshes: Dictionary[ArrayMesh, ArrayMesh] = {}
+static var _peer_libraries: Dictionary[AnimationLibrary, AnimationLibrary] = {}
+static var _view_libraries: Dictionary[AnimationLibrary, AnimationLibrary] = {}
 
 @export var monitor := false
 @export var local_body := false
@@ -23,18 +27,42 @@ func _ready() -> void:
 	if monitor:
 		return
 	clips = find_children("*", "AnimationPlayer", true, false)[0]
-	for key in ["idle", "walk", "run", "carry", "crouch_idle", "crouch_walk", "sit"]:
-		if clips.has_animation(key):
-			clips.get_animation(key).loop_mode = Animation.LOOP_LINEAR
+	# Configure loop behavior on playback copies, not the imported glTF
+	# resources. Local crouch uses the old grounded version of the same clip.
+	var cache := _view_libraries if local_body else _peer_libraries
+	for library_name in clips.get_animation_library_list():
+		var original := clips.get_animation_library(library_name)
+		if not cache.has(original):
+			cache[original] = _playback_library(original)
+		clips.remove_animation_library(library_name)
+		clips.add_animation_library(library_name,cache[original])
 	clips.play("idle")
 	if local_body:
 		_install_view_body()
 
+
+func _playback_library(original: AnimationLibrary) -> AnimationLibrary:
+	var playback := AnimationLibrary.new()
+	for clip_name in original.get_animation_list():
+		var source := original.get_animation(clip_name)
+		var clip := source
+		if local_body and clip_name in [&"crouch_idle",&"crouch_walk"]:
+			var grounded := GroundedCrouch.bake(source,bones,clip_name == &"crouch_walk")
+			if grounded:
+				clip = grounded
+				clip.set_meta("grounded_view",true)
+		if clip_name in LOOP_CLIPS and clip.loop_mode != Animation.LOOP_LINEAR:
+			if clip == source: clip = source.duplicate() as Animation
+			clip.loop_mode = Animation.LOOP_LINEAR
+		playback.add_animation(clip_name,clip)
+	return playback
+
+
 func _install_view_body() -> void:
-	# Shrinking the head bone leaves the neck, collar and tie on their
-	# original skin binds. They can intersect the camera on a downward
-	# glance or while crouching. Reuse only authored lower-body surfaces
-	# in this instance instead of changing any shared rig or animation.
+	# In Student v3 the complete face/neck, hair and facial details have
+	# independent surfaces. Omit only these three for self-view, exactly
+	# as the legacy client did. Keep the original jacket, badge, tie,
+	# hands, trousers and shoes without warping or punching holes.
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
 		var source := part.mesh as ArrayMesh
@@ -42,78 +70,23 @@ func _install_view_body() -> void:
 			part.hide()
 			continue
 		if not _view_meshes.has(source):
-			var lower := ArrayMesh.new()
+			var view := ArrayMesh.new()
 			for i in source.get_surface_count():
 				var surface_name := StringName(source.surface_get_name(i))
 				if not surface_name in VIEW_SURFACES: continue
-				var arrays := source.surface_get_arrays(i)
-				if surface_name == &"trousers": _fit_view_trousers(arrays, part.skin)
-				lower.add_surface_from_arrays(source.surface_get_primitive_type(i), arrays,
-					[], {}, source.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-				var index := lower.get_surface_count() - 1
-				lower.surface_set_name(index, surface_name)
-				lower.surface_set_material(index, source.surface_get_material(i))
-			_view_meshes[source] = lower
-		var view := _view_meshes[source]
-		if view.get_surface_count() == 0:
+				view.add_surface_from_arrays(source.surface_get_primitive_type(i),source.surface_get_arrays(i),
+					[],{},source.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+				var index := view.get_surface_count()-1
+				view.surface_set_name(index,surface_name)
+				view.surface_set_material(index,source.surface_get_material(i))
+			_view_meshes[source] = view
+		var local := _view_meshes[source]
+		if local.get_surface_count() == 0:
 			part.hide()
 			continue
-		part.mesh = view
+		part.mesh = local
 		part.layers = VIEW_BODY_LAYER
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-func _fit_view_trousers(arrays: Array, skin: Skin) -> void:
-	var hip := -1
-	for i in skin.get_bind_count():
-		if skin.get_bind_name(i) == &"hips" or skin.get_bind_bone(i) == bones.find_bone("hips"):
-			hip = i
-			break
-	if hip < 0: return
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
-	var bones_used: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	var original: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var stride := floori(float(bones_used.size()) / vertices.size())
-	var hips_only := PackedByteArray()
-	hips_only.resize(vertices.size())
-	for i in vertices.size():
-		var hip_weight := 0.0
-		for j in stride:
-			var binding := i * stride + j
-			if bones_used[binding] == hip: hip_weight += weights[binding]
-		hips_only[i] = 1 if hip_weight > 0.999 else 0
-		if hips_only[i]: continue
-		# Keep the upper edge of the first-person legs below the image, as
-		# if the hips continue behind the viewer. Knees and shoes keep the
-		# authored shape; only the top of each thigh curves rearward.
-		const BEND := 0.121
-		const HEIGHT := 0.24
-		var t := clampf((vertices[i].y - 0.72) / HEIGHT, 0.0, 1.0)
-		var slope := BEND * 6.0 * t * (1.0 - t) / HEIGHT
-		vertices[i].z += BEND * t * t * (3.0 - 2.0 * t)
-		normals[i] = Vector3(normals[i].x, normals[i].y - slope * normals[i].z, normals[i].z).normalized()
-		if tangents.size() == vertices.size() * 4:
-			var j := i * 4
-			var tangent := Vector3(tangents[j], tangents[j+1], tangents[j+2] + slope * tangents[j+1]).normalized()
-			tangents[j] = tangent.x
-			tangents[j+1] = tangent.y
-			tangents[j+2] = tangent.z
-	# The separate opaque pelvis shell is only useful from outside.
-	# Leaving its cap in place makes the feet look like props behind an oval.
-	var indices := PackedInt32Array()
-	for i in range(0, original.size(), 3):
-		if hips_only[original[i]] and hips_only[original[i+1]] and hips_only[original[i+2]]: continue
-		indices.push_back(original[i])
-		indices.push_back(original[i+1])
-		indices.push_back(original[i+2])
-	if indices.is_empty(): return
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TANGENT] = tangents
-	arrays[Mesh.ARRAY_INDEX] = indices
 
 
 func gesture(clip: String, seconds: float) -> void:
@@ -143,7 +116,11 @@ func animate(speed: float, delta: float) -> void:
 	if clips.current_animation != next:
 		clips.play(next, 0.14)
 	var base := float({"walk":2.8,"run":6.66,"crouch_walk":0.9}.get(next,0.0))
-	clips.speed_scale = clampf(speed/base,0.2,1.9) if base > 0 else 1.0
+	var playing := clips.get_animation(next)
+	if next == "crouch_walk" and playing.has_meta("grounded_view"):
+		clips.speed_scale = GroundedCrouch.rate(playing.length,speed)
+	else:
+		clips.speed_scale = clampf(speed/base,0.2,1.9) if base > 0 else 1.0
 
 func _bend(joint: String, x: float, y := 0.0, z := 0.0) -> void:
 	var i := bones.find_bone(joint)

@@ -57,11 +57,12 @@ func _cycle(id: String, reduced: bool) -> bool:
 		if record.id == id:
 			actual = record
 			break
-	if not _check(actual.has("inside") and (id==DESK or actual.has("lockerMotion")), "physical fit " + id):
+	if not _check(actual.has("inside") and (id==DESK or (actual.has("lockerMotion") and actual.has("lockerPeek"))),
+			"physical fit " + id):
 		return false
 	var outside := _p(actual.entry)
 	var aim := (_p(actual.threshold)-outside).normalized()
-	var inside := _p(actual.inside)
+	var inside := _p(actual.inside) if id==DESK else _p(actual.lockerPeek.eye)
 	boot.prefs.reduced = reduced
 	game.apply_settings()
 	player.spawn(outside-Vector3.UP*1.62,atan2(-aim.x,-aim.z),asin(aim.y))
@@ -120,6 +121,12 @@ func _cycle(id: String, reduced: bool) -> bool:
 			"eyes inside the actual mesh, no fake overlay " + id):
 		return false
 	_check(sample,"normal visible easing or reduced-motion fade")
+	if id!=DESK:
+		var hole := _p(actual.lockerPeek.hole)
+		var sight := -eyes.global_basis.z
+		_check(absf(eyes.global_position.y-hole.y)<0.001 and absf(sight.y)<0.001 and
+			(eyes.global_position+sight*0.055).distance_to(hole)<0.001 and eyes.near < 0.055,
+			"eyes level behind the real hole, no clipping")
 	_check(not player.enabled and not player.body.visible,"hidden is not an extra free camera or exposed body")
 	await _press(KEY_E)
 	if not _check(cover.busy() and cover.key==id and not player.body.visible,"exit starts without exposing avatar"):

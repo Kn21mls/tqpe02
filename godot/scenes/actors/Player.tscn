@@ -28,5 +28,5 @@ far = 165.0
 fov = 72.0
 
 [node name="Body" parent="." instance=ExtResource("2")]
-position = Vector3(0, 0, 0.18)
+position = Vector3(0, 0, 0.235)
 local_body = true

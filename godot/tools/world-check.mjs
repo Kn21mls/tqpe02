@@ -112,7 +112,7 @@ for (const profile of [root,root.solo]) {
 const networkLods=lodStats.surfaces;
 const count=root.solo.audit.triangles*3;
 const positions=new Float32Array(count*3), indices=new Uint32Array(count);
-const lockerPoints=[], vertexKeys=new Map(), boundary=new Map();
+const lockerPoints=[], lockerOwners=[], vertexKeys=new Map(), boundary=new Map();
 const lockers=root.solo.interactions.covers.filter(c=>c.lockerMotion);
 const expectedLockerTags=new Set(lockers.map(c=>c.lockerMotion.tag)), seenLockerTags=new Set();
 assert.equal(expectedLockerTags.size,root.solo.audit.ventedLockers,'Duplicate Solo locker door tag');
@@ -145,13 +145,15 @@ for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx,finish,
     assert.ok(id*3<pos.length);
     indices[corners++]=vertices+id;
   }
-  if (!part.solid && /^image-(22|23|24)\.png$/.test(part.texture)) {
+  if (part.lockerLeaf) {
     const ids=[];
     for (let i=0;i<pos.length;i+=3) {
-      const key=pos[i]+'/'+pos[i+1]+'/'+pos[i+2];
+      const owner=uv2[i/3*2];
+      const key=owner+'/'+pos[i]+'/'+pos[i+1]+'/'+pos[i+2];
       if (!vertexKeys.has(key)) {
         vertexKeys.set(key,lockerPoints.length);
         lockerPoints.push(new Vector3().fromArray(pos,i));
+        lockerOwners.push(owner);
       }
       ids.push(vertexKeys.get(key));
     }
@@ -172,7 +174,7 @@ const geo=new BufferGeometry();
 geo.setAttribute('position',new BufferAttribute(positions.subarray(0,vertices*3),3));
 geo.setIndex(new BufferAttribute(indices.subarray(0,corners),1));
 const tree=new MeshBVH(geo);
-const centres=[];
+const centres=[], centresByTag=new Map();
 const visited=new Set();
 // Closed decagonal boundary loops are the actual openings; merge exact
 // float32 vertices at tile edges, then ignore the rectangular outer frame.
@@ -197,17 +199,42 @@ for (const id of adjacency.keys()) {
   const centre=new Vector3();
   for (const point of component) centre.add(lockerPoints[point]);
   centre.multiplyScalar(.1);
-  if (component.every(j=>Math.abs(lockerPoints[j].distanceTo(centre)-.0045)<.0001)) centres.push(centre);
+  if (component.every(j=>Math.abs(lockerPoints[j].distanceTo(centre)-.0045)<.0001)) {
+    centres.push(centre);
+    const owner=lockerOwners[component[0]];
+    if (!centresByTag.has(owner)) centresByTag.set(owner,[]);
+    centresByTag.get(owner).push(centre);
+  }
 }
 let total=0, clear=0, usable=0, count48=0;
+let levelViews=0, nearestCentreSightline=8.0;
 for (const cover of lockers) {
   const eye=new Vector3(...cover.inside);
   const threshold=new Vector3(...cover.threshold);
-  const out=threshold.clone().sub(eye).normalize();
+  const out=new Vector3(...cover.entry).sub(threshold).setY(0).normalize();
   const side=new Vector3(-out.z,0,out.x);
   const direction=new Vector3();
+  const own=centresByTag.get(cover.lockerMotion.tag);
+  assert.ok(own?.length, 'Missing physical hole owner '+cover.id);
+  const {eye:levelEye,hole:targetHole}=cover.lockerPeek;
+  const level=new Vector3(...levelEye), hole=new Vector3(...targetHole);
+  assert.ok(own.some(p=>p.distanceTo(hole)<.0004), 'Peek must face its own real perforation '+cover.id);
+  assert.ok(hole.y>eye.y && level.clone().addScaledVector(out,.055).distanceTo(hole)<.0001,
+    'Eye must be level with the hole and stay behind the door '+cover.id);
+  const look=new Ray(level,out);
+  const forward=tree.raycastFirst(look,DoubleSide,0,8.0)?.distance ?? 8.0;
+  assert.ok(forward>=1.20, 'Blocked physical sightline '+cover.id+' after '+forward+' m');
+  nearestCentreSightline=Math.min(nearestCentreSightline,forward);
+  for (const [x,y] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+    const axis=hole.clone().addScaledVector(side,x*.002).add(new Vector3(0,y*.002,0)).sub(level).normalize();
+    assert.ok(!tree.raycastFirst(new Ray(level,axis),DoubleSide,0,.2), 'Holes have a clear centre and margins '+cover.id);
+  }
+  const approach=level.clone().sub(eye), approachLength=approach.length();
+  assert.ok(!tree.raycastFirst(new Ray(eye,approach.normalize()),DoubleSide,0,approachLength-.001),
+    'Camera follows the verified path inside its own locker '+cover.id);
+  levelViews++;
   let hits=0,visible=0;
-  for (const hole of centres) {
+  for (const hole of own) {
     if (hole.distanceToSquared(threshold)>1.4) continue;
     direction.subVectors(hole,threshold);
     if (Math.abs(direction.dot(out)+.08)>.012 || Math.abs(direction.dot(side))>.149) continue;
@@ -225,4 +252,6 @@ for (const cover of lockers) {
   if (visible>0) usable++;
 }
 console.log({tiles:root.tiles.length+root.solo.tiles.length,lockers:lockers.length,centres:centres.length,count48,total,clear,usable});
+console.log({levelViews,nearestCentreSightline});
 assert.equal(usable,lockers.length,'Every reviewed eye must see through its own actual vent pattern');
+assert.equal(levelViews,lockers.length,'Every reviewed locker needs a level physical sightline');
