@@ -1,299 +1,658 @@
 extends Control
 signal action(id: String)
+
 const Preferences := preload("res://scripts/ui/preferences.gd")
 const MODES := ["free","hunt","chaos","seek","operators"]
-const RU := ["СВОБОДНАЯ ИГРА","ОХОТА ДЕЖУРНОГО","ШКОЛЬНЫЙ ХАОС","ПРЯТКИ","ОПЕРАТОРЫ"]
-const EN := ["FREE PLAY","HALL MONITOR HUNT","SCHOOL CHAOS","HIDE AND SEEK","OPERATORS"]
-const INK := Color("101616")
-const PAPER := Color("f2ebda")
-const AMBER := Color("eeb76c")
-const SHADE := preload("res://shaders/shade.gdshader")
-const LOGO := preload("res://assets/generated/nis.svg")
+const RU := ["Свободная игра","Охота Дежурного","Школьный хаос","Прятки","Операторы"]
+const EN := ["Free play","Hall Monitor Hunt","School Chaos","Hide and Seek","Operators"]
+const DARK := Color("151718")
+const INK := Color("eeede7")
+const SOFT_INK := Color("b2b2a8")
+const STOCK := Color("272929")
+const MILK := Color("f1efe7")
+const FAINT := Color("d9d9d2")
+const RULE := Color("4a4d4d")
+const PAPER_RULE := Color("484b4a")
+const STAMP := Color("e0c68f")
+const DOCUMENT := Color("1d1f20")
+const REGULAR_PATH := "res://assets/ui_archive/FiraSans-Regular.ttf"
+const DISPLAY_PATH := "res://assets/ui_archive/FiraSansCondensed-Heavy.ttf"
+
 var prefs: Preferences
 var selected := 0
 var page := ""
-var _rows: Array[Button] = []
-var _clock: Label
-var _status: Label
-var _go: Button
-var _modes_title: Label
-var _message: Label
-var _loading_title: Label
-var _screen := ""
 var name_field: LineEdit
 var invite: LineEdit
 var address: LineEdit
-var prompt := ""
 var room_host := ""
 var _nick := ""
 var _invite := ""
-var _font: FontVariation
-var _mono: FontVariation
-var _clock_next := 0
+var _font: Font
+var _display: Font
+var _meta: FontVariation
+var _scroll: ScrollContainer
+var _surface: Control
+var _wash: ColorRect
+var _section: Label
+var _legacy: Button
+var _go: Button
+var _how: Button
+var _rows: Array[Button] = []
+var _tools: Array[Button] = []
+var _chapter_area := Rect2()
+var _action_area := Rect2()
+var _main_layout_queued := false
+var _unit := 1.0
+var _sheet: PanelContainer
+var _body: VBoxContainer
+var _status: Label
+var _message: Label
+var _loading_title: Label
+var _values: Dictionary[String, Label] = {}
+var _notice: Label
 
 func _ready() -> void:
-	_font = FontVariation.new()
-	_font.base_font = ThemeDB.fallback_font
-	_font.variation_embolden = 0.65
-	_mono = FontVariation.new()
-	_mono.base_font = ThemeDB.fallback_font
-	_mono.spacing_glyph = 1
+	_font = ResourceLoader.load(REGULAR_PATH) as Font if ResourceLoader.exists(REGULAR_PATH) else ThemeDB.fallback_font
+	_display = ResourceLoader.load(DISPLAY_PATH) as Font if ResourceLoader.exists(DISPLAY_PATH) else ThemeDB.fallback_font
+	_meta = FontVariation.new()
+	_meta.base_font = _font
+	_meta.spacing_glyph = 1
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resized.connect(_queue_layout)
+	get_window().size_changed.connect(_queue_layout)
 
 func tr2(ru: String, en: String) -> String:
-	return en if prefs.lang=="en" else ru
+	return en if prefs.lang == "en" else ru
 
 func title() -> String:
-	return (EN if prefs.lang=="en" else RU)[selected]
+	return (EN if prefs.lang == "en" else RU)[selected]
 
-func _reset(next: String, shade := true) -> void:
+func _reset(next: String) -> void:
 	if is_instance_valid(name_field):
 		_nick = name_field.text
 		_invite = invite.text
 		room_host = address.text
 	name_field = null
+	invite = null
+	address = null
 	_rows.clear()
+	_tools.clear()
+	_values.clear()
+	_status = null
+	_message = null
+	_loading_title = null
+	_notice = null
+	_scroll = null
+	_surface = null
+	_sheet = null
+	_body = null
+	_legacy = null
+	_go = null
 	page = next
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	_clock = null
-	_status = null
-	_go = null
-	_message = null
-	_loading_title = null
-	visible = true
-	if not shade: return
-	var overlay := ColorRect.new()
-	add_child(overlay)
-	overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if next == "loading":
-		overlay.color = Color("152020")
-		return
-	var mat := ShaderMaterial.new()
-	mat.shader = SHADE
-	mat.set_shader_parameter("depth",1.0 if next=="main" else 1.45)
-	overlay.material = mat
+	show()
 
-func _put(item: Control, x: float, y: float, w: float, h: float, corner := PRESET_TOP_LEFT) -> void:
-	add_child(item)
-	item.set_anchors_preset(corner)
-	item.offset_left = x
-	item.offset_top = y
-	item.offset_right = x+w
-	item.offset_bottom = y+h
+func _viewport_scroll() -> void:
+	_scroll = ScrollContainer.new()
+	_scroll.name = "ArchiveScroll"
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.follow_focus = true
+	add_child(_scroll)
+	_scroll.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_surface = Control.new()
+	_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll.add_child(_surface)
 
-func _box(color: Color, edge := Color.TRANSPARENT) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_width_left = 3
-	style.border_color = edge
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	return style
+func _mist(color: Color) -> void:
+	_wash = ColorRect.new()
+	_wash.color = color
+	_wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_wash)
+	_wash.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
-func _label(value: String, x: float, y: float, w: float, h: float, size_px := 17, color := PAPER, corner := PRESET_TOP_LEFT) -> Label:
+func _label(text: String, pixels: int, color: Color, kind := "regular") -> Label:
 	var item := Label.new()
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	item.text = value
+	item.text = text
 	item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	item.add_theme_font_override("font", _font if size_px>=18 else _mono)
-	item.add_theme_font_size_override("font_size",size_px)
-	item.add_theme_color_override("font_color",color)
-	item.add_theme_color_override("font_shadow_color",Color(0,0,0,0.7))
-	item.add_theme_constant_override("shadow_offset_y",2)
-	_put(item,x,y,w,h,corner)
+	item.add_theme_font_override("font", _display if kind == "display" else (_meta if kind == "meta" else _font))
+	item.set_meta("archive_px", pixels)
+	item.add_theme_font_size_override("font_size", pixels)
+	item.add_theme_color_override("font_color", color)
 	return item
 
-func _button(value: String, id: String, x: float, y: float, w := 364.0, h := 46.0, primary := false, corner := PRESET_TOP_LEFT, fs := 18) -> Button:
+func _box(fill: Color, edge: Color, left: int, bottom: int, pad := 12) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.border_width_left = left
+	style.border_width_bottom = bottom
+	style.content_margin_left = pad
+	style.content_margin_right = pad
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	style.anti_aliasing = false
+	return style
+
+func _skin(item: Button, kind: String, active := false) -> void:
+	var color := INK
+	var over := Color.WHITE
+	var base := Color.TRANSPARENT
+	var hover := Color(1.0,1.0,1.0,.09)
+	var accent := STAMP
+	var edge := Color.TRANSPARENT
+	var edge_width := 0
+	var pad := 9
+	if kind == "rail":
+		color = MILK if active else FAINT
+		pad = 23
+	elif kind == "chapter":
+		color = MILK
+		pad = 9
+	elif kind == "ink":
+		base = Color("343737")
+		hover = Color("414545")
+		edge = RULE
+		edge_width = 1
+	elif kind == "ghost":
+		color = FAINT
+	else:
+		edge = RULE
+		edge_width = 1
+	item.add_theme_stylebox_override("normal", _box(base,edge,0,edge_width,pad))
+	item.add_theme_stylebox_override("hover", _box(hover,edge,0,edge_width,pad))
+	item.add_theme_stylebox_override("pressed", _box(Color("4b4334"),edge,0,edge_width,pad))
+	item.add_theme_stylebox_override("disabled", _box(Color.TRANSPARENT,edge,0,edge_width,pad))
+	var focus := _box(Color.TRANSPARENT,accent,1,1,pad)
+	focus.border_width_top = 1
+	focus.border_width_right = 1
+	item.add_theme_stylebox_override("focus",focus)
+	item.add_theme_color_override("font_color",color)
+	item.add_theme_color_override("font_focus_color",color)
+	item.add_theme_color_override("font_hover_color",over)
+	item.add_theme_color_override("font_pressed_color",MILK)
+	item.add_theme_color_override("font_disabled_color",SOFT_INK)
+	item.add_theme_color_override("font_shadow_color",Color(0,0,0,.73))
+	item.add_theme_constant_override("shadow_offset_y",1)
+
+func _button(text: String, id: String, pixels: int, kind: String, parent: Node) -> Button:
 	var item := Button.new()
 	item.name = id
-	item.text = value
+	item.text = text
 	item.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	item.add_theme_font_override("font",_font)
-	item.add_theme_font_size_override("font_size",fs)
-	item.add_theme_stylebox_override("normal",_box(Color("f3dfaf") if primary else Color("101514b8")))
-	item.add_theme_stylebox_override("hover",_box(Color("fff4ce") if primary else Color("252a27de"),AMBER))
-	item.add_theme_stylebox_override("pressed",_box(AMBER))
-	item.add_theme_stylebox_override("focus",_box(Color.TRANSPARENT,AMBER))
-	item.add_theme_color_override("font_color",INK if primary else PAPER)
-	item.add_theme_color_override("font_focus_color",INK if primary else PAPER)
-	item.add_theme_color_override("font_hover_color",INK if primary else Color.WHITE)
-	item.add_theme_color_override("font_pressed_color",INK)
-	item.add_theme_color_override("font_disabled_color",Color("c1bbaa"))
+	item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	item.clip_text = true
+	item.add_theme_font_override("font", _font)
+	item.set_meta("archive_px", pixels)
+	item.add_theme_font_size_override("font_size", pixels)
+	_skin(item,kind)
 	item.pressed.connect(_pressed.bind(id))
-	_put(item,x,y,w,h,corner)
+	parent.add_child(item)
 	return item
 
 func _pressed(id: String) -> void:
 	if id.begins_with("select_"):
-		choose(int(id.right(1)))
+		choose(int(id.get_slice("_",1)))
 		return
 	action.emit(id)
 
-func choose(i: int) -> void:
-	selected = posmod(i,MODES.size())
-	_clock_next = 0
-	for j in _rows.size():
-		var active := j==selected
-		_rows[j].add_theme_stylebox_override("normal",_box(Color("252821cf") if active else Color.TRANSPARENT,AMBER if active else Color.TRANSPARENT))
-		_rows[j].add_theme_color_override("font_color",PAPER if active else Color("d4d4cd"))
+func choose(index: int) -> void:
+	selected = posmod(index, MODES.size())
+	if page == "main" and _rows.size() == MODES.size():
+		_update_selection()
 	action.emit("view")
+
+func focus_selected() -> void:
+	if page == "main" and _rows.size() == MODES.size(): _rows[selected].grab_focus()
+
+func focus_mode() -> void:
+	focus_selected()
+
+func accepts_play_shortcut() -> bool:
+	var owner := get_viewport().gui_get_focus_owner()
+	return page == "main" and (owner == null or owner in _rows)
+
+func _main_label(text: String, pixels: int, ink: Color, kind := "regular") -> Label:
+	var item := _label(text,pixels,ink,kind)
+	_surface.add_child(item)
+	return item
 
 func main() -> void:
 	_reset("main")
-	var mark := TextureRect.new()
-	mark.texture = LOGO
-	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_put(mark,83,139,346,73)
+	_viewport_scroll()
+	_surface.draw.connect(_draw_chapters)
+	_section = _main_label("NIS FILES",26,MILK,"display")
 	for i in MODES.size():
-		var text: String = (EN if prefs.lang=="en" else RU)[i]
-		var row := _button("       "+text,"select_%d"%i,83,235+i*46,364,41,false,PRESET_TOP_LEFT,18)
-		row.add_theme_color_override("font_shadow_color",Color.BLACK)
-		_rows.append(row)
-		_label("%02d"%(i+1),96,235+i*46,30,41,13,AMBER)
-	_go = _button(tr2("▶   ИГРАТЬ                       ENTER","▶   PLAY                            ENTER"),"play",83,483,364,48,true)
-	_button(tr2("+   О РЕЖИМЕ","+   HOW TO PLAY"),"info",83,541,170,36,false,PRESET_TOP_LEFT,14)
-	_button(tr2("ОСМОТРЕТЬСЯ","LOOK AROUND"),"look",264,541,183,36,false,PRESET_TOP_LEFT,14)
-	_button(tr2("КОМНАТЫ","ROOMS"),"rooms",-494,29,130,42,false,PRESET_TOP_RIGHT,14)
-	_button(tr2("НАСТРОЙКИ","SETTINGS"),"options",-360,29,146,42,false,PRESET_TOP_RIGHT,14)
-	_button(tr2("EN","RU"),"language",-210,29,56,42,false,PRESET_TOP_RIGHT,14)
-	_button("[ ]","full",-150,29,67,42,false,PRESET_TOP_RIGHT,23)
-	_clock = _label("",-410,-70,326,30,14,PAPER,PRESET_BOTTOM_RIGHT)
-	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	choose(selected)
+		var title_text: String = (EN if prefs.lang == "en" else RU)[i]
+		var line := _button(title_text,"select_%d" % i,21,"rail",_surface)
+		line.tooltip_text = title_text
+		_rows.append(line)
+	_go = _button("","play",23,"chapter",_surface)
+	_how = _button(tr2("Как играть","How to play"),"info",16,"ghost",_surface)
+	for pair in [
+		["look",tr2("Осмотреться","Look around")], ["rooms",tr2("Комнаты","Rooms")],
+		["options",tr2("Настройки","Settings")], ["language",tr2("EN","RU")], ["full","[ ]"]
+	]:
+		_tools.append(_button(pair[1],pair[0],15,"ghost",_surface))
+	_tools[3].tooltip_text = tr2("English","Русский")
+	_tools[4].tooltip_text = tr2("На весь экран","Full screen")
+	if OS.has_feature("web"):
+		_legacy = _button(tr2("Старая сетевая версия","Classic online version"),"legacy",14,"ghost",_surface)
+	var focus: Array[Control] = []
+	focus.assign(_rows)
+	focus.append(_go)
+	focus.append(_how)
+	focus.append_array(_tools)
+	if _legacy: focus.append(_legacy)
+	_focus_chain(focus)
+	_update_selection()
+	_layout_main()
+	_queue_layout()
+	action.emit("view")
 
-func _process(_dt: float) -> void:
-	var now := Time.get_ticks_msec()
-	if is_instance_valid(_clock) and now>=_clock_next:
-		_clock_next = now+1000
-		var place: String = (["АТРИУМ","КОРИДОР ФИЗИКИ","СПОРТЗАЛ","ЛЕСТНИЦА","АКТОВЫЙ ЗАЛ"] if prefs.lang=="ru" else ["ATRIUM","PHYSICS HALL","GYM","STAIRS","AUDITORIUM"])[selected]
-		_clock.text = place + "    |    " + Time.get_time_string_from_system()
+func _focus_chain(items: Array[Control]) -> void:
+	for i in items.size():
+		var item := items[i]
+		item.focus_previous = item.get_path_to(items[posmod(i-1,items.size())])
+		item.focus_next = item.get_path_to(items[(i+1)%items.size()])
 
-func _heading(text: String, y := 105.0) -> Label:
-	_label("NIS FILES     /     "+title(),83,y-36,620,26,14,AMBER)
-	return _label(text,83,y,780,56,34)
+func _update_selection() -> void:
+	_go.text = [
+		tr2("Войти в школу","Enter school"),
+		tr2("Играть","Play"),
+		tr2("В комнату","Open lobby"),
+	][mini(selected,2)] + "  ›"
+	for i in _rows.size(): _skin(_rows[i],"rail",i == selected)
+	_surface.queue_redraw()
+
+func _queue_layout() -> void:
+	if _main_layout_queued: return
+	_main_layout_queued = true
+	_layout.call_deferred()
+
+func _layout() -> void:
+	_main_layout_queued = false
+	if page == "main": _layout_main()
+	elif is_instance_valid(_sheet): _layout_doc()
+
+func _place(control: Control, rect: Rect2) -> void:
+	control.position = rect.position * _unit
+	control.size = rect.size * _unit
+
+func _pixel_scale() -> float:
+	if DisplayServer.get_name() == "headless": return 1.0
+	var pixels := get_viewport().get_stretch_transform().get_scale().x
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		if browser != null and float(browser.devicePixelRatio) > 0.0:
+			pixels /= float(browser.devicePixelRatio)
+	return maxf(.15,pixels)
+
+func _insets() -> Vector4:
+	if OS.has_feature("web"):
+		var doc := JavaScriptBridge.get_interface("document")
+		var browser := JavaScriptBridge.get_interface("window")
+		var canvas: Variant = doc.querySelector("canvas") if doc != null else null
+		if canvas != null and browser != null:
+			var css: Variant = browser.getComputedStyle(canvas)
+			return Vector4(str(css.getPropertyValue("--nis-safe-left")).to_float(),
+				str(css.getPropertyValue("--nis-safe-top")).to_float(),
+				str(css.getPropertyValue("--nis-safe-right")).to_float(),
+				str(css.getPropertyValue("--nis-safe-bottom")).to_float()) / _pixel_scale()
+		return Vector4.ZERO
+	if not OS.has_feature("mobile"): return Vector4.ZERO
+	var screen := DisplayServer.screen_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if safe.size.x <= 0 or safe.size.y <= 0: return Vector4.ZERO
+	return Vector4(maxf(0,safe.position.x),maxf(0,safe.position.y),
+		maxf(0,screen.x-safe.end.x),maxf(0,screen.y-safe.end.y)) / _pixel_scale()
+
+func _scale_tree(item: Control) -> void:
+	if item.has_meta("archive_px"):
+		item.add_theme_font_size_override("font_size",roundi(float(item.get_meta("archive_px"))*_unit))
+	if item.has_meta("archive_min"):
+		item.custom_minimum_size = (item.get_meta("archive_min") as Vector2) * _unit
+	for child in item.get_children():
+		if child is Control: _scale_tree(child)
+
+func _layout_main() -> void:
+	if not is_instance_valid(_surface) or size.x < 1 or size.y < 1: return
+	_unit = maxf(1.0,1.0/_pixel_scale())
+	_scale_tree(_surface)
+	var view := size / _unit
+	var safe := _insets() / _unit
+	var gutter := clampf(view.x*.048,17.0,65.0)
+	var left := gutter + safe.x
+	var right := view.x - gutter - safe.z
+	var top := maxf(19.0,gutter*.54) + safe.y
+	var width := maxf(0.0,right-left)
+	var portrait := width < 490.0
+	var compact := view.y < 480.0 and not portrait
+	var row_height := 44.0 if portrait or compact else 39.0
+	var tool_height := 44.0 if portrait or compact else 37.0
+	var title_width := 138.0
+	var tools_top := top + 34.0 if portrait else top
+	_place(_section,Rect2(left,top,title_width,34.0))
+	var tool_sizes := [105.0,76.0,91.0,43.0,42.0]
+	var tool_scale := minf(1.0,maxf(0.2,(width-143.0 if not portrait else width)/357.0))
+	var tools_x := right - 357.0*tool_scale
+	for i in _tools.size():
+		var w: float = tool_sizes[i]*tool_scale
+		_tools[i].alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_tools[i].add_theme_font_size_override("font_size",roundi(maxf(12.0,15.0*tool_scale)*_unit))
+		_place(_tools[i],Rect2(tools_x,tools_top,w,tool_height))
+		tools_x += w
+	var resume_bottom := view.y - maxf(21.0,gutter*.45) - safe.w
+	var list_width := minf(width,maxf(217.0,minf(316.0,width*.68)))
+	var reserve := 97.0 if not compact else 1.0
+	var list_top := maxf(tools_top+tool_height+17.0,resume_bottom - row_height*5.0 - reserve)
+	_chapter_area = Rect2(left,list_top,list_width,row_height*5.0)
+	for i in _rows.size():
+		_place(_rows[i],Rect2(left,list_top+i*row_height,list_width,row_height))
+	var play_x := left
+	var play_y := _chapter_area.end.y+11.0
+	var play_w := minf(232.0,width)
+	if compact:
+		play_x = right-minf(232.0,maxf(152.0,width-_chapter_area.size.x-18.0))
+		play_y = maxf(tools_top+tool_height+12.0,resume_bottom-95.0)
+		play_w = right-play_x
+	_go.add_theme_font_size_override("font_size",roundi((21.0 if compact else 23.0)*_unit))
+	_place(_go,Rect2(play_x,play_y,play_w,45.0))
+	_place(_how,Rect2(play_x,play_y+45.0,play_w,44.0 if portrait or compact else 36.0))
+	_action_area = Rect2(play_x,play_y,play_w,89.0)
+	var height := maxf(view.y,maxf(_chapter_area.end.y,_action_area.end.y)+maxf(21.0,gutter*.45)+safe.w)
+	if is_instance_valid(_legacy):
+		if portrait:
+			_place(_legacy,Rect2(left,play_y+89.0,minf(205.0,width),40.0))
+			height = maxf(height,play_y+136.0+safe.w)
+		elif compact:
+			_place(_legacy,Rect2(play_x,play_y+89.0,play_w,40.0))
+			height = maxf(height,play_y+132.0+safe.w)
+		else: _place(_legacy,Rect2(right-190.0,resume_bottom-34.0,190.0,37.0))
+	_surface.custom_minimum_size = Vector2(size.x,height*_unit)
+	_surface.size = _surface.custom_minimum_size
+	_surface.queue_redraw()
+
+func _fade(rect: Rect2,a: float,b: float,c: float,d: float) -> void:
+	# Four canvas vertices, no shader pass, no texture over the school footage.
+	var dark := Color(.022,.024,.026,0.0)
+	_surface.draw_polygon(PackedVector2Array([rect.position,Vector2(rect.end.x,rect.position.y),
+		rect.end,Vector2(rect.position.x,rect.end.y)]),
+		PackedColorArray([Color(dark,a),Color(dark,b),Color(dark,c),Color(dark,d)]))
+
+func _draw_chapters() -> void:
+	if _chapter_area.size.x <= 0.0: return
+	var bound := _surface.size / _unit
+	_surface.draw_set_transform(Vector2.ZERO,0.0,Vector2(_unit,_unit))
+	# The living school remains full-frame. Only the interface has a legibility wash.
+	_fade(Rect2(0,0,bound.x,minf(111.0,bound.y)),.56,.56,0.0,0.0)
+	var in_list := _action_area.position.x < _chapter_area.end.x
+	var edge := minf(bound.x,_chapter_area.end.x+maxf(115.0,bound.x*.12))
+	var brush_y := maxf(0.0,_chapter_area.position.y-40.0)
+	var brush_bottom := _action_area.end.y+20.0 if in_list else _chapter_area.end.y+23.0
+	_fade(Rect2(0,brush_y,edge,40.0),0.0,0.0,0.0,.78)
+	_fade(Rect2(0,brush_y+40.0,edge,maxf(1.0,brush_bottom-brush_y-40.0)),.78,0.0,0.0,.78)
+	if not in_list:
+		_fade(Rect2(_action_area.position.x-30.0,_action_area.position.y-35.0,
+			bound.x-_action_area.position.x+30.0,140.0),0.0,.22,.68,.40)
+	if is_instance_valid(_legacy):
+		var y := _legacy.position.y/_unit
+		if _legacy.position.x/_unit > _chapter_area.end.x and in_list:
+			_fade(Rect2(bound.x-230.0,y-11.0,230.0,48.0),0.0,.55,.58,0.0)
+	var active := _chapter_area.position + Vector2(9.0,(float(selected)+.5)*_chapter_area.size.y/5.0)
+	_surface.draw_rect(Rect2(active-Vector2(2.0,3.0),Vector2(5.0,6.0)),STAMP)
+
+func _document(next: String, _caption: String, heading: String) -> void:
+	_reset(next)
+	_mist(Color(0.033,0.038,0.041,.72))
+	_viewport_scroll()
+	_sheet = PanelContainer.new()
+	var stock := _box(DOCUMENT,Color.TRANSPARENT,0,0,24)
+	stock.content_margin_top = 18
+	stock.content_margin_bottom = 20
+	_sheet.add_theme_stylebox_override("panel",stock)
+	_surface.add_child(_sheet)
+	_sheet.resized.connect(_update_doc_extent)
+	_body = VBoxContainer.new()
+	_body.add_theme_constant_override("separation",10)
+	_sheet.add_child(_body)
+	var head := _item_label(heading,32,INK,"display")
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sep()
+	_queue_layout()
+
+func _layout_doc() -> void:
+	_unit = maxf(1.0,1.0/_pixel_scale())
+	_scale_tree(_sheet)
+	var safe := _insets()
+	var margin := clampf(size.x*.049,18.0*_unit,64.0*_unit)
+	var sheet_w := maxf(260.0*_unit,minf(520.0*_unit,size.x-margin*2.0-safe.x-safe.z))
+	_sheet.size = Vector2(sheet_w,0)
+	_sheet.position = Vector2(margin+safe.x,maxf(24.0*_unit,margin*.88)+safe.y)
+	_update_doc_extent()
+
+func _update_doc_extent() -> void:
+	if not is_instance_valid(_surface) or not is_instance_valid(_sheet): return
+	var tail := _sheet.position.y + _sheet.size.y + 40.0*_unit + _insets().w
+	_surface.custom_minimum_size = Vector2(size.x,maxf(size.y,tail))
+
+func _item_label(text: String, pixels: int, color: Color, kind := "regular") -> Label:
+	var item := _label(text,pixels,color,kind)
+	_body.add_child(item)
+	return item
+
+func _para(text: String, pixels := 20, color := INK) -> Label:
+	var item := _item_label(text,pixels,color)
+	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return item
+
+func _sep() -> void:
+	var line := ColorRect.new()
+	line.color = PAPER_RULE
+	line.custom_minimum_size.y = 1.0
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(line)
+
+func _command(text: String,id: String,main_action := false) -> Button:
+	var item := _button(text,id,19 if main_action else 17,"ink" if main_action else "paper",_body)
+	item.set_meta("archive_min",Vector2(0,49 if main_action else 44))
+	item.custom_minimum_size = item.get_meta("archive_min")
+	return item
+
+func _subfile(text := "") -> String:
+	return "NIS FILES   /   " + (title() if text.is_empty() else text).to_upper()
 
 func info() -> void:
-	_reset("info")
-	_heading(tr2("Как играть","How to play"))
-	var ru := ["Исследуйте школу без таймера. Удерживайте Q для выбора предмета, P достаёт самолётик. ЛКМ бросает, ПКМ кладёт предмет.","Выполните задания на трёх щитках. Дежурный слышит бег и открывающиеся двери. Уходите из поля зрения и прячьтесь.","Доставьте предмет в зону своей команды, затем соревнуйтесь в точности бросков. Игра для двух и более участников.","Спрячьтесь до конца отсчёта или найдите других игроков. Пользуйтесь укрытиями и отвлекающими звуками.","Снимите необычное событие вместе с друзьями. Удерживайте цель в видоискателе и посмотрите запись в кабинете 305."]
-	var en := ["Explore without a timer. Hold Q to choose an item, or press P for the paper plane. Left click throws, right click drops.","Solve three panel puzzles. The monitor hears running and doors. Break line of sight and find cover.","Deliver an object to your team’s zone, then compete for accurate throws. Two or more players.","Hide before the countdown ends or find other players. Use cover and distractions.","Film unusual events with friends. Keep the subject framed and replay your footage in room 305."]
-	var text: String = (en if prefs.lang=="en" else ru)[selected]
-	var para := _label(text,83,187,485,146,20)
-	para.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label(tr2("WASD   Ходьба      Shift   Бег      C   Присед\nПробел   Прыжок      E   Действие\nЛКМ   Бросок      Esc   Пауза","WASD   Walk      Shift   Run      C   Crouch\nSpace   Jump      E   Interact\nLeft click   Throw      Esc   Pause"),83,345,520,110,16)
-	_button(tr2("ИГРАТЬ","PLAY"),"play",83,487,364,48,true)
-	_button(tr2("НАЗАД","BACK"),"back",83,546)
+	_document("info",_subfile(),tr2("Как играть","How to play"))
+	var ru := ["Удерживайте Q, чтобы выбрать предмет. P достаёт самолётик. ЛКМ бросает, ПКМ кладёт предмет.",
+		"Решите задачи на трёх щитках. Дежурный слышит бег и открывающиеся двери. Уходите из поля зрения и прячьтесь.",
+		"Доставьте предмет в зону своей команды, затем соревнуйтесь в точности бросков. Нужны два игрока или больше.",
+		"Дождитесь конца отсчёта в укрытии или найдите других игроков. Пользуйтесь отвлекающими звуками.",
+		"Снимите необычное событие вместе с друзьями. Удерживайте цель в кадре и посмотрите запись в кабинете 305."]
+	var en := ["Hold Q to choose an item, or press P for the paper plane. Left click throws, right click drops.",
+		"Solve three panel puzzles. The monitor hears running and doors. Break line of sight and find cover.",
+		"Deliver an object to your team’s zone and compete for accurate throws. Two or more players.",
+		"Stay hidden until time runs out or find other players. Use cover and distractions.",
+		"Film an unusual event with friends. Keep the subject framed and replay your footage in Room 305."]
+	_para((en if prefs.lang=="en" else ru)[selected])
+	_para(tr2("WASD  ходьба   Shift  бег   C  присед\nПробел  прыжок   E  действие   Esc  пауза",
+		"WASD  walk   Shift  run   C  crouch\nSpace  jump   E  interact   Esc  pause"),16,SOFT_INK)
+	_command(tr2("Играть →","Play →"),"play",true)
+	_command(tr2("Назад","Back"),"back")
 
 func pick_hunt() -> void:
-	_reset("hunt")
-	_heading(tr2("Охота Дежурного","Hall Monitor Hunt"))
-	_button(tr2("ИГРАТЬ ОДНОМУ","PLAY SOLO"),"solo",83,225,364,50,true)
-	_button(tr2("ИГРАТЬ С ДРУЗЬЯМИ","PLAY WITH FRIENDS"),"connect",83,286)
-	_button(tr2("НАЗАД","BACK"),"back",83,347)
+	_document("hunt",_subfile(),tr2("Охота Дежурного","Hall Monitor Hunt"))
+	_command(tr2("Играть одному →","Play solo →"),"solo",true)
+	_command(tr2("Играть с друзьями","Play with friends"),"connect")
+	_command(tr2("Назад","Back"),"back")
 
-func _edit(placeholder: String, value: String, y: float, length: int) -> LineEdit:
+func _edit(placeholder: String, value: String, length: int) -> LineEdit:
 	var line := LineEdit.new()
 	line.placeholder_text = placeholder
 	line.text = value
 	line.max_length = length
-	line.add_theme_stylebox_override("normal",_box(Color("101614eb"),Color("948774")))
-	line.add_theme_stylebox_override("focus",_box(Color("141817"),AMBER))
-	_put(line,83,y,430,46)
+	line.set_meta("archive_min",Vector2(0,47.0))
+	line.set_meta("archive_px",18)
+	line.custom_minimum_size.y = 47.0
+	line.add_theme_font_override("font",_font)
+	line.add_theme_font_size_override("font_size",18)
+	line.add_theme_color_override("font_color",INK)
+	line.add_theme_color_override("font_uneditable_color",SOFT_INK)
+	line.add_theme_color_override("font_placeholder_color",SOFT_INK)
+	line.add_theme_color_override("caret_color",INK)
+	line.add_theme_stylebox_override("normal",_box(STOCK,PAPER_RULE,1,1))
+	line.add_theme_stylebox_override("focus",_box(Color.TRANSPARENT,STAMP,2,2))
+	line.add_theme_stylebox_override("read_only",_box(STOCK,PAPER_RULE,1,1))
+	_body.add_child(line)
 	return line
 
 func lobby(origin: String, reason := "") -> void:
-	_reset("lobby")
-	_heading(tr2("Комната","Room"))
-	name_field = _edit(tr2("Имя игрока","Player name"),_nick,191,20)
-	address = _edit("http://127.0.0.1:4682",room_host if room_host!="" else origin,246,140)
+	_document("lobby",_subfile(),tr2("Комната","Room"))
+	name_field = _edit(tr2("Имя игрока","Player name"),_nick,20)
+	address = _edit("http://127.0.0.1:4682",room_host if not room_host.is_empty() else origin,140)
 	address.editable = not OS.has_feature("web")
-	_button(tr2("СОЗДАТЬ КОМНАТУ","CREATE ROOM"),"host",83,310,430,48,true)
-	invite = _edit(tr2("Код комнаты","Room code"),_invite,386,10)
-	_button(tr2("ВОЙТИ ПО КОДУ","JOIN BY CODE"),"join",83,443,430)
-	_button(tr2("НАЗАД","BACK"),"back",83,500)
-	_status = _label(reason,83,554,520,96,16,AMBER)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	invite = _edit(tr2("Код комнаты","Room code"),_invite,10)
+	_command(tr2("Создать комнату →","Create room →"),"host",true)
+	_command(tr2("Войти по коду","Join by code"),"join")
+	if OS.has_feature("web"): _command(tr2("Старая сетевая версия","Classic online version"),"legacy")
+	_command(tr2("Назад","Back"),"back")
+	_status = _para(reason,16,STAMP)
 
 func waiting(code: String) -> void:
-	_reset("wait")
-	_heading(tr2("Код комнаты","Room"))
-	_label(code,83,168,505,72,48,AMBER)
-	_button(tr2("КОПИРОВАТЬ КОД","COPY CODE"),"copy",83,248)
-	_message = _label("",83,310,475,75,18)
-	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_go = _button(tr2("НАЧАТЬ МАТЧ","START ROUND"),"start",83,411,364,48,true)
-	_button(tr2("ВЫЙТИ","LEAVE"),"back",83,474)
-	_status = _label("",83,533,550,68,16,AMBER)
+	_document("wait",_subfile(),tr2("Код комнаты","Room code"))
+	_item_label(code,39,INK,"display")
+	_command(tr2("Копировать код","Copy code"),"copy")
+	_message = _para("",18)
+	_go = _command(tr2("Начать матч →","Start round →"),"start",true)
+	_command(tr2("Выйти","Leave"),"back")
+	_status = _para("",16,STAMP)
 
 func roster(packet: Dictionary, my_id: String) -> void:
-	var labels := PackedStringArray()
+	if not is_instance_valid(_message) or not is_instance_valid(_go): return
+	var names := PackedStringArray()
 	for entry in packet.players:
-		labels.append(entry.name if entry.name!="" else tr2("Гость","Guest"))
-	_message.text = "  /  ".join(labels)
-	_go.disabled = packet.owner!=my_id or packet.players.size()<2
-	_go.visible = packet.owner==my_id
-	_status.text = tr2("Нужен ещё один игрок","Waiting for a second player") if packet.players.size()<2 else ("" if packet.owner==my_id else tr2("Ждём старта от ведущего","Waiting for the host"))
+		names.append(entry.name if entry.name!="" else tr2("Гость","Guest"))
+	_message.text = "  /  ".join(names)
+	_go.disabled = packet.owner != my_id or packet.players.size() < 2
+	_go.visible = packet.owner == my_id
+	_status.text = tr2("Нужен ещё один игрок","Waiting for a second player") if packet.players.size()<2 		else ("" if packet.owner==my_id else tr2("Ждём старта от ведущего","Waiting for the host"))
+	_queue_layout()
 
-func status(text: String) -> void:
-	if is_instance_valid(_status): _status.text = text
+func status(value: String) -> void:
+	if is_instance_valid(_status):
+		_status.text = value
+		_queue_layout()
 
 func pause_menu() -> void:
-	_reset("pause")
-	_heading(tr2("Пауза","Pause"))
-	_button(tr2("ПРОДОЛЖИТЬ","RESUME"),"resume",83,216,364,48,true)
-	_button(tr2("НАСТРОЙКИ","SETTINGS"),"options",83,274)
-	_button(tr2("В ГЛАВНОЕ МЕНЮ","MAIN MENU"),"back",83,332)
+	_document("pause",_subfile(),tr2("Пауза","Pause"))
+	_command(tr2("Продолжить →","Resume →"),"resume",true)
+	_command(tr2("Настройки","Settings"),"options")
+	_command(tr2("В главное меню","Main menu"),"back")
 
-func result(text: String, can_retry: bool) -> void:
-	_reset("result")
-	_heading(tr2("Итог матча","Results"))
-	var para := _label(text,83,172,550,160,23)
-	para.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if can_retry: _button(tr2("РЕВАНШ","REMATCH"),"retry",83,390,364,48,true)
-	else: _label(tr2("Реванш запускает ведущий","The host can start a rematch"),83,390,520,46)
-	_button(tr2("В ГЛАВНОЕ МЕНЮ","MAIN MENU"),"back",83,454)
+func result(value: String, can_retry: bool) -> void:
+	_document("result",_subfile(),tr2("Итог матча","Results"))
+	_para(value,22)
+	if can_retry: _command(tr2("Реванш →","Rematch →"),"retry",true)
+	else: _para(tr2("Реванш запускает ведущий","The host can start a rematch"),17,SOFT_INK)
+	_command(tr2("В главное меню","Main menu"),"back")
 
 func inspect() -> void:
-	_reset("inspect",false)
-	var back := _button(tr2("НАЗАД  ESC","BACK  ESC"),"look",83,578,185,44)
+	_reset("inspect")
+	var back := _button(tr2("Назад  /  Esc","Back  /  Esc"),"look",17,"ghost",self)
+	back.set_anchors_preset(PRESET_BOTTOM_LEFT)
+	back.offset_left = 27
+	back.offset_top = -62
+	back.offset_right = 194
+	back.offset_bottom = -18
 	back.grab_focus()
-	_label(tr2("Мышь, стрелки или свайп","Mouse, arrows or swipe"),83,529,475,42,16)
+
+func _setting(key: String, ru: String,en: String) -> void:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation",5)
+	line.set_meta("archive_min",Vector2(0,45.0))
+	line.custom_minimum_size.y = 45.0
+	_body.add_child(line)
+	var label := _label(tr2(ru,en),18,INK)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(label)
+	var left := _button("−","less_"+key,20,"paper",line)
+	left.tooltip_text = tr2("Уменьшить: ", "Decrease: ") + label.text
+	left.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left.set_meta("archive_min",Vector2(44,44))
+	left.custom_minimum_size = Vector2(44,44)
+	var value := _label("",17,STAMP)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value.set_meta("archive_min",Vector2(74,0))
+	value.custom_minimum_size.x = 74
+	line.add_child(value)
+	_values[key] = value
+	var right := _button("+","more_"+key,20,"paper",line)
+	right.tooltip_text = tr2("Увеличить: ", "Increase: ") + label.text
+	right.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	right.set_meta("archive_min",Vector2(44,44))
+	right.custom_minimum_size = Vector2(44,44)
+
+func _group(ru: String,en: String) -> void:
+	_sep()
+	_item_label(tr2(ru,en),14,STAMP,"meta")
 
 func options() -> void:
-	_reset("options")
-	_heading(tr2("Настройки","Settings"),78)
-	var keys := ["volume","fov","sensitivity","quality","intensity","reduced","vhs","fps","auto_scale"]
-	var names := ["Звук","Угол обзора","Чувствительность","Графика","Атмосфера","Меньше движения","VHS","Показывать FPS","Авторазрешение"] if prefs.lang=="ru" else ["Volume","Field of view","Sensitivity","Graphics","Atmosphere","Reduced motion","VHS","Show FPS","Auto resolution"]
-	for i in keys.size():
-		var key: String = keys[i]
-		var y := 143+50*i
-		_label(names[i],83,y,294,45,18)
+	_document("options",_subfile(tr2("ПАРАМЕТРЫ","PREFERENCES")),tr2("Настройки","Settings"))
+	_command(tr2("Готово","Done"),"done",true)
+	_group("ИЗОБРАЖЕНИЕ","IMAGE")
+	_setting("quality","Графика","Graphics")
+	_setting("msaa","Сглаживание 3D","3D anti-aliasing")
+	_setting("fov","Угол обзора","Field of view")
+	_setting("auto_scale","Авторазрешение","Auto resolution")
+	_setting("fps","Показывать FPS","Show FPS")
+	_group("ЗВУК","SOUND")
+	_setting("volume","Общий звук","Master")
+	_setting("effects_volume","Шаги и эффекты","Foley and effects")
+	_setting("ambience_volume","Шум школы","School ambience")
+	_setting("music_volume","Музыка","Music")
+	_setting("ui_volume","Интерфейс","Interface")
+	_group("УПРАВЛЕНИЕ И ЭФФЕКТЫ","CONTROLS AND EFFECTS")
+	_setting("sensitivity","Чувствительность","Sensitivity")
+	_setting("reduced","Меньше движения","Reduced motion")
+	_setting("intensity","Атмосфера","Atmosphere")
+	_setting("vhs","VHS","VHS")
+	_notice = _para("",16,STAMP)
+	settings_updated()
+
+func settings_updated() -> void:
+	if page != "options": return
+	for key in _values:
 		var value: Variant = prefs.get(key)
 		var text := str(value)
 		match key:
-			"quality": text = ["LOW","MEDIUM","HIGH"][value]
+			"quality": text = (["Низкая","Средняя","Высокая"] if prefs.lang=="ru" else ["Low","Med","High"])[value]
 			"intensity": text = (["Выкл.","Мягкая","Обычная"] if prefs.lang=="ru" else ["Off","Soft","Standard"])[value]
+			"msaa": text = [tr2("Авто","Auto"),tr2("Выкл.","Off"),"2×","4×"][int(value)+1]
 			"reduced","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
-		_button("−","less_"+key,335,y,46,44)
-		var v := _label(text,384,y,130,44,17,AMBER)
-		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_button("+","more_"+key,517,y,46,44)
-	_button(tr2("ГОТОВО","DONE"),"done",83,605,364,48,true)
-	if not prefs.durable: _label(tr2("Только для этой сессии","Session only"),83,657,510,36,14,AMBER)
+			"volume","effects_volume","ambience_volume","music_volume","ui_volume","sensitivity": text += "%"
+			"fov": text += "°"
+		_values[key].text = text
+	if is_instance_valid(_notice):
+		_notice.text = "" if prefs.durable else tr2("Сохраняется только в этой сессии","Settings apply to this session only")
 
 func loading(message: String) -> void:
-	_reset("loading")
-	_loading_title = _heading(message,300)
-	_button(tr2("НАЗАД","BACK"),"back",83,391)
+	_document("loading",_subfile(),tr2("Загрузка","Loading"))
+	_loading_title = _para(message,22)
+	_command(tr2("Назад","Back"),"back")
 
 func loading_status(message: String) -> void:
-	if is_instance_valid(_loading_title):
-		_loading_title.text = message
+	if is_instance_valid(_loading_title): _loading_title.text = message
+
+func error(message: String) -> void:
+	_document("error",_subfile(),tr2("Не удалось загрузить","Could not load"))
+	_para(message,21)
+	_command(tr2("Повторить →","Try again →"),"retry_load",true)
+	_command(tr2("В главное меню","Main menu"),"back")
 
 func clear() -> void:
-	_reset("game",false)
-	visible = false
+	_reset("game")
+	hide()
