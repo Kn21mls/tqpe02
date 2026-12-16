@@ -13,6 +13,8 @@ import {readArenaMap, describeSchool} from './export_arena_collision.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {fitLegacyDoors} from './legacy-room-doors.js';
 
+const desk = process.argv.includes('--desk');
+const mode = desk ? 'seek' : 'operators';
 const rc07 = !process.argv.includes('--legacy');
 const host = spawn(process.execPath, ['tools/lan-server.js', '--loopback', '--zones', ...(rc07 ? ['--rc07'] : [])], {
   env: {...process.env, NIS_LAN_PORT:'0'}, stdio:['ignore','pipe','inherit'],
@@ -53,7 +55,7 @@ try {
       peer[frame.type] = frame;
     });
     await once(ws, 'open');
-    peer.send({type:'enter', version:map.version, mode:'operators', commandAcks:true,
+    peer.send({type:'enter', version:map.version, mode, commandAcks:true,
       zoneRevision:svc.zoneRevision, ...extra});
     await wait(() => peer.error || (peer.welcome && peer.snapshot), 'admission');
     return peer;
@@ -66,27 +68,40 @@ try {
   const {id, code} = a.welcome;
   let b = await enter({code});
   const both = condition => [a, b].every(peer => condition(peer.snapshot));
-  const visible = point => both(snapshot => {
-    const pose = snapshot.players.find(p => p.id === id)?.pose;
+  const visible = (point, subject = id) => both(snapshot => {
+    const pose = snapshot.players.find(p => p.id === subject)?.pose;
     return pose && point.distanceTo(new Vector3(...pose)) < .002;
   });
   const sendPose = (peer, pose) => peer.send({type:'pose', pose, pitch:0, body:0});
   for (const peer of [a,b]) sendPose(peer, peer.snapshot.game.lobbySpawn);
   await wait(() => visible(arena.first.position), 'spawn mismatch');
   let seq = 0;
-  async function command(message) {
-    a.send({...message, seq:++seq, round:a.snapshot.game.round});
-    await wait(() => a['command-ack']?.seq === seq, 'missing command receipt');
-    return a['command-ack'].accepted;
+  async function command(message, peer = a) {
+    peer.send({...message, seq:++seq, round:peer.snapshot.game.round});
+    await wait(() => peer['command-ack']?.seq === seq, 'missing command receipt');
+    return peer['command-ack'].accepted;
   }
-  assert.ok(await command({type:'start', ownerEpoch:a.snapshot.ownerEpoch}));
-  await wait(() => both(s => s.game.phase === 'round'), 'Operators did not start');
-  const marker = rc07 ? map.operatorsReview.entry : map.spawns.find(p => p.id === 'physics-room');
+  if (!desk) {
+    assert.ok(await command({type:'start', ownerEpoch:a.snapshot.ownerEpoch}));
+    await wait(() => both(s => s.game.phase === 'round'), 'Operators did not start');
+  }
+  const cover = interactions.covers.find(c => c.id === 'under:desk_laminate#bx2ujg');
+  const marker = desk ? {id: 'desk', position: cover.entry}
+    : rc07 ? map.operatorsReview.entry : map.spawns.find(p => p.id === 'physics-room');
   const target = new Vector3(...marker.position);
   target.y -= 1.62;
   const path = [arena.first, ...arena.route(arena.first, arena.nearestNode(target))];
   assert.ok(path.at(-1).position.distanceTo(target) < .4);
   const route = [...path, ...path.slice(0,-1).reverse()];
+  // In the shared Seek lobby the second actor follows two steps behind.
+  // Use the seat's actual spawn and require both peers to observe each pose.
+  let following = null;
+  if (desk) {
+    const start = arena.nearestNode(new Vector3(...b.snapshot.game.lobbySpawn));
+    const join = [start, ...arena.route(start, arena.first)];
+    following = [start, ...join.slice(1), ...path.slice(1, -2)];
+    assert.equal(following.length, path.length);
+  }
   let opened = 0, metres = 0, outside = false;
   const up = new Vector3(0,1,0);
   // The path is the host's potential graph. A closed leaf still needs a
@@ -123,11 +138,29 @@ try {
     assert.ok(length <= .91);
     await delay(Math.ceil(length * 175));
     sendPose(a, [...next, 0]);
-    await wait(() => visible(next), 'unconfirmed movement ' + i + '/' + (route.length-1));
+    if (desk && i < path.length) sendPose(b, [...following[i].position, 0]);
+    await wait(() => visible(next) && (!desk || i >= path.length || visible(following[i].position, b.welcome.id)),
+      'unconfirmed movement ' + i + '/' + (route.length-1));
     metres += length;
     outside ||= Math.max(Math.abs(route[i].x), Math.abs(route[i].z)) > 44;
     if (i === path.length-1) {
       const {ticket, id:guest} = b.welcome;
+      if (desk) {
+        const key = cover.id;
+        const hidden = who => both(s => s.players.find(p => p.id === who)?.pose === null);
+        assert.equal(a.snapshot.game.phase, 'wait');
+        assert.ok(await command({type:'cover-enter', key}));
+        await wait(() => hidden(id) && a.snapshot.game.myCover === key, 'not hidden');
+        assert.equal(await command({type:'cover-enter', key}, b), false, 'double booking');
+        const feet = [...next];
+        assert.equal(await command({type:'cover-leave', key, feet:[feet[0], feet[1]+4, feet[2]]}), false);
+        assert.ok(hidden(id));
+        assert.ok(await command({type:'cover-leave', key, feet}));
+        await wait(() => visible(next) && !a.snapshot.game.myCover, 'not released');
+        await delay(160);
+        assert.ok(await command({type:'cover-enter', key}, b));
+        await wait(() => hidden(guest) && b.snapshot.game.myCover === key, 'second reservation missing');
+      }
       b.ws.close();
       await once(b.ws, 'close');
       const stale = await enter({code, ticket, zoneRevision:'0'.repeat(64)});
@@ -137,10 +170,18 @@ try {
       assert.equal(b.welcome.id, guest);
       await wait(() => visible(next), 'reconnect at destination');
       assert.deepEqual(a.snapshot.game.doorsOpen, b.snapshot.game.doorsOpen);
+      if (desk) {
+        assert.equal(b.snapshot.game.myCover, null);
+        await delay(160);
+        assert.ok(await command({type:'cover-enter', key:cover.id}));
+        await wait(() => a.snapshot.game.myCover === cover.id, 'stale reservation');
+        assert.ok(await command({type:'cover-leave', key:cover.id, feet:[...next]}));
+        await wait(() => visible(next), 'exit after guest recovery');
+      }
     }
   }
-  assert.ok(outside && opened && visible(arena.first.position));
-  console.log({map:map.version, mode:'operators', transport:'two loopback WS', destination:marker.id,
+  assert.ok(outside && (desk || opened) && visible(arena.first.position));
+  console.log({map:map.version, mode, phase:a.snapshot.game.phase, transport:'two loopback WS', destination:marker.id,
     acceptedSteps:route.length-1, metres:+metres.toFixed(2), opened, staleRejected:2, resumed:1, returned:true});
 } finally {
   for (const ws of sockets) ws.terminate();
