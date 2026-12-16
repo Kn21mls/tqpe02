@@ -1,6 +1,7 @@
 // Opt-in RC07 Solo visual sectors. Never replace or remove the authoritative
 // mesh, its bounds tree, or any gameplay entry. Only the renderer's sibling
 // receives a new geometry. This module is loaded solely by explicit opt-in.
+import {Box3, Frustum, Matrix4} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {partBytes} from './rc07-transfer.js';
@@ -13,6 +14,7 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 export const maxDecodedSectorBytes = 3_600_000;
 export const defaultResidencyBytes = 4_500_000;
 const activeRadius = 9, leaveRadius = 12, floorReach = 3.1;
+const rearReserve = 5.25, leaveGraceMs = 2200;
 const positiveFinite = n => Number.isFinite(n) && n >= 0;
 const slot = t => t.mesh + ':' + t.primitive;
 function check(ok) {
@@ -129,11 +131,13 @@ function record(name, id, meshes = []) {
     triangles:meshes.reduce((sum,g) => sum + g.index.count / 3,0)}});
 }
 
-export function visualResidency(zones, proxies, {load, invalidate, mark = record,
+export function visualResidency(zones, proxies, {load, invalidate, camera, network = globalThis.window, mark = record,
     memoryBytes = defaultResidencyBytes, maxSectors = 6, onError = console.warn}) {
   check(positive(memoryBytes) && positive(maxSectors));
   const entries = zones.map(zone => ({zone, bindings:[], resident:null, rawBytes:0, rank:Infinity,
-    farSince:null, retryAt:0, failures:0}));
+    priority:Infinity, box:camera ? new Box3().setFromArray(zone.bounds) : null,
+    deferredAt:null, farSince:null, retryAt:0, failures:0}));
+  const view = camera ? new Frustum() : null, clip = camera ? new Matrix4() : null;
   const hidden = new Set();
   let active = false, disposed = false, job, residentBytes = 0, residentCount = 0, clock = 0;
   function bind(gltf) {
@@ -194,8 +198,13 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
   function suspend() {
     job?.controller.abort();
   }
+  function reconnect() {
+    // Re-arm only. A hidden tab, pause, or inactive mode must not start IO.
+    for (const entry of entries) if (entry.failures) entry.retryAt = entry.failures = 0;
+  }
   function stop() {
     active = false;
+    network?.removeEventListener('online', reconnect);
     suspend();
     for (const entry of entries) evict(entry);
   }
@@ -242,7 +251,7 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
     } catch (error) {
       if (!controller.signal.aborted) {
         // Keep the proxy visible during backoff. A second job may recover
-        // while the player is near; stop after two failed jobs until re-entry.
+        // while near; stop after two failed jobs until re-entry or reconnect.
         entry.retryAt = ++entry.failures < 2 ? clock + 12_000 : Infinity;
         mark('failed',entry.zone.id);
         onError('Keeping visual proxy for ' + entry.zone.id, error);
@@ -259,6 +268,7 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
     if (![x,y,z,vx,vz].every(Number.isFinite) || !positiveFinite(time)) return;
     const lookAhead = Math.min(1.2,3/(Math.hypot(vx,vz) || 1));
     const nearby = [];
+    let viewReady = false;
     for (const entry of entries) {
       const b = entry.zone.bounds;
       // Separate floors even when they share x/z. No speculative fetch from an
@@ -270,20 +280,40 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
       if (vertical > floorReach || distance > leaveRadius**2) {
         entry.deferredAt = null;
         if (job?.entry === entry) suspend();
-        if (entry.resident) {
+        if (entry.resident || entry.retryAt === Infinity) {
           entry.farSince ??= time;
-          if (time-entry.farSince >= 2200) evict(entry);
+          if (time-entry.farSince >= leaveGraceMs) {
+            evict(entry);
+            entry.retryAt = entry.failures = 0;
+            entry.farSince = null;
+          }
         }
         continue;
       }
       entry.farSince = null;
       if (entry.resident || time < entry.retryAt || distance > activeRadius**2) continue;
+      // Camera priority affects requests only. Keep eviction stable on a turn,
+      // and retain close or approaching detail even when walking backwards.
+      entry.priority = entry.rank;
+      if (view) {
+        if (!viewReady) {
+          view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+          viewReady = true;
+        }
+        if (!view.intersectsBox(entry.box)) {
+          if (here > rearReserve**2 && ahead + 1 >= here) {
+            entry.deferredAt = null;
+            continue;
+          }
+          entry.priority += 4;
+        }
+      }
       entry.deferredAt ??= time;
       if (frameMs > 42 && here > 3**2 && time-entry.deferredAt < 450) continue;
       nearby.push(entry);
     }
     if (!job && nearby.length) {
-      nearby.sort((a,b)=>a.rank-b.rank);
+      nearby.sort((a,b)=>a.priority-b.priority);
       const entry = nearby.find(e=>evictions(e,e.zone.residentBytes));
       if (entry) {
         const controller = new AbortController();
@@ -300,8 +330,9 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
       check(!disposed && hidden.size);
       for (const e of entries) {
         e.retryAt = e.failures = 0;
-        e.deferredAt = null;
+        e.deferredAt = e.farSince = null;
       }
+      network?.addEventListener('online', reconnect);
       active = true;
     },
     dispose() {
@@ -319,7 +350,7 @@ export function visualResidency(zones, proxies, {load, invalidate, mark = record
   };
 }
 
-export async function openGeometryPilot(io, {renderer, invalidate, nextUpload}) {
+export async function openGeometryPilot(io, {renderer, camera, invalidate, nextUpload}) {
   const {map,manifest,signal,report,request,verify,readAsset,readCore} = io;
   const url = 'maps/geometry-v2-' + map.geometry.sha256.slice(0,16) + '.json';
   const index = await request(url,signal,{cache:'no-cache'}, async response => {
@@ -341,7 +372,7 @@ export async function openGeometryPilot(io, {renderer, invalidate, nextUpload}) 
     for (const proxy of proxies) proxy.dispose();
     throw error;
   }
-  const controller = visualResidency(index.zones,proxies,{invalidate,
+  const controller = visualResidency(index.zones,proxies,{camera,invalidate,
     async load(zone,job) {
       const bytes = await readAsset(zone,job,'low');
       await nextUpload(job);

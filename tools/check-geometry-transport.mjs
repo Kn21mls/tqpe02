@@ -21,7 +21,7 @@ const map=validateSchoolMap(JSON.parse(await read('school-map.json')));
 const pin=map.geometry.sha256.slice(0,16);
 const index=JSON.parse(await read('maps/geometry-v2-'+pin+'.json'));
 const parent=JSON.parse(await read('maps/stream-v1-'+pin+'.json'));
-let firstDetail, corruptCount=0, corruptIndex=false, hold=false, held;
+let firstDetail, corruptCount=0, corruptUntil=3, corruptIndex=false, hold=false, held;
 let requestList=[];
 const server=createServer(async (req,res)=>{
  const rel=new URL(req.url,'http://127.0.0.1').pathname.slice(1);
@@ -30,7 +30,7 @@ const server=createServer(async (req,res)=>{
  let bytes=await read(rel);
  if(rel.includes('/geo-zone-')){
    firstDetail ||= rel;
-   if (rel===firstDetail && corruptCount<3) {
+   if (rel===firstDetail && corruptCount<corruptUntil) {
      corruptCount++;
      bytes=Buffer.from(bytes);
      bytes[bytes.length-99]^=0xff;
@@ -132,13 +132,34 @@ try {
  controller.tick(13000,far,stopped,true,10);
  controller.tick(15201,far,stopped,true,10);
  assert.equal(controller.stats().residentBytes,0);
+
+ // Exhaust both jobs for the same real sector. Waiting in place must not
+ // re-request a broken asset; walking out to a different spawn and back may.
+ hold=false;
+ corruptUntil=9;
+ const sector=index.zones.find(z=>z.url===firstDetail).id;
+ const detailRequests=()=>requestList.filter(url=>url===firstDetail).length;
+ await controller.tick(16000,spawn,stopped,true,10);
+ await controller.tick(28001,spawn,stopped,true,10);
+ assert.equal(corruptCount,9);
+ const exhausted=detailRequests();
+ await controller.tick(52000,spawn,stopped,true,10);
+ assert.equal(detailRequests(),exhausted);
+ assert.ok(!controller.stats().native.includes(sector));
+ const gallery=new Vector3().fromArray(map.spawns.find(s=>s.id==='glass-gallery').position);
+ await controller.tick(53000,gallery,stopped,true,10);
+ await controller.tick(55201,gallery,stopped,true,10);
+ assert.equal(detailRequests(),exhausted);
+ await controller.tick(55202,spawn,stopped,true,10);
+ assert.equal(detailRequests(),exhausted+1);
+ assert.ok(controller.stats().native.includes(sector));
+ assert.equal(ray.intersectObject(pick,false)[0].distance,before.distance);
  controller.dispose();
  stream.dispose();
  assert.ok(originals.every(o=>o.visible));
  const after=ray.intersectObject(pick,false)[0];
  assert.equal(after.distance,before.distance);
  assert.equal(after.object,before.object);
- hold=false;
  corruptIndex=true;
  requestList=[];
  stream=await stack();
@@ -148,6 +169,7 @@ try {
  stream.dispose();
  console.log(JSON.stringify({test:'exact RC07 Node loopback, real HTTP and glTF; no browser claim',
    invalidChunkResponses:corruptCount,bufferBytesAfterRetry:retry.residentBytes,
+   exhaustedJobsStayQuiet:true,recoveredAfterSectorReturn:true,
    abortKeptPriorPackage:true,restoredProxies:true,identicalAuthoritativeRay:true,
    corruptedOptionalIndexFellBack:true,fallbackDownloadedOneCore:true},null,2));
 } finally {

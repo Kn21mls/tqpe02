@@ -998,7 +998,7 @@ async function load(state, network){
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
         geometryPilot:state.geometryPilot,
-        map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer,
+        map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer, camera,
         parse:bytes => adapter.parseGeometry(loader, bytes),
         signal:state.signal, invalidate:() => { dirty = true; },
       });
