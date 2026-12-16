@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {Vector3} from 'three';
 import {readArenaMap, buildAuthorityNavigation, describeSchool} from './export_arena_collision.js';
 import {loadMapCollision} from './check_map_geometry.js';
+import {fitLegacyDoors} from './legacy-room-doors.js';
 import {createArenaRaycast, createClearStep} from '../hunt-arena.js';
 import {buildZoneArena} from './arena-zones.js';
 import {readArenaNavigation, makeArenaNavigation} from '../arena-navigation.js';
@@ -53,7 +54,7 @@ for (const rc07 of [true, false]) {
   const {meshes, doors, sourceMeshes, hit: fullHit} = await loadMapCollision(bytes, {extended: true, room305: rc07, rc07});
   const hit = createArenaRaycast(meshes);
   const base = buildAuthorityNavigation(map, {meshes, doors}, rc07).arena;
-  const interactions = describeSchool({meshes, doors, sourceMeshes, hit: fullHit});
+  const interactions = fitLegacyDoors(map, describeSchool({meshes, doors, sourceMeshes, hit: fullHit}), doors);
   const arena = buildZoneArena(map, base, meshes, doors);
   const sidecar = makeArenaNavigation(map, arena, arena.first.position);
   const client = readArenaNavigation(sidecar, map, hit);
