@@ -1017,6 +1017,11 @@ async function openTour(button, mode) {
     tour?.setGameGuide(null);
     closeLoadingPlane?.();
     console.error(error);
+    if (hunt && error?.code === 'HUNT_NO_LAYOUT') {
+      $('loading-tip').textContent = gameLanguage === 'en'
+        ? 'No safe route to three stations. Reload the map to retry.'
+        : 'Нет доступного пути к трём станциям. Перезагрузи карту и попробуй снова.';
+    }
     resume.textContent = gameActive ? copy.retry : 'Не удалось открыть 3D · Повторить';
     resume.disabled = false;
     // A failed dynamic import is cached for the lifetime of the document.
