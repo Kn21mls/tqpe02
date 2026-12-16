@@ -23,6 +23,7 @@ import {createOperatorsHud} from './operators-hud.js';
 import {mountGameGuide} from './onboarding.js';
 import {createRoomFeedback, roomFeedbackCopy} from './room-feedback.js';
 import {createModeAudioFeedback} from './mode-audio-feedback.js';
+import {circuitLabel, circuitStart} from './chaos-circuit-hud.js';
 
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const newRoomClient = rc07 && document.body.dataset.roomMap === 'current';
@@ -574,6 +575,12 @@ window.addEventListener('nis-profile-change', updateGameProfile);
 let huntHud;
 let huntChasing = false;
 
+function networkModeIntro(copy, mode) {
+  if (mode === 'seek' && roomService?.seekSearch) return copy.seekSearchIntro;
+  if (mode === 'chaos' && roomService?.chaosCircuit) return copy.chaosCircuitIntro;
+  return copy[modeCards[mode]?.intro];
+}
+
 function updateModeCard() {
   const copy = gameCopy[gameLanguage];
   const card = modeCards[selectedMode];
@@ -582,11 +589,12 @@ function updateModeCard() {
   $('mode-title').textContent = copy[card.title];
   $('solo-intro').textContent = card.multiplayer && !card.solo && !network
     ? roomAvailabilityHint(copy, selectedMode)
-    : selectedMode === 'seek' && roomService?.seekSearch ? copy.seekSearchIntro : copy[card.intro];
+    : networkModeIntro(copy, selectedMode);
   $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
-  $('selected-mode-time').textContent = card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
+  $('selected-mode-time').textContent = selectedMode === 'chaos' && roomService?.chaosCircuit
+    ? '2 × 45 ' + copy.huntSeconds : card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
   $('start-solo').hidden = !card.solo;
   $('start-room').hidden = !network;
   $('start-room').textContent = copy.lanCreate;
@@ -622,7 +630,8 @@ function updateLanHud(snapshot, self) {
   const copy = gameCopy[gameLanguage];
   const role = game.seekWatching || game.caught.includes(self) ? 'spectator' : game.role;
   const changedRound = game.round !== previousLanHud.round;
-  if (changedRound || role !== previousLanHud.role) {
+  if (changedRound || role !== previousLanHud.role || game.team !== previousLanHud.team ||
+      (game.chaosCircuit && game.phase === 'prep' && previousLanHud.phase !== 'prep')) {
     huntHud.setMode({mode: snapshot.mode, role});
     if (role && snapshot.mode !== 'chaos') huntHud.showRole(role, currentPlayerName() || copy.guest,
       game.seekSearch ? seekSearchHints[gameLanguage][role] : '');
@@ -654,8 +663,12 @@ function updateLanHud(snapshot, self) {
     $('hunt-use').textContent = role === 'monitor' ? copy.huntUseMonitor : role === 'spectator' ? copy.huntUseCaught : copy.huntUseShort;
     $('hunt-ability').textContent = role === 'monitor' ? copy.huntAbilityMonitor : copy.huntAbilityCaught;
   }
-  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
-    const label = Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
+  const switchedLeg = game.chaosCircuit?.lap !== previousLanHud.chaosCircuit?.lap;
+  if (game.phase !== 'wait' && snapshot.mode === 'chaos' && (changedRound || switchedLeg || game.phase !== previousLanHud.phase || game.blue !== previousLanHud.blue || game.red !== previousLanHud.red)) {
+    if (game.chaosCircuit && game.phase === 'round' && (switchedLeg || previousLanHud.phase !== 'round'))
+      huntHud.toast(circuitStart(game.chaosCircuit, gameLanguage));
+    const label = game.chaosCircuit ? circuitLabel(game.chaosCircuit,gameLanguage)
+      : Number.isInteger(game.chaosDelivery) ? copy.chaosDeliveryTarget.replace('{n}', game.chaosDelivery + 1)
       : Number.isInteger(game.chaosCheckpoint) ? copy.chaosRelayTarget.replace('{n}', game.chaosCheckpoint + 1)
         : game.round;
     huntHud.setTeams({blue: game.blue, red: game.red, round: game.phase === 'final' ? game.round : label});
@@ -684,6 +697,10 @@ function updateLanHud(snapshot, self) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
     if (game.seekSearch && game.winner !== 'abandoned') rows.push({name: gameLanguage === 'ru' ? 'Найдено' : 'Found', score: game.caught.length});
+    if (game.chaosCircuit && game.team) rows.push({
+      name: gameLanguage === 'en' ? 'You · points / assists' : 'Ты · очки / передачи',
+      score: game.chaosCircuit.points + ' / ' + game.chaosCircuit.assists,
+    });
     huntHud.showResults({title: lanResultTitle(copy, snapshot.mode, game), rows,
       rematch: {owner, canRematch, reason: !owner ? copy.lanRematch : !canRematch ? copy.lanMinimum : ''}});
   } else if (previousLanHud.phase === 'final' && game.phase !== 'final') {
@@ -983,7 +1000,7 @@ async function openTour(button, mode) {
   resume.hidden = false;
   resume.textContent = networkRound ? copy.roomEntryConnected : gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
-  $('loading-tip').textContent = networkRound ? (networkMode === 'seek' && roomService?.seekSearch ? copy.seekSearchIntro : copy[modeCards[networkMode].intro]) : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
+  $('loading-tip').textContent = networkRound ? networkModeIntro(copy, networkMode) : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   if (!$('pause-view').open) $('pause-view').show();
   $('loading-leave').focus({preventScroll: true});
   try {

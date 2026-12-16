@@ -31,6 +31,8 @@ const rc07 = process.argv.includes('--rc07');
 const zones = process.argv.includes('--zones');
 if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
+const playtestCircuit = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
+  process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
 await buildSite();
 if (rc07) {
   await import('./build-room305-preview.mjs');
@@ -68,13 +70,14 @@ const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS
 const rules = {
   hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations}),
   chaos: createArenaRoomRules('chaos', arena, hit, interactions, {
+    playtestCircuit,
     playtestMimic: !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_MIMIC === '1',
   }),
   seek: createArenaRoomRules('seek', arena, hit, interactions, {playtestSearch}),
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, zoneRevision, modes: {
+const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, modes: {
   ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
 }});
 
@@ -140,7 +143,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
-      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
+      : {kind: 'lan', ...(playtestSearch ? {seekSearch:true} : {}), ...(playtestStations ? {huntSteps:true} : {}), ...(playtestCircuit ? {chaosCircuit:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, modes: modeIds, zoneRevision, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }

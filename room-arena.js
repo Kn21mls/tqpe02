@@ -1,6 +1,7 @@
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
+import {createChaosCircuit, circuitOrder, legMs} from './chaos-circuit.js';
 import {createRoomItems} from './room-items.js';
 import {createRoomCarry} from './room-carry.js';
 import {createRagdollClearance} from './ragdoll-clearance.js';
@@ -34,7 +35,7 @@ export function createVisibility(hit) {
   };
 }
 
-export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, playtestStations = false, playtestSearch = false} = {}) {
+export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = false, mimicRandom, playtestStations = false, playtestSearch = false, playtestCircuit = false} = {}) {
   const isChaos = mode === 'chaos', isSeek = mode === 'seek', isHunt = mode === 'hunt';
   const roundTime = isChaos ? 60_000 : isSeek ? 90_000 : seconds(huntRules.roundSeconds);
   const prepTime = isSeek ? 15_000 : isChaos ? 3_000 : seconds(huntRules.prepSeconds);
@@ -45,6 +46,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
   }) : null;
   const items = createRoomItems(hit, school.propMotionClear, school.ownCover, isSeek ? seekCanSeeItem : undefined,
     isHunt ? {onImpact: recordHuntImpact} : undefined);
+  const circuit = isChaos && playtestCircuit ? createChaosCircuit(arena, hit, school, items) : null;
   const proximity = isSeek ? createSeekProximity() : null;
   const rpsEligible = (room, player) => (isChaos || isSeek) && room.game.phase === 'wait'
     && Boolean(player?.socket && player.pose && !school.ownCover(room.game, player.id)
@@ -234,7 +236,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Never knock down a lobby guest or a teammate, and do not send a forced
     // fall to older clients that cannot start their local body from authority.
     return isChaos && game.phase === 'round' && Number.isFinite(game.until) &&
-      time >= game.until - roundTime + shoveSpawnGrace && time < game.until &&
+      time >= game.until - (game.chaosCircuit ? legMs : roundTime) + shoveSpawnGrace && time < game.until &&
       shoveParticipant(game, actor) && !carry.carrying(game, actor.id) && time >= (actor.nextShoveAt ?? 0);
   }
 
@@ -434,10 +436,12 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     // Room option «Первый пойманный водит»: the first student caught last round hunts next.
     if (isHunt && room.firstCaughtLeads && peers.some(player => player.id === game.firstCaught)) hunter = game.firstCaught;
     const studentCount = peers.length - (hunter ? 1 : 0);
-    // Chaos keeps its three panels; the Hunt scales them with the number of students.
-    const panels = isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
-    const route = isChaos && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
-    const trial = isChaos ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
+    const contest = circuit?.plan(room.code, game.round + 1);
+    if (circuit && (!contest || contest.court.starts.length < peers.length ||
+        !peers.every(p => p.chaosDelivery && p.chaosCircuit))) return false;
+    const panels = contest ? 0 : isHunt ? panelCount(studentCount, stations.length) : Math.min(3, stations.length);
+    const route = isChaos && !contest && peers.every(peer => peer.chaosDelivery) ? findDelivery() : null;
+    const trial = isChaos && !contest ? chaosBag(room.code, game.round + 1, game.chaosTrial, Boolean(route)) : null;
     Object.assign(game, {
       round: game.round + 1, phase: 'loading', until: time + loadingTime, hunter,
       winner: null, resultReason: null, ready: new Set(), caught: new Set(), done: new Set(),
@@ -450,6 +454,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: trial?.kind === 'relay' && panels >= 2,
       chaosTrial: trial,
+      chaosCircuit: contest,
       chaosDelivery: trial?.kind === 'delivery' ? route : null,
       seekTools: isSeek && peers.every(peer => peer.seekTools),
       ...(search ? {seekSearch: peers.every(peer => peer.seekSearch), seekPulse: null, seekNext: 0} : {}),
@@ -459,17 +464,19 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       fallen: new Map(), carry: null, seekDecoys: null, seekInspection: null,
     });
     school.reset(game);
-    items.reset(game);
+    if (contest) circuit.reset(game, time);
+    else items.reset(game);
     if (game.chaosDelivery) for (const [team, id] of Object.entries(deliveryCrates)) {
       items.seedTrialItem(game, id, game.chaosDelivery[team], time);
     }
-    peers.forEach((player, index) => {
+    const entrants = contest ? circuitOrder(peers,game.round-1) : peers;
+    entrants.forEach((player, index) => {
       const monster = player.id === hunter;
       const spawn = monster ? arena.hunterStart.position : starts[index].position;
       game.roster.set(player.id, {
-        spawn: [...spawn, -Math.PI / 2],
+        spawn: contest ? contest.court.starts[index] : [...spawn, -Math.PI / 2],
         role: isChaos ? 'student' : isSeek ? (monster ? 'seeker' : 'hider') : (monster ? 'monitor' : 'student'),
-        team: isChaos ? (index % 2 === 0 ? 'blue' : 'red') : null,
+        team: isChaos ? ((index + (contest ? game.round - 1 : 0)) % 2 === 0 ? 'blue' : 'red') : null,
       });
       player.pose = null;
       player.body = undefined;
@@ -489,13 +496,18 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         if (!game.ready.has(id)) game.roster.delete(id);
       }
       if (game.roster.size < 2 || (game.hunter && !game.roster.has(game.hunter))) return finish(game, 'abandoned', 'not-ready');
+      if (game.chaosCircuit) {
+        // Rebalance only before the whistle when a slow peer missed loading.
+        let i = game.round - 1;
+        for (const record of game.roster.values()) record.team = i++ % 2 === 0 ? 'blue' : 'red';
+      }
       game.phase = 'prep';
       game.until = time + prepTime;
     }
     if (game.phase === 'prep') {
       if (time < game.until) return;
       game.phase = 'round';
-      game.until = time + roundTime;
+      game.until = time + (game.chaosCircuit ? legMs : roundTime);
       if (isSeek && game.roster.has(game.hunter)) {
         const seeker = room.players.get(game.hunter);
         if (seeker) seeker.seekTurns = (seeker.seekTurns ?? 0) + 1;
@@ -684,7 +696,9 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     joinAllowed: ({game}) => game.phase === 'wait' || game.phase === 'final',
     // Do not displace a supported player mid-round with an incompatible client.
     rejoinAllowed: ({game}, options, player) => game.phase === 'wait' || game.phase === 'final' ||
-      ((!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
+      ((!game.chaosCircuit || (options.chaosCircuit === true && options.chaosDelivery === true &&
+        options.commandAcks === true && options.ownerEpoch === true)) &&
+        (!game.chaosDelivery || options.chaosDelivery === true) && (!game.seekTools || options.seekTools === true) &&
         (!game.seekSearch || (options.seekSearch === true && options.commandAcks === true && options.ownerEpoch === true)) &&
         (game.huntTaskSet !== 1 || player.id === game.hunter ||
           (options.huntTasks === true && options.huntLid === true && options.panelRepair === true &&
@@ -694,7 +708,8 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       // A fresh socket has none of the previous page's local grip inputs
       // or Rapier state, even when it supports the same protocol.
       if (room.game.items && [...room.game.items.values()].some(item =>
-        item.coast?.owner === player.id || item.grips?.has(player.id)))
+        item.coast?.owner === player.id || item.grips?.has(player.id) ||
+        (room.game.chaosCircuit && item.trial && item.owner === player.id)))
         items.release(room.game, player.id, time, room);
       if (!player.bodyCarry) carry.clearPlayer(room.game, player.id);
       // A replacement can be an older cached client. It cannot animate and
@@ -742,6 +757,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
     },
     tick(room, time) {
       items.tick(room, time);
+      if (room.game.chaosCircuit) circuit.tick(room, time);
       evaluate(room, time);
       if (isSeek) tickDecoys(room, time);
       carry.maintain(room, time);
@@ -850,8 +866,11 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const playing = game.ready.has(player.id) && !game.caught.has(player.id) &&
         (game.phase === 'round' || (game.phase === 'prep' && !isChaos && player.id !== game.hunter));
       const team = message.type === 'item' ? deliveryTeam(message.id) : null;
+      if (game.chaosCircuit && message.type === 'item' &&
+          (message.lap !== game.chaosCircuit.lap || time >= game.until)) return false;
       if (typeof message.id === 'string' && message.id.startsWith('chaos-crate:') && !team) return false;
       const itemAllowed = !school.ownCover(game, player.id) && (lobby || (playing && player.id !== game.hunter));
+      if (team && game.chaosCircuit) return circuit.command(room, player, message, time, itemAllowed);
       if (team && (!game.chaosDelivery || !isChaos || !itemAllowed ||
           game.phase !== 'round' || time >= game.until || !player.chaosDelivery)) return false;
       const heldCrate = team && message.action === 'drop' && game.items?.get(message.id)?.owner === player.id &&
@@ -872,7 +891,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const hidingAllowed = lobby || (playing && player.id !== game.hunter);
       const schoolInteraction = school.command(game, player, message, time, message.type === 'door' ? lobby || playing : hidingAllowed, room.players);
       if (schoolInteraction !== null) {
-        if (schoolInteraction && (isSeek || isHunt) && message.type === 'cover-enter') items.release(game, player.id, time, room);
+        if (schoolInteraction && (isSeek || isHunt || game.chaosCircuit) && message.type === 'cover-enter') items.release(game, player.id, time, room);
         if (schoolInteraction && game.seekSearch && message.type === 'cover-leave')
           game.seekPulse?.muted?.delete(player.id);
         if (schoolInteraction && isHunt && game.phase === 'round') {
@@ -903,7 +922,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         const handled = huntCommand(room, player, message, time);
         if (handled !== null) return handled;
       }
-      if (message.type !== 'panel' || isSeek || !player.pose ||
+      if (message.type !== 'panel' || isSeek || game.chaosCircuit || !player.pose ||
           game.caught.has(player.id) || player.id === game.hunter || (player.nextActionAt ?? 0) > time) return false;
       player.nextActionAt = time + 240;
       const panel = message.index;
@@ -987,6 +1006,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         }
       }
       const checkpoint = relayTarget(game, record?.team);
+      if (game.chaosCircuit) extra.chaosCircuit = circuit.view(game,self,time);
       if (checkpoint !== null) {
         // Reuse the disabled-panel view so older clients can still play.
         extra.done = Array.from({length: game.panels}, (_, i) => i).filter(i => i !== checkpoint);

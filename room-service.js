@@ -28,10 +28,12 @@ export function readRoomService(data, pageOrigin) {
       if (url.origin !== listing.origin || url.username || url.password || url.search || url.hash) return null;
       listingURL = url.href;
     }
+    const localLan = data.kind === 'lan' && loopback(page.hostname) && loopback(lobby.hostname);
     return {listingURL, kind: data.kind, modes: data.modes.filter(mode => data.kind === 'lan' || mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
       ...(data.kind === 'lan' && data.huntSteps === true ? {huntSteps:true} : {}),
       ...(data.kind === 'lan' && data.zoneRevision ? {zoneRevision: data.zoneRevision} : {}),
       ...(data.kind === 'lan' && data.seekSearch === true ? {seekSearch:true} : {}),
+      ...(localLan && data.chaosCircuit === true ? {chaosCircuit:true} : {}),
       localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;
