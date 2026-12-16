@@ -40,11 +40,17 @@ test('soft light only changes RGB in the five embedded scenes', () => {
   }
 });
 
-test('bare root opens Living School, but old invite and game routes retain parameters', async () => {
+test('bare root opens Godot while room invitations bypass the homepage redirect', async () => {
   const redirects = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8')).redirects;
   assert.deepEqual(redirects.find(r => r.source === '/'), {
-    source: '/', missing: [{type: 'query', key: 'room'}], destination: '/welcome.html', permanent: false,
+    source: '/', missing: [{type: 'query', key: 'room'}], destination: '/godot/index.html', permanent: false,
   });
+  assert.deepEqual(redirects.find(r => r.source === '/godot'), {
+    source: '/godot', destination: '/godot/index.html', permanent: false,
+  });
+});
+
+test('legacy welcome shell passes invite and game parameters to the legacy client', () => {
   for (const [search, hash, expected] of [
     ['', '', undefined], ['?ref=news', '', undefined],
     ['?room=A1B2C3D4E5', '', '/index.html?room=A1B2C3D4E5'],
