@@ -3,6 +3,7 @@ import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
+import {addClassroomEvening} from './classroom-evening.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
 // only a retune of these numbers if its brightness shifts.
@@ -79,11 +80,13 @@ function shadeFloor(material, bake, gain) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
         // Lift the toe of the bake while compressing isolated hotspots near fixtures.
         radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
+        ${rc07Lighting && material.name === 'room_lab' ? 'radiance *= 1. - .24 * eveningPhysicsRoom(surfaceWorld);' : ''}
         vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
     corridorShade(shader, 'surfaceWorld');
+    if (rc07Lighting && material.name === 'room_lab') addClassroomEvening(shader);
   };
 }
 
@@ -180,7 +183,9 @@ function bakedAmbient(material, bake, gain) {
         vec2 tile = bakeWorld.y < 3.3 ? vec2(0.,0.) :
           bakeWorld.y < 7.4 ? vec2(1.,0.) : upperReceiver ? vec2(2.,1.) : vec2(1.,1.);
         vec2 sampleXZ = bakeWorld.xz + worldNormal.xz * .30;
-        float pool = fixturePool(sampleXZ,tile);
+        float evening = eveningPhysicsRoom(bakeWorld);
+        bounce *= 1. - .18 * evening;
+        float pool = fixturePool(sampleXZ,tile) * (1. - .60 * evening);
         float reach = worldNormal.y < -.5 ? 1.15 : smoothstep(.9,2.8,height);
         float corner = mix(.76,1.,smoothstep(0.,.34,height));
         vec3 ambient = (vec3(.050,.049,.047) + bounce*facing*coverage) * corner;
@@ -212,6 +217,7 @@ function bakedAmbient(material, bake, gain) {
         reflectedLight.indirectSpecular += material.specularColor * reflectedRoom * faceReflection;
       }`);
     corridorShade(shader, 'bakeWorld');
+    if (rc07Lighting) addClassroomEvening(shader);
   };
 }
 
@@ -329,6 +335,14 @@ function shadeCorridorFixture(material) {
       #include <project_vertex>`);
     shader.fragmentShader = 'varying vec3 fixtureWorld;\n' + shader.fragmentShader;
     corridorShade(shader, 'fixtureWorld', true);
+    if (rc07Lighting && material.name === 'fluor_tube') {
+      addClassroomEvening(shader);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        if (fixtureWorld.y > 6.74 && fixtureWorld.y < 6.85)
+          totalEmissiveRadiance *= 1. - .94 * eveningPhysicsFootprint(fixtureWorld.xz);
+      `);
+    }
   };
 }
 
