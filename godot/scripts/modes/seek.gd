@@ -15,15 +15,19 @@ func begin() -> void:
 	shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(shutter)
 	shutter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var clock_panel := VBoxContainer.new()
+	var clock_panel := PanelContainer.new()
 	clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shutter.add_child(clock_panel)
 	clock_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	clock_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	clock_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	clock_panel.add_theme_constant_override("separation",17)
-	clock_panel.add_child(waiting)
-	clock_panel.add_child(_wait_clock)
+	clock_panel.add_theme_stylebox_override("panel",HudSkin.screen(25.0))
+	var readout := VBoxContainer.new()
+	readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	readout.add_theme_constant_override("separation",14)
+	clock_panel.add_child(readout)
+	readout.add_child(waiting)
+	readout.add_child(_wait_clock)
 	HudSkin.label(waiting,24,HudSkin.TEXT)
 	HudSkin.label(_wait_clock,58,HudSkin.PAPER,true)
 	waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

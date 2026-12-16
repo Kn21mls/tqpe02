@@ -219,11 +219,11 @@ func _drag(event: InputEventScreenDrag) -> bool:
 
 func _draw() -> void:
 	if _stick == -1: return
-	draw_circle(_origin,STICK_RADIUS,Color("171a1649"),true,-1,true)
-	draw_arc(_origin,STICK_RADIUS,0.0,TAU,48,Color("d9ceae9a"),2.0,true)
+	draw_circle(_origin,STICK_RADIUS,Color("12181264"),true,-1,true)
+	draw_arc(_origin,STICK_RADIUS,0.0,TAU,48,Color("a8b4a496"),2.0,true)
 	for axis in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
 		draw_line(_origin+axis*(STICK_RADIUS-8.0),_origin+axis*STICK_RADIUS,HudSkin.PAPER,2.0,true)
 	var thumb := _origin + _stick_offset
-	draw_circle(thumb,27.0,Color("171a16ae"),true,-1,true)
+	draw_circle(thumb,27.0,Color("171d1ac7"),true,-1,true)
 	draw_arc(thumb,27.0,0.0,TAU,32,HudSkin.PAPER,2.0,true)
 	draw_circle(thumb,3.0,HudSkin.PAPER,true,-1,true)

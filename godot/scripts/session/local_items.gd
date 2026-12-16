@@ -182,10 +182,10 @@ func _fit(area: Vector2) -> float:
 func draw_wheel(canvas: Control) -> void:
 	var center := canvas.size * 0.5
 	var factor := _fit(canvas.size)
-	var font := ThemeDB.fallback_font
-	var heavy := HudSkin.semibold()
-	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("171a1673"))
-	canvas.draw_circle(center,85.0*factor,HudSkin.PANEL,true,-1,true)
+	var font := HudSkin.semibold()
+	var readout := HudSkin.mono()
+	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("12181259"))
+	canvas.draw_circle(center,85.0*factor,HudSkin.SCREEN,true,-1,true)
 	canvas.draw_arc(center,85.0*factor,0.0,TAU,48,HudSkin.EDGE,maxf(1.0,1.4*factor),true)
 	for i in IDS.size():
 		var angle := i*TAU/IDS.size()
@@ -194,22 +194,22 @@ func draw_wheel(canvas: Control) -> void:
 		var hot := i == choice
 		var active: bool = IDS[i] == selected
 		var wedge := _sector_shape(center,angle,factor)
-		canvas.draw_colored_polygon(wedge,HudSkin.PAPER if hot else HudSkin.PANEL)
+		canvas.draw_colored_polygon(wedge,HudSkin.STOCK_FIRM if hot else HudSkin.PANEL)
 		wedge.append(wedge[0])
 		canvas.draw_polyline(wedge,HudSkin.FOCUS if hot or active else HudSkin.EDGE,maxf(1.0,1.5*factor),true)
 		if active:
-			canvas.draw_circle(center+dir*184.0*factor,3.0*factor,HudSkin.OXIDE if hot else HudSkin.FOCUS,true,-1,true)
+			canvas.draw_circle(center+dir*184.0*factor,3.0*factor,HudSkin.SIGNAL,true,-1,true)
 		var title: String = TAB_RU[i] if _language == "ru" else TAB_EN[i]
-		_text(canvas,heavy,pos+Vector2(0,-5)*factor,str(i+1),maxi(10,roundi(16*factor)),
-			HudSkin.OXIDE if hot else HudSkin.PAPER)
+		_text(canvas,readout,pos+Vector2(0,-5)*factor,str(i+1),maxi(10,roundi(16*factor)),
+			HudSkin.FOCUS if hot else HudSkin.MUTED)
 		_text(canvas,font,pos+Vector2(0,19)*factor,title,
-			_fit_text(font,title,106.0*factor,maxi(11,roundi(16*factor))),HudSkin.STOCK if hot else HudSkin.TEXT)
+			_fit_text(font,title,106.0*factor,maxi(11,roundi(16*factor))),HudSkin.PAPER)
 	var shown := choice if choice >= 0 else IDS.find(selected)
 	var title := "Предметы" if _language == "ru" else "Items"
 	if shown >= 0:
 		title = RU[shown] if _language == "ru" else EN[shown]
-	_text(canvas,heavy,center+Vector2(0,6)*factor,title,
-		_fit_text(heavy,title,149.0*factor,maxi(12,roundi(21*factor))),HudSkin.PAPER)
+	_text(canvas,font,center+Vector2(0,6)*factor,title,
+		_fit_text(font,title,149.0*factor,maxi(12,roundi(21*factor))),HudSkin.PAPER)
 	var help := "Мышь или стрелки · Отпусти Q для выбора · Esc отменить" if _language == "ru" \
 		else "Mouse or arrow keys · Release Q to equip · Esc cancels"
 	if _touch: help = "Коснись предмета" if _language == "ru" else "Tap an item"

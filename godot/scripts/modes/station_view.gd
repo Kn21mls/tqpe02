@@ -15,6 +15,9 @@ var status := Label.new()
 var keys: Array[Button] = []
 var repeat := Button.new()
 var leave := Button.new()
+var _lamp_readout := Label.new()
+var _lamps: Array[ColorRect] = []
+var _lamp_state := -1
 
 func setup(en: bool) -> void:
 	english = en
@@ -26,17 +29,23 @@ func setup(en: bool) -> void:
 	add_theme_stylebox_override("panel",HudSkin.slate(19.0))
 	add_child(body)
 	body.add_theme_constant_override("separation",11)
-	for label in [title, instruction, code, status]:
-		body.add_child(label)
-	HudSkin.label(title,24,HudSkin.PAPER,true)
+	body.add_child(title)
+	body.add_child(instruction)
+	HudSkin.label(title,25,HudSkin.PAPER)
 	HudSkin.label(instruction,20,HudSkin.TEXT)
-	HudSkin.label(code,43,HudSkin.FOCUS,true)
+	HudSkin.label(code,43,HudSkin.PAPER,true)
 	HudSkin.label(status,18,HudSkin.MUTED)
 	instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	instruction.custom_minimum_size = Vector2(448,58)
 	instruction.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	code.custom_minimum_size.y = 64.0
+	code.custom_minimum_size.y = 57.0
+	var display := PanelContainer.new()
+	display.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	display.add_theme_stylebox_override("panel",HudSkin.screen(8.0))
+	body.add_child(display)
+	display.add_child(code)
+	_add_status_row()
 	var choices := HBoxContainer.new()
 	body.add_child(choices)
 	choices.add_theme_constant_override("separation",7)
@@ -60,6 +69,37 @@ func setup(en: bool) -> void:
 	repeat.text = "R   " + _say("Ещё раз", "Show again")
 	leave.pressed.connect(cancel.emit)
 	repeat.pressed.connect(replay.emit)
+
+func _add_status_row() -> void:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation",8)
+	body.add_child(row)
+	for i in 3:
+		var lamp := ColorRect.new()
+		lamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lamp.custom_minimum_size = Vector2(7.0,7.0)
+		lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(lamp)
+		_lamps.append(lamp)
+	HudSkin.label(_lamp_readout,14,HudSkin.PAPER,true)
+	_lamp_readout.custom_minimum_size.x = 98.0
+	_lamp_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_lamp_readout)
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(status)
+	_read_lamps(1)
+
+func _read_lamps(current: int) -> void:
+	if _lamp_state == current:
+		return
+	_lamp_state = current
+	var inks := [HudSkin.SIGNAL,HudSkin.FOCUS,HudSkin.ERROR]
+	for i in _lamps.size():
+		_lamps[i].color = inks[i] if current == i else HudSkin.LAMP_OFF
+	_lamp_readout.text = [_say("ВВОД","INPUT"),_say("ОЖИДАНИЕ","WAIT"),_say("СБОЙ","FAULT")][current]
 
 func _say(ru: String, en: String) -> String:
 	return en if english else ru
@@ -117,6 +157,7 @@ func render(index: int, t: Dictionary, progress: Dictionary, now: int, actor: St
 	var ink := HudSkin.ERROR if miss else HudSkin.MUTED
 	if status.get_theme_color("font_color") != ink:
 		status.add_theme_color_override("font_color",ink)
+	_read_lamps(2 if miss else (1 if inactive else 0))
 	for i in 3:
 		keys[i].text = "%d     %s" % [i + 1, captions[i]]
 		keys[i].disabled = inactive

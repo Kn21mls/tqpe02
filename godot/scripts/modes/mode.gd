@@ -45,7 +45,7 @@ func _setup_status() -> void:
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.position = Vector2(22,53)
 	_status.custom_minimum_size.x = 410.0
-	_status.add_theme_stylebox_override("panel",HudSkin.slate(10.0))
+	_status.add_theme_stylebox_override("panel",HudSkin.screen(10.0))
 	_status.hide()
 	hud.add_child(_status)
 	var lines := VBoxContainer.new()

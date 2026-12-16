@@ -1,26 +1,54 @@
 extends RefCounted
 ## Shared, static gameplay UI palette. No screen treatment or per-frame theme work.
-const STOCK := Color("171a16")
-const STOCK_FIRM := Color("252822")
-const PANEL := Color("171a16f0")
-const PAPER := Color("d9ceae")
-const TEXT := Color("f2ecdb")
-const MUTED := Color("c6c2ae")
-const EDGE := Color("706c5e")
-const OXIDE := Color("863e30")
-const FOCUS := Color("e6bc83")
-const ERROR := Color("ffb497")
+const STOCK := Color("171d1a")
+const STOCK_FIRM := Color("2b342d")
+const PANEL := Color("171d1aef")
+const SCREEN := Color("121812")
+const PAPER := Color("e1dfc9")
+const TEXT := Color("ebe9d8")
+const MUTED := Color("b4bdae")
+const EDGE := Color("667065")
+const FOCUS := Color("e3c884")
+const SIGNAL := Color("b8d8a3")
+const ERROR := Color("efad91")
+const LAMP_OFF := Color("36443b")
+const SANS := "res://assets/ui_archive/PlexSansCondensed-Medium.ttf"
+const MONO := "res://assets/ui_archive/PlexMono-Medium.ttf"
 
-static var _semibold: FontVariation
+static var _face: Font
+static var _mono: Font
 static var _button_boxes: Dictionary = {}
 
 
-static func semibold() -> FontVariation:
-	if _semibold == null:
-		_semibold = FontVariation.new()
-		_semibold.base_font = ThemeDB.fallback_font
-		_semibold.variation_embolden = 0.45
-	return _semibold
+static func semibold() -> Font:
+	if _face == null:
+		_face = _load_face(SANS,false)
+	return _face
+
+
+static func mono() -> Font:
+	if _mono == null:
+		_mono = _load_face(MONO,true)
+	return _mono
+
+
+static func _load_face(path: String, readout: bool) -> Font:
+	if ResourceLoader.exists(path,"Font"):
+		var font := ResourceLoader.load(path,"Font") as Font
+		if font != null:
+			# Plex Mono has the timecode digits but lacks the station's Δ.
+			# Explicit fallback is needed in browser builds without system fonts.
+			var face := FontVariation.new()
+			face.base_font = font
+			var glyph_fallbacks: Array[Font] = [ThemeDB.fallback_font]
+			if readout: glyph_fallbacks.push_front(semibold())
+			face.fallbacks = glyph_fallbacks
+			return face
+	var fallback := FontVariation.new()
+	fallback.base_font = ThemeDB.fallback_font
+	fallback.variation_embolden = 0.35
+	fallback.spacing_glyph = 1 if readout else 0
+	return fallback
 
 
 static func _box(fill: Color, border: Color, line := 1, margin := 12.0) -> StyleBoxFlat:
@@ -28,34 +56,38 @@ static func _box(fill: Color, border: Color, line := 1, margin := 12.0) -> Style
 	box.bg_color = fill
 	box.border_color = border
 	box.set_border_width_all(line)
+	box.set_corner_radius_all(2)
 	box.set_content_margin_all(margin)
 	return box
 
 
 static func slate(margin := 14.0) -> StyleBoxFlat:
 	var panel := _box(PANEL,EDGE,1,margin)
-	# Like a ruled edge on the paper stock, not a decorative frame.
-	panel.border_color = OXIDE
-	panel.border_width_left = 3
+	panel.border_width_bottom = 2
 	return panel
 
 
-static func label(item: Label, px: int, color := TEXT, weight := false) -> void:
+static func screen(margin := 10.0) -> StyleBoxFlat:
+	var glass := _box(SCREEN,Color("475349"),1,margin)
+	glass.border_width_top = 2
+	return glass
+
+
+static func label(item: Label, px: int, color := TEXT, readout := false) -> void:
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item.add_theme_font_size_override("font_size",px)
 	item.add_theme_color_override("font_color",color)
-	if weight:
-		item.add_theme_font_override("font",semibold())
+	item.add_theme_font_override("font",mono() if readout else semibold())
 
 
 static func button(item: Button, px: int, padding := 12.0) -> void:
 	if not _button_boxes.has(padding):
 		_button_boxes[padding] = {
-			"normal":_box(Color("171a16e8"),EDGE,1,padding),
+			"normal":_box(Color("1d251fe8"),EDGE,1,padding),
 			"hover":_box(STOCK_FIRM,PAPER,1,padding),
 			"pressed":_box(PAPER,FOCUS,1,padding),
 			"hover_pressed":_box(FOCUS,FOCUS,1,padding),
-			"disabled":_box(Color("20221dd9"),Color("514d41"),1,padding),
+			"disabled":_box(Color("1c251fdf"),Color("465149"),1,padding),
 			"focus":_box(Color.TRANSPARENT,FOCUS,2,0.0),
 		}
 	var styles: Dictionary = _button_boxes[padding]
@@ -68,7 +100,7 @@ static func button(item: Button, px: int, padding := 12.0) -> void:
 	item.add_theme_color_override("font_focus_color",TEXT)
 	item.add_theme_color_override("font_pressed_color",STOCK)
 	item.add_theme_color_override("font_hover_pressed_color",STOCK)
-	item.add_theme_color_override("font_disabled_color",Color("a9a590"))
+	item.add_theme_color_override("font_disabled_color",Color("a7b1a6"))
 
 
 static func context_layout(strip: Control, touch: bool) -> void:
