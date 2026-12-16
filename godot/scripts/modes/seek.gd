@@ -4,21 +4,30 @@ extends "res://scripts/modes/mode.gd"
 const Sound := preload("res://scripts/modes/mode_sound.gd")
 var shutter := ColorRect.new()
 var waiting := Label.new()
+var _wait_clock := Label.new()
 var knock: AudioStreamPlayer3D
 var notice := ""
 var until := 0
 var covers: Array = []
 
 func begin() -> void:
-	shutter.color = Color("0c171c")
+	shutter.color = HudSkin.STOCK
 	shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(shutter)
 	shutter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shutter.add_child(waiting)
-	waiting.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var clock_panel := VBoxContainer.new()
+	clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shutter.add_child(clock_panel)
+	clock_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	clock_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	clock_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	clock_panel.add_theme_constant_override("separation",17)
+	clock_panel.add_child(waiting)
+	clock_panel.add_child(_wait_clock)
+	HudSkin.label(waiting,24,HudSkin.TEXT)
+	HudSkin.label(_wait_clock,58,HudSkin.PAPER,true)
 	waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	waiting.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	waiting.add_theme_font_size_override("font_size", 28)
+	_wait_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	shutter.hide()
 	knock = Sound.emitter(self, Sound.sample(164.0, 0.35, 0.42), 19.0)
 	covers = world.get("interactions").get("covers", [])
@@ -67,7 +76,8 @@ func update_room() -> void:
 	var time := clock_label(int(state.get("seconds", 0)))
 	shutter.visible = seeker and phase == "prep"
 	if shutter.visible:
-		waiting.text = say("Ты ищешь. Дай остальным спрятаться.", "You seek. Let the others hide.") + "\n\n" + time
+		waiting.text = say("Ты ищешь. Дай остальным спрятаться.", "You seek. Let the others hide.")
+		_wait_clock.text = time
 	if phase == "final":
 		var result := say("Ищущий нашёл всех", "The seeker found everyone")
 		match state.get("winner"):

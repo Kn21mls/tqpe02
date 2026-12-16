@@ -5,6 +5,8 @@ signal finished(text: String)
 signal command(data: Dictionary)
 signal lock_controls(locked: bool)
 
+const HudSkin := preload("res://scripts/ui/hud_style.gd")
+
 var world: Node3D
 var player: CharacterBody3D
 var camera: Camera3D
@@ -18,6 +20,9 @@ var server_at := 0
 var received_at := 0
 var hud := CanvasLayer.new()
 var action_strip := VBoxContainer.new()
+var _status := PanelContainer.new()
+var _status_head := Label.new()
+var _status_detail := Label.new()
 var actions: Dictionary = {}
 var last_hint := ""
 var elapsed := 0.0
@@ -30,13 +35,28 @@ func setup(level: Node3D, actor: CharacterBody3D, eyes: Camera3D, lang: String, 
 	online = connected
 	hud.layer = 6
 	add_child(hud)
+	_setup_status()
 	hud.add_child(action_strip)
-	action_strip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	action_strip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	action_strip.grow_vertical = Control.GROW_DIRECTION_BOTH
-	action_strip.offset_right = -18
-	action_strip.offset_left = -18
+	HudSkin.context_layout(action_strip,false)
 	begin()
+
+func _setup_status() -> void:
+	_status.name = "ModeStatus"
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status.position = Vector2(22,53)
+	_status.custom_minimum_size.x = 410.0
+	_status.add_theme_stylebox_override("panel",HudSkin.slate(10.0))
+	_status.hide()
+	hud.add_child(_status)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lines.add_theme_constant_override("separation",3)
+	_status.add_child(lines)
+	HudSkin.label(_status_head,19,HudSkin.PAPER,true)
+	HudSkin.label(_status_detail,18,HudSkin.TEXT)
+	for label in [_status_head,_status_detail]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lines.add_child(label)
 
 func begin() -> void:
 	pass
@@ -47,7 +67,21 @@ func say(ru: String, en: String) -> String:
 func show_hint(message: String) -> void:
 	if last_hint != message:
 		last_hint = message
-		hint.emit(message)
+		# These are the mode's continuously replaced status summaries, not
+		# transient item/door notices owned by GameSession and Boot.
+		var lines := message.split("\n",true,1)
+		var header := lines[0]
+		var detail := lines[1] if lines.size() > 1 else ""
+		if detail.is_empty() and not header.is_empty():
+			# Hunt and Seek start with their existing clock in a flat string.
+			var gap := header.find("   ")
+			if gap >= 0 and header.left(gap).contains(":"):
+				detail = header.substr(gap).strip_edges()
+				header = header.left(gap)
+		_status_head.text = header
+		_status_detail.text = detail
+		_status_detail.visible = not detail.is_empty()
+		_status.visible = not message.is_empty()
 
 func outcome(message: String) -> void:
 	if ended:
@@ -94,12 +128,13 @@ func bearing(point: Vector3) -> String:
 
 func show_action(key: Key, title: String, callback: Callable) -> void:
 	var button := Button.new()
-	button.custom_minimum_size = Vector2(104, 45)
+	button.custom_minimum_size = Vector2(166,44)
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(callback)
 	button.visible = false
 	button.text = OS.get_keycode_string(key) + "  " + title
-	button.add_theme_font_size_override("font_size", 15)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	HudSkin.button(button,17)
 	action_strip.add_child(button)
 	actions[key] = button
 

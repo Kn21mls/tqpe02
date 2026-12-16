@@ -4,6 +4,7 @@ signal key_pressed(key: int)
 signal cancel
 signal replay
 const Rules := preload("res://scripts/modes/station_rules.gd")
+const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const SYMBOLS := ["O", "Δ", "X"]
 var english := false
 var body := VBoxContainer.new()
@@ -18,44 +19,43 @@ var leave := Button.new()
 func setup(en: bool) -> void:
 	english = en
 	visible = false
-	custom_minimum_size = Vector2(466, 0)
+	custom_minimum_size = Vector2(514, 0)
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("102026f7")
-	style.border_color = Color("9cafa8")
-	style.set_border_width_all(1)
-	style.set_content_margin_all(18)
-	add_theme_stylebox_override("panel", style)
+	add_theme_stylebox_override("panel",HudSkin.slate(19.0))
 	add_child(body)
-	body.add_theme_constant_override("separation", 10)
+	body.add_theme_constant_override("separation",11)
 	for label in [title, instruction, code, status]:
 		body.add_child(label)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.add_theme_color_override("font_color", Color("f1f1e4"))
-	title.add_theme_font_size_override("font_size", 21)
+	HudSkin.label(title,24,HudSkin.PAPER,true)
+	HudSkin.label(instruction,20,HudSkin.TEXT)
+	HudSkin.label(code,43,HudSkin.FOCUS,true)
+	HudSkin.label(status,18,HudSkin.MUTED)
 	instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	instruction.custom_minimum_size = Vector2(410, 50)
+	instruction.custom_minimum_size = Vector2(448,58)
 	instruction.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	code.add_theme_font_size_override("font_size", 31)
-	code.add_theme_color_override("font_color", Color("f6d788"))
+	code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	code.custom_minimum_size.y = 64.0
 	var choices := HBoxContainer.new()
 	body.add_child(choices)
+	choices.add_theme_constant_override("separation",7)
 	for n in 3:
 		var button := Button.new()
 		choices.add_child(button)
-		button.custom_minimum_size = Vector2(124, 52)
+		button.custom_minimum_size = Vector2(126,88)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 19)
+		HudSkin.button(button,23)
 		button.pressed.connect(key_pressed.emit.bind(n + 1))
 		keys.append(button)
 	var controls := HBoxContainer.new()
 	body.add_child(controls)
+	controls.add_theme_constant_override("separation",7)
 	for button in [repeat, leave]:
 		controls.add_child(button)
-		button.custom_minimum_size = Vector2(160, 45)
+		button.custom_minimum_size = Vector2(170,80)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		HudSkin.button(button,19)
 	leave.text = "Esc   " + _say("Отойти", "Step away")
 	repeat.text = "R   " + _say("Ещё раз", "Show again")
 	leave.pressed.connect(cancel.emit)
@@ -114,7 +114,9 @@ func render(index: int, t: Dictionary, progress: Dictionary, now: int, actor: St
 		status.text = _say("Ошибка! Шум слышен издалека.", "Miss! That noise carries far.")
 	elif pending:
 		status.text = _say("Проверка…", "Checking…")
-	status.modulate = Color("ffaf83") if miss else Color.WHITE
+	var ink := HudSkin.ERROR if miss else HudSkin.MUTED
+	if status.get_theme_color("font_color") != ink:
+		status.add_theme_color_override("font_color",ink)
 	for i in 3:
 		keys[i].text = "%d     %s" % [i + 1, captions[i]]
 		keys[i].disabled = inactive

@@ -5,11 +5,14 @@ signal equipped(id: String)
 signal open_changed(value: bool)
 signal contact(kind: StringName, at: Vector3)
 
+const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
 const RU := ["Бумажный самолётик", "Откусанное яблоко", "Скомканная бумага", "Ластик",
 	"Карандаш", "Пустая бутылка", "Теннисный мяч", "Мел"]
 const EN := ["Paper plane", "Bitten apple", "Paper ball", "Eraser",
 	"Pencil", "Empty bottle", "Tennis ball", "Chalk"]
+const TAB_RU := ["Самолёт","Яблоко","Бумага","Ластик","Карандаш","Бутылка","Мяч","Мел"]
+const TAB_EN := ["Plane","Apple","Paper","Eraser","Pencil","Bottle","Ball","Chalk"]
 const SIZES := [Vector3(.28,.045,.32), Vector3(.082,.076,.082), Vector3(.073,.071,.075),
 	Vector3(.064,.025,.036), Vector3(.009,.177,.009), Vector3(.067,.211,.067),
 	Vector3(.067,.067,.067), Vector3(.012,.063,.012)]
@@ -180,30 +183,51 @@ func draw_wheel(canvas: Control) -> void:
 	var center := canvas.size * 0.5
 	var factor := _fit(canvas.size)
 	var font := ThemeDB.fallback_font
-	canvas.draw_rect(Rect2(Vector2.ZERO, canvas.size), Color(0.02,.034,.041,.59))
-	canvas.draw_circle(center, 173.0 * factor, Color(.035,.065,.078,.96), true, -1, true)
-	canvas.draw_arc(center, 173.0 * factor, 0.0, TAU, 64, Color("678586"), maxf(1.0,2.0*factor), true)
-	canvas.draw_arc(center, 69.0 * factor, 0.0, TAU, 40, Color("385459"), maxf(1.0,2.0*factor), true)
+	var heavy := HudSkin.semibold()
+	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("171a1673"))
+	canvas.draw_circle(center,85.0*factor,HudSkin.PANEL,true,-1,true)
+	canvas.draw_arc(center,85.0*factor,0.0,TAU,48,HudSkin.EDGE,maxf(1.0,1.4*factor),true)
 	for i in IDS.size():
-		var angle := i * TAU / IDS.size()
-		var pos := center + Vector2(sin(angle), -cos(angle)) * 155.0 * factor
-		var slot := Rect2(pos - Vector2(81,22) * factor, Vector2(162,44) * factor)
+		var angle := i*TAU/IDS.size()
+		var dir := Vector2(sin(angle),-cos(angle))
+		var pos := center+dir*149.0*factor
 		var hot := i == choice
 		var active: bool = IDS[i] == selected
-		canvas.draw_rect(slot, Color("bce5c7") if hot else Color("152d35"))
-		canvas.draw_rect(slot, Color("bce5c7") if active else Color("5a787d"), false, maxf(1.0,2.0*factor))
-		var ink := Color("12272d") if hot else Color("f3f4df")
-		var title: String = RU[i] if _language == "ru" else EN[i]
-		_text(canvas, font, pos + Vector2(0,-7) * factor, str(i + 1), maxi(9,roundi(12 * factor)), ink)
-		_text(canvas, font, pos + Vector2(0,12) * factor, title,
-			_fit_text(font,title,slot.size.x - 8.0 * factor,maxi(10,roundi(14 * factor))), ink)
-	var title := "ПРЕДМЕТЫ" if _language == "ru" else "ITEMS"
-	_text(canvas, font, center + Vector2(0,-9) * factor, title, maxi(13,roundi(21*factor)), Color("f5f2dc"))
-	_text(canvas, font, center + Vector2(0,15) * factor, "%s / 8" % ("–" if choice < 0 else str(choice + 1)),
-		maxi(10,roundi(15*factor)), Color("bce5c7"))
-	var help := "Мышь или стрелки · Отпусти Q для выбора · Esc отменить" if _language == "ru" 		else "Mouse or arrow keys · Release Q to equip · Esc cancels"
+		var wedge := _sector_shape(center,angle,factor)
+		canvas.draw_colored_polygon(wedge,HudSkin.PAPER if hot else HudSkin.PANEL)
+		wedge.append(wedge[0])
+		canvas.draw_polyline(wedge,HudSkin.FOCUS if hot or active else HudSkin.EDGE,maxf(1.0,1.5*factor),true)
+		if active:
+			canvas.draw_circle(center+dir*184.0*factor,3.0*factor,HudSkin.OXIDE if hot else HudSkin.FOCUS,true,-1,true)
+		var title: String = TAB_RU[i] if _language == "ru" else TAB_EN[i]
+		_text(canvas,heavy,pos+Vector2(0,-5)*factor,str(i+1),maxi(10,roundi(16*factor)),
+			HudSkin.OXIDE if hot else HudSkin.PAPER)
+		_text(canvas,font,pos+Vector2(0,19)*factor,title,
+			_fit_text(font,title,106.0*factor,maxi(11,roundi(16*factor))),HudSkin.STOCK if hot else HudSkin.TEXT)
+	var shown := choice if choice >= 0 else IDS.find(selected)
+	var title := "Предметы" if _language == "ru" else "Items"
+	if shown >= 0:
+		title = RU[shown] if _language == "ru" else EN[shown]
+	_text(canvas,heavy,center+Vector2(0,6)*factor,title,
+		_fit_text(heavy,title,149.0*factor,maxi(12,roundi(21*factor))),HudSkin.PAPER)
+	var help := "Мышь или стрелки · Отпусти Q для выбора · Esc отменить" if _language == "ru" \
+		else "Mouse or arrow keys · Release Q to equip · Esc cancels"
 	if _touch: help = "Коснись предмета" if _language == "ru" else "Tap an item"
-	_text(canvas, font, center + Vector2(0,214) * factor, help, maxi(11,roundi(15*factor)), Color("f5f2dc"))
+	_text(canvas,font,center+Vector2(0,221)*factor,help,
+		_fit_text(font,help,canvas.size.x-30.0,maxi(11,roundi(15*factor))),HudSkin.TEXT)
+
+func _sector_shape(center: Vector2, angle: float, factor: float) -> PackedVector2Array:
+	# Same eight angles as the existing input selection; no invisible
+	# mismatch between the highlighted tab and the selected item.
+	var width := TAU/IDS.size()*0.5-0.023
+	var path := PackedVector2Array()
+	for i in 9:
+		var ray := angle+lerpf(-width,width,float(i)/8.0)
+		path.append(center+Vector2(sin(ray),-cos(ray))*197.0*factor)
+	for i in 9:
+		var ray := angle+lerpf(width,-width,float(i)/8.0)
+		path.append(center+Vector2(sin(ray),-cos(ray))*91.0*factor)
+	return path
 
 func _fit_text(font: Font, value: String, width: float, px: int) -> int:
 	while px > 6 and font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > width:

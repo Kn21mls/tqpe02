@@ -6,6 +6,7 @@ signal pause
 signal paper
 
 const Player := preload("res://scripts/actors/player.gd")
+const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const EDGE := 20.0
 const BUTTON_SIZE := Vector2(105.0, 100.0)
 const BUTTON_PITCH := Vector2(116.0, 111.0)
@@ -32,8 +33,11 @@ var language := "ru":
 var mode_actions: Control:
 	set(value):
 		if mode_actions == value: return
+		if is_instance_valid(mode_actions):
+			HudSkin.context_layout(mode_actions,false)
 		_mode_touches.clear()
 		mode_actions = value
+		_layout_context()
 var paper_button: Button
 var _buttons: Dictionary[StringName, Button] = {}
 var _action_touches: Dictionary[int, StringName] = {}
@@ -55,13 +59,14 @@ func _ready() -> void:
 	_button(&"crouch",1,1).toggle_mode = true
 	_localize()
 	visibility_changed.connect(_reset)
+	visibility_changed.connect(_layout_context)
 	# If native and browser focus is lost, touchcancel is not guaranteed.
 	get_viewport().get_window().focus_exited.connect(_reset)
 
 func _button(action: StringName, col: int, row: int, top := false) -> Button:
 	var button := Button.new()
 	button.name = String(action).capitalize().replace(" ","")
-	button.add_theme_font_size_override("font_size",19)
+	HudSkin.button(button,20,4.0)
 	add_child(button)
 	button.set_anchors_preset(Control.PRESET_TOP_RIGHT if top else Control.PRESET_BOTTOM_RIGHT)
 	button.offset_left = -EDGE - BUTTON_SIZE.x - col * BUTTON_PITCH.x
@@ -72,6 +77,10 @@ func _button(action: StringName, col: int, row: int, top := false) -> Button:
 		button.pressed.connect(_activate.bind(action,true))
 	_buttons[action] = button
 	return button
+
+func _layout_context() -> void:
+	if is_instance_valid(mode_actions):
+		HudSkin.context_layout(mode_actions,is_visible_in_tree())
 
 func _localize() -> void:
 	for action in _buttons:
@@ -210,6 +219,11 @@ func _drag(event: InputEventScreenDrag) -> bool:
 
 func _draw() -> void:
 	if _stick == -1: return
-	draw_circle(_origin,STICK_RADIUS,Color(0.88,0.93,0.86,0.16))
-	draw_arc(_origin,STICK_RADIUS,0.0,TAU,32,Color(0.91,0.95,0.89,0.46),2.0,true)
-	draw_circle(_origin + _stick_offset,28.0,Color(0.91,0.95,0.89,0.55))
+	draw_circle(_origin,STICK_RADIUS,Color("171a1649"),true,-1,true)
+	draw_arc(_origin,STICK_RADIUS,0.0,TAU,48,Color("d9ceae9a"),2.0,true)
+	for axis in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+		draw_line(_origin+axis*(STICK_RADIUS-8.0),_origin+axis*STICK_RADIUS,HudSkin.PAPER,2.0,true)
+	var thumb := _origin + _stick_offset
+	draw_circle(thumb,27.0,Color("171a16ae"),true,-1,true)
+	draw_arc(thumb,27.0,0.0,TAU,32,HudSkin.PAPER,2.0,true)
+	draw_circle(thumb,3.0,HudSkin.PAPER,true,-1,true)
