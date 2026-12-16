@@ -68,7 +68,8 @@ if (devRoomSocket) {
   const testService = readRoomService({protocol: 1, kind: 'online', socketURL: devRoomSocket, modes: modeIds}, 'http://127.0.0.1');
   if (!testService?.localPreview) throw new Error('NIS_DEV_ROOM_SOCKET_URL must name a loopback WebSocket endpoint');
 }
-const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+// Loopback-only testing does not need access to the host's interface list.
+const interfaces = loopback ? [] : Object.entries(networkInterfaces()).flatMap(([name, list]) =>
   list.filter(info => !info.internal && info.family === 'IPv4').map(({address}) => ({name, address}))
 );
 const preferred = interfaces.find(info => /^(en0|wlan|wi-fi|wireless)/i.test(info.name)) ?? interfaces[0];
