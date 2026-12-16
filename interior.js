@@ -369,6 +369,8 @@ export function finishSurfaces(model, renderer, bake) {
     for (const surface of surfaces) materials.add(surface);
   });
   const hasStairLanding = [...materials].some(m => m.name === 'V74 • Стенки лестницы по фото');
+  const tactileReference = rc07Lighting && [...materials].find(m => m.name === 'tactile_yellow' &&
+    m.color?.r > m.color.g && m.color.g > m.color.b);
   for (const material of materials) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -387,6 +389,14 @@ export function finishSurfaces(model, renderer, bake) {
       material.clearcoatRoughness = .1;
     }
     if (material.name === 'granite') material.roughness = .45;
+    // The gallery strip has a white placeholder but no texture. Match the
+    // existing tactile finish from the same map instead of treating the real
+    // strip as a lighting artefact. Keep its authored geometry and collision.
+    if (tactileReference && material.name === 'tactile_yellow2' && !material.map &&
+        Math.min(material.color?.r, material.color?.g, material.color?.b) >= .99) {
+      material.color.copy(tactileReference.color).lerp(new T.Color(.47, .41, .29), .37);
+      material.roughness = Math.max(.68, material.roughness);
+    }
     if (material.name === 'stair') material.roughness = .53;
     if (/^locker_(door|steel)/.test(material.name)) {
       material.roughness = .39;

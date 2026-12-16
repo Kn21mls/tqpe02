@@ -90,3 +90,22 @@ test('Soft RC07 lighting lifts exposure without distance fog and preserves lamp 
   assert.ok(filament.emissive.b < filament.emissive.g && filament.emissive.g < filament.emissive.r);
   assert.ok(filament.emissiveIntensity < led.emissiveIntensity);
 });
+
+test('the white gallery placeholder follows the existing tactile palette, not other floor finishes', () => {
+  const sample = new MeshStandardMaterial({name:'tactile_yellow'});
+  sample.color.setRGB(.760525, .450786, .021219);
+  const raw = sample.color.clone();
+  const strip = new MeshStandardMaterial({name:'tactile_yellow2', roughness:.63});
+  const info = new MeshStandardMaterial({name:'tactile_ic'});
+  prepare(sample, strip, info);
+  assert.ok(strip.color.r > strip.color.g && strip.color.g > strip.color.b);
+  assert.ok(strip.color.r < raw.r && strip.color.b > raw.b);
+  assert.equal(strip.map, null);
+  assert.equal(strip.roughness, .68);
+  assert.ok(sample.color.equals(raw));
+  assert.equal(info.color.getHex(), 0xffffff);
+  const authored = new MeshStandardMaterial({name:'tactile_yellow2', color:0x7d6234});
+  const authoredColor = authored.color.clone();
+  prepare(sample, authored);
+  assert.ok(authored.color.equals(authoredColor));
+});
