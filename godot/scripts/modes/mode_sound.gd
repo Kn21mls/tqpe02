@@ -22,12 +22,13 @@ static func sample(frequency: float, duration: float, grain: float) -> AudioStre
 
 static func emitter(parent: Node3D, sound: AudioStream, distance: float) -> AudioStreamPlayer3D:
 	var node := AudioStreamPlayer3D.new()
+	node.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	node.stream = sound
 	node.max_distance = distance
 	node.unit_size = 3.5
 	node.volume_db = -6.0
 	node.max_db = -4.0
-	if AudioServer.get_bus_index("SFX") >= 0:
-		node.bus = &"SFX"
+	if AudioServer.get_bus_index(&"SchoolFoley") >= 0:
+		node.bus = &"SchoolFoley"
 	parent.add_child(node)
 	return node

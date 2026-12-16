@@ -3,10 +3,17 @@ extends CharacterBody3D
 signal stride(where: Vector3, running: bool)
 signal landed(where: Vector3)
 signal fell
+const STANDING_EYE := 1.62
+const CROUCHED_EYE := 0.92
 @onready var eyes: Camera3D = $Eyes
 @onready var shape: CollisionShape3D = $Shape
 @onready var body: Node3D = $Body
+@onready var _view_body_back: float = body.position.z
 var enabled := false
+var look_blocked := false:
+	set(value):
+		look_blocked = value
+		if value: _look_tail = Vector2.ZERO
 var reduced := false
 var sensitivity := 1.0
 var crouched := false
@@ -18,7 +25,7 @@ var touch_run := false
 var touch_jump := false
 var touch_low := false
 var _walked := 0.0
-var _height := 1.62
+var _height := STANDING_EYE
 var _smoothing := 0.0
 var _step := 0.0
 var _last_jump := false
@@ -50,7 +57,7 @@ func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
 	reset_physics_interpolation()
 
 func look(relative: Vector2) -> void:
-	if not enabled: return
+	if not enabled or look_blocked: return
 	var radians := relative * (-0.0023*sensitivity)
 	if reduced:
 		_look_tail = Vector2.ZERO
@@ -67,6 +74,7 @@ func _apply_look(radians: Vector2) -> void:
 	eyes.rotation.x = clampf(eyes.rotation.x+radians.y,-1.48,1.48)
 
 func _process(dt: float) -> void:
+	if look_blocked: return
 	if not enabled or reduced:
 		_look_tail = Vector2.ZERO
 		_view_roll = 0.0
@@ -163,7 +171,8 @@ func _physics_process(dt: float) -> void:
 			_walked = 0.0
 			stride.emit(global_position,sprint)
 	_smoothing = move_toward(_smoothing,0.0,dt*1.9)
-	_height = move_toward(_height,0.92 if crouched else 1.62,dt*3.6)
+	_height = move_toward(_height,CROUCHED_EYE if crouched else STANDING_EYE,dt*3.6)
+	_place_view_body()
 	var body_speed := horizontal.length()
 	var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
 	_stride_blend = lerpf(_stride_blend,target_bob if grounded and enabled else 0.0,1.0-exp(-dt*10.0))
@@ -173,3 +182,12 @@ func _physics_process(dt: float) -> void:
 	body.crouched = crouched
 	body.airborne = not is_on_floor()
 	body.animate(horizontal.length(),dt)
+
+
+func _place_view_body() -> void:
+	# The shipped crouch clips bend the knees relative to the hip without
+	# lowering the root. Match the visual hips to the crouched camera so
+	# the shoes stay near the floor and the waist doesn't cross the view.
+	body.position.y = (_height - STANDING_EYE) * 0.38
+	var duck := inverse_lerp(STANDING_EYE, CROUCHED_EYE, _height)
+	body.position.z = _view_body_back + 0.13 * duck

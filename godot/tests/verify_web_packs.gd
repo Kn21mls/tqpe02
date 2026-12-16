@@ -2,6 +2,7 @@ extends SceneTree
 ## Executed against exported Web bytes, not the editor's res:// directory.
 const WORLD := "res://assets/world/generated/"
 const WebWorld := preload("res://scripts/session/web_world.gd")
+const SchoolAudio := preload("res://scripts/session/school_audio.gd")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -13,6 +14,12 @@ func _initialize() -> void:
 
 func _verify(directory: String) -> bool:
 	if FileAccess.file_exists(WORLD + "index.json") or FileAccess.file_exists(WORLD + "field.bin"):
+		return false
+	var bank := FileAccess.get_file_as_bytes(SchoolAudio.BANK_PATH)
+	var expected := SchoolAudio.SLOT_BYTES * SchoolAudio.SLOT_COUNT
+	if bank.size() < 5 or bank.slice(0, 4).get_string_from_ascii() != "NFA1" \
+		or bank.slice(4).decompress(expected, FileAccess.COMPRESSION_DEFLATE).size() != expected:
+		printerr("Original recorded school sound bank missing from the menu PCK")
 		return false
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WebWorld.MANIFEST))
 	if manifest.get("version") != 1: return false
@@ -38,7 +45,7 @@ func _verify(directory: String) -> bool:
 		if FileAccess.get_sha256(WORLD + name) != index.hashes[name]: return false
 		solo += 1
 	if textures == 0 or buffers == 0 or solo == 0: return false
-	print("WEB_PACKS PASS: %d textures, %d shared and %d Solo buffers, digest/size guards" % [
+	print("WEB_PACKS PASS: %d textures, %d shared and %d Solo buffers, original foley, digest/size guards" % [
 		textures, buffers, solo])
 	return true
 

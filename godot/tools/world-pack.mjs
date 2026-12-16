@@ -45,34 +45,51 @@ function finish(mesh, materials, images, albedos) {
   let rough = pbr?.roughnessFactor ?? (mat ? 1 : mesh.material.roughness ?? .8);
   if (/^(steel|stainless|aluminium|window_frame)/.test(name)) { rough = .30; metal = Math.min(.72, metal); }
   if (/^(door_oak|cabinet_oak|desk_laminate|chair_beech)/.test(name)) rough = .43;
+  // Finish coefficients are compiled once, not material-name checks in the game.
+  if (name === 'floor_f2') rough = .42;
+  if (name === 'stair') rough = .53;
+  if (/^room_/.test(name)) rough = .50;
+  if (/^locker_(door|steel)/.test(name)) { rough = .39; metal = .18; }
   const strength = mat?.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
   const emission = mat?.emissiveFactor ?? mesh.material.emissive?.toArray() ?? [0,0,0];
   let light = Math.min(2.5, Math.max(...emission) * strength);
   if (/blind|plenum|grid_bronze/.test(name)) light = 0;
-  if (/^(led_panel|led_off|kz_led_panel|fluor_tube|drop_light)/.test(name)) {
-    light = name.endsWith('off') ? 1.05 : 1.65;
-    rgba = name === 'drop_light' ? [1,.74,.40,1] : [1,.97,.86,1];
+  const panel = /^(led_panel|led_off|kz_led_panel_600_|fluor_tube|Panel diffuser)/.test(name);
+  if (panel) {
+    light = name.endsWith('off') ? 1.17 : 1.58;
+    rgba = [1,.98,.94,1];
   }
+  if (name === 'drop_light') { light = 2.14; rgba = [1,.74,.40,1]; }
+  if (name === 'nis305_fixture_unlit') light = 0;
   if (/Тёплая нить/.test(name)) { rgba = [1,.58,.24,1]; light = 2.5; }
   if (name==='grid_bronze' || name==='plenum') {
     rgba = name==='grid_bronze' ? [.15,.112,.08,1] : [.132,.100,.074,1];
     rough=.78; metal=0;
   }
   const glass = mat?.alphaMode === 'BLEND' || rgba[3] < .995;
-  const floor = /^(floor_f|room_|NiS • InfoCenter terrazzo)/.test(name);
+  // CUSTOM0 alpha is an exact byte-sized role, not opacity (COLOR.a is opacity).
+  // Keep collision, layout, LOD selection and surface grouping independent of it.
+  const role = name === 'nis305_fixture_unlit' ? 16 : panel ? 32 :
+    /^(blind|roller_blind|vertical_blind|stair_blind|curtain_cream)/.test(name) ? 48 :
+    name === 'grid_bronze' || name === 'plenum' ? 64 :
+    name === 'ceiling' ? 80 : name === 'ceiling_diag' ? 125 :
+    /Тёплая нить/.test(name) ? 156 : name === 'glass' ? 176 :
+    /^(stair$|courtyard$|room_305_floor|Oral • Керамогранит|NiS • InfoCenter terrazzo|hall_maple|V15 • спортивное)/.test(name) ? 208 :
+    name === 'f3_lino_light' ? 224 : /^room_/.test(name) ? 236 :
+    name === 'floor_f2' ? 244 : /^floor_f/.test(name) ? 255 : 0;
   const detail = /^(text_|leaf_|plant_|kz_knob|V54 • Печать|V77 · Стекло подвесок|V77 · Никель|77 · Молочная глазурь|77 · Ультрамариновый)/.test(name);
   return {texture, binding, albedo, rgba, glass, detail, uv2: Boolean(mesh.geometry.attributes.uv1),
     offset: xform.offset ?? [0,0], scale: xform.scale ?? [1,1], angle: xform.rotation ?? 0,
-    flags: [byte(rough),byte(metal),byte(light / 2.5),floor ? 255 : name==='ceiling' ? 80 : name==='ceiling_diag' ? 125 : 0]};
+    flags: [byte(rough),byte(metal),byte(light / 2.5),role]};
 }
 
 function newZone(id) {
   return {id, bounds:new Box3(), surfaces:new Map(), triangles:0};
 }
-function surfaceFor(zone, mat, solid, collisionOnly) {
-  const key = [mat.texture,mat.glass,mat.uv2,solid,collisionOnly].join('/');
+function surfaceFor(zone, mat, solid, collisionOnly, lockerLeaf) {
+  const key = [mat.texture,mat.glass,mat.uv2,solid,collisionOnly,lockerLeaf].join('/');
   if (!zone.surfaces.has(key)) zone.surfaces.set(key, {
-    texture: mat.texture, glass: mat.glass, solid, collisionOnly, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[]
+    texture: mat.texture, glass: mat.glass, solid, collisionOnly, lockerLeaf, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[]
   });
   return zone.surfaces.get(key);
 }
@@ -148,7 +165,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       const collisionOnly = mesh.userData.collisionOnly === true;
       const solid = collisionOnly || (!hinge && !mesh.userData.visualOnly &&
         !mat.detail && (support || area > 1e-6 || mat.glass));
-      const s = surfaceFor(zone,mat,solid,collisionOnly);
+      const s = surfaceFor(zone,mat,solid,collisionOnly,mesh.userData.lockerLeaf === true);
       zone.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       if (!collisionOnly) zone.triangles++;
@@ -224,6 +241,7 @@ export function encodeZones(zones) {
       for (const batch of batches(s,detail)) {
         const lod = detail ? detailLod(batch) : null;
         const part = {texture:s.texture,glass:s.glass,solid:s.solid,triangles:batch.index.length/3};
+        if (s.lockerLeaf) part.lockerLeaf=true;
         if (lod) part.lod = {error:detailError,triangles:lod.length/3};
         parts.push(part);
         frames.push(encodeSurface(batch,lod));

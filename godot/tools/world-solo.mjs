@@ -1,7 +1,7 @@
 // Build-time only. Mirror tour.js's reviewed single-player RC07 layer without
 // touching the authoritative network collision source or the GLB itself.
 import assert from 'node:assert/strict';
-import {Mesh, Raycaster} from 'three';
+import {Float32BufferAttribute, Mesh, Raycaster, Vector3} from 'three';
 import {acceleratedRaycast, computeBoundsTree} from 'three-mesh-bvh';
 import {findCoverSpots, prepareCoverSpots, reviewedGreyLockerPeekPitch, usesReviewedGreyLocker} from '../../cover.js';
 import {scanSchoolProps} from '../../school-props.js';
@@ -69,11 +69,12 @@ export async function loadSoloCollision(bytes, digest) {
     props:scanSchoolProps(sourceMeshes).entries});
   const covers=spots.map(spot=>({
     id:spot.id,...(spot.prop ? {prop:spot.prop}:{}), entry:spot.entry.toArray(),
-    threshold:spot.threshold.toArray(), ...(usesReviewedGreyLocker(spot) ? {
-      inside:spot.inside.toArray(), peekPitch:reviewedGreyLockerPeekPitch(spot)
+    threshold:spot.threshold.toArray(), inside:spot.inside.toArray(), ...(usesReviewedGreyLocker(spot) ? {
+      peekPitch:reviewedGreyLockerPeekPitch(spot)
     }:{})
   })).sort((a,b)=>a.id.localeCompare(b.id,'en'));
-  const reviewed=spots.filter(usesReviewedGreyLocker);
+  const reviewed=spots.filter(usesReviewedGreyLocker), fits=new Map(
+    [...reviewed].sort((a,b)=>a.id.localeCompare(b.id,'en')).map((spot,index)=>[spot.id,{spot,tag:index+1}]));
   const old=new Set(sourceMeshes);
   prepareCoverSpots(reviewed);
   scene.updateMatrixWorld(true);
@@ -84,7 +85,23 @@ export async function loadSoloCollision(bytes, digest) {
       // Exterior perforated face plus inward-facing seam stops. Their
       // invisible original leaf supplies physical collision, not the vents.
       mesh.userData.visualOnly=true;
-      if (mesh.name==='Reviewed grey locker · perforated leaf') ++faces;
+      if (mesh.name==='Reviewed grey locker · perforated leaf') {
+        const fit=fits.get(mesh.parent.userData.coverId);
+        assert.ok(fit && !fit.motion,'Missing or duplicate visual locker ID');
+        const pivot=mesh.parent.getWorldPosition(new Vector3());
+        const tangent=fit.spot.threshold.clone().sub(pivot).setY(0);
+        tangent.addScaledVector(fit.spot.outward,-tangent.dot(fit.spot.outward));
+        const angle=Math.sign(new Vector3().crossVectors(new Vector3(0,1,0),tangent).dot(fit.spot.outward)) * Math.PI*.49;
+        assert.ok(Math.abs(angle)>1.5 && tangent.length()>.10,'Invalid RC07 locker hinge');
+        fit.motion={tag:fit.tag,pivot:pivot.toArray(),angle};
+        // Tag each existing vertex, without a per-locker node or draw call.
+        // UV2 is unused by the RC07 shader and retained at full precision.
+        const ids=new Float32Array(mesh.geometry.attributes.position.count*2);
+        for (let i=0;i<ids.length;i+=2) ids[i]=fit.tag;
+        mesh.geometry.setAttribute('uv1',new Float32BufferAttribute(ids,2));
+        mesh.userData.lockerLeaf=true;
+        ++faces;
+      }
       meshes.push(mesh);
     } else {
       assert.ok(meshes.includes(mesh) && mesh.parent.userData.coverId);
@@ -93,5 +110,9 @@ export async function loadSoloCollision(bytes, digest) {
   });
   assert.equal(faces,reviewed.length,'Missing reviewed locker face');
   assert.ok(faces>300,'No RC07 locker perforations found');
+  for (const cover of covers) {
+    const fit=fits.get(cover.id);
+    if (fit) cover.lockerMotion=fit.motion;
+  }
   return {meshes, doors, hit, sourceMeshes, covers};
 }

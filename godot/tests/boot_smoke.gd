@@ -137,6 +137,24 @@ func _run() -> void:
 	await physics_frame
 	var walk_delta := player.global_position - from
 	_check(Vector2(walk_delta.x, walk_delta.z).length() > 0.35, "real W input moves from the starting position")
+	var free_session := boot.get_node("GameSession")
+	var free_items: Node = free_session.get("items")
+	_key(KEY_Q, true)
+	_check(await _until(func() -> bool: return free_items != null and free_items.get("wheel_open") and player.get("look_blocked"), 1000),
+		"Q opens the live Free item wheel and locks mouse look")
+	_key(KEY_2, true)
+	await process_frame
+	_key(KEY_2, false)
+	_key(KEY_Q, false)
+	_check(await _until(func() -> bool:
+		return free_items != null and free_items.get("selected") == "apple" \
+			and not free_items.get("wheel_open") and not player.get("look_blocked"), 1000),
+		"slot 2 selects apple and releasing Q restores look")
+	_key(KEY_P, true)
+	await process_frame
+	_key(KEY_P, false)
+	_check(await _until(func() -> bool: return free_items != null and free_items.get("selected") == "plane", 1000),
+		"P still equips the paper plane")
 	if not _check(await _pause(), "Escape opens pause"):
 		_exit()
 		return

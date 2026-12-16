@@ -1,5 +1,6 @@
 extends Node
 
+const ClassroomPower := preload("res://scripts/session/classroom_power.gd")
 const Budget := preload("res://scripts/session/render_budget.gd")
 const Preferences := preload("res://scripts/ui/preferences.gd")
 const Menu := preload("res://scripts/ui/main_menu.gd")
@@ -34,6 +35,8 @@ var _capture_guard := 0
 var _touch := false
 var _inspect_finger := -1
 var _hint_until := 0
+var _classroom_prompt_at := 0
+var _classroom_prompt := ""
 
 func _ready() -> void:
 	var transport: Script = load(TRANSPORT_PATH) if ResourceLoader.exists(TRANSPORT_PATH) else FALLBACK
@@ -382,11 +385,17 @@ func _input(event: InputEvent) -> void:
 		_release()
 		_refresh_touch()
 		if touch_ui.has_method("capture_initial_touch"): touch_ui.capture_initial_touch(event)
+	if is_instance_valid(game) and menu.page == "game" and game.item_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(game) and menu.page == "game" and _pending_click and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_capture()
 		get_viewport().set_input_as_handled()
-	elif not _touch and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and is_instance_valid(game) and menu.page == "game" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		game.throw_paper()
+		return
+	if not _touch and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and is_instance_valid(game) and menu.page == "game" and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and game.use_item(event.button_index == MOUSE_BUTTON_RIGHT):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
 		match key:
@@ -442,6 +451,22 @@ func _apply_render_scale() -> void:
 			canvas.setAttribute("data-nis-scale",str(roundf(viewport.scaling_3d_scale*100.0)/100.0))
 			canvas.setAttribute("data-nis-auto",str(prefs.auto_scale).to_lower())
 
+func _refresh_classroom_prompt(now: int, playing: bool) -> void:
+	if not playing or not is_instance_valid(game.player) or not game.running or game.controls_locked \
+			or game.online or game.mode != "free" or not game.cover.key.is_empty():
+		_classroom_prompt = ""
+		_classroom_prompt_at = 0
+	elif now >= _classroom_prompt_at:
+		_classroom_prompt_at = now + 110
+		_classroom_prompt = ""
+		if ClassroomPower.aimed(game.world, game.player):
+			var on := bool(game.world.get_meta(ClassroomPower.STATE, false))
+			_classroom_prompt = _t("E · выключить свет", "E · turn lights off") if on \
+				else _t("E · включить свет", "E · turn lights on")
+	if now > _hint_until:
+		hint_label.text = _classroom_prompt
+
+
 func _process(_dt: float) -> void:
 	var now := Time.get_ticks_msec()
 	var stamp := Time.get_ticks_usec()
@@ -452,11 +477,14 @@ func _process(_dt: float) -> void:
 	if budget.sample(elapsed,playing and game.running and not game.controls_locked):
 		_apply_render_scale()
 	var sheltered := playing and not game.cover.key.is_empty()
-	_cover_screen.visible = sheltered and not game.cover.actual_vents
-	if sheltered: _cover_mat.set_shader_parameter("vented",not game.cover.key.begins_with("under:"))
+	_cover_screen.visible = sheltered and (not game.cover.actual_vents or game.cover.transition_alpha > 0.0)
+	if _cover_screen.visible:
+		_cover_mat.set_shader_parameter("fallback",not game.cover.actual_vents)
+		_cover_mat.set_shader_parameter("transition_alpha",game.cover.transition_alpha)
+		_cover_mat.set_shader_parameter("vented",not game.cover.key.begins_with("under:"))
 	_aim.visible = playing and not sheltered and not game.controls_locked
 	if prefs.fps: fps_label.text = "%d FPS · %d%% 3D" % [Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.0)]
-	if now > _hint_until: hint_label.text = ""
+	_refresh_classroom_prompt(now, playing)
 	if not is_instance_valid(game): return
 	game.network_movement = not _network or (room.has_method("can_move") and room.can_move())
 	if menu.page != "game" or game.controls_locked: return

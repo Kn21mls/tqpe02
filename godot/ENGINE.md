@@ -9,7 +9,7 @@ The project pins the standard Godot editor build `4.8.stable.official.6b1d9928d`
 
 ## Clean checkout
 
-Run from the repository root on Linux x86_64 with Python 3.11 or newer, `curl`, and Node.js 22. Allow a few gigabytes for the complete official template bundle, imported assets, and exports.
+Run from the repository root on Linux x86_64 with Python 3.11 or newer, `curl`, FFmpeg on PATH, and Node.js 22. Allow a few gigabytes for the complete official template bundle, imported assets, and exports.
 
 ```sh
 npm ci --no-audit --no-fund
@@ -21,7 +21,7 @@ python3 godot/tools/build.py export all
 
 The installer verifies both archives against the release's SHA256 values before extracting them. It keeps downloads, the editor, and templates under the ignored `build/godot-engine/` directory by default. Use `--editor-only` for import, tests, or editor use without exports. Pass `--toolchain /absolute/path` to both scripts to use a different Linux toolchain location. The build script uses the toolchain's `data`, `config`, and `cache` directories as separate XDG roots.
 
-Import builds the local source assets, runs the school and actor generators, and invokes `godot --headless --path godot --editor --import`. Before tests and exports, the builder checks the generated pack hashes against the school manifest and checks the actor and menu outputs. Tests run the Hunt, Free interaction, room, patrol, render budget, touch input, camera response and authoritative spawn fixtures plus the Boot scene smoke in fresh Godot processes; these are not full rendered playthroughs. Pass `test --suite boot_smoke.gd` (or another fixture name listed by `test --help`) for a focused check. The builder fails on nonzero exit or reported engine/script/shader errors. Use `python3 godot/tools/build.py run` to launch the game locally with a display.
+Import builds the local source assets, runs the school, actor, and recorded-foley generators, and invokes `godot --headless --path godot --editor --import`. Before tests and exports, the builder checks the generated pack hashes against the school manifest and checks the actor and menu outputs. Tests run the Hunt, Free interaction, room, patrol, render budget, touch input, camera response and authoritative spawn fixtures plus the Boot scene smoke in fresh Godot processes; these are not full rendered playthroughs. Pass `test --suite boot_smoke.gd` (or another fixture name listed by `test --help`) for a focused check. The builder fails on nonzero exit or reported engine/script/shader errors. Use `python3 godot/tools/build.py run` to launch the game locally with a display.
 
 On Windows or macOS, use the corresponding standard editor from the same official release. Set up a [self-contained editor](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html#self-contained-mode) in a writable project-local toolchain directory and put the verified template bundle's contents in its `editor_data/export_templates/4.8.stable/` directory. Pass `--godot` with the editor executable path before the subcommand. Linux CI cross-exports all four targets.
 

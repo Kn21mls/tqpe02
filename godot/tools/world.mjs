@@ -179,7 +179,7 @@ async function prepare(solo) {
     triangles:all.reduce((sum,t)=>sum+t.triangles,0),degenerateTrianglesSkipped:rejected,
     collisionTriangles:[...zones.values()].flatMap(z=>[...z.surfaces.values()])
       .reduce((sum,s)=>sum+(s.solid?s.index.length/3:0),0),
-    ventedLockers:interactions.covers.filter(c=>c.inside).length,
+    ventedLockers:interactions.covers.filter(c=>c.lockerMotion).length,
     navigationSha256:sha(await read(navFile)),coverSourceSha256:solo
       ? sha(JSON.stringify(interactions.covers)) : sha(await read(interactionsFile)),
     ids:ids.length,duplicateIds:0,missingRequiredIds:0

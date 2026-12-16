@@ -34,6 +34,26 @@ function block({file,rawBytes,delta}) {
   return result;
 }
 const lodStats = {surfaces:0, full:0, reduced:0};
+const lightStats = {room305:0, corridorSlabs:0, linoleum:0, ceilingLamps:0};
+const review305 = root.map.operatorsReview.bounds;
+function checkLighting(part, pos, _idx, finishes) {
+  assert.equal(finishes.length,pos.length/3*4);
+  for (let k=0, v=0; k<finishes.length; k+=4, v+=3) {
+    const role=finishes[k+3];
+    if (role===16) {
+      assert.equal(finishes[k+2],0,'305 emitters must start off');
+      for (let axis=0;axis<3;axis++) {
+        assert.ok(pos[v+axis]>=review305.min[axis]-.015 && pos[v+axis]<=review305.max[axis]+.015,
+          '305 circuit cannot tag a surface outside the classroom');
+      }
+      lightStats.room305++;
+    } else if (role===244 && part.texture==='corridor_aggregate.webp') {
+      assert.equal(finishes[k],107,'RC07 corridor polish uses roughness .42');
+      lightStats.corridorSlabs++;
+    } else if (role===224) lightStats.linoleum++;
+    else if (role===32) lightStats.ceilingLamps++;
+  }
+}
 function unpack(tile,parts,add) {
   const data=block(tile);
   let at=0;
@@ -64,7 +84,12 @@ function unpack(tile,parts,add) {
       lodStats.full+=part.triangles;
       lodStats.reduced+=part.lod.triangles;
     }
-    add?.(part,new Float32Array(p.buffer,p.byteOffset,p.length/4),new Uint32Array(idx.buffer,idx.byteOffset,idx.length/4));
+    if (add) {
+      const uv = arrays[3];
+      add(part,new Float32Array(p.buffer,p.byteOffset,p.length/4),
+        new Uint32Array(idx.buffer,idx.byteOffset,idx.length/4),arrays[5],
+        uv && new Float32Array(uv.buffer,uv.byteOffset,uv.length/4));
+    }
   }
   assert.equal(data.length,at,tile.file);
 }
@@ -76,7 +101,10 @@ for (const profile of [root,root.solo]) {
     if (tile.collision) block(tile.collision);
     assert.equal(tile.parts.reduce((sum,part)=>sum+part.triangles,0),tile.triangles);
     triangles+=tile.triangles;
-    if (profile===root) unpack(tile,tile.parts);
+    if (profile===root) unpack(tile,tile.parts,(part,pos,idx,finish)=>{
+      assert.ok(!part.lockerLeaf,'LAN keeps the previous locker visual behavior');
+      checkLighting(part,pos,idx,finish);
+    });
   }
   assert.equal(triangles,profile.audit.triangles);
   if (profile===root) assert.ok(lodStats.surfaces>before,'Regenerate RC07 detail LODs');
@@ -85,13 +113,33 @@ const networkLods=lodStats.surfaces;
 const count=root.solo.audit.triangles*3;
 const positions=new Float32Array(count*3), indices=new Uint32Array(count);
 const lockerPoints=[], vertexKeys=new Map(), boundary=new Map();
+const lockers=root.solo.interactions.covers.filter(c=>c.lockerMotion);
+const expectedLockerTags=new Set(lockers.map(c=>c.lockerMotion.tag)), seenLockerTags=new Set();
+assert.equal(expectedLockerTags.size,root.solo.audit.ventedLockers,'Duplicate Solo locker door tag');
+for (const {lockerMotion:{pivot,angle}} of lockers) {
+  assert.ok(pivot.length===3 && pivot.every(Number.isFinite),'Malformed leaf pivot');
+  assert.ok(Number.isFinite(angle) && Math.abs(angle)>1 && Math.abs(angle)<1.65,'Malformed leaf travel');
+}
 function edge(a,b) {
   const key=Math.min(a,b)*1000000+Math.max(a,b);
   if (boundary.has(key)) boundary.delete(key);
   else boundary.set(key,[a,b]);
 }
 let vertices=0, corners=0;
-for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx)=>{
+for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx,finish,uv2)=>{
+  checkLighting(part,pos,idx,finish);
+  if (part.lockerLeaf) {
+    assert.ok(!part.solid && !part.glass && /^image-(22|23|24)\.png$/.test(part.texture),
+      'Only the verified perforated grey leaf can move');
+    assert.equal(uv2?.length,pos.length/3*2,'Missing locker tag stream');
+    for (let k=0;k<idx.length;k+=3) {
+      const tag=uv2[idx[k]*2];
+      if (tag!==uv2[idx[k+1]*2] || tag!==uv2[idx[k+2]*2] || !expectedLockerTags.has(tag)) {
+        assert.fail('Triangle mixes locker identities: '+part.texture);
+      }
+      seenLockerTags.add(tag);
+    }
+  }
   positions.set(pos,vertices*3);
   for (const id of idx) {
     assert.ok(id*3<pos.length);
@@ -115,6 +163,10 @@ for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx)=>{
   vertices+=pos.length/3;
 });
 assert.ok(lodStats.surfaces>networkLods,'Solo retains detail LODs');
+assert.deepEqual(seenLockerTags,expectedLockerTags,'Every verified Solo hinge needs rendered geometry');
+assert.ok(lightStats.room305>2000 && lightStats.corridorSlabs>8000 &&
+  lightStats.linoleum>80 && lightStats.ceilingLamps>15000,'Missing dynamic fixtures or polished receivers');
+console.log({lightingVertices:lightStats,animatedLockerLeaves:seenLockerTags.size});
 console.log({decorativeIndexLODs:lodStats}); // Both profiles, not rendered frame counts.
 const geo=new BufferGeometry();
 geo.setAttribute('position',new BufferAttribute(positions.subarray(0,vertices*3),3));
@@ -148,7 +200,6 @@ for (const id of adjacency.keys()) {
   if (component.every(j=>Math.abs(lockerPoints[j].distanceTo(centre)-.0045)<.0001)) centres.push(centre);
 }
 let total=0, clear=0, usable=0, count48=0;
-const lockers=root.solo.interactions.covers.filter(c=>c.inside);
 for (const cover of lockers) {
   const eye=new Vector3(...cover.inside);
   const threshold=new Vector3(...cover.threshold);

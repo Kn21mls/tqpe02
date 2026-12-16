@@ -10,6 +10,7 @@ import plistlib
 import re
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -28,7 +29,8 @@ TARGETS = {
 GODOT_ERROR = re.compile(r"^(?:\x1b\[[0-9;]*m)*(?:SCRIPT ERROR|SHADER ERROR|ERROR):", re.MULTILINE)
 TEST_SCRIPTS = ("modes_hunt.gd", "free_interactions.gd", "modes_rooms.gd",
                 "modes_patrol.gd", "boot_smoke.gd", "render_budget.gd", "touch_input.gd",
-                "camera_response.gd", "spawn_readiness.gd")
+                "camera_response.gd", "spawn_readiness.gd", "classroom_power.gd",
+                "classroom_rc07.gd", "school_audio.gd", "free_items.gd", "locker_play.gd")
 
 
 def prepare_assets():
@@ -37,6 +39,7 @@ def prepare_assets():
         [npm, "run", "build"],
         ["node", "godot/tools/world.mjs"],
         ["node", "godot/tools/actors.mjs"],
+        [sys.executable, "godot/tools/school_audio.py"],
     ):
         subprocess.run(args, cwd=ROOT, check=True)
     verify_generated_assets()
@@ -74,6 +77,7 @@ def verify_generated_assets():
         require_file(actors / name, b"glTF")
     for name in ("nis.svg", "foley.mp3", "after-hours-air-109c39ab.mp3"):
         require_file(actors / name)
+    require_file(actors / "school-foley.bin", b"NFA1")
 
 
 def run_checked(command, env, timeout=900):

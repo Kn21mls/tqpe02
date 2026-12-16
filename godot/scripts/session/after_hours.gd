@@ -27,6 +27,9 @@ func configure(eyes: Camera3D, seed_value: int) -> void:
 	rng.seed = seed_value
 	_next = rng.randf_range(90.0,180.0)
 	_air = AudioStreamPlayer3D.new()
+	_air.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	if AudioServer.get_bus_index(&"SchoolAmbience") >= 0:
+		_air.bus = &"SchoolAmbience"
 	_air.stream = AIR
 	_air.volume_db = -23.0
 	_air.max_distance = 15.0

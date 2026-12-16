@@ -15,7 +15,9 @@ const Settings := preload("res://scripts/ui/preferences.gd")
 const AfterHours := preload("res://scripts/session/after_hours.gd")
 const Paper := preload("res://scripts/session/paper_flight.gd")
 const Cover := preload("res://scripts/session/local_cover.gd")
-const Sounds := preload("res://scripts/modes/mode_sound.gd")
+const ClassroomPower := preload("res://scripts/session/classroom_power.gd")
+const LocalItems := preload("res://scripts/session/local_items.gd")
+const SchoolAudio := preload("res://scripts/session/school_audio.gd")
 const WORLD := preload("res://scenes/world/SchoolWorld.tscn")
 const PLAYER := preload("res://scenes/actors/Player.tscn")
 const DIRECTOR := preload("res://scenes/modes/ModeDirector.tscn")
@@ -29,9 +31,11 @@ var running := false
 var controls_locked := false
 var _entered := false
 var _settings: Settings
-var _step: AudioStreamPlayer3D
-var _door: AudioStreamPlayer3D
+var _audio: SchoolAudio
+var items: LocalItems
 var cover := Cover.new()
+var _last_cover_key := ""
+var _last_cover_busy := false
 var network_movement := true
 var paper_armed := false
 var paper_count := 0
@@ -73,28 +77,39 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 	director.hint.connect(hint.emit)
 	director.finished.connect(finished.emit)
 	director.lock_controls.connect(_lock)
-	_step = Sounds.emitter(self, Sounds.sample(92.0,0.15,0.72), 12.0)
-	_door = Sounds.emitter(self, Sounds.sample(138.0,0.3,0.43), 14.0)
+	_audio = SchoolAudio.new()
+	add_child(_audio)
+	_audio.configure(world,player.eyes)
 	player.stride.connect(_stride)
-	player.landed.connect(func(point: Vector3) -> void: _stride(point,true))
+	player.landed.connect(func(point: Vector3) -> void: _stride(point,true,true))
 	world.door_changed.connect(_door_changed)
 	director.setup(mode,world,player,player.eyes,_settings.lang,online)
 	if mode == "free" and not online:
 		_after_hours = AfterHours.new()
 		add_child(_after_hours)
 		_after_hours.configure(player.eyes,randi())
+		items = LocalItems.new()
+		add_child(items)
+		items.configure(world,_settings.lang)
+		items.contact.connect(_audio.contact)
+		items.equipped.connect(_item_equipped)
+		items.open_changed.connect(func(value: bool) -> void:
+			if is_instance_valid(player): player.look_blocked = value)
 	apply_settings()
 	await get_tree().physics_frame
 	if not is_inside_tree(): return
 	_entered = true
 	ready_to_play.emit()
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if _entered and is_instance_valid(world) and not world.assets.error_message.is_empty():
 		_entered = false
 		load_failed.emit(world.assets.error_message)
 		return
 	if _entered and is_instance_valid(player):
+		if running:
+			cover.step(dt)
+			_sync_cover_view()
 		player.enabled = running and not controls_locked and cover.key.is_empty() and network_movement
 		world.track(director.stream_focus(player.global_position))
 		if is_instance_valid(_after_hours): _after_hours.quiet = not cover.key.is_empty()
@@ -103,14 +118,17 @@ func apply_settings() -> void:
 	if not is_instance_valid(player): return
 	player.reduced = _settings.reduced
 	player.sensitivity = _settings.sensitivity * 0.01
-	player.eyes.fov = _settings.fov if cover.key.is_empty() or cover.actual_vents else 40.0
+	if cover.key.is_empty(): player.eyes.fov = _settings.fov
+	else: cover.set_fov(_settings.fov)
 	world.assets.set_reflections(_settings.quality > 0)
 	if is_instance_valid(_after_hours): _after_hours.level = mini(_settings.intensity,1) if _settings.reduced else _settings.intensity
 
 func set_running(value: bool) -> void:
 	running = value
+	if is_instance_valid(_audio): _audio.set_running(value)
+	if not value: _cancel_items()
 	if is_instance_valid(player):
-		player.enabled = value and not controls_locked
+		player.enabled = value and not controls_locked and cover.key.is_empty() and network_movement
 		if not value:
 			player.axis = Vector2.ZERO
 			player.touch_run = false
@@ -130,16 +148,20 @@ func set_running(value: bool) -> void:
 		world.process_mode = Node.PROCESS_MODE_INHERIT if value else Node.PROCESS_MODE_DISABLED
 
 func interact(transport: Node) -> bool:
-	if not _entered or not running or controls_locked: return false
+	if not _entered or not running or controls_locked or _wheel_open(): return false
 	if not cover.key.is_empty():
+		if cover.busy(): return true
 		if online:
 			return transport != null and transport.has_method("use_cover") and transport.use_cover()
-		cover.exit()
-		apply_settings()
-		hint.emit("")
-		return true
+		return set_cover("")
 	if online and not network_movement: return false
 	if director.use(): return true
+	if mode == "free" and not online and ClassroomPower.aimed(world,player):
+		var light_on := ClassroomPower.toggle(world)
+		_audio.contact(&"switch",ClassroomPower.CENTER)
+		hint.emit(("Свет включён" if light_on else "Свет выключен") if _settings.lang == "ru"
+			else ("Lights on" if light_on else "Lights off"))
+		return true
 	var pos := player.eyes.global_position
 	var direction := -player.eyes.global_basis.z
 	var target := cover.target(world,pos,direction)
@@ -153,33 +175,77 @@ func interact(transport: Node) -> bool:
 	return world.use_door(pos,direction)
 
 func set_cover(next: String) -> bool:
-	if not is_instance_valid(player) or not cover.set_confirmed(world,player,next): return false
-	if not next.is_empty():
-		hint.emit("E · выйти из укрытия" if _settings.lang=="ru" else "E · leave cover")
-	else:
-		apply_settings()
-		hint.emit("")
+	if not is_instance_valid(player) or not cover.set_confirmed(world,player,next,not online,running or online):
+		return false
+	_cancel_items()
+	_sync_cover_view()
 	return true
 
+func _sync_cover_view() -> void:
+	var busy := cover.busy()
+	if cover.key == _last_cover_key and busy == _last_cover_busy: return
+	if cover.key != _last_cover_key:
+		_audio.set_cover(not cover.key.is_empty(),player.eyes.global_position)
+		apply_settings()
+	_last_cover_key = cover.key
+	_last_cover_busy = busy
+	if cover.key.is_empty() or busy: hint.emit("")
+	else: hint.emit("E · выйти из укрытия" if _settings.lang=="ru" else "E · leave cover")
+
+func _can_use_items() -> bool:
+	return mode == "free" and not online and _entered and running and not controls_locked and cover.key.is_empty()
+
+func _wheel_open() -> bool:
+	return is_instance_valid(items) and items.wheel_open
+
+func _cancel_items() -> void:
+	if is_instance_valid(items): items.cancel()
+	if is_instance_valid(player): player.look_blocked = false
+
+func open_item_wheel() -> void:
+	if _can_use_items() and is_instance_valid(items):
+		items.open_touch()
+
+func item_input(event: InputEvent) -> bool:
+	if not is_instance_valid(items): return false
+	if not _can_use_items():
+		_cancel_items()
+		return false
+	return items.handle_input(event)
+
+func _item_equipped(id: String) -> void:
+	paper_armed = id == "plane"
+	hint.emit(items.selection_hint())
+
 func toggle_paper() -> void:
-	if mode != "free" or not _entered or not running or controls_locked or not cover.key.is_empty(): return
+	if not _can_use_items() or _wheel_open(): return
 	paper_armed = not paper_armed
+	if is_instance_valid(items): items.set_item("plane" if paper_armed else "")
 	if paper_armed:
 		hint.emit("Самолётик · ЛКМ бросить · P убрать" if _settings.lang=="ru" else "Paper plane · click to throw · P to put away")
 	else: hint.emit("")
 
-func throw_paper() -> void:
-	if not paper_armed or not running or controls_locked or not cover.key.is_empty() or is_instance_valid(_paper): return
+func use_item(drop := false) -> bool:
+	if not _can_use_items() or _wheel_open(): return false
+	if paper_armed:
+		return not drop and throw_paper()
+	if not is_instance_valid(items): return false
+	return items.throw_ordinary(player.eyes.global_position,-player.eyes.global_basis.z,drop)
+
+func throw_paper() -> bool:
+	if not _can_use_items() or not paper_armed or _wheel_open() or is_instance_valid(_paper): return false
 	var origin := player.eyes.global_position
 	var direction := -player.eyes.global_basis.z
 	var start := origin + direction * 0.27 - Vector3.UP * 0.12
 	var ray := PhysicsRayQueryParameters3D.create(origin,start,1|4)
-	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): return
+	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): return false
 	_paper = Paper.new()
 	add_child(_paper)
 	_paper.launch(start,direction)
 	_paper.landed.connect(_paper_scored)
 	paper_count += 1
+	_audio.contact(&"paper",start)
+	return true
 
 func _paper_scored(distance: float) -> void:
 	paper_record = maxf(distance,paper_record)
@@ -188,17 +254,15 @@ func _paper_scored(distance: float) -> void:
 
 func _lock(value: bool) -> void:
 	controls_locked = value
-	if is_instance_valid(player): player.enabled = running and not value
+	if value: _cancel_items()
+	if is_instance_valid(player):
+		player.enabled = running and not value and cover.key.is_empty() and network_movement
 	lock_controls.emit(value)
 
-func _stride(point: Vector3, sprinting: bool) -> void:
-	_step.global_position = point + Vector3.UP * 0.15
-	_step.volume_db = -7.0 if sprinting else (-21.0 if player.crouched else -13.0)
-	_step.pitch_scale = 1.11 if sprinting else 0.98
-	if not OS.has_feature("web") or running: _step.play()
+func _stride(point: Vector3, sprinting: bool, landed := false) -> void:
+	_audio.step(point,sprinting,player.crouched,landed)
 	director.noise(point,12.0 if sprinting else (1.6 if player.crouched else 3.2))
 
-func _door_changed(_key: String, _opened: bool, point: Vector3) -> void:
-	_door.global_position = point
-	_door.play()
+func _door_changed(_key: String, opened: bool, point: Vector3) -> void:
+	_audio.door(point,opened)
 	director.noise(point,10.0)

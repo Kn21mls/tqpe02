@@ -11,8 +11,10 @@ void vertex() {
 void fragment() {
 	vec2 xy = UV - vec2(0.5);
 	float r = dot(xy, xy);
-	float core = exp(-r * 156.0);
-	float haze = exp(-r * 23.0);
-	ALBEDO = vec3(1.0, 0.515, 0.184);
-	ALPHA = core * 0.48 + haze * 0.18;
+	// Warm glass with a soft but small halo. Leave surrounding contrast
+	// intact instead of making the entire atrium look veiled.
+	float core = exp(-r * 130.0);
+	float glass = exp(-r * 34.0);
+	ALBEDO = mix(vec3(1.0, 0.51, 0.18), vec3(1.0, 0.78, 0.45), core);
+	ALPHA = core * 0.37 + glass * 0.13;
 }

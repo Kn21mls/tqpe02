@@ -20,6 +20,8 @@ var _graph := AStar3D.new()
 var _start := Vector3.ZERO
 var _valid := false
 var _door_parts: Array[Dictionary] = []
+var _light_focus := Vector3.INF
+var _light_clock := 0.0
 
 
 func _ready() -> void:
@@ -94,7 +96,7 @@ func _build_doors(descriptor: Dictionary) -> bool:
 	return true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _valid or not assets.error_message.is_empty():
 		return
 	# Hinges and collision are permanent and already registered. Upload
@@ -109,6 +111,7 @@ func _process(_delta: float) -> void:
 				return
 		return
 	zones.pump()
+	_update_threshold_light(delta)
 
 
 func _exit_tree() -> void:
@@ -122,6 +125,7 @@ func spawn_point() -> Vector3:
 func track(point: Vector3) -> void:
 	if _valid:
 		zones.track(point)
+		_light_focus = point + Vector3.UP
 
 
 func track_actor(point: Vector3) -> void:
@@ -184,11 +188,38 @@ func apply_doors(doors_open: Array, immediate := false) -> void:
 		leaf.set_side(sides.get(key, 0), immediate, true)
 
 
+func _update_threshold_light(delta: float) -> void:
+	# The nearest open threshold needs only a bounded fill, not a player light
+	# or a shadow pass. Use the existing hinge state. Changing the viewed floor
+	# does not make a light leak in from the next level.
+	if not _light_focus.is_finite() or DisplayServer.get_name() == "headless":
+		return
+	_light_clock += delta
+	if _light_clock < 0.10:
+		return
+	_light_clock = 0.0
+	var closest := 5.2 * 5.2
+	var light := Vector4.ZERO
+	for entry: Dictionary in interactions.doors:
+		var leaf: Door = doors[entry.key]
+		if absf(leaf.angle) < 0.045:
+			continue
+		var at: Vector3 = markers[entry.key]
+		if absf(at.y - _light_focus.y) > 1.25:
+			continue
+		var dsq := _light_focus.distance_squared_to(at)
+		if dsq < closest:
+			closest = dsq
+			var amount := absf(sin(leaf.angle)) * (1.0 - smoothstep(12.0, 27.04, dsq))
+			light = Vector4(at.x, at.y, at.z, amount)
+	assets.set_doorway_light(light)
+
+
 func _install_pendants(points: Array) -> void:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	var sheet := QuadMesh.new()
-	sheet.size = Vector2(0.49, 0.49)
+	sheet.size = Vector2(0.44, 0.44)
 	var glow := ShaderMaterial.new()
 	glow.shader = preload("res://scripts/world/Pendant.gdshader")
 	sheet.material = glow

@@ -5,6 +5,7 @@ const ROOT := "res://assets/world/generated/"
 const PIN := "dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da"
 const SOLID := preload("res://scripts/world/School.gdshader")
 const GLASS := preload("res://scripts/world/Glass.gdshader")
+const LOCKER := preload("res://scripts/world/Locker.gdshader")
 var manifest: Dictionary
 var materials: Dictionary = {}
 var field: ImageTexture3D
@@ -12,6 +13,8 @@ var evening: ImageTexture
 var panels: Texture2D
 var disturbance := Vector4.ZERO
 var reflections := true
+var room_305_power := false
+var doorway_light := Vector4.ZERO
 var floors: Array[Texture2D] = []
 var error_message := ""
 
@@ -149,11 +152,12 @@ func read_surfaces(descriptor: Dictionary, retry_missing := false) -> Array:
 
 
 func material(part: Dictionary) -> ShaderMaterial:
-	var slot: String = ("pane/" if part.glass else "solid/") + part.texture
+	var locker: bool = part.get("lockerLeaf", false)
+	var slot: String = ("locker/" if locker else ("pane/" if part.glass else "solid/")) + part.texture
 	if materials.has(slot):
 		return materials[slot]
 	var mat := ShaderMaterial.new()
-	mat.shader = GLASS if part.glass else SOLID
+	mat.shader = LOCKER if locker else (GLASS if part.glass else SOLID)
 	if not part.texture.is_empty():
 		var paint := load(ROOT + part.texture) as Texture2D
 		if paint == null:
@@ -164,6 +168,8 @@ func material(part: Dictionary) -> ShaderMaterial:
 	mat.set_shader_parameter("panel_atlas", panels)
 	mat.set_shader_parameter("disturbance", disturbance)
 	mat.set_shader_parameter("reflections", reflections)
+	mat.set_shader_parameter("room_305_power", 1.0 if room_305_power else 0.0)
+	mat.set_shader_parameter("doorway_light", doorway_light)
 	mat.set_shader_parameter("bake_max", manifest.bake.max)
 	for i in floors.size():
 		mat.set_shader_parameter("floor_%d" % (i + 1), floors[i])
@@ -220,3 +226,30 @@ func set_reflections(enabled: bool) -> void:
 	reflections = enabled
 	for mat: ShaderMaterial in materials.values():
 		mat.set_shader_parameter("reflections", enabled)
+
+
+# Shared by all existing receivers and applied to materials that stream in later.
+func set_room_305_power(enabled: bool) -> void:
+	if enabled == room_305_power:
+		return
+	room_305_power = enabled
+	for mat: ShaderMaterial in materials.values():
+		mat.set_shader_parameter("room_305_power", 1.0 if enabled else 0.0)
+
+
+func set_doorway_light(value: Vector4) -> void:
+	if value.distance_squared_to(doorway_light) < 0.0001:
+		return
+	doorway_light = value
+	for mat: ShaderMaterial in materials.values():
+		mat.set_shader_parameter("doorway_light", doorway_light)
+
+
+
+# Locker motion is local to the shader variant and leaves collision unchanged.
+func set_locker_swing(id: int, pivot: Vector3, angle: float) -> void:
+	for slot: String in materials:
+		if slot.begins_with("locker/"):
+			var mat: ShaderMaterial = materials[slot]
+			mat.set_shader_parameter("swing_leaf_id", float(id))
+			mat.set_shader_parameter("swing_origin_angle", Vector4(pivot.x, pivot.y, pivot.z, angle))
