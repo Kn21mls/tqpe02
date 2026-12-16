@@ -469,8 +469,18 @@ func _document(next: String, _caption: String, heading: String) -> void:
 	var readout := VBoxContainer.new()
 	readout.add_theme_constant_override("separation",4)
 	well.add_child(readout)
+	var status_line := HBoxContainer.new()
+	status_line.add_theme_constant_override("separation",7)
+	readout.add_child(status_line)
+	var led := ColorRect.new()
+	led.color = Color("#d6a866") if next in ["pause","error","wait"] else Color("#859b6d")
+	led.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	led.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	led.set_meta("archive_min",Vector2(5,5))
+	led.custom_minimum_size = Vector2(5,5)
+	status_line.add_child(led)
 	var meta := _label(_channel_name(next),12,STAMP,"meta")
-	readout.add_child(meta)
+	status_line.add_child(meta)
 	var head := _label(heading,26,LCD,"display")
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	readout.add_child(head)
@@ -478,12 +488,12 @@ func _document(next: String, _caption: String, heading: String) -> void:
 
 func _channel_name(target: String) -> String:
 	match target:
-		"pause": return tr2("Ⅱ   КАДР УДЕРЖАН","Ⅱ   FRAME HOLD")
-		"result": return tr2("■   СЕАНС ЗАКОНЧЕН","■   SESSION ENDED")
-		"loading": return tr2("●   ЗАПУСК","●   STARTUP")
-		"error": return tr2("!   ЗАПУСК ПРЕРВАН","!   STARTUP INTERRUPTED")
-		"wait": return tr2("○   ОЖИДАНИЕ ИГРОКОВ","○   WAITING FOR PLAYERS")
-		"lobby": return tr2("○   СЕТЕВОЕ ПОДКЛЮЧЕНИЕ","○   ONLINE CONNECTION")
+		"pause": return tr2("КАДР УДЕРЖАН","FRAME HOLD")
+		"result": return tr2("СЕАНС ЗАКОНЧЕН","SESSION ENDED")
+		"loading": return tr2("ЗАПУСК","STARTUP")
+		"error": return tr2("ЗАПУСК ПРЕРВАН","STARTUP INTERRUPTED")
+		"wait": return tr2("ОЖИДАНИЕ ИГРОКОВ","WAITING FOR PLAYERS")
+		"lobby": return tr2("СЕТЕВОЕ ПОДКЛЮЧЕНИЕ","ONLINE CONNECTION")
 		"options": return tr2("КАНАЛЫ СИГНАЛА","SIGNAL CHANNELS")
 		_: return title().to_upper()
 
@@ -616,7 +626,7 @@ func pause_menu() -> void:
 	_document("pause",_subfile(),tr2("Пауза","Pause"))
 	var context := _item_label(title(),16,FAINT)
 	context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var resume := _command(tr2("▶  Продолжить","▶  Resume"),"resume",true)
+	var resume := _command(tr2("Продолжить","Resume"),"resume",true)
 	resume.tooltip_text = tr2("Продолжить · Esc","Resume · Esc")
 	_command(tr2("Настройки","Settings"),"options")
 	_command(tr2("В главное меню","Main menu"),"back")
