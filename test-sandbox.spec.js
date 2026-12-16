@@ -350,7 +350,7 @@ for (const witnessed of [true, false]) {
   });
 }
 
-test('the Unknown Student appears at the edge of the school view and vanishes under a direct look', async ({page}, testInfo) => {
+test('the Unknown Student appears at the edge of the school view and steps behind cover under a direct look', async ({page}, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium' || !localReview, 'local map review hooks');
   test.setTimeout(300000);
   await page.setViewportSize({width: 1280, height: 720});
@@ -367,6 +367,10 @@ test('the Unknown Student appears at the edge of the school view and vanishes un
   await page.click('#start-solo');
   await page.waitForFunction(() => !!window.nisObserver?.(), null, {timeout:120000});
   const result = await page.evaluate(() => new Promise((resolve, reject) => {
+    // A view with physical cover beside the initial sighting, not a
+    // forced spawn. Keep the ordinary atrium position and live clock.
+    const from = window.nisScene().camera.position.toArray();
+    window.nisFurnitureAim(from, [from[0], from[1], from[2] - 1]);
     const start = performance.now();
     const observe = () => {
       const observer = window.nisObserver(), {camera} = window.nisScene();
@@ -379,7 +383,7 @@ test('the Unknown Student appears at the edge of the school view and vanishes un
       face.y += 1.28;
       const projected = face.clone().project(camera);
       window.nisFurnitureAim(camera.position.toArray(), face.toArray());
-      resolve({edge:Math.abs(projected.x), seconds});
+      resolve({edge:Math.abs(projected.x), seconds, start:observer.position.toArray()});
     };
     observe();
   }));
@@ -387,6 +391,11 @@ test('the Unknown Student appears at the edge of the school view and vanishes un
   expect(result.edge).toBeGreaterThanOrEqual(.70);
   expect(result.edge).toBeLessThanOrEqual(.94);
   await page.waitForFunction(() => !window.nisObserver().visible, null, {timeout: 2500});
+  const travel = await page.evaluate(start => {
+    const end = window.nisObserver().position;
+    return end.distanceTo(end.clone().fromArray(start));
+  }, result.start);
+  expect(travel).toBeGreaterThan(.18);
 });
 
 test('the loading plane runs while the school download is pending', async ({page}, testInfo) => {

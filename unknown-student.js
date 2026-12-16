@@ -1,4 +1,4 @@
-import {MeshStandardMaterial, Vector3} from 'three';
+import {Frustum, Matrix4, MeshStandardMaterial, Sphere, Vector3} from 'three';
 import {lightSchoolMaterial} from './school-field.js';
 
 const down = new Vector3(0, -1, 0);
@@ -47,6 +47,8 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
   const lastSpot = new Vector3(), lastHead = new Vector3(), lastGaze = new Vector3();
   const stepOrigin = new Vector3(), stepDirection = new Vector3();
   const lateral = new Vector3(), offsetFoot = new Vector3(), retreat = new Vector3();
+  const view = new Frustum(), viewProjection = new Matrix4(), bounds = new Sphere(new Vector3(), 1.06);
+  let nextMaskAt = 0, recognizedOnce = false, waiting = false, extended = false;
   let moveAt = Infinity, exposure = 0, queuedAt = 0;
   let time = 0, eligibleAt = directed ? 0 : 24 + random() * 21, sampleAt = 0;
   let expiry = 0, seenFor = 0, unseenFor = 0, wasSeen = false, relocated = false;
@@ -112,12 +114,13 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
 
   // A desk edge across the chest isn't a convincing exit. Test a whole
   // stride envelope behind one opaque surface, including the trailing foot.
-  function maskedExit(camera) {
+  function maskedExit(camera, position) {
     let mask;
     for (const dx of [-.52, .52, 0]) {
       for (const y of [1.4, .08, .45, .92, 1.68]) {
-        target.copy(retreat).addScaledVector(stepDirection, dx).y += y;
+        target.copy(position).addScaledVector(stepDirection, dx).y += y;
         const distance = direction.subVectors(target, camera.position).length();
+        if (distance <= .36) return false;
         const block = hit(camera.position, direction.divideScalar(distance), distance - .36);
         if (!block?.object || mask && mask !== block.object) return false;
         mask = block.object;
@@ -130,25 +133,31 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     return true;
   }
 
-  // Only later observations can walk away. The support and path must
-  // continue behind the occluder, never through it.
-  function planExit(camera) {
-    const from = figure.position;
-    lateral.subVectors(from, camera.position).setY(0).normalize().applyAxisAngle(up, Math.PI / 2);
-    for (const side of [1, -1]) {
-      stepDirection.copy(lateral).multiplyScalar(side);
-      retreat.copy(from).addScaledVector(stepDirection, withdrawal);
-      if (!maskedExit(camera)) continue;
-      if (![.18, .82, 1.44].every(y =>
-        !hit(stepOrigin.copy(from).addScaledVector(up,y), stepDirection, withdrawal + .31))) continue;
-      if (![.25, .5, .75, 1].every(progress => {
-        offsetFoot.copy(from).addScaledVector(stepDirection,withdrawal * progress).y += .23;
-        const support = hit(offsetFoot, down, .3);
-        return support && Math.abs(support.point.y - from.y) < .06;
-      })) continue;
-      return true;
+  function strideClear(from, distance) {
+    for (const y of [.18, .82, 1.44]) {
+      if (hit(stepOrigin.copy(from).addScaledVector(up, y), stepDirection, distance + .31)) return false;
     }
-    return false;
+    return true;
+  }
+
+  function reserveStride(camera) {
+    const from = figure.position;
+    retreat.copy(from).addScaledVector(stepDirection, withdrawal);
+    if (!maskedExit(camera, retreat) || !strideClear(from, withdrawal)) return false;
+    return [.25, .5, .75, 1].every(progress => {
+      offsetFoot.copy(from).addScaledVector(stepDirection, withdrawal * progress).y += .23;
+      const support = hit(offsetFoot, down, .3);
+      return support && Math.abs(support.point.y - from.y) < .06;
+    });
+  }
+
+  // Even a short glance needs a way out. Check the likely failure (no
+  // opaque edge) before paying for all the body and foot placement rays.
+  function planExit(camera) {
+    stepDirection.subVectors(figure.position, camera.position).setY(0).normalize().applyAxisAngle(up, Math.PI / 2);
+    if (reserveStride(camera)) return true;
+    stepDirection.negate();
+    return reserveStride(camera);
   }
 
   function findSpot(camera, eye) {
@@ -169,9 +178,9 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
           if (!project(camera, target) || Math.abs(screen.x) < .70 || Math.abs(screen.x) > 1.09 || Math.abs(screen.y) > .8 ||
               !visibleFrom(camera, target)) continue;
           if (directed) {
-            if (!framed(camera, angle)) continue;
             figure.position.copy(floorPoint);
-            return true;
+            if (planExit(camera) && framed(camera, angle)) return true;
+            continue;
           }
           const score = (byOpening(angle) ? 1 : 0) - Math.abs(Math.abs(screen.x) - .88) + random() * .22;
           if (score <= best) continue;
@@ -210,21 +219,22 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
   }
 
   function appear(camera, eye, longLook = appeared && random() < .55, requireExit = false) {
-    if (!camera || figure.visible) return false;
+    if (!camera || figure.visible || (requireExit && !directed)) return false;
+    if (directed && !rig.update && !rig.walk) return false;
     camera.getWorldDirection(gaze);
     if (!findSpot(camera, eye)) return false;
-    const hasExit = directed && longLook && rig.update && planExit(camera);
-    if (requireExit && !hasExit) return false;
     lastSpot.copy(figure.position);
     appeared = true;
     submitted = !confirmDraw;
     firstDrawAt = null;
     exposure = 0;
     queuedAt = time;
-    moveAt = hasExit ? .96 + .20 * random() : Infinity;
-    expiry = directed ? (hasExit ? moveAt + withdrawal / exitSpeed + .03 : .34 + random() * .16) : 6.5 + random() * 3.5;
-    if (!directed) expiry += time;
-    if (directed) rig.update?.(.4, {speed: 0});
+    if (directed) {
+      moveAt = longLook ? .96 + .20 * random() : .34 + .16 * random();
+      nextMaskAt = 0;
+      recognizedOnce = waiting = extended = false;
+      animate(.4, 0);
+    } else expiry = time + 6.5 + random() * 3.5;
     seenFor = unseenFor = steps = 0;
     relocated = wasSeen = false;
     facePlayer(camera);
@@ -241,6 +251,64 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
     return visible;
   }
 
+  function animate(dt, speed) {
+    if (rig.update) rig.update(dt, {speed});
+    else rig.walk(dt, dt * speed, figure.rotation.y);
+  }
+
+  function observe(dt, camera, hasView) {
+    if (!floorReady() || figure.position.distanceToSquared(camera.position) < 5 ** 2 ||
+        !submitted && time - queuedAt > .25) return cancel();
+    // A chest ray is not a silhouette: a sleeve or shoe can remain in view.
+    if (!hasView) {
+      bounds.center.copy(figure.position).y += .84;
+      view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      if (!view.intersectsSphere(bounds)) return cancel();
+    }
+    // Check the actual camera, not the original sightline. A sidestep or
+    // moving door can invalidate the exit; don't disappear in open view.
+    if (!hasView && time >= nextMaskAt) {
+      nextMaskAt = time + .12;
+      if (maskedExit(camera, figure.position)) return cancel();
+    }
+    // Count exposure from the first real material draw, not shader warm-up.
+    if (!submitted) return false;
+    if (firstDrawAt !== null) {
+      exposure += Math.min(dt, Math.max(0, now() - firstDrawAt) / 1000);
+      firstDrawAt = null;
+    } else exposure += dt;
+    if (!recognizedOnce && seenFor + 1e-9 >= detectionTime) {
+      recognizedOnce = true;
+      onRecognized?.(screen.y * .5 + .5);
+      moveAt = Math.min(moveAt, exposure + .14);
+    }
+    if (exposure < moveAt - .14) return false;
+    const turn = Math.atan2(-stepDirection.x, -stepDirection.z) - figure.rotation.y;
+    figure.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 17));
+    if (exposure < moveAt) return true;
+    const left = figure.position.distanceTo(retreat);
+    // If the player has sidestepped the edge, allow one more fully
+    // supported stride. Never chase them or retrace the hall indefinitely.
+    if (left < .001 && !extended) {
+      if (maskedExit(camera, figure.position)) return cancel();
+      extended = true;
+      if (reserveStride(camera)) return true;
+      retreat.copy(figure.position);
+    }
+    if (left < .001 || !strideClear(figure.position, left)) {
+      if (waiting) return false;
+      waiting = true;
+      animate(.25, 0);
+      return true;
+    }
+    waiting = false;
+    const delta = Math.min(dt, 1 / 15);
+    const step = Math.min(left, delta * exitSpeed);
+    figure.position.addScaledVector(stepDirection, step);
+    animate(delta, exitSpeed);
+    return true;
+  }
+
   return {
     root: figure,
     cancel,
@@ -254,48 +322,20 @@ export function createUnknownStudent(parent, rig, hit, {random = Math.random, on
         target.copy(figure.position).y += 1.28;
         const projected = project(camera, target);
         const hasView = projected && Math.abs(screen.x) < 1.15 && Math.abs(screen.y) < 1.12 && visibleFrom(camera, target);
-        if (directed) {
-          // A turn or an intervening door masks withdrawal immediately. Never
-          // carry an unseen placement into another view or replay it later.
-          // A sleeve or a shoe may still be visible when the chest has
-          // crossed the jamb. Finish the already validated stride instead.
-          if ((!hasView && exposure < moveAt) || !projected || Math.abs(screen.x) > 1.13 || Math.abs(screen.y) > 1.02 ||
-              !floorReady() || figure.position.distanceToSquared(camera.position) < 5 ** 2 ||
-              !submitted && time - queuedAt > .25) return cancel();
-          // A cold first draw can occupy most of a frame. Don't charge
-          // placement rays / shader compilation to the player's glimpse.
-          if (firstDrawAt !== null) {
-            exposure += Math.min(dt, Math.max(0, now() - firstDrawAt) / 1000);
-            firstDrawAt = null;
-          } else if (submitted) exposure += dt;
-          if (exposure >= expiry) return cancel();
-          if (exposure >= moveAt - .14) {
-            const turn = Math.atan2(-stepDirection.x, -stepDirection.z) - figure.rotation.y;
-            figure.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 17));
-            if (exposure < moveAt) return true;
-          }
-          if (exposure >= moveAt) {
-            const left = figure.position.distanceTo(retreat);
-            stepOrigin.copy(figure.position).y += .82;
-            if (hit(stepOrigin, stepDirection, left + .24)) return cancel();
-            figure.position.addScaledVector(stepDirection, Math.min(left, dt * exitSpeed));
-            rig.update(dt, {speed: exitSpeed});
-            return true;
-          }
-        }
-        const direct = hasView && Math.abs(screen.x) < .31 && Math.abs(screen.y) < .48;
+        const direct = hasView && (!directed || submitted) && Math.abs(screen.x) < .31 && Math.abs(screen.y) < .48;
         seenFor = direct && wasSeen ? seenFor + dt : 0;
         wasSeen = direct;
+        if (directed) return observe(dt, camera, hasView);
         unseenFor = hasView ? 0 : unseenFor + dt;
         const recognized = seenFor + 1e-9 >= detectionTime;
-        if (recognized || (!directed && time >= expiry && (!hasView || time >= expiry + 4))) {
+        if (recognized || (time >= expiry && (!hasView || time >= expiry + 4))) {
           figure.visible = false;
-          if (!directed) eligibleAt = time + 55 + random() * 55;
+          eligibleAt = time + 55 + random() * 55;
           // Pass only the affected tape line. Never hint at an unseen exit or relocation.
           if (recognized) onRecognized?.(screen.y * .5 + .5);
           return true;
         }
-        if (!directed && !hasView && unseenFor >= .85 && !relocated) {
+        if (!hasView && unseenFor >= .85 && !relocated) {
           relocated = true;
           if (random() < .28 && moveOutOfSight(camera)) {
             steps = random() < .36 ? 2 : 0;

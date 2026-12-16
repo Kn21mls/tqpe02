@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {BoxGeometry, Mesh, MeshStandardMaterial, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
+import {BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector3} from 'three';
 import {visualResidency, validateGeometryIndex} from '../geometry-stream.js';
 
 const map = {geometry:{sha256:'a'.repeat(64), bytes:2_000_000},version:'b'.repeat(64)};
@@ -127,6 +127,92 @@ test('failed detail stays on proxy, retries after delay and never affects a diff
   assert.notEqual(scene.children[1].geometry,proxies[0]);
   pilot.stop();
   assert.equal(scene.children[1].geometry,proxies[0]);
+  pilot.dispose();
+});
+
+test('exhausted detail waits for a sustained departure and re-entry, not radius jitter', async () => {
+  let calls = 0;
+  const {pilot,proxies,scene} = rig(async () => {
+    if (++calls <= 2) throw Error('bad SHA');
+    return [new BoxGeometry()];
+  },undefined,{onError(){}});
+  await pilot.tick(0,near,idle,true);
+  await pilot.tick(12000,near,idle,true);
+  await pilot.tick(48000,near,idle,true);
+  await pilot.tick(50000,far,idle,true);
+  await pilot.tick(52199,far,idle,true);
+  await pilot.tick(52200,near,idle,true);
+  assert.equal(calls,2);
+  assert.equal(scene.children[1].geometry,proxies[0]);
+  await pilot.tick(53000,far,idle,true);
+  await pilot.tick(55200,far,idle,true);
+  assert.equal(calls,2,'do not request the distant sector');
+  await pilot.tick(55201,near,idle,true);
+  assert.equal(calls,3);
+  assert.notEqual(scene.children[1].geometry,proxies[0]);
+  pilot.dispose();
+});
+
+test('online re-arms failed detail on an eligible tick only, and only during a live session', async () => {
+  let calls = 0;
+  const listeners = new Set();
+  const network = {
+    addEventListener(name,fn){ assert.equal(name,'online'); listeners.add(fn); },
+    removeEventListener(name,fn){ assert.equal(name,'online'); listeners.delete(fn); },
+  };
+  const {pilot} = rig(async () => {
+    if (++calls <= 2) throw Error('offline');
+    return [new BoxGeometry()];
+  },undefined,{network,onError(){}});
+  await pilot.tick(0,near,idle,true);
+  await pilot.tick(12000,near,idle,true);
+  assert.equal(listeners.size,1);
+  for (const fn of listeners) fn();
+  await pilot.tick(12001,near,idle,false);
+  assert.equal(calls,2);
+  await pilot.tick(12002,near,idle,true);
+  assert.equal(calls,3);
+  assert.equal(pilot.stats().residentCount,1);
+  pilot.stop();
+  assert.equal(listeners.size,0);
+  pilot.start();
+  assert.equal(listeners.size,1);
+  pilot.dispose();
+  assert.equal(listeners.size,0);
+});
+
+function viewRig() {
+  const [zone] = fixture().zones;
+  const camera = new PerspectiveCamera(70,1,.1,100);
+  camera.position.set(0,1,0);
+  camera.updateMatrixWorld();
+  const calls = [];
+  const zones = [ ['reserve',3], ['behind',6], ['ahead',-4] ].map(([id,z]) =>
+    ({...zone,id,bounds:[-.5,0,z,.5,2,z+1]}));
+  const {pilot} = rig(async ({id}) => {
+    calls.push(id);
+    return [new BoxGeometry()];
+  },zones,{camera});
+  return {pilot,camera,calls};
+}
+
+test('stationary pilot prefers visible detail, keeps a near reserve and follows a turn', async () => {
+  const {pilot,camera,calls} = viewRig();
+  for (const t of [0,50,100]) await pilot.tick(t,camera.position,idle,true);
+  assert.deepEqual(calls,['ahead','reserve']);
+  camera.rotation.y = Math.PI;
+  camera.updateMatrixWorld();
+  await pilot.tick(150,camera.position,idle,true);
+  assert.deepEqual(calls,['ahead','reserve','behind']);
+  pilot.dispose();
+});
+
+test('walking backwards still prefetches approaching detail outside the frustum', async () => {
+  const {pilot,camera,calls} = viewRig();
+  await pilot.tick(0,camera.position,idle,true);
+  await pilot.tick(50,camera.position,idle,true);
+  await pilot.tick(100,camera.position,{x:0,z:3},true);
+  assert.ok(calls.includes('behind'));
   pilot.dispose();
 });
 

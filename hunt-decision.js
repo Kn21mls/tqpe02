@@ -30,3 +30,13 @@ export function repairExitText(language, round, index, room) {
   }
   return en ? 'Step away' : 'Отойти';
 }
+
+// Both classic shared lids and stepped stations are server-owned. A
+// partner's successful opening wins over a negative ACK from a racing press.
+export function huntLidResult(game, attempt, now) {
+  const {round, task} = attempt;
+  if (game?.round !== round || game.phase !== 'round' || game.role !== 'student' ||
+      game.myFall || game.myCover || game.done?.includes(task)) return 'cancel';
+  if (game.openLids?.includes(task) && (!game.huntSteps || game.huntSteps.states?.[task])) return 'open';
+  return attempt.rejected || now >= attempt.until ? 'rejected' : 'waiting';
+}

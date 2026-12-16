@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Group, Mesh, PerspectiveCamera, Scene, Vector3} from 'three';
+import {jamb} from './helpers/presence-jamb.js';
 import {createHorrorDirector} from '../horror-director.js';
 import {createUnknownStudent} from '../unknown-student.js';
 import {createSoloSession, directorMode} from '../solo.js';
@@ -72,7 +73,9 @@ test('a seeded 15-minute route can stay normal; even all-zero rolls respect open
 });
 
 test('normal walking permits C after the quiet opening; sprint, an active task and reduced/off do not', () => {
-  const {play,camera,tick} = setup({directorRandom:()=>0});
+  let hit;
+  const {play,camera,tick} = setup({directorRandom:()=>0, hit:(...args)=>hit(...args)});
+  hit = jamb(camera);
   tick(479, {walking:true});
   assert.equal(play.observer.visible, false);
   camera.position.x = 1;
@@ -152,7 +155,9 @@ test('B: a stationary listener can turn away from a fixed rear trace; E: a real 
 test('active beats and figures cancel on a hidden frame, blocked input, reduced settings, context loss or exit', () => {
   for (const cue of ['C','E']) for (const reason of ['hidden','locker','setting','lost','exit']) {
     let level = 1, available = true;
-    const {play,scene,tick,ends} = setup({intensity:()=>level, available:()=>available});
+    let hit;
+    const {play,scene,camera,tick,ends} = setup({intensity:()=>level, available:()=>available, hit:(...args)=>hit(...args)});
+    hit = cue === 'C' ? jamb(camera) : hall;
     tick();
     assert.equal(play.reviewCue(cue), true);
     if (reason === 'setting') level = 0;
@@ -173,7 +178,7 @@ test('C: a cold 464 ms frame must not eat the rendered interval; depth passes ar
     const camera = view(), part = new Mesh(), root = new Group();
     root.add(part);
     let milliseconds = 0;
-    const actor = createUnknownStudent(new Scene(),{root},hall,{
+    const actor = createUnknownStudent(new Scene(),{root,update(){}},jamb(camera),{
       directed:true,confirmDraw:true,now:()=>milliseconds,random:()=>.15,
     });
     assert.equal(actor.requestAppearance(camera,eye), true);
@@ -184,22 +189,27 @@ test('C: a cold 464 ms frame must not eat the rendered interval; depth passes ar
     milliseconds = 464;
     part.onAfterRender(null,null,camera,part.geometry,part.material);
     assert.equal(actor.submitted,true);
+    const start = root.position.clone();
     let frames = 0;
-    while (root.visible && frames < hz) {
+    while (root.visible && root.position.equals(start) && frames < hz) {
       frames++;
       milliseconds += 1000 / hz;
       actor.update(frames === 1 ? .25 : 1 / hz, camera, eye);
     }
     assert.ok(frames / hz >= .36 && frames / hz <= .44, frames / hz);
+    assert.equal(root.visible, true);
+    for (let frame = 0; frame < hz && root.visible; frame++) actor.update(1 / hz, camera, eye);
+    assert.equal(root.visible, false);
+    assert.ok(root.position.distanceTo(start) > 1.2);
     actor.dispose();
     part.geometry.dispose();
   }
 });
 
-test('C rejects absent floors, blocked rays, unsubmitted reservations and lost supports', () => {
+test('C rejects absent floors, no exit, blocked rays, unsubmitted reservations and lost supports', () => {
   const camera = view();
-  for (const hit of [()=>null,(p,d,n)=>d.y ? hall(p,d,n) : {point:p.clone()}]) {
-    const actor = createUnknownStudent(new Scene(),{root:new Group()},hit,{directed:true});
+  for (const hit of [hall,()=>null,(p,d,n)=>d.y ? hall(p,d,n) : {point:p.clone()}]) {
+    const actor = createUnknownStudent(new Scene(),{root:new Group(),update(){}},hit,{directed:true});
     assert.equal(actor.requestAppearance(camera,eye),false);
     actor.dispose();
   }
@@ -207,8 +217,8 @@ test('C rejects absent floors, blocked rays, unsubmitted reservations and lost s
     const floor = new Group();
     new Group().add(floor);
     let door = false;
-    const hit = (p,d,n) => d.y === -1 ? {...hall(p,d,n),object:floor} : door ? {point:p.clone()} : hall(p,d,n);
-    const actor = createUnknownStudent(new Scene(),{root:new Group()},hit,{directed:true,confirmDraw:issue==='missing draw'});
+    const hit = jamb(camera, floor, () => door ? 'all' : 'normal');
+    const actor = createUnknownStudent(new Scene(),{root:new Group(),update(){}},hit,{directed:true,confirmDraw:issue==='missing draw'});
     camera.rotation.set(0,0,0);
     camera.updateMatrixWorld();
     assert.equal(actor.requestAppearance(camera, eye), true);
@@ -248,4 +258,41 @@ test('a longer C requires one opaque full-height mask, then walks the sleeve and
     }
     actor.dispose();
   }
+});
+
+test('a brief glimpse does not pop when the viewer moves or only the chest is masked', () => {
+  for (const changed of ['open', 'chest']) {
+    let mode = 'normal';
+    const camera = view(), root = new Group();
+    const actor = createUnknownStudent(new Scene(), {root,update(){}}, jamb(camera, null, () => mode),
+      {directed:true,random:()=>.15});
+    assert.equal(actor.requestAppearance(camera, eye, false), true);
+    const start = root.position.clone();
+    mode = changed;
+    for (let frame = 0; frame < 96; frame++) actor.update(1/60, camera, eye);
+    assert.equal(root.visible, true);
+    assert.ok(root.position.distanceTo(start) > 1.2);
+    mode = 'all';
+    actor.update(.15, camera, eye);
+    assert.equal(root.visible, false);
+    actor.dispose();
+  }
+});
+
+test('a closing door can interrupt and release a stride without clipping or deleting the figure', () => {
+  let blocked = false;
+  const camera = view(), root = new Group(), landing = jamb(camera);
+  const hit = (p,d,l) => blocked && p.y === .18 && d.y === 0 ? {point:p.clone()} : landing(p,d,l);
+  const actor = createUnknownStudent(new Scene(), {root,update(){}}, hit, {directed:true,random:()=>.15});
+  assert.equal(actor.requestAppearance(camera,eye,false), true);
+  const start = root.position.clone();
+  blocked = true;
+  for (let i = 0; i < 48; i++) actor.update(1/60, camera, eye);
+  assert.ok(root.position.equals(start));
+  assert.equal(root.visible, true);
+  blocked = false;
+  for (let i = 0; i < 90 && root.visible; i++) actor.update(1/60, camera, eye);
+  assert.ok(root.position.distanceTo(start) > 1.2);
+  assert.equal(root.visible, false);
+  actor.dispose();
 });

@@ -715,6 +715,7 @@ const taskName = (copy, index) => copy.huntTask.replace('{n}', index + 1);
 // Opening a panel lid: hold E, the prompt counts down.
 function lidPrompt(copy) {
   const action = tour?.huntAction();
+  if (action?.kind === 'lid-pending') return {key: '', action: gameLanguage === 'en' ? 'Waiting for the panel…' : 'Ждём подтверждения…'};
   return action?.kind === 'lid' ? {key: keyHint('E', gameLanguage), action: copy.huntLid + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds} : null;
 }
 
@@ -973,7 +974,7 @@ async function openTour(button, mode) {
       mode: 'multiplayer', schoolLobby: Boolean(roomSnapshot?.game?.lobbySpawn), language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
       zoneRevision: roomService?.zoneRevision,
       sendPose: (pose, yaw, body, pitch) => room?.send(pose, yaw, body, pitch),
-      command: (type, data) => room?.command(type, data),
+      command: (type, data, onResult) => room?.command(type, data, onResult),
       onStatus: showSoloStatus
     }
     : undefined;

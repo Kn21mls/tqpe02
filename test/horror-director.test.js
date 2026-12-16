@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {PerspectiveCamera, Scene, Vector3} from 'three';
+import {jamb} from './helpers/presence-jamb.js';
 import {createHorrorDirector} from '../horror-director.js';
 import {createSoloSession} from '../solo.js';
 
@@ -63,7 +64,7 @@ test('solo director owns appearance, preserves the 0.2s gaze rule and resets on 
   camera.updateMatrixWorld();
   const game = () => createSoloSession({
     scene, directorRandom: () => 0, onRecognized: line => lines.push(line),
-    hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
+    hit: jamb(camera),
   });
   const play = game();
   play.update(.02, camera, 1.52, 44);
@@ -79,9 +80,13 @@ test('solo director owns appearance, preserves the 0.2s gaze rule and resets on 
   assert.equal(play.observer.visible, true);
   assert.equal(lines.length, 0);
   play.update(.02, camera, 1.52, .01);
-  assert.equal(play.observer.visible, false);
-  play.update(.02, camera, 1.52, 1);
+  assert.equal(play.observer.visible, true, 'recognition is not permission to pop out');
   assert.equal(lines.length, 1);
+  const position = play.observer.position.clone();
+  for (let n = 0; n < 80 && play.observer.visible; n++) play.update(.02, camera, 1.52, .02);
+  assert.ok(position.distanceTo(play.observer.position) > 1.2);
+  assert.equal(play.observer.visible, false);
+  assert.equal(lines.length, 1, 'one recognition, not one callback per frame');
   assert.ok(Math.abs(lines[0] - .5) < 1e-6);
   play.dispose();
   assert.equal(scene.children.length, 0);
@@ -100,7 +105,7 @@ test('a background render cannot spend a foreground opportunity or emit an anoma
   const play = createSoloSession({
     scene, directorRandom: () => 0,
     corridorCue: {update() { lightSteps++; return false; }, tryCue: () => false, reset() { lightResets++; return true; }},
-    hit: (point, direction) => direction.y === -1 ? {point: new Vector3(point.x, 0, point.z)} : null,
+    hit: jamb(camera),
   });
   play.update(.02, camera, 1.52, 41);
   assert.equal(lightSteps, 1);

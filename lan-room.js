@@ -35,6 +35,7 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
   function stop(notify) {
     if (closed) return;
     closed = true;
+    unacknowledged.clear();
     clearTimeout(retryTimer);
     clearTimeout(openTimer);
     clearInterval(pingTimer);
@@ -99,13 +100,18 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         const snapshot = readSnapshot(message);
         if (snapshot) {
           ownerEpoch = snapshot.ownerEpoch;
-          round = snapshot.game?.round;
+          if (round !== snapshot.game?.round) {
+            round = snapshot.game?.round;
+            for (const [seq, {command}] of unacknowledged) {
+              if (command.round !== round) unacknowledged.delete(seq);
+            }
+          }
           mimicSampling = config.kind === 'lan' && snapshot.mode === 'chaos' &&
             snapshot.game?.phase === 'wait' && snapshot.game?.mimicMotion === true;
           if (!mimicSampling) crouchStart = null;
           if (replayOnSnapshot) {
             replayOnSnapshot = false;
-            for (const [seq, command] of unacknowledged) {
+            for (const [seq, {command}] of unacknowledged) {
               if (command.round !== round || command.type === 'start') unacknowledged.delete(seq);
               else send(command);
             }
@@ -113,8 +119,12 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
           onSnapshot(snapshot, localId, latency);
         }
       }
-      if (message.type === 'command-ack' && unacknowledged.get(message.seq)?.round === message.round) {
-        unacknowledged.delete(message.seq);
+      if (message.type === 'command-ack' && typeof message.accepted === 'boolean') {
+        const pending = unacknowledged.get(message.seq);
+        if (pending && pending.command.round === message.round) {
+          unacknowledged.delete(message.seq);
+          pending.onResult?.(message.accepted);
+        }
       }
       if (message.type === 'event' && localId) onEvent?.(message, localId);
     };
@@ -122,6 +132,13 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
       if (closed || socket !== next) return;
       clearTimeout(openTimer);
       clearInterval(pingTimer);
+      // An in-progress hold belongs to this connection. The authority
+      // clears it on reattach; never replay it into a later attempt.
+      for (const [seq, {onResult}] of unacknowledged) {
+        if (!onResult) continue;
+        unacknowledged.delete(seq);
+        onResult(false);
+      }
       if (closeCode === 4001) return stop('room-disconnected');
       if (!welcome) return stop('room-server');
       deadline ||= performance.now() + 18000;
@@ -159,13 +176,15 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
         lastPoseAt = time;
       }
     },
-    command(type, data) {
+    // Supplying a local result handler marks a transient (non-replayable)
+    // action. It is never serialized or assumed successful without an ACK.
+    command(type, data, onResult) {
       const command = type === 'start' ? {type, ownerEpoch, round} : {type, ...data};
       if (!commandAcks) return send(command);
       if (!Number.isSafeInteger(command.round) || unacknowledged.size >= 64) return false;
       command.seq = ++commandSeq;
       if (!send(command)) return false;
-      unacknowledged.set(command.seq, command);
+      unacknowledged.set(command.seq, {command, onResult});
       return true;
     },
     close() {
