@@ -1,5 +1,5 @@
 import {
-  DynamicDrawUsage, InstancedMesh, Matrix4, PlaneGeometry, ShaderMaterial, Vector3,
+  DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, ShaderMaterial, Vector3,
 } from 'three';
 
 const loungeOrigin = {x: 66.6, y: 3.6, z: 26.75};
@@ -27,7 +27,21 @@ export function loungeContactFootprint(entry) {
     front = Math.min(front, v); back = Math.max(back, v);
   }
   if (!Number.isFinite(left) || right - left < .18 || back - front < .18) return null;
-  return {width: right - left, depth: back - front};
+  const width = right - left, depth = back - front;
+  const contacts = [];
+  // Use the actual narrow geometry pieces meeting the floor, not four guessed corners.
+  for (const {box} of entry.parts) {
+    if (!box || Math.abs(box.min.y - entry.box.min.y) > .02) continue;
+    const size = box.getSize(p);
+    if (size.x > .21 || size.z > .21 || size.y < .024) continue;
+    box.getCenter(p).sub(entry.home);
+    const u = .5 + axes * (p.x - p.z) / (width * 1.06);
+    const v = .5 - axes * (p.x + p.z) / (depth * 1.08);
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && !contacts.some(([a, b]) => Math.hypot(u-a, v-b) < .04))
+      contacts.push([u, v]);
+    if (contacts.length === 4) break;
+  }
+  return {width, depth, contacts};
 }
 
 export function createLoungeContact(scene, candidates, ground) {
@@ -35,20 +49,38 @@ export function createLoungeContact(scene, candidates, ground) {
     .filter(slot => slot.footprint);
   if (!slots.length) return null;
   const geometry = new PlaneGeometry(1, 1).rotateX(-Math.PI * .5);
+  const contactsA = new InstancedBufferAttribute(new Float32Array(slots.length * 4), 4).setUsage(DynamicDrawUsage);
+  const contactsB = new InstancedBufferAttribute(new Float32Array(slots.length * 4), 4).setUsage(DynamicDrawUsage);
+  const contactScale = new InstancedBufferAttribute(new Float32Array(slots.length * 2), 2).setUsage(DynamicDrawUsage);
+  geometry.setAttribute('contactA', contactsA);
+  geometry.setAttribute('contactB', contactsB);
+  geometry.setAttribute('contactScale', contactScale);
   const material = new ShaderMaterial({
     vertexShader: `
-      varying vec2 shadeUv;
+      attribute vec4 contactA, contactB;
+      attribute vec2 contactScale;
+      varying vec2 shadeUv, scale;
+      varying vec4 feetA, feetB;
       void main() {
         shadeUv = uv;
+        feetA = contactA;
+        feetB = contactB;
+        scale = contactScale;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
-      varying vec2 shadeUv;
+      varying vec2 shadeUv, scale;
+      varying vec4 feetA, feetB;
+      float foot(vec2 center) {
+        return 1.0 - smoothstep(0.14, 1.0, length((shadeUv - center) * scale));
+      }
       void main() {
         vec2 corner = abs(shadeUv * 2.0 - 1.0);
         float shape = pow(pow(corner.x, 4.0) + pow(corner.y, 4.0), 0.25);
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.225 * (1.0 - smoothstep(0.26, 0.98, shape)));
+        float small = max(max(foot(feetA.xy), foot(feetA.zw)), max(foot(feetB.xy), foot(feetB.zw)));
+        float broad = 0.225 * (1.0 - smoothstep(0.26, 0.98, shape));
+        gl_FragColor = vec4(0.0, 0.0, 0.0, broad + 0.19 * small * (1.0 - broad));
       }
     `,
     depthWrite: false, transparent: true, toneMapped: false,
@@ -89,6 +121,14 @@ export function createLoungeContact(scene, candidates, ground) {
       const angle = Math.PI * .25 + (q ? 2 * Math.atan2(q.y, q.w) : 0);
       if (slot.index !== count || slot.x !== p.x || slot.z !== p.z
         || slot.angle !== angle || slot.floor !== floor) {
+        if (slot.index !== count) {
+          const missing = [-4, -4];
+          const [a = missing, b = missing, c = missing, d = missing] = footprint.contacts;
+          contactsA.setXYZW(count, ...a, ...b);
+          contactsB.setXYZW(count, ...c, ...d);
+          contactScale.setXY(count, footprint.width * 1.06 / .13, footprint.depth * 1.08 / .13);
+          contactsA.needsUpdate = contactsB.needsUpdate = contactScale.needsUpdate = true;
+        }
         extent.set(footprint.width * 1.06, 1, footprint.depth * 1.08);
         transform.makeRotationY(angle).scale(extent).setPosition(p.x, floor + .0035, p.z);
         shade.setMatrixAt(count, transform);

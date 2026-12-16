@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {Matrix4, Object3D, Scene, Vector3} from 'three';
+import {Box3, Matrix4, Object3D, Scene, Vector3} from 'three';
 import {createLoungeContact, loungeContactCandidates, loungeContactFootprint} from '../lounge-contact.js';
 
 const p = new Vector3(66.6, 4.1, 26.75);
@@ -59,4 +59,20 @@ test('one visual draw tracks resting props and hides unsupported, carried and fa
   assert.equal(shade.count, 0);
   contact.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('only measured geometry touching the floor contributes contact spots', () => {
+  const item = candidate();
+  item.box = new Box3(new Vector3(65.5, 3.6, 25.5), new Vector3(67.5, 4.6, 27.5));
+  item.parts.push({box: new Box3(new Vector3(66.5, 3.6, 26.65), new Vector3(66.6, 3.75, 26.75)), local: []});
+  item.parts.push({box: new Box3(new Vector3(66.7, 3.9, 26.65), new Vector3(66.8, 4.05, 26.75)), local: []});
+  item.parts.push({box: item.box.clone(), local: []});
+  assert.equal(loungeContactFootprint(item).contacts.length, 1);
+  const scene = new Scene();
+  const draw = createLoungeContact(scene, [item], () => 3.6);
+  draw.update(new Vector3(66.6, 5.1, 26.75));
+  const contactBuffer = scene.children[0].geometry.getAttribute('contactA');
+  assert.ok(contactBuffer.getX(0) >= 0 && contactBuffer.getX(0) <= 1);
+  assert.equal(contactBuffer.getZ(0), -4, 'no invented second foot');
+  draw.dispose();
 });
