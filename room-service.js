@@ -13,6 +13,8 @@ export function readRoomService(data, pageOrigin) {
     let lobby = page;
     if (data.kind === 'lan') {
       if (socket.host !== page.host) return null;
+      if (data.zoneRevision !== undefined &&
+          (typeof data.zoneRevision !== 'string' || !/^[a-f0-9]{64}$/.test(data.zoneRevision))) return null;
       lobby = new URL(data.base);
       if (lobby.username || lobby.password || lobby.protocol !== page.protocol || lobby.port !== page.port) return null;
     } else if (!secure && !(loopback(page.hostname) && loopback(socket.hostname))) {
@@ -28,6 +30,7 @@ export function readRoomService(data, pageOrigin) {
     }
     return {listingURL, kind: data.kind, modes: data.modes.filter(mode => data.kind === 'lan' || mode !== 'operators'), base: lobby.origin, socketURL: socket.href,
       ...(data.kind === 'lan' && data.huntSteps === true ? {huntSteps:true} : {}),
+      ...(data.kind === 'lan' && data.zoneRevision ? {zoneRevision: data.zoneRevision} : {}),
       localPreview: data.kind === 'online' && loopback(socket.hostname)};
   } catch {
     return null;

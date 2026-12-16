@@ -69,6 +69,7 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions}) {
         target.fromArray(pose);
         const dt = player.pose ? Math.max(0, Math.min(.42, (at - player.poseAt) / 1000)) : 0;
         if (origin.distanceToSquared(target) > (.40 + dt * 6.5) ** 2) return false;
+        if (arena.zoneStep && !arena.zoneStep(previous, pose, floor.y)) return false;
         // Test two body heights. A small packet slack is not clearance to step through a door.
         for (const height of [.32, .88]) {
           if (!school.bodyMotionClear(room.game, origin.fromArray(previous).addScaledVector(down, -height),

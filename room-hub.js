@@ -16,7 +16,7 @@ function safePose(value) {
   return value.map(roundNumber);
 }
 
-export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
+export function createRoomHub({mapVersion, modes, zoneRevision, capacity = roomCapacity, fixedRoomCode, now = () => performance.now()}) {
   if (fixedRoomCode != null && (typeof fixedRoomCode !== 'string' || !roomCodePattern.test(fixedRoomCode))) {
     throw new TypeError('Invalid fixed room code');
   }
@@ -152,6 +152,7 @@ export function createRoomHub({mapVersion, modes, capacity = roomCapacity, fixed
     if (type === 'enter') {
       if (entry) return;
       if (message.version !== mapVersion || !versionPattern.test(message.version)) return fail(socket, 'room-version');
+      if (zoneRevision !== undefined && message.zoneRevision !== zoneRevision) return fail(socket, 'room-version');
       const hasCode = message.code != null;
       if (hasCode && (typeof message.code !== 'string' || !roomCodePattern.test(message.code))) return fail(socket, 'room-unavailable');
       if (!hasCode && (typeof message.mode !== 'string' || !Object.hasOwn(modes, message.mode))) {

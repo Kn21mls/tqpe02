@@ -21,7 +21,7 @@ import {lanPerfMetaName, perfAccess} from './perf-access.js';
 import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
 import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps} from './school-props.js';
-import {loadArenaNavigation} from './arena-navigation.js';
+import {loadArenaNavigation, loadZoneNavigation} from './arena-navigation.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
@@ -854,7 +854,16 @@ export async function prepare(options = {}) {
     assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   }
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
-  const navigation = !huntArena && (options.mode === 'hunt' || arenaMode)
+  const zone = arenaMode && options.zoneRevision;
+  if (zone && zonedArena?.revision !== zone) {
+    // A selected LAN profile is mandatory. Do not join with the classic
+    // boundary or let a stale network graph leak into Solo on re-entry.
+    assets.push(loadSchoolMap().then(async map => {
+      const arena = await loadZoneNavigation(map, cachedArenaRaycast, zone);
+      zonedArena = {revision: zone, arena};
+    }));
+  }
+  const navigation = !zone && !huntArena && (options.mode === 'hunt' || arenaMode)
     ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast, {currentRoom: rc07 && arenaMode})).catch(() => null)
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
@@ -866,9 +875,9 @@ export async function prepare(options = {}) {
   }
   if (arenaMode) {
     loading('arena');
-    if (!huntArena || !schoolCovers) {
+    if ((!zone && !huntArena) || !schoolCovers) {
       await afterPaint();
-      huntArena ??= prepareArena(rc07 && arenaMode);
+      if (!zone) huntArena ??= prepareArena(rc07 && arenaMode);
       schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
     }
   }
@@ -897,7 +906,7 @@ function prepareArena(currentRoom = false) {
   return withClosedArenaDoors(() => currentRoom ? withRC07PortalOpen(doors, build) : build());
 }
 
-let cachedArenaHit;
+let cachedArenaHit, zonedArena;
 function cachedArenaRaycast(...args) {
   cachedArenaHit ??= withClosedArenaDoors(() => createArenaRaycast(meshes));
   return cachedArenaHit(...args);
@@ -2910,8 +2919,13 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   if (options.mode === 'multiplayer') {
     let arena;
     if (options.networkMode && options.networkMode !== 'free') {
-      huntArena ??= prepareArena(rc07);
-      arena = huntArena;
+      if (options.zoneRevision) {
+        if (zonedArena?.revision !== options.zoneRevision) throw Error('Missing LAN zone profile');
+        arena = zonedArena.arena;
+      } else {
+        huntArena ??= prepareArena(rc07);
+        arena = huntArena;
+      }
     }
     startMultiplayer(options, arena);
   }
@@ -3538,7 +3552,15 @@ function move(dx, dz, allowSlide = true, gripping = false) {
   const feet = position.y - eye;
   const x = position.x + dx, z = position.z + dz;
   let floor = flying ? null : floorAt(x, feet, z, grounded ? maxStep : 1.45);
-  if (multiplayer?.arena && !inSchoolLobby() && (!floor || !multiplayer.arena.contains(x, z, floor.point.y))) return;
+  if (multiplayer?.arena && (!inSchoolLobby() || multiplayer.arena === zonedArena?.arena) &&
+      (!floor || !multiplayer.arena.contains(x, z, floor.point.y))) {
+    if (floor && multiplayer.arena === zonedArena?.arena && !(multiplayer.zoneNoticeAt > performance.now())) {
+      multiplayer.zoneNoticeAt = performance.now() + 8000;
+      const text = say('Этот участок пока недоступен в сетевой игре', 'This area is not available in multiplayer yet');
+      window.dispatchEvent(new CustomEvent('nis:toast', {detail: {text}}));
+    }
+    return;
+  }
 
   const rise = grounded && floor ? Math.max(0, floor.point.y - feet) : 0;
   if (rise > contactSkin && (!headClearance(rise) || !headClearance(rise, dx, dz))) return;

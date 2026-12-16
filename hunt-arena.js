@@ -1,7 +1,9 @@
 import {Box3, Raycaster, Vector3} from 'three';
 
 export const arenaTile = .5;
-const range = 44;
+// Version 1 static browser and Worker profiles keep their historical envelope.
+// The opt-in, full-collision LAN profile extends these same linked nodes by surface.
+const classicRange = 44;
 const stepHeight = .28;
 const edgeRise = .56;
 const down = new Vector3(0, -1, 0);
@@ -87,7 +89,7 @@ export function buildSchoolHuntArena(map, hit) {
   return {origin, arena: buildHuntArena(origin, hit)};
 }
 
-export function buildHuntArena(start, hit) {
+export function buildHuntArena(start, hit, extension = null) {
   const cells = new Map();
   const samples = new Map();
   const tile = arenaTile;
@@ -101,7 +103,7 @@ export function buildHuntArena(start, hit) {
     if (samples.has(sampleKey)) return samples.get(sampleKey);
     probe.set(start.x + x * tile, referenceHeight + edgeRise + .002, start.z + z * tile);
     const floor = hit(probe, down, 2 * (edgeRise + .002));
-    if (!floor) {
+    if (!floor || (extension && !extension.allowed(floor))) {
       samples.set(sampleKey, null);
       return null;
     }
@@ -126,36 +128,57 @@ export function buildHuntArena(start, hit) {
 
   function supportedEdge(from, to) {
     let height = from.y;
-    for (const fraction of [.25, .5, .75]) {
+    // Match long diagonal sweeps to the authority's <= 15 cm support samples.
+    const steps = extension && from.x !== to.x && from.z !== to.z ? 5 : 4;
+    for (let i = 1; i < steps; i++) {
+      const fraction = i / steps;
       probe.lerpVectors(from, to, fraction).y = height + stepHeight + .002;
       const floor = hit(probe, down, 2 * (stepHeight + .002));
-      if (!floor) return false;
+      if (!floor || (extension && !extension.supported(floor))) return false;
       height = floor.point.y;
     }
     return Math.abs(height - to.y) <= stepHeight + .002;
   }
 
-  const first = sample(0, 0, start.y);
+  // Seed the profile with a copy of the established layout. Changing the flood
+  // frontier must never silently move the monitor, player starts or stations.
+  const copies = new Map();
+  if (extension) {
+    for (const source of extension.base.nodes) {
+      const {x, z, position} = source;
+      const node = {x, z, position: position.clone(), links: []};
+      cells.set(cellKey(x, z) + ',' + Math.round(position.y * 1000), node);
+      copies.set(source, node);
+    }
+    for (const [source, copy] of copies) copy.links = source.links.map(link => copies.get(link));
+  }
+  const first = extension ? copies.get(extension.base.first) : sample(0, 0, start.y);
   if (!first) throw new Error('Hunt map has no playable starting point');
-  const nodes = [first];
-  const depth = new Map([[first, 0]]);
+  const nodes = extension ? [...copies.values()] : [first];
+  const depth = new Map(nodes.map(node => [node, 0]));
   for (const node of nodes) {
     for (const [dx, dz] of movements) {
       const x = node.x + dx, z = node.z + dz;
-      if (Math.max(Math.abs(x), Math.abs(z)) > range) continue;
+      if (!extension && Math.max(Math.abs(x), Math.abs(z)) > classicRange) continue;
       const adjacent = sample(x, z, node.position.y);
       if (!adjacent || node.links.includes(adjacent)) continue;
-      if (dx && dz && Math.abs(node.position.y - adjacent.position.y) < .03) continue;
+      if (dx && dz && Math.abs(node.position.y - adjacent.position.y) < .03 &&
+          !extension?.diagonal(node.position, adjacent.position)) continue;
       if (!clearStep(node.position, adjacent.position)) continue;
       if (!supportedEdge(node.position, adjacent.position) || !supportedEdge(adjacent.position, node.position)) continue;
       node.links.push(adjacent);
       adjacent.links.push(node);
       if (!depth.has(adjacent)) {
         depth.set(adjacent, depth.get(node) + 1);
+        // Fail closed on an unexpected export instead of silently clipping a route.
+        if (extension && nodes.length >= 50000) throw new Error('Unexpected zone navigation size');
         nodes.push(adjacent);
       }
     }
   }
+
+  if (extension) return createNavigationArena(start, nodes, first, copies.get(extension.base.hunterStart),
+    extension.base.taskNodes.map(node => copies.get(node)), clearStep);
 
   const hunterStart = nodes.at(-1);
   const taskNodes = [];

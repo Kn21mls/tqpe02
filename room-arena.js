@@ -725,6 +725,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
         const elapsed = player.pose ? Math.min(.65, Math.max(0, (time - player.poseAt) / 1000)) : 0;
         const reach = .38 + elapsed * 6;
         if (from.fromArray(start).distanceToSquared(to.fromArray(pose)) > reach ** 2) return false;
+        if (arena.zoneStep && !arena.zoneStep(start, pose, floor.point.y)) return false;
         from.y += .65;
         to.y += .65;
         if (!school.bodyMotionClear(game, from, to)) return false;
@@ -740,6 +741,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       const elapsed = Math.min(.35, (time - player.poseAt) / 1000);
       const limit = .27 + speedLimit(game, player, time) * elapsed;
       if (from.distanceToSquared(to) > limit ** 2) return false;
+      if (arena.zoneStep && !arena.zoneStep(player.pose, pose, floor.point.y)) return false;
       from.y += .7;
       to.y += .7;
       if (!school.bodyMotionClear(game, from, to)) return false;

@@ -1,4 +1,6 @@
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
+import {buildZoneArena} from './arena-zones.js';
 import {createReadStream} from 'node:fs';
 import {readFile, stat} from 'node:fs/promises';
 import {networkInterfaces} from 'node:os';
@@ -17,13 +19,15 @@ import {buildAuthorityNavigation, describeSchool, readArenaMap} from './export_a
 import {createArenaRoomRules} from '../room-arena.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
-import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
+import {navigationURL, readArenaNavigation, makeArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {buildSite} from './build-site.mjs';
 import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
+const zones = process.argv.includes('--zones');
+if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
 await buildSite();
 if (rc07) await import('./build-room305-preview.mjs');
@@ -43,7 +47,13 @@ const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
   readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
   readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
 ]);
-const arena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
+const classicArena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
+const arena = zones ? buildZoneArena(map, classicArena, meshes, doors) : classicArena;
+// A LAN-only, content-addressed graph. Never replace the public map, pre-built
+// browser sidecars, clipped Worker collision or the solo navigation profile.
+const zoneBytes = zones ? Buffer.from(JSON.stringify(makeArenaNavigation(map, arena, arena.first.position))) : null;
+const zoneRevision = zones ? createHash('sha256').update(zoneBytes).digest('hex') : undefined;
+const zoneGzip = zones ? gzipSync(zoneBytes, {level: 2}) : null;
 const interactions = cachedInteractions ?? describeSchool({meshes, doors, hit, sourceMeshes});
 const playtestStations = !process.env.NIS_DEV_ROOM_SOCKET_URL && process.env.NIS_PLAYTEST_STATIONS === '1';
 const rules = {
@@ -55,7 +65,7 @@ const rules = {
 };
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
-const hub = createRoomHub({mapVersion: map.version, modes: {
+const hub = createRoomHub({mapVersion: map.version, zoneRevision, modes: {
   ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
 }});
 
@@ -110,12 +120,20 @@ const server = createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!url) { res.writeHead(400).end(); return; }
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
+  if (zones && url.pathname === '/api/lan/navigation/' + zoneRevision) {
+    const gzip = acceptsGzip(req.headers['accept-encoding']);
+    const body = gzip ? zoneGzip : zoneBytes;
+    res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+      'Content-Length': body.length, 'X-Nis-Zones': zoneRevision, 'Vary': 'Accept-Encoding',
+      ...(gzip ? {'Content-Encoding': 'gzip'} : {})});
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
   if (url.pathname === '/room-service.json') {
     const config = devRoomSocket
       ? {kind: 'online', socketURL: devRoomSocket}
       : {kind: 'lan', ...(playtestStations ? {huntSteps:true} : {}), base: joinURL(url).origin, socketURL: 'ws://' + url.host + '/api/lan/socket'};
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-    return res.end(JSON.stringify({protocol: 1, modes: modeIds, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
+    return res.end(JSON.stringify({protocol: 1, modes: modeIds, zoneRevision, listingURL: devRoomSocket ? '/rooms' : '/api/lan/rooms', ...config}));
   }
   if (url.pathname === '/api/lan/rooms') {
     if (url.searchParams.get('capabilities') === '1') {

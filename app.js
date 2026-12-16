@@ -420,6 +420,7 @@ async function startRoom(code, transferred = false) {
     map = await loadSchoolMap();
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {
+      ...(roomService?.zoneRevision ? {zoneRevision: roomService.zoneRevision} : {}),
       ...(newRoomClient && map.version === currentRoomMap ? {mapVersion:currentRoomMap} : {}),
       mode: requestedMode, name: currentPlayerName(), capacity: requestedMode === 'operators' ? modeCards.operators.maxPlayers : Number($('room-capacity').value),
       public: requestedMode !== 'operators' && $('room-public').checked,
@@ -912,6 +913,7 @@ async function openTour(button, mode) {
     : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
       mode: 'multiplayer', schoolLobby: Boolean(roomSnapshot?.game?.lobbySpawn), language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
+      zoneRevision: roomService?.zoneRevision,
       sendPose: (pose, yaw, body, pitch) => room?.send(pose, yaw, body, pitch),
       command: (type, data) => room?.command(type, data),
       onStatus: showSoloStatus
