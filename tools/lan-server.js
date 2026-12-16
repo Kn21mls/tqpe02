@@ -24,6 +24,7 @@ import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} fro
 import {loadMapCollision} from './check_map_geometry.js';
 import {fitLegacyDoors} from './legacy-room-doors.js';
 import {buildSite} from './build-site.mjs';
+import {buildLivingLanding} from './build-living-landing.mjs';
 import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
@@ -31,7 +32,13 @@ const zones = process.argv.includes('--zones');
 if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
 await buildSite();
-if (rc07) await import('./build-room305-preview.mjs');
+if (rc07) {
+  await import('./build-room305-preview.mjs');
+  // The game landing links directly to the current map; serve it only when
+  // the corresponding RC07 entry was actually built. Keep the LAN root and
+  // invite routes unchanged for both current and classic clients.
+  await buildLivingLanding();
+}
 
 // Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');

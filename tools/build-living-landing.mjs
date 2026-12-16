@@ -78,14 +78,16 @@ export function renderLivingLanding(preview) {
     .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
   return insert(actions, '</body>', bind + shortcuts + languageBridge);
 }
-async function main() {
+export async function buildLivingLanding({check = false} = {}) {
   const output = new URL('welcome.html', dist);
   const bytes = renderLivingLanding(await readFile(new URL('living-school.html', dist), 'utf8'));
-  if (process.argv.includes('--check')) {
+  if (check) {
     if ((await readFile(output, 'utf8')) !== bytes) throw new Error('Living School landing output is stale');
   } else {
     await writeFile(output, bytes);
   }
   console.log('Verified Living School entry and its original preview source.');
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await main();
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  await buildLivingLanding({check: process.argv.includes('--check')});
+}
