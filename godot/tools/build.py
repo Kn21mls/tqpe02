@@ -9,6 +9,7 @@ import platform
 import plistlib
 import re
 import struct
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -30,7 +31,8 @@ GODOT_ERROR = re.compile(r"^(?:\x1b\[[0-9;]*m)*(?:SCRIPT ERROR|SHADER ERROR|ERRO
 TEST_SCRIPTS = ("modes_hunt.gd", "free_interactions.gd", "modes_rooms.gd",
                 "modes_patrol.gd", "boot_smoke.gd", "render_budget.gd", "touch_input.gd",
                 "camera_response.gd", "spawn_readiness.gd", "classroom_power.gd",
-                "classroom_rc07.gd", "school_audio.gd", "free_items.gd", "locker_play.gd")
+                "classroom_rc07.gd", "school_audio.gd", "free_items.gd", "locker_play.gd",
+                "ui_feedback.gd", "experience_prefs.gd")
 
 
 def prepare_assets():
@@ -185,17 +187,30 @@ def write_checksums(directory):
     (directory / "SHA256SUMS").write_text("".join(lines), encoding="utf-8", newline="\n")
 
 
-def export_web(godot, env, preset, path):
+def export_web(godot, env, preset, path, world_release=None):
     """Bind this release to immutable shared/solo PCKs, never a mutable URL."""
-    run_checked([*godot, "--script", "res://tools/web_packs.gd", "--", str(path.parent)], env)
+    if world_release is None:
+        run_checked([*godot, "--script", "res://tools/web_packs.gd", "--", str(path.parent)], env)
     manifest = {"version": 1}
     for kind in ("shared", "solo"):
-        raw = path.parent / f"{kind}.pck"
+        if world_release is not None:
+            choices = sorted(world_release.glob(f"rc07-{kind}-*.pck"))
+            if len(choices) != 1:
+                raise RuntimeError(f"Expected exactly one verified {kind} PCK in {world_release}")
+            raw = choices[0]
+        else:
+            raw = path.parent / f"{kind}.pck"
         require_file(raw, b"GDPC")
         with raw.open("rb") as file:
             sha = hashlib.file_digest(file, "sha256").hexdigest()
         manifest[kind] = {"sha256": sha, "size": raw.stat().st_size}
-        raw.rename(path.parent / f"rc07-{kind}-{sha}.pck")
+        filename = f"rc07-{kind}-{sha}.pck"
+        if world_release is not None:
+            if raw.name != filename:
+                raise RuntimeError(f"PCK name does not match digest: {raw.name}")
+            shutil.copyfile(raw, path.parent / filename)
+        else:
+            raw.rename(path.parent / filename)
 
     # The temporary descriptor travels inside the main Web PCK only. Exclusive
     # creation guards against concurrent exporters or a user-owned file.
@@ -221,7 +236,7 @@ def export_web(godot, env, preset, path):
         manifest["solo"]["size"]), flush=True)
 
 
-def export_projects(godot, env, targets, output):
+def export_projects(godot, env, targets, output, world_release=None):
     output.mkdir(parents=True, exist_ok=True)
     for target in targets:
         if (output / target).exists():
@@ -238,7 +253,7 @@ def export_projects(godot, env, targets, output):
             working.mkdir(exist_ok=True)
             path = working / filename
             if target == "web":
-                export_web(godot, env, preset, path)
+                export_web(godot, env, preset, path, world_release)
             else:
                 run_checked([*godot, "--export-release", preset, str(path)], env)
             verify_export(target, path)
@@ -268,6 +283,8 @@ def main():
     export = commands.add_parser("export", help="build and check release exports after import")
     export.add_argument("target", choices=["all", *TARGETS])
     export.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    export.add_argument("--world-release", type=Path,
+                        help="reuse both hash-verified RC07 PCKs from one existing Web release")
     args = parser.parse_args()
 
     toolchain = args.toolchain.resolve()
@@ -296,7 +313,7 @@ def main():
             case "export":
                 verify_generated_assets()
                 targets = TARGETS if args.target == "all" else (args.target,)
-                export_projects(headless, env, targets, args.output.resolve())
+                export_projects(headless, env, targets, args.output.resolve(), args.world_release)
     except subprocess.TimeoutExpired as error:
         if error.output:
             print(error.output.decode("utf-8", errors="replace"), end="", flush=True)
