@@ -1,6 +1,7 @@
 import {callbackBreakdown, gpuTimer, observeLongTasks, sampleWindow, stallJournal} from './perf-metrics.js';
 import {perfRouteCoverage, perfRouteId} from './perf-route.js';
 import {createStartupTrace} from './perf-startup.js';
+import {sharePerformanceSnapshot} from './perf-share.js';
 
 const build = typeof NIS_BUILD_IDENTITY === 'undefined' ? null : NIS_BUILD_IDENTITY;
 
@@ -31,13 +32,16 @@ export function createPerfDiagnostics() {
   panel.style.cssText = 'position:fixed;top:12px;right:12px;z-index:10000;background:#101511ec;color:#d7efce;text-align:left;padding:8px;border:1px solid #547052;border-radius:6px;font:12px/1.4 monospace;max-width:calc(100vw - 24px);';
   readout.style.cssText = 'margin:0 0 5px;white-space:pre-wrap';
   readout.textContent = 'NIS perf: waiting for school';
-  download.textContent = 'Download JSON';
+  download.textContent = 'Shareable JSON';
+  const downloadLocal = document.createElement('button');
+  downloadLocal.textContent = 'Download JSON';
+  downloadLocal.title = 'Private detailed export; includes position and device details';
   reset.textContent = 'Reset frames';
   const routeButton = document.createElement('button');
   routeButton.textContent = 'Run 24s camera route';
   routeButton.hidden = true;
   routeButton.onclick = () => routeAction?.();
-  panel.append(readout, download, reset, routeButton);
+  panel.append(readout, download, downloadLocal, reset, routeButton);
   document.body.append(panel);
   const clearIntervals = () => {
     previousFrame = previousRender = lastSubmission = priorCallbackStart = priorCallbackEnd = undefined;
@@ -102,14 +106,18 @@ export function createPerfDiagnostics() {
       ...details(),
     };
   };
-  download.onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], {type: 'application/json'}));
+  function downloadReport(isPrivate) {
+    const sample = snapshot();
+    const report = isPrivate ? sample : sharePerformanceSnapshot(sample);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nis-performance-${build?.sha?.slice(0, 8) ?? 'unknown'}.json`;
+    a.download = `nis-performance-${build?.sha?.slice(0, 8) ?? 'unknown'}${isPrivate ? '-private' : ''}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  }
+  download.onclick = () => downloadReport(false);
+  downloadLocal.onclick = () => downloadReport(true);
   const text = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—';
   function updateReadout(now) {
     if (now < textAt) return;

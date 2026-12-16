@@ -21,7 +21,7 @@ import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
 import {readOptionalMapCache, readSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 import {loadMapCollision} from './check_map_geometry.js';
 import {buildSite} from './build-site.mjs';
-import {isPrivateIPv4, lanPerfMeta, perfAccess} from '../perf-access.js';
+import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
 const rc07 = process.argv.includes('--rc07');
 const loopback = process.argv.includes('--loopback');
@@ -144,12 +144,12 @@ const server = createServer(async (req, res) => {
       return res.writeHead(500).end();
     }
   }
-  if (sharePerf && (url.pathname === '/' || url.pathname === '/index.html')
-      && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
+  const perfPage = sharePerf && lanPerfDocument(url.pathname, rc07);
+  if (perfPage && isPrivateIPv4(url.hostname) && perfAccess(url.hostname, url.search, true)) {
     // Serve the opt-in page uncached and only on this already host-validated origin.
     // Other routes, the room protocol and the public static build remain unchanged.
     try {
-      const index = await readFile(resolve(dist, 'index.html'), 'utf8');
+      const index = await readFile(resolve(dist, perfPage), 'utf8');
       const html = index.replace('<head>', '<head>\n' + lanPerfMeta);
       res.writeHead(200, {'Content-Type': types['.html'], 'Cache-Control': 'no-store',
         'Content-Length': Buffer.byteLength(html)});

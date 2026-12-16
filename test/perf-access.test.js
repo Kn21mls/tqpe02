@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isPrivateIPv4, perfAccess} from '../perf-access.js';
+import {isPrivateIPv4, lanPerfDocument, perfAccess} from '../perf-access.js';
 
 test('LAN diagnostics require an explicit served marker, private address and query', () => {
   for (const host of ['10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.2']) {
@@ -20,5 +20,16 @@ test('original loopback diagnostics stay opt-in', () => {
   for (const host of ['127.0.0.1', 'localhost']) {
     assert.equal(perfAccess(host, '?perf=1'), true, host);
     assert.equal(perfAccess(host, '?perf=0&potatoOutput=offscreen'), false, host);
+  }
+});
+
+test('LAN markers cover the built RC07 play entry without altering ordinary pages', () => {
+  for (const rc07 of [true, false]) {
+    assert.equal(lanPerfDocument('/', rc07), 'index.html');
+    assert.equal(lanPerfDocument('/index.html', rc07), 'index.html');
+    assert.equal(lanPerfDocument('/room-305/index.html', rc07), rc07 ? 'room-305/index.html' : null);
+    for (const path of ['/welcome.html', '/room-305/', '/room-305/app.js', '/%69ndex.html']) {
+      assert.equal(lanPerfDocument(path, rc07), null, path);
+    }
   }
 });
