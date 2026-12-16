@@ -19,6 +19,9 @@ export const classroomEveningFunctions = `
   }
 `;
 export function addClassroomEvening(shader) {
-  if (!shader.fragmentShader.includes('float eveningPhysicsFootprint('))
-    shader.fragmentShader = classroomEveningFunctions + shader.fragmentShader;
+  // Reflective materials wrap the floor/ambient shader by prepending a
+  // consumer of this helper. Move the single original definition ahead of
+  // every wrapper; merely deduplicating it leaves a call before declaration.
+  shader.fragmentShader = classroomEveningFunctions +
+    shader.fragmentShader.replace(classroomEveningFunctions, '');
 }

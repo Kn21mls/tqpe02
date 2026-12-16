@@ -109,3 +109,15 @@ test('the white gallery placeholder follows the existing tactile palette, not ot
   prepare(sample, authored);
   assert.ok(authored.color.equals(authoredColor));
 });
+
+test('the classroom footprint is declared before reflective floor helpers call it', () => {
+  const floor = new MeshStandardMaterial({name:'room_lab'});
+  const glass = new MeshStandardMaterial({name:'window_glass', transparent:true});
+  prepare(floor, glass);
+  for (const material of [floor, glass]) {
+    const {fragmentShader} = compile(material);
+    assert.equal(fragmentShader.match(/float eveningPhysicsFootprint\(/g).length, 1);
+    assert.ok(fragmentShader.indexOf('float eveningPhysicsFootprint(') < fragmentShader.indexOf('float panelLit('));
+    assert.ok(fragmentShader.indexOf('float panelLit(') < fragmentShader.indexOf('eveningPhysicsFootprint(hit)'));
+  }
+});
