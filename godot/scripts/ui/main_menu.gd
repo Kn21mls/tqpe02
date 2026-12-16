@@ -148,7 +148,7 @@ func _skin(item: Button, kind: String, active := false) -> void:
 	var pad := 9
 	if kind == "rail":
 		color = MILK if active else FAINT
-		pad = 23
+		pad = roundi(23.0 * _unit)
 	elif kind == "chapter":
 		color = MILK
 		pad = 9
@@ -168,8 +168,8 @@ func _skin(item: Button, kind: String, active := false) -> void:
 	item.add_theme_stylebox_override("pressed", _box(Color("4b4334"),edge,0,edge_width,pad))
 	item.add_theme_stylebox_override("disabled", _box(Color.TRANSPARENT,edge,0,edge_width,pad))
 	var focus := _box(Color.TRANSPARENT,accent,1,1,pad)
-	focus.border_width_top = 1
-	focus.border_width_right = 1
+	var stroke := maxi(1,roundi(_unit))
+	focus.set_border_width_all(stroke)
 	item.add_theme_stylebox_override("focus",focus)
 	item.add_theme_color_override("font_color",color)
 	item.add_theme_color_override("font_focus_color",color)
@@ -348,10 +348,11 @@ func _layout_main() -> void:
 		tools_x += w
 	var resume_bottom := view.y - maxf(21.0,gutter*.45) - safe.w
 	var list_width := minf(width,maxf(217.0,minf(316.0,width*.68)))
-	var reserve := 97.0 if not compact else 1.0
+	var reserve := (139.0 if portrait and is_instance_valid(_legacy) else 97.0) if not compact else 1.0
 	var list_top := maxf(tools_top+tool_height+17.0,resume_bottom - row_height*5.0 - reserve)
 	_chapter_area = Rect2(left,list_top,list_width,row_height*5.0)
 	for i in _rows.size():
+		_skin(_rows[i],"rail",i == selected)
 		_place(_rows[i],Rect2(left,list_top+i*row_height,list_width,row_height))
 	var play_x := left
 	var play_y := _chapter_area.end.y+11.0
