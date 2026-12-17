@@ -22,6 +22,7 @@ const DISPLAY := {
 	&"throw": ["Бросить", "Throw"],
 	&"practice": ["Испытание", "Practice"],
 	&"body_action": ["Встать", "Get up"],
+	&"carry_decline": ["Отказать", "Decline"],
 	&"rotate_left": ["Повернуть влево", "Turn left"],
 	&"rotate_right": ["Повернуть вправо", "Turn right"],
 	&"pause": ["Пауза", "Pause"],
@@ -52,6 +53,7 @@ var throw_button: Button
 var practice_button: Button
 var _furniture_active := false
 var _body_action := ""
+var _body_offer_id := -1
 var _body_button: Button
 var _rotate_left: Button
 var _rotate_right: Button
@@ -73,6 +75,7 @@ func _ready() -> void:
 	throw_button.hide()
 	_body_button = _button(&"body_action",2,0)
 	_body_button.hide()
+	_button(&"carry_decline",1,0).hide()
 	practice_button = _button(&"practice",1,0,true)
 	practice_button.hide()
 	_rotate_right = _button(&"rotate_right",1,0,true)
@@ -124,19 +127,26 @@ func set_furniture_active(active: bool) -> void:
 	throw_button.visible = not active and not _held_item.is_empty()
 	practice_button.visible = not active and _held_item in ["bottle","tennis","basketball"]
 
-func set_body_action(action: String) -> void:
-	if _body_action == action: return
+func set_body_action(action: String, offer_id := -1) -> void:
+	if _body_action == action and _body_offer_id == offer_id: return
 	_body_action = action
+	_body_offer_id = offer_id
 	for index in _action_touches.keys():
-		if _action_touches[index] == &"body_action": _action_touches.erase(index)
+		if _action_touches[index] in [&"body_action",&"carry_decline"]: _action_touches.erase(index)
 	_localize_body_action()
 
 
 func _localize_body_action() -> void:
-	var shove := _body_action == "shove"
-	_body_button.visible = shove or _body_action in ["rise","down"]
+	var text := {
+		"shove":["Толкнуть","Shove"], "rise":["Встать","Get up"], "down":["Встать","Get up"],
+		"carry_offer":["Помочь","Offer carry"], "carry_accept":["Согласен","Accept"], "carry_cancel":["Отпустить","End carry"],
+	}
+	var consent := _body_action == "carry_accept"
+	_buttons[&"carry_decline"].visible = consent
+	_buttons[&"jump"].visible = not consent
+	_body_button.visible = text.has(_body_action)
 	_body_button.disabled = _body_action == "down"
-	_body_button.text = ("Толкнуть" if shove else "Встать") if language == "ru" else ("Shove" if shove else "Get up")
+	_body_button.text = text.get(_body_action,["",""])[0 if language == "ru" else 1]
 	_body_button.tooltip_text = _body_button.text
 
 
@@ -186,7 +196,9 @@ func _activate(action: StringName, from_button := false) -> void:
 		&"throw": throw_item.emit()
 		&"practice": practice.emit()
 		&"body_action":
-			if _body_action in ["rise","shove"]: body_action.emit(_body_action)
+			if _body_action in ["rise","shove","carry_offer","carry_accept","carry_cancel"]: body_action.emit(_body_action)
+		&"carry_decline":
+			if _body_action == "carry_accept": body_action.emit("carry_decline")
 		&"rotate_left": turn_furniture.emit(-1.0)
 		&"rotate_right": turn_furniture.emit(1.0)
 		&"pause": pause.emit()

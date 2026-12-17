@@ -91,8 +91,12 @@ See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
 - Chaos shove uses the existing server target list and acknowledgments.
   Two independent native clients exercised a real shove, frozen fallen state,
   and acknowledged recovery via the contextual touch action. The fall uses
-  the authored poses, not a jointed ragdoll. Carry is not advertised. The
-  local Worker build, route and map were unchanged.
+  the authored poses, not a jointed ragdoll. The local Worker build, route
+  and map were unchanged. The carry slice uses the existing authority and
+  binds the choice to the displayed offer. Three native clients verified
+  enemy shove, private decline, new touch consent, carrier/passenger motion,
+  blocked get-up while held, drop/recovery and cleanup. No real-browser,
+  physical-mobile, jointed-ragdoll, or wall-navigation acceptance claimed.
 - Exact staged Web boot test corrupts WASM while valid menu pack bytes
   continue. Retry remains available in both languages and clicking it
   recovers the real game menu. See [the foyer receipt](GODOT_FOYER_RETRY.md).
@@ -105,7 +109,7 @@ See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
    pose for player/prop/door sweeps before enabling shared furniture. Default
    static collision at the former sofa position is a known blocker. Test real
    two-person ownership, transfer, obstruction, release and reset. Full
-   jointed ragdoll and three-client carry/consent are separate acceptance gates.
+   jointed ragdoll and browser/obstruction acceptance for carry remain open.
 3. Repeat Web modes on the combined export, then public-room smoke and
    rollback only with a verified release and active Worker version. Safari
    and physical phones still need separate confirmation.

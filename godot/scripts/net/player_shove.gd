@@ -10,6 +10,7 @@ var fallen: Dictionary = {}
 var _round := -1
 var _seen := -1.0
 var _server_time := -1.0
+var _carried := false
 
 
 func reset(round_number := -1) -> void:
@@ -17,10 +18,11 @@ func reset(round_number := -1) -> void:
 	_round = round_number
 	_seen = -1.0
 	_server_time = -1.0
+	_carried = false
 
 
 func can_rise() -> bool:
-	return not fallen.is_empty() and _server_time >= fallen.at + GET_UP_MS
+	return not _carried and not fallen.is_empty() and _server_time >= fallen.at + GET_UP_MS
 
 
 func observe(view: Dictionary, own_id: String) -> Dictionary:
@@ -30,10 +32,25 @@ func observe(view: Dictionary, own_id: String) -> Dictionary:
 	if game.phase != "round":
 		if fallen.is_empty(): return {}
 		fallen.clear()
+		_carried = false
 		return {"action":"clear"}
 	var shove: Variant = game.get("myShove")
-	if shove is Dictionary: return _adopt(shove)
-	if shove != null or fallen.is_empty() or _server_time <= fallen.at: return {}
+	if shove is Dictionary:
+		var adopted := _adopt(shove)
+		var carried: bool = game.get("carriedBy") is String
+		if not fallen.is_empty() and shove.get("at") == fallen.at and (carried or _carried):
+			var feet := _vector(shove.get("feet"),1000.0)
+			if feet.is_finite():
+				var moved: bool = feet != fallen.feet or carried != _carried
+				fallen.feet = feet
+				_carried = carried
+				if not adopted.is_empty():
+					adopted.carried = carried
+				elif moved:
+					return {"action":"follow","feet":feet,"carried":carried}
+		return adopted
+	if shove != null or fallen.is_empty() or _server_time <= fallen.at or game.get("carriedBy") is String: return {}
+	_carried = false
 	for entry: Dictionary in view.players:
 		if entry.id == own_id and not (int(entry.get("body",0)) & DOWN_FLAG):
 			return _rise(entry.get("pose"))
@@ -56,12 +73,13 @@ func _adopt(data: Dictionary) -> Dictionary:
 			or not feet.is_finite() or not impulse.is_finite() or impulse.length_squared() > 100.0:
 		return {}
 	_seen = float(at)
+	_carried = false
 	fallen = {"at":_seen,"feet":feet,"yaw":float(yaw),"impulse":impulse}
 	return {"action":"fall","feet":feet,"yaw":float(yaw),"impulse":impulse}
 
 
 func _rise(pose: Variant) -> Dictionary:
-	if fallen.is_empty() or not Transport.valid_pose(pose): return {}
+	if _carried or fallen.is_empty() or not Transport.valid_pose(pose): return {}
 	fallen.clear()
 	return {"action":"stand","pose":pose}
 

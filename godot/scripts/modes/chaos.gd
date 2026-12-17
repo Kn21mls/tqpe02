@@ -106,7 +106,7 @@ func _circuit() -> Dictionary:
 	return state.get("chaosCircuit", {})
 
 func _allowed() -> bool:
-	return state.get("phase") == "round" and not state.get("myCover") and not state.get("myFall") and not state.get("myShove")
+	return state.get("phase") == "round" and not state.get("myCover") and not state.get("myFall") and not state.get("myShove") and not state.get("carryPartner")
 
 func update_room() -> void:
 	var phase: String = state.get("phase","")

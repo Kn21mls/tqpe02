@@ -48,6 +48,7 @@ var _classroom_prompt_at := 0
 var _classroom_prompt := ""
 var _body_prompt_at := 0
 var _body_prompt := ""
+var _body_offer_id := -1
 var _web_page := ""
 var _web_selection := -1
 var _web_language := ""
@@ -562,7 +563,7 @@ func _use() -> void:
 func _body_action(action: String) -> void:
 	if is_instance_valid(game) and menu.page == "game" and _network and game.running and not game.controls_locked \
 			and room.has_method("use_shove_action"):
-		room.call("use_shove_action",action)
+		room.call("use_shove_action",action,_body_offer_id if action in ["carry_accept","carry_decline"] else -1)
 
 
 func _shove_notice(kind: String) -> void:
@@ -570,12 +571,17 @@ func _shove_notice(kind: String) -> void:
 	match kind:
 		"shoved": _hint(_t("Соперник сбит с ног","Opponent knocked down"))
 		"refused": _hint(_t("Толчок не прошёл","Shove didn't connect"))
+		"carry_refused": _hint(_t("Перенос недоступен","Carry unavailable"))
 		"blocked": _hint(_t("Нет места, чтобы встать. Попробуй снова.","No room to stand here. Try again."))
 
 
 func _shove_key() -> int:
 	# Preserve an existing G movement binding without double-firing.
 	return KEY_H if prefs.movement.has(KEY_G) else KEY_G
+
+
+func _carry_decline_key() -> int:
+	return KEY_M if prefs.movement.has(KEY_N) else KEY_N
 
 
 func _input(event: InputEvent) -> void:
@@ -616,8 +622,14 @@ func _input(event: InputEvent) -> void:
 			else:
 				menu.refresh_movement_bindings(_t("Клавиша зарезервирована. Выберите другую.","Reserved key. Try another."))
 			return
-		if menu.page == "game" and key in [_shove_key(),KEY_X]:
-			_body_action("rise" if key == KEY_X else "shove")
+		if menu.page == "game" and _network and room.has_method("shove_action"):
+			var body_action: String = room.call("shove_action")
+			if key == KEY_X: _body_action("rise")
+			elif key == _shove_key(): _body_action("carry_offer" if body_action == "carry_offer" else "shove")
+			elif key == KEY_Y and body_action == "carry_accept": _body_action("carry_accept")
+			elif key == _carry_decline_key():
+				if body_action == "carry_accept": _body_action("carry_decline")
+				elif body_action == "carry_cancel": _body_action("carry_cancel")
 		match key:
 			KEY_ESCAPE:
 				if living.inspecting: _action("look")
@@ -734,12 +746,17 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 	if not playing or not _network or game.mode != "chaos" or not game.running or game.controls_locked:
 		_body_prompt = ""
 		_body_prompt_at = 0
+		_body_offer_id = -1
 		touch_ui.set_body_action("")
 	elif now >= _body_prompt_at:
 		_body_prompt_at = now + 110
 		var action: String = room.call("shove_action") if room.has_method("shove_action") else ""
-		touch_ui.set_body_action(action)
+		_body_offer_id = int(room.call("carry_offer_id")) if action == "carry_accept" and room.has_method("carry_offer_id") else -1
+		touch_ui.set_body_action(action,_body_offer_id)
 		match action:
+			"carry_offer": _body_prompt = _t("Предложить помощь","Offer a carry") if _touch else OS.get_keycode_string(_shove_key()) + " · " + _t("предложить помощь","offer a carry")
+			"carry_accept": _body_prompt = _t("Союзник предлагает перенести тебя","An ally offers to carry you") if _touch else "Y · " + _t("согласиться","accept") + "   " + OS.get_keycode_string(_carry_decline_key()) + " · " + _t("отказаться","decline")
+			"carry_cancel": _body_prompt = _t("Перенос союзником","Ally carry") if _touch else OS.get_keycode_string(_carry_decline_key()) + " · " + _t("прекратить перенос","end carry")
 			"down": _body_prompt = _t("Ты сбит с ног","Knocked down")
 			"rise": _body_prompt = _t("Встать","Get up") if _touch else "X · " + _t("встать","get up")
 			"shove": _body_prompt = _t("Толкнуть соперника","Shove opponent") if _touch else \

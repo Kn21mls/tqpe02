@@ -49,6 +49,10 @@ var _ground_velocity := Vector3.ZERO
 var _last_safe := Vector3.ZERO
 var _standing := CapsuleShape3D.new()
 var network_down := false
+var network_carrying := false
+var _carried := false
+var _carry_anchor := Vector3.INF
+var _carry_eye := 0.0
 var _fall_age := 0.0
 var _fall_eye := STANDING_EYE
 var _fall_roll := 0.0
@@ -80,6 +84,9 @@ func begin_network_fall(pos: Vector3, yaw: float, impulse: Vector3) -> void:
 	spawn(pos,yaw,eyes.rotation.x)
 	enabled = false
 	network_down = true
+	_carry_anchor = Vector3.INF
+	_carried = false
+	_carry_eye = 0.0
 	move_intent = Vector2.ZERO
 	axis = Vector2.ZERO
 	touch_jump = false
@@ -102,6 +109,9 @@ func finish_network_fall(pos: Vector3, yaw: float) -> void:
 
 func clear_network_fall() -> void:
 	network_down = false
+	_carried = false
+	_carry_anchor = Vector3.INF
+	_carry_eye = 0.0
 	_fall_roll = 0.0
 	_rise_time = 0.0
 	eyes.rotation.z = 0.0
@@ -133,12 +143,23 @@ func network_stand_pose(feet: Vector3, yaw: float, attempt: int) -> Array:
 	return []
 
 
+func follow_network_carry(feet: Vector3, carried: bool) -> void:
+	if not network_down or not feet.is_finite(): return
+	_carry_anchor = feet + Vector3.UP * 0.025
+	_carried = carried
+	if not carried: global_position = _carry_anchor
+
+
 func _present_network_fall(dt: float) -> void:
 	_fall_age += dt
 	var progress := smoothstep(0.0,0.38,_fall_age) if not reduced else 1.0
 	# Only the eye moves, inside the authoritative vertical capsule. A little
 	# inertial roll is optional; reduced motion gets a steady, low view.
-	eyes.position.y = lerpf(_fall_eye,0.32,progress)
+	if _carry_anchor.is_finite():
+		global_position = _carry_anchor if reduced else global_position.lerp(_carry_anchor,1.0-exp(-dt*19.0))
+	var lift := 0.43 if _carried else 0.0
+	_carry_eye = lift if reduced else move_toward(_carry_eye,lift,dt*2.6)
+	eyes.position.y = lerpf(_fall_eye,0.32,progress) + _carry_eye
 	eyes.rotation.z = 0.0 if reduced else _fall_roll*sin(PI*progress)
 	body.gesture("fall",0.15)
 	body.animate(0.0,dt)
@@ -230,7 +251,7 @@ func _physics_process(dt: float) -> void:
 	move_intent = wish
 	var gripping := furniture_speed > 0.0
 	var can_sprint_here := not wish.is_zero_approx() if free_pace else wish.y < -0.2
-	var sprint := enabled and not gripping and not crouched and not _spent and can_sprint_here and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
+	var sprint := enabled and not gripping and not network_carrying and not crouched and not _spent and can_sprint_here and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
 	if not free_pace:
 		stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
 		if stamina <= 0.0 or stamina >= 0.24:
@@ -241,6 +262,7 @@ func _physics_process(dt: float) -> void:
 	if enabled and forced_speed>0.0 and not crouched:
 		speed = minf(forced_speed,6.0)
 	if gripping: speed = minf(speed,furniture_speed)
+	if network_carrying: speed = minf(speed,2.25)
 	var direction := basis * Vector3(wish.x,0,wish.y)
 	var acceleration := 24.0 if is_on_floor() else 6.5
 	if free_pace and not gripping and enabled:
@@ -252,7 +274,7 @@ func _physics_process(dt: float) -> void:
 	var jump := enabled and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
 	touch_jump = false
 	var grounded := is_on_floor()
-	if grounded and jump and not _last_jump and not crouched and not gripping:
+	if grounded and jump and not _last_jump and not crouched and not gripping and not network_carrying:
 		velocity.y = 4.25
 	elif not grounded:
 		velocity.y = maxf(velocity.y-13.5*dt,-32.0)
@@ -305,6 +327,7 @@ func _physics_process(dt: float) -> void:
 	eyes.position.y = lerpf(target_height,_fall_eye,smoothstep(0.0,0.26,_rise_time))
 	body.crouched = crouched
 	body.airborne = not on_ground
+	body.carrying = network_carrying
 	body.animate(body_speed,dt,walking_back)
 
 

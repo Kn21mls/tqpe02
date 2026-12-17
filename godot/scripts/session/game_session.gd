@@ -168,7 +168,7 @@ func interact(transport: Node) -> bool:
 		if online:
 			return transport != null and transport.has_method("use_cover") and transport.use_cover()
 		return set_cover("")
-	if online and not network_movement: return false
+	if online and (not network_movement or player.network_carrying): return false
 	if _holding_furniture():
 		world.furniture.release()
 		hint.emit("")

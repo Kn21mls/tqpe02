@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var state := Shove.new()
 	var room := Room.new()
 	room.mode = "seek" # joining by code can still resolve to Chaos
-	check(room.admission().get("shove") == true and not room.admission().has("bodyCarry"),"full client only advertises implemented feature")
+	check(room.admission().get("shove") == true and room.admission().get("bodyCarry",false) == Room.CARRY_ENABLED,"full client only advertises implemented feature")
 	room.free()
 	var base := Base.new()
 	base.mode = "chaos"

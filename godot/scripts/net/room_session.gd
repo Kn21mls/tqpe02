@@ -6,6 +6,9 @@ signal shove_notice(kind: String)
 
 const Peers := preload("res://scripts/net/peers.gd")
 const Shove := preload("res://scripts/net/player_shove.gd")
+# Existing v1 capability; verified with the isolated three-client carry scenario.
+const CARRY_ENABLED := true
+var _carry_seq := -1
 var _shove := Shove.new()
 var _shove_seq := -1
 var _shove_until := 0
@@ -43,6 +46,7 @@ func admission() -> Dictionary:
 	var packet := super()
 	# The base and fallback client cannot recover from a forced fall.
 	packet.shove = true # A code can resolve to Chaos even from another picker.
+	if CARRY_ENABLED: packet.bodyCarry = true
 	return packet
 
 
@@ -64,7 +68,10 @@ func bind_game(world: Node3D, player: CharacterBody3D, camera: Camera3D, directo
 
 
 func unbind_game() -> void:
-	if is_instance_valid(_player) and mode == "chaos": _player.call("clear_network_fall")
+	if is_instance_valid(_player) and mode == "chaos":
+		_player.call("clear_network_fall")
+		_player.set("network_carrying",false)
+	_carry_seq = -1
 	_shove.reset()
 	_shove_seq = -1
 	_shove_until = 0
@@ -127,7 +134,7 @@ func can_move() -> bool:
 
 
 func use_cover(key := "") -> bool:
-	if mode == "operators" or not synchronized() or not is_instance_valid(_player):
+	if mode == "operators" or not synchronized() or not is_instance_valid(_player) or snapshot.game.get("carryPartner") is String:
 		return false
 	if _cover_seq >= 0 and pending.has(_cover_seq):
 		return true
@@ -148,16 +155,22 @@ func use_cover(key := "") -> bool:
 func shove_action() -> String:
 	if mode != "chaos" or not synchronized() or not is_instance_valid(_player) or snapshot.game.phase != "round":
 		return ""
+	if CARRY_ENABLED:
+		if snapshot.game.get("carryPartner") is String: return "carry_cancel"
+		if not _carry_offer().is_empty(): return "carry_accept"
 	if not _shove.fallen.is_empty():
 		if snapshot.game.get("carriedBy") != null: return ""
 		return "rise" if _shove.can_rise() and not pending.has(_stand_seq) else "down"
+	if CARRY_ENABLED and _carry_target() != "": return "carry_offer"
 	return "shove" if _aimed_shove() != "" else ""
 
 
-func use_shove_action(wanted: String) -> bool:
+func use_shove_action(wanted: String, offer_id := -1) -> bool:
 	if mode != "chaos" or not synchronized() or not is_instance_valid(_player) or snapshot.game.phase != "round":
 		return false
 	var now := Time.get_ticks_msec()
+	if wanted.begins_with("carry_"):
+		return CARRY_ENABLED and _use_carry(wanted.trim_prefix("carry_"),offer_id)
 	if wanted == "rise":
 		if shove_action() != "rise" or now < _stand_until: return false
 		var fall := _shove.fallen
@@ -176,6 +189,60 @@ func use_shove_action(wanted: String) -> bool:
 	if _shove_seq <= 0: return false
 	_shove_until = now + 350
 	return true
+
+
+func carry_offer_id() -> int:
+	return int(_carry_offer().get("id",-1)) if CARRY_ENABLED and synchronized() else -1
+
+
+func _carry_offer() -> Dictionary:
+	var choices: Variant = snapshot.game.get("carryOffers")
+	if choices is Array:
+		for offer: Variant in choices:
+			if offer is Dictionary and offer.get("from") is String and _number(offer.get("id")) and int(offer.id) == offer.id and offer.id > 0 and _number(offer.get("until")) and offer.until > snapshot.serverTime:
+				return offer
+	return {}
+
+
+func _carry_target() -> String:
+	if not can_move() or not _player.is_on_floor() or not bool(_player.get("enabled")) or float(_player.get("furniture_speed")) > 0.0:
+		return ""
+	var targets: Variant = snapshot.game.get("carryTargets")
+	if not targets is Array or targets.is_empty(): return ""
+	var start := _player.global_position
+	var ahead := -_player.global_basis.z
+	var distance_limit := 1.55
+	var selected := ""
+	for candidate: Dictionary in snapshot.players:
+		if candidate.id not in targets or not valid_pose(candidate.get("pose")) or not (int(candidate.get("body",0)) & 4): continue
+		var point := Vector3(candidate.pose[0],candidate.pose[1],candidate.pose[2])
+		var offset := Vector3(point.x-start.x,0.0,point.z-start.z)
+		var distance := offset.length()
+		if distance <= 0.01 or distance > distance_limit or absf(point.y-start.y) > 0.45 or ahead.dot(offset) < 0.35 * distance:
+			continue
+		if not _shove_clear(start,point): continue
+		distance_limit = distance
+		selected = candidate.id
+	return selected
+
+
+func _use_carry(action: String, offer_id: int) -> bool:
+	if pending.has(_carry_seq): return false
+	var intent := {"type":"carry","action":action}
+	match action:
+		"offer":
+			var target := _carry_target()
+			if target == "": return false
+			intent.target = target
+		"accept", "decline":
+			var offer := _carry_offer()
+			if offer.is_empty() or offer.id != offer_id: return false
+			intent.offerId = offer_id
+		"cancel":
+			if not snapshot.game.get("carryPartner") is String: return false
+		_: return false
+	_carry_seq = command(intent)
+	return _carry_seq > 0
 
 
 func _aimed_shove() -> String:
@@ -204,6 +271,9 @@ func _apply_shove(update: Dictionary) -> void:
 			_stand_until = 0
 			_drift_since = -1
 			_player.call("begin_network_fall",update.feet,update.yaw,update.impulse)
+			if update.get("carried",false): _player.call("follow_network_carry",update.feet,true)
+		"follow":
+			_player.call("follow_network_carry",update.feet,update.carried)
 		"stand":
 			var data: Array = update.pose
 			var point := Vector3(data[0],data[1],data[2])
@@ -219,6 +289,7 @@ func _apply_shove(update: Dictionary) -> void:
 func _on_status(info: String) -> void:
 	if info == "reconnecting":
 		_reattach = true
+		if is_instance_valid(_player): _player.set("network_carrying",false)
 		_placement_pending = true
 		_drift_since = -1
 		if is_instance_valid(peers):
@@ -240,6 +311,8 @@ func _on_message(packet: Dictionary) -> void:
 		elif packet.get("type") == "command-ack":
 			if packet.get("seq") == _shove_seq:
 				shove_notice.emit("shoved" if packet.accepted else "refused")
+			elif packet.get("seq") == _carry_seq and not packet.accepted:
+				shove_notice.emit("carry_refused")
 			elif packet.get("seq") == _stand_seq and not packet.accepted:
 				shove_notice.emit("blocked")
 	_director.call("handle_event", packet)
@@ -281,7 +354,9 @@ func _sync(packet: Dictionary) -> void:
 	if (first or _reattach or leaving or _placement_pending) and game.has("spawn") and next_cover == "":
 		_spawn(own_pose if not own_pose.is_empty() else game.spawn)
 	_reattach = false
-	if mode == "chaos": _apply_shove(_shove.observe(packet,player_id))
+	if mode == "chaos":
+		_player.set("network_carrying",game.phase == "round" and game.get("carryPartner") is String and not game.get("carriedBy") is String)
+		_apply_shove(_shove.observe(packet,player_id))
 	if next_cover != _cover:
 		_cover = next_cover
 		cover_changed.emit(_cover)
