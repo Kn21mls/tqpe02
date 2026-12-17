@@ -79,3 +79,33 @@ See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
   opening; dropping an item and a repeated bounce do not score. A native
   test confirmed ordinary paper throw and local record persistence. This
   does not implement the separately opt-in distance/medal task.
+
+### Network and boot checks
+
+- The exact prior draft `d56f2ec` ran two rendered Chromium clients in one
+  isolated Godot-only Worker Seek room. Both reached the school and the guest
+  recovered the same session identity after its real socket closed. The
+  seeker correctly had no hider coordinate; the browser test did not assert
+  movement. A separate native pair verified anonymous listen, decoy, natural
+  timeout and role swap. This is not a public Worker release.
+- Chaos shove uses the existing server target list and acknowledgments.
+  Two independent native clients exercised a real shove, frozen fallen state,
+  and acknowledged recovery via the contextual touch action. The fall uses
+  the authored poses, not a jointed ragdoll. Carry is not advertised. The
+  local Worker build, route and map were unchanged.
+- Exact staged Web boot test corrupts WASM while valid menu pack bytes
+  continue. Retry remains available in both languages and clicking it
+  recovers the real game menu. See [the foyer receipt](GODOT_FOYER_RETRY.md).
+
+### Next release blockers
+
+1. On look-dev: still compare blinds, floor, pendants and 305 with the
+   identical current map, light switches, clean view and output size.
+2. On network physics: use the same server-confirmed geometry at the moved
+   pose for player/prop/door sweeps before enabling shared furniture. Default
+   static collision at the former sofa position is a known blocker. Test real
+   two-person ownership, transfer, obstruction, release and reset. Full
+   jointed ragdoll and three-client carry/consent are separate acceptance gates.
+3. Repeat Web modes on the combined export, then public-room smoke and
+   rollback only with a verified release and active Worker version. Safari
+   and physical phones still need separate confirmation.
