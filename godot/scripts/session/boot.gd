@@ -50,6 +50,9 @@ var _web_page := ""
 var _web_selection := -1
 var _web_language := ""
 var _web_reduced := false
+var _closing := false
+var _native_auto_quit := true
+const FEEDBACK_CLOSE_MAX_MS := 250
 
 func _web_state() -> void:
 	# One hand-off for the HTML entrance. Never drive game state from DOM.
@@ -69,6 +72,10 @@ func _web_state() -> void:
 
 
 func _ready() -> void:
+	if OS.has_feature("pc"):
+		_native_auto_quit = get_tree().auto_accept_quit
+		get_tree().auto_accept_quit = false
+		get_tree().root.close_requested.connect(_native_close)
 	var transport: Script = load(TRANSPORT_PATH) if ResourceLoader.exists(TRANSPORT_PATH) else FALLBACK
 	room = transport.new()
 	room.name = "RoomSession"
@@ -106,6 +113,7 @@ func _t(ru: String, en: String) -> String:
 	return menu.tr2(ru,en)
 
 func _action(id: String) -> void:
+	if _closing: return
 	match id:
 		"view":
 			if living.index != menu.selected: feedback.cue("view")
@@ -631,6 +639,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		living.offset = (living.offset-event.relative*0.003).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
 	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
 		living.offset = (living.offset-event.relative*0.002).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+
+func _exit_tree() -> void:
+	if OS.has_feature("pc"):
+		var tree := get_tree()
+		if tree.root.close_requested.is_connected(_native_close): tree.root.close_requested.disconnect(_native_close)
+		tree.auto_accept_quit = _native_auto_quit
+
+
+func prepare_close() -> bool:
+	_closing = true
+	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
+	feedback.begin_shutdown()
+	_remove_game()
+	if is_instance_valid(room): room.leave()
+	_release()
+	# stop() requests a mixer fade; direct SceneTree quit may kill the device
+	# before it releases the final cue. Keep pumping, with a tight upper bound.
+	var tree := get_tree()
+	var deadline := Time.get_ticks_msec() + FEEDBACK_CLOSE_MAX_MS
+	while is_inside_tree() and not feedback.shutdown_drained() and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+	return is_inside_tree() and feedback.shutdown_drained()
+
+
+func _native_close() -> void:
+	if _closing: return
+	await prepare_close()
+	if is_inside_tree(): get_tree().quit()
+
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
