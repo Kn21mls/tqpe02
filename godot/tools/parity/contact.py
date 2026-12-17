@@ -3,8 +3,9 @@ from PIL import Image
 from pathlib import Path
 import base64
 import io
+import sys
 
-for path in sorted(Path('build/godot/parity').glob('*/*.png')):
+for path in sorted(Path('build/godot/parity').glob((sys.argv[1] if len(sys.argv) > 1 else '*')+'/*.png')):
     image = Image.open(path).convert('RGB')
     image.thumbnail((320,180))
     stream = io.BytesIO()

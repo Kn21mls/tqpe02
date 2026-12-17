@@ -13,7 +13,7 @@ assert.ok(selected.length);
 const root='build/godot/parity';
 const manifest=JSON.parse(await readFile('dist/room-305/school-map.json'));
 const children=[];
-const frames=JSON.parse(await readFile(root+'/frames.json','utf8').catch(()=>'[]')).filter(f=>process.env.NIS_KIND && f.kind!==process.env.NIS_KIND);
+const frames=[];
 async function serve(dir,port){
   const url='http://127.0.0.1:'+port;
   const proc=dir==='dist'?spawn('python3',['-m','http.server',String(port),'--bind','127.0.0.1','--directory',dir],
@@ -64,6 +64,7 @@ async function engine(kind){
     const start=Date.now();
     await page.goto(origin+(three?'/room-305/index.html?debug=1&presenceQA=1&presenceSeed=41&parity=1#solo':'/?parity'),
       {waitUntil:'domcontentloaded',timeout:90000});
+    page.setDefaultTimeout(90000);
     await page.waitForSelector(three?'#tour.live-view #viewport canvas':'canvas[data-nis-ready=true]',{timeout:140000}).catch(async err=>{
       console.error(await page.evaluate(()=>[document.body.innerText.slice(-750),window.location.pathname,typeof window.nisParityShot]));
       throw err;
@@ -94,7 +95,7 @@ async function engine(kind){
       const row={kind,...meta,ready,ms:Date.now()-before,width,height};
       await writeFile(root+'/'+kind+'/'+pose.id+'.png',bytes);
       frames.push(row);
-      await writeFile(root+'/frames.json',JSON.stringify(frames,null,2));
+      await writeFile(root+'/'+kind+'/frames.json',JSON.stringify(frames.filter(f=>f.kind===kind),null,2));
       let lo=255,hi=0,avg=0;
       for(let i=0;i<data.length;i+=4){lo=Math.min(lo,data[i]);hi=Math.max(hi,data[i]);avg+=data[i];}
       console.log('SHOT',kind,pose.id,row.ms,lo,hi,Math.round(avg/width/height));

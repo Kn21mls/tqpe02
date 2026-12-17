@@ -1,0 +1,60 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NIS Files · Сравнение рендеров</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1540px;padding:3vw;background:#101418;color:#f0f2ed;font:16px/1.5 system-ui}
+h1{font-size:clamp(23px,3.2vw,44px);letter-spacing:-.04em;margin:0}
+header{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+p{color:#adbaba}nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0}
+button,select{border:1px solid #40515a;background:#202a31;color:inherit;padding:.7em;border-radius:5px;font:inherit}
+button:hover,button[aria-pressed=true],tr.active{background:#254a48;color:#aef9df}button,tr{cursor:pointer}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:12px}
+figure{margin:0}img{display:block;width:100%;background:#000}figcaption{font-weight:600;margin-bottom:8px}
+#summary{color:#96e3ce;font-variant-numeric:tabular-nums}.scroll{overflow:auto}
+table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{text-align:right;padding:.55em .8em;border-bottom:1px solid #293841}
+td:first-child,th:first-child{text-align:left}th{color:#abbfc0}tbody tr:hover{background:#1b3539}
+</style>
+<header><h1>NIS Files · Свет и материалы</h1><div id="summary"></div></header>
+<p id="notes">Свободная игра · 640 × 360 · Medium · 72° по вертикали. Сравнивается весь кадр без интерфейса и тела игрока.</p>
+<nav><select id="scene" aria-label="Контрольная точка"></select><button id="prev">←</button><button id="next">→</button><div id="modes"></div></nav>
+<section id="images"></section>
+<p>Карта разницы показывает среднюю абсолютную ошибку RGB на пиксель. Чёрный соответствует нулю, красный — 32, жёлтый — 64 и выше. SSIM рассчитан по яркости в блоках 8 × 8. Знак Δ показывает отклонение Godot от Three.js.</p>
+<div class="scroll"><table><thead><tr><th>Точка</th><th>SSIM до</th><th>SSIM</th><th>PSNR, дБ</th><th>MAE RGB</th><th>Яркость Three</th><th>Яркость Godot</th><th>Δ яркости</th><th>Δ контраста</th></tr></thead><tbody></tbody></table></div>
+<script>
+const data=/*REPORT*/null;
+if(data){
+const {summary:s,table,assets}=data, $=id=>document.getElementById(id);
+$('summary').textContent=s.frames+' пар · средний SSIM '+s.ssim+' · порог 0,95 прошли '+s.pass;
+if(data.note)$('notes').textContent=data.note;
+const names={three:'Three.js',...(data.baseline||assets?.before?{before:'Godot до правок'}:{}),godot:'Godot после правок',heat:'Разница'};
+let mode='all';
+function show(i){
+  i=(i+table.length)%table.length;
+  $('scene').selectedIndex=i;
+  const current=table[i].id;
+  $('images').replaceChildren();
+  for(const [key,label] of Object.entries(names)){
+    if(mode!=='all'&&key!==mode)continue;
+    const figure=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
+    cap.textContent=label;img.alt=current+' · '+label;
+    img.src=assets?.[key]?.[current]||key+'/'+current+'.png';
+    figure.append(cap,img);$('images').append(figure);
+  }
+  document.querySelectorAll('tbody tr').forEach((el,j)=>el.classList.toggle('active',i===j));
+  for(const btn of $('modes').children)btn.setAttribute('aria-pressed',btn.dataset.mode===mode);
+}
+table.forEach((r,i)=>{
+  $('scene').add(new Option(r.id,r.id));
+  let row=document.querySelector('tbody').insertRow();row.onclick=()=>show(i);
+  for(const x of [r.id,r.before??"—",r.ssim,r.psnr,r.mae,r.threeY,r.godotY,r.deltaY,r.deltaContrast])row.insertCell().textContent=x===null?'∞':x;
+});
+for(const [key,label] of Object.entries({all:'Рядом',...names})){
+  const b=document.createElement('button');b.textContent=label;b.dataset.mode=key;
+  b.onclick=()=>{mode=key;show($('scene').selectedIndex)};$('modes').append(b);
+}
+$('scene').onchange=()=>show($('scene').selectedIndex);
+$('prev').onclick=()=>show($('scene').selectedIndex-1);
+$('next').onclick=()=>show($('scene').selectedIndex+1);
+show(0);
+}
+</script></html>

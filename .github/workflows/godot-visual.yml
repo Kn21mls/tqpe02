@@ -5,13 +5,23 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: visual-parity-${{ github.sha }}
-  cancel-in-progress: false
 jobs:
-  render:
+  browsers:
+    name: Playwright on macOS
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - run: npx playwright install chromium webkit firefox
+      - run: node godot/tools/parity/browsers.mjs
+  release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,26 +33,90 @@ jobs:
       - run: python3 godot/tools/build.py import
       - run: python3 godot/tools/build.py test
       - run: python3 godot/tools/build.py export web
-      - run: python3 godot/tools/parity/export.py
       - run: npx playwright install chromium --with-deps
-      - name: Run both Web clients
-        run: |
-          result=0
-          NIS_KIND=three node godot/tools/parity/capture.mjs || result=1
-          NIS_KIND=godot node godot/tools/parity/capture.mjs || result=1
-          exit "$result"
+      - run: |
+          node godot/tools/preview.mjs build/godot/web &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry-connrefused --retry 4 -fsS http://127.0.0.1:4690/ -o /dev/null
+          node godot/tools/smoke_web.mjs http://127.0.0.1:4690/ build/godot/web-smoke --fixed-resolution
         env:
           NIS_WEB_SOFTWARE: 1
-          NIS_VIEWS: 8
+          NIS_WEB_QA_TRACE: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-smoke
+          path: build/godot/web-smoke/
+          retention-days: 7
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [three, before, godot]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.client == 'before' && '6c5140f181f08ef5df3de101ddb6619ef5e9612c' || github.sha }}
+      - if: matrix.client == 'before'
+        uses: actions/checkout@v4
+        with:
+          path: build/harness
+          sparse-checkout: godot/tools/parity
+      - if: matrix.client == 'before'
+        run: cp -R build/harness/godot/tools/parity godot/tools/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - if: matrix.client == 'three'
+        run: npm run build
+      - if: matrix.client != 'three'
+        run: |
+          python3 godot/tools/install_engine.py
+          python3 godot/tools/build.py import
+          python3 godot/tools/parity/export.py
+      - run: npx playwright install chromium --with-deps
+      - run: node godot/tools/parity/capture.mjs
+        env:
+          NIS_KIND: ${{ matrix.client }}
+          NIS_WEB_SOFTWARE: 1
       - if: always()
         run: |
-          python3 -c 'import PIL' || python3 -m pip install Pillow==11.3.0
+          python3 -m pip install Pillow==11.3.0
           python3 godot/tools/parity/contact.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          name: shots-${{ matrix.client }}
+          path: build/godot/parity/
+          retention-days: 7
+  compare:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shots-*
+          merge-multiple: true
+          path: build/godot/parity
+      - run: node --test godot/tools/parity/report.test.mjs
+      - run: node godot/tools/parity/report.mjs
+      - run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 godot/tools/parity/contact.py heat
+      - uses: actions/upload-artifact@v4
+        with:
           name: visual-qa
-          path: |
-            build/godot/web-smoke/
-            build/godot/parity/
-          retention-days: 3
+          path: build/godot/parity/
+          retention-days: 14

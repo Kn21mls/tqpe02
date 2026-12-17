@@ -20,7 +20,10 @@ func _probe_frame() -> bool:
 		_touch = true
 		_enter_game(false)
 		return true
-	if not is_instance_valid(game) or not game.running or game.online: return true
+	if not is_instance_valid(game) or game.online: return true
+	if not game.running:
+		if is_instance_valid(game.world): game.world.hide()
+		return true
 	var canvas: Variant = win.document.querySelector("canvas")
 	var raw: Variant = canvas.getAttribute("data-pose")
 	if raw == null: return true
@@ -52,6 +55,7 @@ func _probe_frame() -> bool:
 	if _probe_frames == 3:
 		var pixels := get_viewport().get_texture().get_image()
 		win.nisPoseImage = Marshalls.raw_to_base64(pixels.save_png_to_buffer())
+		game.world.hide()
 		var direction := -cam.global_basis.z
 		assert(cam.global_position.distance_to(_probe_at)<0.001)
 		canvas.setAttribute("data-result",JSON.stringify({"id":_probe_id, "fov":cam.fov,
