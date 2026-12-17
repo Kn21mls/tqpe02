@@ -231,7 +231,18 @@ void fragment() {
 		float beam = doorway_light.w * (1.0 - smoothstep(0.5, 4.5, dot(q, q)));
 		door_return = vec3(0.17, 0.126, 0.073) * beam * (0.55 + 0.45 * up);
 	}
-	vec3 colour = (base * bounce + spec + rim * gloss * 0.015) * wash + emitted + base * (task_glow + door_return);
+	vec3 diffuse = base * bounce;
+#ifndef PANE
+	// Corridor tile: the established Three.js receiver replaces the broad
+	// diffuse fill where the same baked floor has coverage. Keep specular,
+	// contact, doorway light and the existing fallback at unapplied edges.
+	if (role == 244.0 && up > 0.89) {
+		float receiver = smoothstep(0.25, 0.88, baked.a) * smoothstep(0.89, 0.97, up);
+		vec3 baked_diffuse = base * (vec3(0.036, 0.034, 0.031) + 0.133 * radiance);
+		diffuse = mix(diffuse, baked_diffuse, receiver);
+	}
+#endif
+	vec3 colour = (diffuse + spec + rim * gloss * 0.015) * wash + emitted + base * (task_glow + door_return);
 
 	// The first-floor Oral NIS hall carries warm reflected wood and a much
 	// narrower blue-green return from the lit sign. It is bounded in plan/height.
