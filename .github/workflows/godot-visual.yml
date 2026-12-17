@@ -2,6 +2,7 @@ name: Godot Web parity
 on:
   push:
     branches: [feature/godot-visual-parity]
+    paths: ['godot/scripts/**','godot/scenes/**','godot/tools/**','godot/tests/**','godot/project.godot','.github/workflows/godot-visual.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +20,14 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npx playwright install chromium webkit firefox
       - run: node godot/tools/parity/browsers.mjs
+      - run: npm run build
+      - run: zsh godot/tools/parity/Playwright.command --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-landscape
+          path: build/godot/mac/
+          retention-days: 7
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20

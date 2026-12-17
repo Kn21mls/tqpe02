@@ -35,6 +35,10 @@ function show(i){
   $('images').replaceChildren();
   for(const [key,label] of Object.entries(names)){
     if(mode!=='all'&&key!==mode)continue;
+    if(key==='before' && table[i].before==null){
+      if(mode==='before')$('images').textContent='В исходной сборке нет такого состояния освещения.';
+      continue;
+    }
     const figure=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
     cap.textContent=label;img.alt=current+' · '+label;
     img.src=assets?.[key]?.[current]||key+'/'+current+'.png';

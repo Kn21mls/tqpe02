@@ -20,6 +20,6 @@ test('No averaging away geometry shifts or accepting duplicate cameras',()=>{
   a.data[20]=255;b.data[24]=255;
   assert.ok(compare(a,b).metrics.ssim<.99);
   assert.equal(views.length,new Set(views.map(v=>v.id)).size);
-  assert.equal(views.length,new Set(views.map(v=>JSON.stringify([v.p,v.t]))).size);
-  assert.ok(views.length>=30);
+  assert.equal(views.length,new Set(views.map(v=>JSON.stringify([v.p,v.t,v.lit]))).size);
+  assert.ok(new Set(views.map(v=>JSON.stringify([v.p,v.t]))).size>=30);
 });

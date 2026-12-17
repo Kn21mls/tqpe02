@@ -60,7 +60,7 @@ export async function report(dir,expected=views){
     const {heat,metrics}=compare(...im);
     await writeFile(resolve(dir,'heat',id+'.png'),PNG.sync.write(heat));
     console.log('PARITY',id,JSON.stringify(metrics));
-    if(before.length){
+    if(before.length&&!view.lit){
       const baseline=before.find(x=>x.id===id);
       assert.ok(baseline && baseline.map===a.map && baseline.fov===a.fov);
       for(const k of ['p','d'])assert.ok(a[k].every((x,i)=>Math.abs(x-baseline[k][i])<.001));

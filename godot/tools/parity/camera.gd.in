@@ -4,6 +4,7 @@ var _probe_frames := 0
 var _probe_target := Vector3.ZERO
 var _probe_at := Vector3.ZERO
 var _probe_active := false
+var _clock := []
 
 func _probe_frame() -> bool:
 	if not OS.has_feature("web"): return false
@@ -43,14 +44,28 @@ func _probe_frame() -> bool:
 		_hud.hide()
 		game.world.hide()
 		game.world.track(_probe_at)
+		# Only the new client has this circuit. Never simulate a lit baseline.
+		if data.get("lit", false):
+			var at := Vector3(37.625,9.27,41.373)
+			var target := Vector3(36.81905,9.396,42.17892)
+			if not game.world.call("toggle_classroom",at,at.direction_to(target)):
+				push_error("305 rocker failed visibility test")
 		cam.look_at_from_position(_probe_at, _probe_target)
 		cam.reset_physics_interpolation()
-	if _probe_frames >= 3: return true
+	if _probe_frames >= 3 and _probe_id != "walk": return true
 	if not game.world.is_ready_at(_probe_at): return true
 	var zones := game.world.zones
 	if not zones._current.is_empty() or (not zones.pending.is_empty() and zones.resident.size() < zones.MAX_RESIDENT):
 		return true
 	game.world.show()
+	if _probe_id == "walk":
+		if _clock.size() >= data.route.size(): return true
+		var pose: Dictionary = data.route[_clock.size()]
+		cam.look_at_from_position(Vector3(pose.p[0],pose.p[1],pose.p[2]),Vector3(pose.t[0],pose.t[1],pose.t[2]))
+		cam.reset_physics_interpolation()
+		_clock.append(Time.get_ticks_usec()/1000.0)
+		if _clock.size() == data.route.size(): canvas.setAttribute("data-time",JSON.stringify(_clock))
+		return true
 	_probe_frames += 1
 	if _probe_frames == 3:
 		var pixels := get_viewport().get_texture().get_image()

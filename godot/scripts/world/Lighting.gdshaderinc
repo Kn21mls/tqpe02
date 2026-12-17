@@ -159,7 +159,7 @@ void fragment() {
 	vec3 emission=base*finish.b*2.5;
 	bool floor_mat=role>=10 && role<=15;
 	float lab=physics_room(p.xz)*(1.0-smoothstep(-11.16,-9.43,p.x-p.z))*step(3.56,p.y)*step(p.y,6.87);
-	bool field_lit=role!=3 && role!=4 && role!=5 && role!=9 && role!=18;
+	bool field_lit=role!=3 && role!=4 && role!=5 && role!=9 && role!=18 && role!=20;
 	if (role==4 || role==5) {
 		emission=vec3(1.0,0.97345,0.93011)*finish.b*2.5;
 		if (role==5 && p.y>6.74 && p.y<6.85) {emission*=1.0-0.94*physics_room(p.xz);}
@@ -246,10 +246,12 @@ void fragment() {
 #endif
 	vec3 light_out=indirect+spec+emission;
 #ifdef PANE
+	// Tinted bulbs have their own emissive factor, independent of glass paint.
+	if (role==20) { light_out+=vec3(0.65,0.455,0.2665)*0.41-emission; }
 	float top=role==16?transom*smoothstep(0.78,0.98,1.0-abs(n.y)):0.0;
-	float panel=reflections && role!=18?ceiling_panels(p,ray,rough,grazing,top):0.0;
+	float panel=reflections && role<18?ceiling_panels(p,ray,rough,grazing,top):0.0;
 	float g=pow(grazing,3.0);
-	ALPHA=role==18?COLOR.a:mix(min(0.75,COLOR.a+panel*(0.16+0.2*g)),0.923+0.045*g,top);
+	ALPHA=role>=18?COLOR.a:mix(min(0.75,COLOR.a+panel*(0.16+0.2*g)),0.923+0.045*g,top);
 	light_out=mix(light_out,light_out*0.77+vec3(0.0078,0.0076,0.0073)*(1.0+0.24*g),top);
 	light_out+=vec3(1.0,0.98,0.95)*panel*mix(0.22+0.2*g,0.085+0.12*g,top);
 #else

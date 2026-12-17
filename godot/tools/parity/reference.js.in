@@ -1,6 +1,7 @@
 // In-memory Playwright bundle only. Keep camera and student untouched outside the shot.
-if(location.hostname==='127.0.0.1') window.nisParityShot=({id,p,t})=>{
+if(location.hostname==='127.0.0.1') window.nisParityShot=({id,p,t,lit=false})=>{
   if(!active||!solo||multiplayer||hunt||!nightOutput.direct||prefs.quality!=='medium')throw Error('Expected fixed Solo Medium');
+  if(lit!==classroomLight.on)classroomLight.toggle();
   const view=camera.clone(),visible=player.root.visible;
   view.position.fromArray(p);
   view.lookAt(...t);
@@ -14,3 +15,16 @@ if(location.hostname==='127.0.0.1') window.nisParityShot=({id,p,t})=>{
       image:renderer.domElement.toDataURL('image/png').split(',')[1]};
   } finally {player.root.visible=visible;}
 };
+
+window.nisRoute=route=>new Promise(done=>{
+  const times=[], cam=camera.clone();
+  window.nisRoutePose=()=>{
+    const {p,t}=route[times.length];
+    cam.position.fromArray(p);
+    cam.lookAt(...t);
+    cam.updateMatrixWorld(true);
+    times.push(performance.now());
+    if(times.length===route.length){delete window.nisRoutePose;done(times);}
+    return cam;
+  };
+});

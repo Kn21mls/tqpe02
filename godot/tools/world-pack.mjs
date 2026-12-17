@@ -51,6 +51,15 @@ function finish(mesh, materials, images, albedos) {
   if (/^(leaf_|plant_)/.test(name)) rough=.78;
   if (/^locker_(door|steel)/.test(name)) { rough=.39; metal=.18; }
   if (/^(rail_glass|door_glass|glass)$/.test(name)) rough=.15;
+  // Match the finish rule in interior.js only for the untextured white
+  // placeholder. A future authored strip or texture must take precedence.
+  if (name==='tactile_yellow2' && !texture && Math.min(...rgba.slice(0,3))>=.99) {
+    const paint=materials.get('tactile_yellow')?.pbrMetallicRoughness?.baseColorFactor;
+    if (paint && paint[0]>paint[1] && paint[1]>paint[2]) {
+      rgba=[...[.47,.41,.29].map((v,i)=>paint[i]*.63+v*.37),rgba[3]];
+      rough=Math.max(rough,.68);
+    }
+  }
   if (name==='floor_f2') rough=.42;
   if (/^room_/.test(name)) rough=.50;
   if (name==='stair') rough=.53;
@@ -71,7 +80,8 @@ function finish(mesh, materials, images, albedos) {
   // CUSTOM0.a is an integer role, independent of zone, node order or door ID.
   // Keep the original custom byte layout so LOD and physics data stay independent.
   let role=0;
-  if (glass) role=name==='glass'?16:/^(rail_glass|door_glass|window_glass|door_glass_insert|V77 · Стекло галереи)$/.test(name)?17:18;
+  if (name==='V77 · Стекло подвесок') role=20;
+  else if (glass) role=name==='glass'?16:/^(rail_glass|door_glass|window_glass|door_glass_insert|V77 · Стекло галереи)$/.test(name)?17:18;
   else if (name==='ceiling') role=1;
   else if (name==='ceiling_diag') role=2;
   else if (name==='grid_bronze'||name==='plenum') role=3;

@@ -191,6 +191,7 @@ func _install_pendants(points: Array) -> void:
 	sheet.size = Vector2(0.49, 0.49)
 	var glow := ShaderMaterial.new()
 	glow.shader = preload("res://scripts/world/Pendant.gdshader")
+	glow.render_priority = 2 # Draw over panes after the depth-tested geometry.
 	sheet.material = glow
 	batch.mesh = sheet
 	batch.instance_count = points.size() / 3

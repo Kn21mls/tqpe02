@@ -94,9 +94,10 @@ page.on('response', response => {
     status: response.status(), type: response.headers()['content-type'],
   });
 });
-await page.addInitScript(() => {
+await page.addInitScript(software => {
   const get = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function(name, ...args) {
+    if(software && name==='webgl2')args[0]={...args[0],preserveDrawingBuffer:true};
     const ctx = get.call(this,name,...args);
     if (name === 'webgl2' && ctx) window.qaWebGL = ctx;
     return ctx;
@@ -109,8 +110,15 @@ await page.addInitScript(() => {
     last = t;
     requestAnimationFrame(track);
   });
-});
-const capture = (name) => page.screenshot({path:resolve(out, name), timeout:process.env.NIS_WEB_SOFTWARE ? 120000 : 25000});
+}, !!process.env.NIS_WEB_SOFTWARE);
+const capture = async (name) => {
+  if(!process.env.NIS_WEB_SOFTWARE)return page.screenshot({path:resolve(out,name),timeout:25000});
+  // Avoid waiting for compositor quiescence on a CPU-only WebGL runner.
+  const encoded=await page.evaluate(()=>window.qaWebGL.canvas.toDataURL('image/png').split(',')[1]);
+  const bytes=Buffer.from(encoded,'base64');
+  await writeFile(resolve(out,name),bytes);
+  return bytes;
+};
 const phaseResources = () => page.evaluate(() => {
   const records = performance.getEntriesByType('resource')
     .filter(entry=>new URL(entry.name, location.href).origin === location.origin)
