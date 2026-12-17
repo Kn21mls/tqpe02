@@ -22,6 +22,7 @@ var airborne := false
 var carrying := false
 var override_clip := ""
 var override_time := 0.0
+var _new_gesture := false
 
 func _ready() -> void:
 	if monitor:
@@ -92,8 +93,9 @@ func _install_view_body() -> void:
 func gesture(clip: String, seconds: float) -> void:
 	override_time = seconds
 	override_clip = clip
+	_new_gesture = true
 
-func animate(speed: float, delta: float) -> void:
+func animate(speed: float, delta: float, backwards := false) -> void:
 	if monitor:
 		_monitor_stride(speed, delta)
 		return
@@ -113,14 +115,22 @@ func animate(speed: float, delta: float) -> void:
 		next = "carry"
 	if not clips.has_animation(next):
 		next = "walk" if speed > 0.1 else "idle"
-	if clips.current_animation != next:
-		clips.play(next, 0.14)
-	var base := float({"walk":2.8,"run":6.66,"crouch_walk":0.9}.get(next,0.0))
+	# assigned_animation retains the last pose after a one-shot; don't
+	# restart jump during long falls or land while its gesture winds down.
+	var restart := _new_gesture and next == override_clip and clips.assigned_animation == next
+	if restart:
+		clips.stop(true)
+	if restart or clips.assigned_animation != next:
+		clips.play(next,0.14)
+	_new_gesture = false
+	var base := 2.8 if next == "walk" else (6.66 if next == "run" else (0.9 if next == "crouch_walk" else 0.0))
 	var playing := clips.get_animation(next)
 	if next == "crouch_walk" and playing.has_meta("grounded_view"):
 		clips.speed_scale = GroundedCrouch.rate(playing.length,speed)
 	else:
 		clips.speed_scale = clampf(speed/base,0.2,1.9) if base > 0 else 1.0
+	if local_body and backwards and next in ["walk","crouch_walk"]:
+		clips.speed_scale *= -1.0
 
 func _bend(joint: String, x: float, y := 0.0, z := 0.0) -> void:
 	var i := bones.find_bone(joint)

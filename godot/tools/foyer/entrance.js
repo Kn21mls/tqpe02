@@ -1,28 +1,42 @@
-import { animate, createScope, createTimeline, engine } from 'animejs';
-// Godot owns mode, focus and all input after the first frame of its real menu.
+import { animate, createAnimatable, createScope, createTimeline, engine } from 'animejs';
+
+// Godot owns mode, input and focus as soon as its first frame is ready.
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas'), foyer = byId('status'), message = byId('message');
 const progress = byId('progress'), percent = byId('percent'), retry = byId('retry');
+const bar = byId('bar');
+const MOTION = Object.freeze({
+  reveal: 180, progress: 125, handoff: 150, ease: 'outQuad',
+});
+const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+const skipMotion = () => quiet.matches || canvas.dataset.nisReduced === 'true' || document.hidden;
 const english = localStorageLanguage() === 'en';
 function localStorageLanguage() {
   try { return localStorage.getItem('nis-language') || 'ru'; } catch { return 'ru'; }
 }
 const say = (ru,en) => english ? en : ru;
+const loading = say('Загрузка игры…','Loading game…');
+const starting = say('Запуск игры…','Starting game…');
 if (english) {
   document.documentElement.lang = 'en';
   byId('legacy-entry').textContent = 'Multiplayer in the previous version';
   retry.textContent = 'Retry';
   progress.setAttribute('aria-label','Loading');
 }
-message.textContent = say('Загрузка игры…','Loading game…');
+message.textContent = loading;
+canvas.inert = true;
 engine.pauseOnDocumentHidden = true;
-const scope = createScope({ root: foyer, mediaQueries: { quiet: '(prefers-reduced-motion: reduce)' } });
+let revealed = false;
+const scope = createScope({root:foyer,mediaQueries:{quiet:'(prefers-reduced-motion: reduce)'}});
 scope.add(({matches}) => {
-  if (matches.quiet) return;
-  createTimeline({defaults:{ease:'outCubic'}})
-    .add('figure img',{opacity:[0.86,1],duration:180},0);
+  if (revealed || matches.quiet || skipMotion()) return;
+  revealed = true;
+  createTimeline({defaults:{ease:MOTION.ease}})
+    .add('figure img',{opacity:[0.89,1],duration:MOTION.reveal},0);
 });
-let closed = false, watchdog;
+let closed = false, failed = false, watchdog, lastProgress = -1, progressMotion, handoff;
+const motionListeners = new AbortController();
+
 // Mirror the language only, so refresh and errors match the user's last choice.
 const locale = new MutationObserver(() => {
   const lang = canvas.dataset.nisLang;
@@ -32,32 +46,54 @@ const locale = new MutationObserver(() => {
 });
 locale.observe(canvas,{attributes:true,attributeFilter:['data-nis-lang']});
 const ready = new MutationObserver(transfer);
-ready.observe(canvas,{attributes:true,attributeFilter:['data-nis-page']});
-function stop() {
-  ready.disconnect();
-  clearTimeout(watchdog);
-  scope.revert();
+ready.observe(canvas,{attributes:true,attributeFilter:['data-nis-page','data-nis-reduced']});
+
+function settleBar() {
+  progressMotion?.revert();
+  progressMotion = null;
+  bar.style.transform = 'scaleX(' + (Math.max(0,lastProgress)/100) + ')';
 }
+function remove() {
+  handoff?.cancel();
+  handoff = null;
+  motionListeners.abort();
+  foyer.remove();
+}
+function motionChange() {
+  if (!skipMotion()) return;
+  if (closed) remove();
+  else settleBar();
+}
+quiet.addEventListener('change',motionChange,{signal:motionListeners.signal});
+document.addEventListener('visibilitychange',motionChange,{signal:motionListeners.signal});
+
 function transfer() {
   if (closed || !canvas.dataset.nisPage) return;
   closed = true;
-  stop();
+  ready.disconnect();
+  clearTimeout(watchdog);
+  scope.revert();
+  settleBar();
+  // Fade a visual ghost only; neither mouse nor keyboard waits for it.
   foyer.inert = true;
   foyer.style.pointerEvents = 'none';
+  foyer.setAttribute('aria-hidden','true');
+  canvas.inert = false;
   canvas.focus({preventScroll:true});
-  const remove = () => foyer.remove();
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || canvas.dataset.nisReduced === 'true' || document.hidden) remove();
-  else animate(foyer,{opacity:0,duration:155,ease:'outQuad',onComplete:remove});
+  if (skipMotion()) remove();
+  else handoff = animate(foyer,{opacity:0,duration:MOTION.handoff,ease:MOTION.ease,onComplete:remove});
 }
 function failure(reason) {
   if (closed) return;
-  stop();
+  clearTimeout(watchdog);
+  scope.revert();
+  settleBar();
+  failed = true;
   message.textContent = reason;
   progress.hidden = percent.hidden = true;
   retry.hidden = false;
   retry.onclick = () => { retry.disabled = true; location.reload(); };
-  // A stalled request may still finish. Keep the hand-off armed.
-  ready.observe(canvas,{attributes:true,attributeFilter:['data-nis-page']});
+  // A stalled request may still finish. Leave the ready observer armed.
 }
 function deadline() {
   clearTimeout(watchdog);
@@ -67,10 +103,20 @@ function onProgress(current,total) {
   if (closed || !total || !current) return;
   deadline();
   const n = Math.min(100,Math.floor(current * 100 / total));
+  if (failed) {
+    failed = false;
+    progress.hidden = percent.hidden = false;
+    retry.hidden = true;
+  } else if (lastProgress === n) return;
+  lastProgress = n;
   progress.setAttribute('aria-valuenow',n);
-  byId('bar').style.transform = 'scaleX(' + (n/100) + ')';
   percent.textContent = n+'%';
-  if (n===100) message.textContent = say('Запуск игры…','Starting game…');
+  message.textContent = n === 100 ? starting : loading;
+  if (skipMotion()) settleBar();
+  else {
+    progressMotion ??= createAnimatable(bar,{scaleX:{duration:MOTION.progress,ease:MOTION.ease}});
+    progressMotion.scaleX(n/100);
+  }
 }
 try {
   const missing = Engine.getMissingFeatures({threads:false});

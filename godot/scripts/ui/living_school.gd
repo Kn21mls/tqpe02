@@ -16,6 +16,7 @@ var _previous_index := -1
 var _previous_mesh: ArrayMesh
 var _glass_shader: Shader
 const YAW_TWEAK := [0.0,0.0,-0.175,0.0,0.041]
+const INSPECT_RESPONSE := 7.0
 const PITCH_TWEAK := [0.0,0.0,-0.012,0.0,-0.014]
 
 func _ready() -> void:
@@ -81,9 +82,16 @@ func vectors(values: Array) -> PackedVector3Array:
 
 func _process(dt: float) -> void:
 	if index<0 or not visible: return
-	elapsed += dt
+	if not reduced: elapsed += dt
 	var desc: Dictionary = shots[index]
-	weight = move_toward(weight,1.0 if inspecting else 0.0,dt*(8.0 if reduced else 1.65))
+	var target_weight := 1.0 if inspecting else 0.0
+	# Reduced motion frames the selected view without a continuous pan,
+	# animating zoom, or postponing the actual game action.
+	if reduced:
+		weight = target_weight
+	else:
+		weight = lerpf(weight,target_weight,1.0-exp(-minf(dt,0.1)*INSPECT_RESPONSE))
+		if absf(weight-target_weight) < 0.004: weight = target_weight
 	var k := smoothstep(0.0,1.0,weight)
 	var drift := 0.0 if reduced else 1.0-k
 	var yaw: float = desc.yaw+YAW_TWEAK[index]

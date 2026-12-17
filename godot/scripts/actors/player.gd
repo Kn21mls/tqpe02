@@ -34,6 +34,7 @@ var _look_tail := Vector2.ZERO
 var _view_roll := 0.0
 var _stride_offset := 0.0
 var _stride_blend := 0.0
+var _ground_velocity := Vector3.ZERO
 var _last_safe := Vector3.ZERO
 var _standing := CapsuleShape3D.new()
 
@@ -53,6 +54,9 @@ func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
 	_view_roll = 0.0
 	_stride_offset = 0.0
 	_stride_blend = 0.0
+	_ground_velocity = Vector3.ZERO
+	_walked = 0.0
+	_step = 0.0
 	eyes.rotation.z = 0.0
 	reset_physics_interpolation()
 
@@ -83,7 +87,7 @@ func _process(dt: float) -> void:
 	var amount := _look_tail*(1.0-exp(-minf(dt,0.1)*30.0))
 	_look_tail -= amount
 	_apply_look(amount)
-	var lateral := velocity.dot(global_basis.x)
+	var lateral := _ground_velocity.dot(global_basis.x)
 	var target := clampf(-lateral*0.0035+_look_tail.x*0.055,-0.025,0.025)
 	_view_roll = lerpf(_view_roll,target,1.0-exp(-dt*9.0))
 	eyes.rotation.z = _view_roll
@@ -159,30 +163,38 @@ func _physics_process(dt: float) -> void:
 		spawn(_last_safe,rotation.y)
 		fell.emit()
 		return
-	if is_on_floor():
+	# Drive the rig, footsteps and camera from distance actually travelled,
+	# not requested movement. A collision must not "walk" in place.
+	var travelled := (global_position-prev) * Vector3(1,0,1)
+	var on_ground := is_on_floor()
+	_ground_velocity = travelled / dt if on_ground and dt > 0.0 else Vector3.ZERO
+	var body_speed := _ground_velocity.length()
+	var walking_back := travelled.dot(global_basis.z) > travelled.length()*0.45
+	if on_ground:
 		if not grounded and dropping:
 			body.gesture("land",0.24)
 			landed.emit(global_position)
 		if get_floor_normal().y>0.96 and global_position.y > -0.1:
 			_last_safe = global_position
-		var dist := Vector2(global_position.x-prev.x,global_position.z-prev.z).length()
-		_walked += dist
-		_step += dist * (4.6 if crouched else 3.85)
-		if _walked>(1.04 if sprint else 0.78):
-			_walked = 0.0
-			stride.emit(global_position,sprint)
+		if enabled and body_speed > 0.12:
+			var distance := travelled.length()
+			_walked += distance
+			_step = fposmod(_step + distance*(4.6 if crouched else 3.85),TAU)
+			var stride_length := 0.60 if crouched else (1.04 if sprint else 0.78)
+			if _walked > stride_length:
+				_walked = fmod(_walked,stride_length)
+				stride.emit(global_position,sprint)
 	_smoothing = move_toward(_smoothing,0.0,dt*1.9)
 	_height = move_toward(_height,CROUCHED_EYE if crouched else STANDING_EYE,dt*3.6)
 	_place_view_body()
-	var body_speed := horizontal.length()
 	var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
-	_stride_blend = lerpf(_stride_blend,target_bob if grounded and enabled else 0.0,1.0-exp(-dt*10.0))
+	_stride_blend = lerpf(_stride_blend,target_bob if on_ground and enabled else 0.0,1.0-exp(-dt*10.0))
 	var bob := _stride_blend*(0.84*sin(_step)+0.16*sin(2.0*_step))
 	_stride_offset = lerpf(_stride_offset,bob,1.0-exp(-dt*27.0))
 	eyes.position.y = _height+_smoothing+(0.0 if reduced else _stride_offset)
 	body.crouched = crouched
-	body.airborne = not is_on_floor()
-	body.animate(horizontal.length(),dt)
+	body.airborne = not on_ground
+	body.animate(body_speed,dt,walking_back)
 
 
 func _place_view_body() -> void:
