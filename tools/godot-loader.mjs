@@ -2,6 +2,7 @@
 // engine export pristine: apply this adapter only to the deploy/local test copy.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { patchGodotWorldTransfer } from './godot-world-transfer.mjs';
 
 export function isSchoolPack(response, origin) {
   if (!response.body || response.status !== 200 || response.redirected || !response.url) return false;
@@ -67,9 +68,26 @@ export function patchGodotLoader(js) {
   return js.slice(0, start) + helpers + adapter + js.slice(end);
 }
 
+// The current shell starts the engine immediately. Ask for the same WASM
+// while parsing the shell, without front-loading the world or menu pack.
+export function patchGodotShell(html) {
+  const title = '<title>NIS Files</title>';
+  const script = '<script src="index.js"></script>';
+  const headEnd = html.indexOf('</head>');
+  if (headEnd < 0 || !html.includes(script) || html.split(title).length !== 2 ||
+      html.indexOf(title) > headEnd ||
+      /<link\b[^>]*\bhref\s*=\s*["'](?:\.\/)?index\.wasm(?:[?#][^"']*)?["']/i.test(html)) return html;
+  const early = '<link rel="preload" href="index.wasm" as="fetch" crossorigin fetchpriority="low">';
+  return html.replace(title, title + '\n' + early);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const target = 'dist/godot/index.js';
-  const original = readFileSync(target, 'utf8');
-  const adapted = patchGodotLoader(original);
-  if (adapted !== original) writeFileSync(target, adapted);
+  for (const [target, transform] of [
+    ['dist/godot/index.js', js => patchGodotWorldTransfer(patchGodotLoader(js))],
+    ['dist/godot/index.html', patchGodotShell],
+  ]) {
+    const original = readFileSync(target, 'utf8');
+    const adapted = transform(original);
+    if (adapted !== original) writeFileSync(target, adapted);
+  }
 }

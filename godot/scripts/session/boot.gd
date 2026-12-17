@@ -9,6 +9,7 @@ const Game := preload("res://scripts/session/game_session.gd")
 const GAME := preload("res://scenes/GameSession.tscn")
 const TRANSPORT_PATH := "res://scripts/net/room_session.gd"
 const FALLBACK := preload("res://scripts/net/room_transport.gd")
+const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const Feedback := preload("res://scripts/ui/feedback.gd")
 const Touch := preload("res://scripts/session/touch_input.gd")
 
@@ -26,6 +27,7 @@ var _last_frame_usec := 0
 var room: Node
 var game: Game
 var hint_label: Label
+var _hint_panel: PanelContainer
 var fps_label: Label
 var touch_ui: Touch
 var _hud: Control
@@ -89,8 +91,16 @@ func _settings() -> void:
 	_apply_render_scale()
 	living.reduced = prefs.reduced
 	if is_instance_valid(touch_ui): touch_ui.language = prefs.lang
-	if is_instance_valid(game): game.apply_settings()
+	if is_instance_valid(game):
+		game.apply_settings()
+		_apply_player_input_preferences()
 	if is_instance_valid(_tape): _tape.visible = prefs.vhs and not prefs.reduced
+	_apply_hud_preferences()
+
+func _apply_player_input_preferences() -> void:
+	if is_instance_valid(game) and is_instance_valid(game.player):
+		game.player.touch_sensitivity = prefs.touch_sensitivity * 0.01
+		game.player.move_keys = prefs.movement.duplicate()
 
 func _t(ru: String, en: String) -> String:
 	return menu.tr2(ru,en)
@@ -165,6 +175,12 @@ func _action(id: String) -> void:
 		"options":
 			_return_page = menu.page
 			menu.options()
+		"movement_reset":
+			menu.capture_movement_slot = -1
+			prefs.movement = PackedInt32Array(Preferences.MOVE_DEFAULT)
+			prefs.save()
+			_apply_player_input_preferences()
+			menu.settings_updated()
 		"done":
 			if _return_page == "pause": menu.pause_menu()
 			else: menu.main()
@@ -179,7 +195,10 @@ func _action(id: String) -> void:
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		_:
-			if id.begins_with("less_") or id.begins_with("more_"):
+			if id.begins_with("movement_bind_") and menu.page == "options":
+				menu.capture_movement_slot = int(id.get_slice("_",2))
+				menu.refresh_movement_bindings(_t("Нажмите клавишу · Esc отменяет","Press a key · Esc cancels"))
+			elif id.begins_with("less_") or id.begins_with("more_"):
 				_adjust(id.substr(5),-1 if id.begins_with("less_") else 1)
 				if menu.has_method("settings_updated"): menu.call("settings_updated")
 				else: menu.options()
@@ -190,7 +209,12 @@ func _adjust(key: String, direction: int) -> void:
 			prefs.set(key,clampi(prefs.get(key) + 5 * direction,0,100))
 		"msaa": prefs.msaa = clampi(prefs.msaa+direction,-1,2)
 		"fov": prefs.fov = clampi(prefs.fov + 3 * direction,55,95)
-		"sensitivity": prefs.sensitivity = clampi(prefs.sensitivity + 10 * direction,25,250)
+		"sensitivity","touch_sensitivity": prefs.set(key,clampi(prefs.get(key) + 10 * direction,25,250))
+		"hud_size","hud_opacity":
+			prefs.set(key,clampi(prefs.get(key) + direction,0,2))
+			prefs.save()
+			_apply_hud_preferences()
+			return
 		"quality","intensity": prefs.set(key,clampi(prefs.get(key) + direction,0,2))
 		"reduced","fps","vhs","auto_scale": prefs.set(key,not prefs.get(key))
 	prefs.save()
@@ -235,7 +259,12 @@ func _game_ready(session: Game) -> void:
 	if game != session or menu.page == "result" or (game.director.active and game.director.active.ended): return
 	menu.clear()
 	_hud.show()
+	_apply_hud_preferences()
+	_apply_player_input_preferences()
 	game.set_running(true)
+	if is_instance_valid(game.items):
+		game.items.open_changed.connect(func(_open: bool) -> void: _refresh_touch())
+		game.items.equipped.connect(func(_id: String) -> void: _refresh_touch())
 	_apply_render_scale()
 	_web_ready(true)
 	feedback.cue("start")
@@ -311,6 +340,7 @@ func _return_to_menu() -> void:
 func _pause() -> void:
 	if not is_instance_valid(game) or menu.page != "game" or game.controls_locked: return
 	game.set_running(false)
+	_hint_panel.hide()
 	_release()
 	menu.pause_menu()
 	_refresh_touch()
@@ -319,6 +349,7 @@ func _resume() -> void:
 	if not is_instance_valid(game): return
 	menu.clear()
 	game.set_running(true)
+	_hint_panel.visible = not hint_label.text.is_empty()
 	_capture()
 	_pending_click = not _touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	_refresh_touch()
@@ -333,6 +364,7 @@ func _controls(locked: bool) -> void:
 func _result(text: String) -> void:
 	if not is_instance_valid(game): return
 	game.set_running(false)
+	_hint_panel.hide()
 	_release()
 	feedback.cue("end")
 	menu.result(text,not _network or room.snapshot.get("owner","") == room.player_id)
@@ -437,11 +469,16 @@ func _make_hud() -> void:
 	hint_label.add_theme_color_override("font_color", Color("#e8dec1"))
 	hint_label.add_theme_color_override("font_outline_color", Color("#171a16"))
 	hint_label.add_theme_constant_override("outline_size", 6)
-	hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hud.add_child(hint_label)
-	hint_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hint_label.offset_top = -95.0
-	hint_label.offset_bottom = -58.0
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_panel = PanelContainer.new()
+	_hint_panel.name = "ContextHint"
+	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_hint_panel)
+	_hint_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint_panel.add_child(hint_label)
+	_hint_panel.hide()
+	get_viewport().size_changed.connect(_layout_hint)
 	fps_label = Label.new()
 	_hud.add_child(fps_label)
 	fps_label.position = Vector2(22,15)
@@ -452,22 +489,49 @@ func _make_hud() -> void:
 	touch_ui.hide()
 	touch_ui.use.connect(_use)
 	touch_ui.pause.connect(_pause)
-	touch_ui.paper.connect(func() -> void:
-		if is_instance_valid(game):
-			if not game.paper_armed: game.toggle_paper()
-			else: game.throw_paper())
+	touch_ui.open_items.connect(func() -> void:
+		if is_instance_valid(game): game.open_item_wheel())
+	touch_ui.throw_item.connect(func() -> void:
+		if is_instance_valid(game): game.use_item())
+	touch_ui.practice.connect(func() -> void:
+		if is_instance_valid(game) and is_instance_valid(game.items) and not game._wheel_open():
+			game.items.toggle_practice())
 	_hud.show()
 
-func _hint(value: String) -> void:
+func _layout_hint() -> void:
+	# The panel is centred and grows up when wrapping; leave touch space at the bottom.
+	var width := get_viewport().get_visible_rect().size.x
+	var half := maxf(0.0,minf(360.0,width * 0.36))
+	_hint_panel.offset_left = -half
+	_hint_panel.offset_right = half
+	_hint_panel.offset_bottom = -76.0
+	_hint_panel.offset_top = -76.0 - _hint_panel.get_combined_minimum_size().y
+
+func _set_hint_text(value: String) -> void:
+	if hint_label.text == value: return
 	hint_label.text = value
+	_hint_panel.visible = menu.page == "game" and not value.is_empty()
+	_layout_hint()
+
+func _apply_hud_preferences() -> void:
+	_hint_panel.add_theme_stylebox_override("panel",HudSkin.hint_panel(prefs,7.0))
+	hint_label.add_theme_font_size_override("font_size",prefs.hud_pixels(18))
+	_layout_hint()
+	if is_instance_valid(game) and is_instance_valid(game.director) and is_instance_valid(game.director.active):
+		game.director.active.apply_hud_preferences(prefs)
+
+func _hint(value: String) -> void:
+	_set_hint_text(value)
 	_hint_until = Time.get_ticks_msec() + 4300
 
 func _refresh_touch() -> void:
 	touch_ui.player = game.player if is_instance_valid(game) else null
 	var active_mode: Node = game.director.active if is_instance_valid(game) and is_instance_valid(game.director) else null
 	touch_ui.mode_actions = active_mode.action_strip if is_instance_valid(active_mode) else null
-	touch_ui.paper_button.visible = is_instance_valid(game) and game.mode == "free"
-	touch_ui.visible = _touch and is_instance_valid(game) and menu.page == "game" and game.running and not game.controls_locked
+	var item_ready := is_instance_valid(game) and is_instance_valid(game.items)
+	var wheel := item_ready and game.items.wheel_open
+	touch_ui.set_items_available(item_ready,game.items.selected if item_ready else "")
+	touch_ui.visible = _touch and is_instance_valid(game) and menu.page == "game" and game.running and not game.controls_locked and not wheel
 
 func _use() -> void:
 	if is_instance_valid(game): game.interact(room)
@@ -497,6 +561,19 @@ func _input(event: InputEvent) -> void:
 			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if menu.page == "options" and menu.capture_movement_slot >= 0:
+			get_viewport().set_input_as_handled()
+			if key == KEY_ESCAPE:
+				menu.capture_movement_slot = -1
+				menu.settings_updated()
+			elif prefs.bind_movement(menu.capture_movement_slot,key):
+				menu.capture_movement_slot = -1
+				prefs.save()
+				_apply_player_input_preferences()
+				menu.settings_updated()
+			else:
+				menu.refresh_movement_bindings(_t("Клавиша зарезервирована. Выберите другую.","Reserved key. Try another."))
+			return
 		match key:
 			KEY_ESCAPE:
 				if living.inspecting: _action("look")
@@ -510,7 +587,9 @@ func _input(event: InputEvent) -> void:
 			KEY_E:
 				if menu.page == "game": _use()
 			KEY_P:
-				if menu.page == "game" and is_instance_valid(game): game.toggle_paper()
+				if menu.page == "game" and is_instance_valid(game):
+					game.toggle_paper()
+					_refresh_touch()
 			KEY_ENTER, KEY_KP_ENTER:
 				if menu.page == "main" and (not menu.has_method("accepts_play_shortcut") or menu.call("accepts_play_shortcut")):
 					get_viewport().set_input_as_handled()
@@ -575,7 +654,7 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 			_classroom_prompt = _t("E · выключить свет", "E · turn lights off") if on \
 				else _t("E · включить свет", "E · turn lights on")
 	if now > _hint_until:
-		hint_label.text = _classroom_prompt
+		_set_hint_text(_classroom_prompt)
 
 
 func _process(_dt: float) -> void:

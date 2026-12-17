@@ -47,6 +47,31 @@ func _test() -> void:
 	a.look_blocked = false
 	a.look(Vector2(100,0))
 	ok = ok and not a.eyes.global_transform.is_equal_approx(wheel_pose)
+	a.spawn(Vector3.ZERO,0.0)
+	a.reduced = true
+	a.sensitivity = 0.5
+	a.touch_sensitivity = 1.5
+	a.look(Vector2(100,0))
+	ok = ok and absf(a.rotation.y - total*0.5)<0.001
+	a.spawn(Vector3.ZERO,0.0)
+	a.look(Vector2(100,0),true)
+	ok = ok and absf(a.rotation.y - total*1.5)<0.001
+	a.sensitivity = 1.0
+	a.touch_sensitivity = 1.0
+	a.move_keys = PackedInt32Array([KEY_I,KEY_J,KEY_K,KEY_L])
+	var forward := InputEventKey.new()
+	forward.physical_keycode = KEY_I
+	forward.keycode = KEY_I
+	forward.pressed = true
+	Input.parse_input_event(forward)
+	Input.flush_buffered_events()
+	ok = ok and a.read_move_axis() == Vector2(0,-1)
+	var release := InputEventKey.new()
+	release.physical_keycode = KEY_I
+	release.keycode = KEY_I
+	Input.parse_input_event(release)
+	Input.flush_buffered_events()
+	ok = ok and a.read_move_axis().is_zero_approx()
 	var view_ok := _check_view_body(a)
 	print("CAMERA_RESPONSE " + ("PASS" if ok and view_ok else "FAIL"))
 	quit(0 if ok and view_ok else 1)

@@ -73,6 +73,15 @@ static func screen(margin := 10.0) -> StyleBoxFlat:
 	return glass
 
 
+static func hint_panel(prefs: RefCounted, margin := 10.0) -> StyleBoxFlat:
+	# A fresh style per panel; never mutate the cached button/focus theme.
+	var panel := screen(margin)
+	var tint := panel.bg_color
+	tint.a = prefs.hud_panel_alpha()
+	panel.bg_color = tint
+	return panel
+
+
 static func label(item: Label, px: int, color := TEXT, readout := false) -> void:
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item.add_theme_font_size_override("font_size",px)

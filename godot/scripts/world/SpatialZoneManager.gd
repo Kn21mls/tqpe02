@@ -2,6 +2,7 @@ extends RefCounted
 ## Resident geometry is intentionally independent from global doors, navigation and gameplay IDs.
 
 const Assets := preload("res://scripts/world/SchoolAssets.gd")
+const FootstepSurface := preload("res://scripts/world/FootstepSurface.gd")
 const SPAWN_RADIUS := 12.0
 const PREFETCH := 30.0
 const RETAIN := 39.0
@@ -189,6 +190,10 @@ func _install_collision(tile: Dictionary) -> bool:
 	body.name = "StaticSchool_" + tile.id
 	body.collision_layer = 1
 	body.collision_mask = 2 | 4
+	if data.has("footsteps"):
+		var runs := FootstepSurface.validated_runs(data.footsteps,faces.size() / 3)
+		if not runs.is_empty():
+			body.set_meta(FootstepSurface.METADATA,runs)
 	body.add_child(collider)
 	_collision_root.add_child(body)
 	physical_triangles += faces.size() / 3

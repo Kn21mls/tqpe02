@@ -7,6 +7,11 @@ const SLOT_BYTES := 17280 * 2
 const SLOT_COUNT := 32
 const SLOT_FORMAT := AudioStreamWAV.FORMAT_16_BITS
 const EFFECTS := &"SchoolFoley"
+const LINO := &"SchoolLino"
+const OCCLUDED := &"SchoolOccluded"
+const SPATIAL_RANGE := 16.0
+const WALL_CUTOFF := 780.0
+const WALL_GAIN := 0.37
 const AMBIENCE := &"SchoolAmbience"
 const BANKS := {
 	&"hard": Vector2i(0, 4), &"wood": Vector2i(4, 4),
@@ -38,12 +43,14 @@ var _running := false
 var _covered := false
 var _foreground := true
 var _target_hum := HUM_NORMAL
+var _wall_probe := PhysicsRayQueryParameters3D.new()
 var _probe_time := 0.0
 
 
 func configure(_world: Node3D, camera: Camera3D) -> void:
 	assert(is_inside_tree() and not is_instance_valid(_foot))
 	_camera = camera
+	_wall_probe.collision_mask = 1
 	_rng.randomize()
 	_load_bank()
 	_ensure_ballast()
@@ -56,7 +63,7 @@ func configure(_world: Node3D, camera: Camera3D) -> void:
 		var emitter := AudioStreamPlayer3D.new()
 		emitter.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		emitter.bus = EFFECTS
-		emitter.max_distance = 16.0
+		emitter.max_distance = SPATIAL_RANGE
 		emitter.unit_size = 3.0
 		emitter.max_db = -3.0
 		_voices.append(emitter)
@@ -114,6 +121,20 @@ func _create_buses() -> void:
 		filter.cutoff_hz = 20000.0
 		AudioServer.add_bus_effect(foley_index, filter)
 	_muffle = AudioServer.get_bus_effect(foley_index, 0) as AudioEffectLowPassFilter
+	# The original game uses the same shoe/tile recording on linoleum, with
+	# a softer transient. Keep it under the existing Foley and cover controls.
+	var lino_index := _ensure_bus(LINO)
+	AudioServer.set_bus_send(lino_index,EFFECTS)
+	if AudioServer.get_bus_effect_count(lino_index) == 0:
+		var liner := AudioEffectLowPassFilter.new()
+		liner.cutoff_hz = 1500.0
+		AudioServer.add_bus_effect(lino_index,liner)
+	var wall_index := _ensure_bus(OCCLUDED)
+	AudioServer.set_bus_send(wall_index,EFFECTS)
+	if AudioServer.get_bus_effect_count(wall_index) == 0:
+		var wall_filter := AudioEffectLowPassFilter.new()
+		wall_filter.cutoff_hz = WALL_CUTOFF
+		AudioServer.add_bus_effect(wall_index,wall_filter)
 
 
 static func _ensure_bus(label: StringName) -> int:
@@ -211,7 +232,10 @@ func step(_point: Vector3, sprinting: bool, crouched: bool, landed := false, sur
 		return
 	_foot.stop()
 	_foot.stream = sample
+	_foot.bus = LINO if surface == &"lino" else EFFECTS
 	_foot.volume_db = -26.0 if crouched else (-12.0 if landed or sprinting else -17.0)
+	if surface == &"lino":
+		_foot.volume_db += linear_to_db(0.90)
 	_foot.pitch_scale = (0.93 if landed else 1.0) * _rng.randf_range(0.95, 1.055)
 	_foot.play()
 
@@ -239,6 +263,21 @@ func _update_cover_filter() -> void:
 		_muffle.cutoff_hz = 780.0 if _covered else 20000.0
 
 
+func _wall_between_listener_and(point: Vector3) -> bool:
+	if not is_instance_valid(_camera) or not _camera.is_inside_tree():
+		return false
+	var start := _camera.global_position
+	var offset := point - start
+	var distance := offset.length()
+	if not is_finite(distance) or distance <= 0.35 or distance >= SPATIAL_RANGE:
+		return false
+	# The last 30 cm contain the contact's own door, floor, or locker panel.
+	# Only static school collision can occlude; this never inspects other players.
+	_wall_probe.from = start
+	_wall_probe.to = point - offset * (0.30 / distance)
+	return not _camera.get_world_3d().direct_space_state.intersect_ray(_wall_probe).is_empty()
+
+
 func _spatial(bank: StringName, point: Vector3, db: float) -> void:
 	if not _running or not _foreground or _voices.is_empty() or not point.is_finite():
 		return
@@ -255,7 +294,9 @@ func _spatial(bank: StringName, point: Vector3, db: float) -> void:
 	_cursor = (_cursor + 1) % _voices.size()
 	emitter.stop()
 	emitter.global_position = point
-	emitter.volume_db = db
+	var blocked := _wall_between_listener_and(point)
+	emitter.bus = OCCLUDED if blocked else EFFECTS
+	emitter.volume_db = db + linear_to_db(WALL_GAIN) if blocked else db
 	emitter.pitch_scale = _rng.randf_range(0.97, 1.04)
 	emitter.stream = sample
 	emitter.play()

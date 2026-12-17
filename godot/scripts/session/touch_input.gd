@@ -3,7 +3,9 @@ extends Control
 ## represent movement, camera and a held action from separate fingers.
 signal use
 signal pause
-signal paper
+signal open_items
+signal throw_item
+signal practice
 
 const Player := preload("res://scripts/actors/player.gd")
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
@@ -14,7 +16,9 @@ const STICK_RADIUS := 80.0
 const DISPLAY := {
 	&"use": ["Действие", "Use"],
 	&"jump": ["Прыжок", "Jump"],
-	&"paper": ["Самолёт", "Plane"],
+	&"items": ["Предметы", "Items"],
+	&"throw": ["Бросить", "Throw"],
+	&"practice": ["Испытание", "Practice"],
 	&"pause": ["Пауза", "Pause"],
 	&"run": ["Бег", "Run"],
 	&"crouch": ["Присесть", "Crouch"],
@@ -38,7 +42,10 @@ var mode_actions: Control:
 		_mode_touches.clear()
 		mode_actions = value
 		_layout_context()
-var paper_button: Button
+var items_button: Button
+var throw_button: Button
+var practice_button: Button
+var _held_item := ""
 var _buttons: Dictionary[StringName, Button] = {}
 var _action_touches: Dictionary[int, StringName] = {}
 var _mode_touches: Dictionary[int, BaseButton] = {}
@@ -51,7 +58,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_button(&"use",0,0)
 	_button(&"jump",1,0)
-	paper_button = _button(&"paper",2,1)
+	items_button = _button(&"items",2,1)
+	throw_button = _button(&"throw",2,0)
+	throw_button.hide()
+	practice_button = _button(&"practice",1,0,true)
+	practice_button.hide()
 	_button(&"pause",0,0,true)
 	var run := _button(&"run",0,1)
 	run.button_down.connect(_run_down)
@@ -82,12 +93,26 @@ func _layout_context() -> void:
 	if is_instance_valid(mode_actions):
 		HudSkin.context_layout(mode_actions,is_visible_in_tree())
 
+func set_items_available(can_use: bool, held: String) -> void:
+	_held_item = held if can_use else ""
+	items_button.visible = can_use
+	throw_button.visible = can_use and not _held_item.is_empty()
+	practice_button.visible = can_use and _held_item in ["bottle","tennis"]
+	_localize_throw()
+
+func _localize_throw() -> void:
+	var title: String = DISPLAY[&"throw"][1 if language == "en" else 0]
+	if _held_item == "tennis": title = "Throw / catch" if language == "en" else "Бросок / ловля"
+	throw_button.text = title
+	throw_button.tooltip_text = title
+
 func _localize() -> void:
 	for action in _buttons:
 		var title: String = DISPLAY[action][1 if language == "en" else 0]
 		var button := _buttons[action]
 		button.text = title
 		button.tooltip_text = title
+	_localize_throw()
 
 func _reset() -> void:
 	_stick = -1
@@ -114,7 +139,9 @@ func _activate(action: StringName, from_button := false) -> void:
 	match action:
 		&"use": use.emit()
 		&"jump": player.touch_jump = true
-		&"paper": paper.emit()
+		&"items": open_items.emit()
+		&"throw": throw_item.emit()
+		&"practice": practice.emit()
 		&"pause": pause.emit()
 		&"crouch":
 			var crouch := _buttons[&"crouch"]
@@ -213,7 +240,7 @@ func _drag(event: InputEventScreenDrag) -> bool:
 		queue_redraw()
 		return true
 	if event.index == _look:
-		player.look(event.screen_relative * 1.16)
+		player.look(event.screen_relative * 1.16,true)
 		return true
 	return false
 

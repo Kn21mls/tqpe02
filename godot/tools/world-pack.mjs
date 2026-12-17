@@ -46,6 +46,15 @@ function finish(mesh, materials, images, albedos) {
   if (/^(steel|stainless|aluminium|window_frame)/.test(name)) { rough = .30; metal = Math.min(.72, metal); }
   if (/^(door_oak|cabinet_oak|desk_laminate|chair_beech)/.test(name)) rough = .43;
   // Finish coefficients are compiled once, not material-name checks in the game.
+  if (name === 'tactile_yellow2' && !texture && !mesh.material.map && Math.min(...rgba.slice(0,3)) >= .99) {
+    // Same placeholder repair as Three's interior.js. Use the authored finish
+    // from this very GLB; no global exposure, geometry or texture replacement.
+    const reference = materials.get('tactile_yellow')?.pbrMetallicRoughness?.baseColorFactor;
+    if (reference && reference[0] > reference[1] && reference[1] > reference[2]) {
+      rgba = [...reference.slice(0,3).map((value,i) => value*.63 + [.47,.41,.29][i]*.37),rgba[3]];
+      rough = Math.max(.68,rough);
+    }
+  }
   if (name === 'floor_f2') rough = .42;
   if (name === 'stair') rough = .53;
   if (/^room_/.test(name)) rough = .50;
@@ -83,13 +92,29 @@ function finish(mesh, materials, images, albedos) {
     flags: [byte(rough),byte(metal),byte(light / 2.5),role]};
 }
 
+// Local presentation metadata only. Mirror the current Three.js groundStepSurface
+// classification; zero means ordinary tile/stone or an unknown material.
+export function footstepMaterial(name) {
+  if (name === 'f3_lino_light') return 4;
+  if (name === 'V15 • спортивное покрытие' || name === 'V15 • синяя разметка' ||
+      name === 'court_white') return 3;
+  if (name === '77 · Антрацитовый ворс' || /carpet|rubber|fabric/i.test(name)) return 2;
+  if (name === 'hall_maple' || /wood|oak|parquet/i.test(name)) return 1;
+  return 0;
+}
+function addFootstepRun(runs, first, end, kind) {
+  const last = runs.length;
+  if (last && runs[last - 1] === kind && runs[last - 2] === first) runs[last - 2] = end;
+  else runs.push(first,end,kind);
+}
+
 function newZone(id) {
   return {id, bounds:new Box3(), surfaces:new Map(), triangles:0};
 }
 function surfaceFor(zone, mat, solid, collisionOnly, lockerLeaf) {
   const key = [mat.texture,mat.glass,mat.uv2,solid,collisionOnly,lockerLeaf].join('/');
   if (!zone.surfaces.has(key)) zone.surfaces.set(key, {
-    texture: mat.texture, glass: mat.glass, solid, collisionOnly, lockerLeaf, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[]
+    texture: mat.texture, glass: mat.glass, solid, collisionOnly, lockerLeaf, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[], footsteps:[]
   });
   return zone.surfaces.get(key);
 }
@@ -116,6 +141,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
     assert.ok(normal && position, 'Every RC07 surface needs position and normal');
     const index = mesh.geometry.index?.array;
     const mat = finish(mesh,materials,images,albedos);
+    const footstep = footstepMaterial(mesh.material.name);
     const map = new Map();
     const angle = mat.binding ? mat.binding.rotation * Math.PI / 180 : mat.angle;
     const co = Math.cos(angle), si = Math.sin(angle);
@@ -169,6 +195,12 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       zone.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       if (!collisionOnly) zone.triangles++;
+      // The collision builder reads surfaces in this same order. Store only
+      // walkable non-default faces without changing vertices, winding or indices.
+      if (solid && footstep && Math.abs(ab.y) >= .55 * Math.sqrt(area)) {
+        const face = s.index.length / 3;
+        addFootstepRun(s.footsteps,face,face+1,footstep);
+      }
       put(s,ia,a);
       if (reverse) { put(s,ic,c); put(s,ib,b); }
       else { put(s,ib,b); put(s,ic,c); }
@@ -262,12 +294,19 @@ export function encodeCollision(zone) {
   if (!vertices) return null;
   const raw = new Float32Array(vertices*3);
   let at=0;
-  for (const {p,index} of parts) for (const id of index) {
-    const offset = id*3;
-    raw[at++]=p[offset]; raw[at++]=p[offset+1]; raw[at++]=p[offset+2];
+  const footsteps = [];
+  for (const {p,index,footsteps:runs=[]} of parts) {
+    const first = at / 9;
+    for (let i=0;i<runs.length;i+=3) {
+      addFootstepRun(footsteps,first+runs[i],first+runs[i+1],runs[i+2]);
+    }
+    for (const id of index) {
+      const offset = id*3;
+      raw[at++]=p[offset]; raw[at++]=p[offset+1]; raw[at++]=p[offset+2];
+    }
   }
   assert.equal(at,raw.length);
-  return {data:deflateSync(raw,{level:6}), rawBytes:raw.byteLength};
+  return {data:deflateSync(raw,{level:6}), rawBytes:raw.byteLength, footsteps};
 }
 
 // The edited lobby and lockers share large arrays with the server profile.

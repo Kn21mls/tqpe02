@@ -90,8 +90,9 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 		_after_hours.configure(player.eyes,randi())
 		items = LocalItems.new()
 		add_child(items)
-		items.configure(world,_settings.lang)
+		items.configure(world,_settings.lang,player.eyes)
 		items.contact.connect(_audio.contact)
+		items.activity_notice.connect(hint.emit)
 		items.equipped.connect(_item_equipped)
 		items.open_changed.connect(func(value: bool) -> void:
 			if is_instance_valid(player): player.look_blocked = value)
@@ -126,6 +127,7 @@ func apply_settings() -> void:
 func set_running(value: bool) -> void:
 	running = value
 	if is_instance_valid(_audio): _audio.set_running(value)
+	if is_instance_valid(items): items.set_active(value)
 	if not value: _cancel_items()
 	if is_instance_valid(player):
 		player.enabled = value and not controls_locked and cover.key.is_empty() and network_movement
@@ -260,7 +262,7 @@ func _lock(value: bool) -> void:
 	lock_controls.emit(value)
 
 func _stride(point: Vector3, sprinting: bool, landed := false) -> void:
-	_audio.step(point,sprinting,player.crouched,landed)
+	_audio.step(point,sprinting,player.crouched,landed,world.footstep_surface_at(point))
 	director.noise(point,12.0 if sprinting else (1.6 if player.crouched else 3.2))
 
 func _door_changed(_key: String, opened: bool, point: Vector3) -> void:

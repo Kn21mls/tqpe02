@@ -167,6 +167,7 @@ async function prepare(solo) {
     const visual = await binary('zone-'+zone.id+'.bin',{data,rawBytes});
     const hull = encodeCollision(zone);
     const collision = hull ? await binary('solid-'+zone.id+'.bin',hull) : null;
+    if (hull?.footsteps.length) collision.footsteps = hull.footsteps;
     tiles.push({...descriptors[0],...visual,collision});
   }
   const leafData = encodeZones(leaves.values());

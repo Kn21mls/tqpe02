@@ -4,13 +4,15 @@ extends CanvasLayer
 signal equipped(id: String)
 signal open_changed(value: bool)
 signal contact(kind: StringName, at: Vector3)
+signal activity_notice(text: String)
 
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
+const BallRules := preload("res://scripts/session/ball_activities.gd")
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
 const RU := ["Бумажный самолётик", "Откусанное яблоко", "Скомканная бумага", "Ластик",
-	"Карандаш", "Пустая бутылка", "Теннисный мяч", "Мел"]
+	"Карандаш", "Бутылка с водой", "Теннисный мяч", "Мел"]
 const EN := ["Paper plane", "Bitten apple", "Paper ball", "Eraser",
-	"Pencil", "Empty bottle", "Tennis ball", "Chalk"]
+	"Pencil", "Water bottle", "Tennis ball", "Chalk"]
 const TAB_RU := ["Самолёт","Яблоко","Бумага","Ластик","Карандаш","Бутылка","Мяч","Мел"]
 const TAB_EN := ["Plane","Apple","Paper","Eraser","Pencil","Bottle","Ball","Chalk"]
 const SIZES := [Vector3(.28,.045,.32), Vector3(.082,.076,.082), Vector3(.073,.071,.075),
@@ -29,6 +31,12 @@ const IMPACT: Array[StringName] = [&"paper", &"thump", &"paper", &"tap", &"tap",
 
 class ItemBody extends RigidBody3D:
 	signal impact(at: Vector3)
+	signal activity_contact(kind: String)
+	var watch_tennis := false
+	var watch_bottle := false
+	var _past_inversion := false
+	var _fluid_brake := false
+	var _before_velocity := Vector3.ZERO
 	var lifetime := 0.0
 	var _last_impact := -1.0
 	var _incoming_speed_sq := 0.0
@@ -38,6 +46,30 @@ class ItemBody extends RigidBody3D:
 			return
 		_last_impact = lifetime
 		impact.emit(global_position)
+
+	func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+		if watch_bottle:
+			var upright := state.transform.basis.y.normalized().y
+			_past_inversion = _past_inversion or upright < -.35
+			# Water in the bottom shifts and dissipates spin on the return.
+			# It removes angular energy only, never adjusts pose or predicts a success.
+			_fluid_brake = _fluid_brake or (_past_inversion and upright > .985)
+			if _fluid_brake: state.angular_velocity *= exp(-22.0 * state.step)
+		if not watch_tennis: return
+		var after := state.linear_velocity
+		var kinds: Array[String] = []
+		for i in state.get_contact_count():
+			if not state.get_contact_collider_object(i) is StaticBody3D: continue
+			var normal := state.get_contact_local_normal(i)
+			if absf(normal.y) >= .72 and not "support" in kinds: kinds.append("support")
+			var kind := BallRules.tennis_surface(normal, _before_velocity, after)
+			if not kind.is_empty() and not kind in kinds: kinds.append(kind)
+		# A corner hit must not masquerade as a clean rebound.
+		if "floor" in kinds:
+			kinds.erase("floor")
+			kinds.push_front("floor")
+		for kind in kinds: activity_contact.emit(kind)
+		_before_velocity = after
 
 	func _physics_process(delta: float) -> void:
 		lifetime += delta
@@ -61,6 +93,12 @@ var _finger := -1
 var _world: Node3D
 var _view: WheelDisplay
 var _bodies: Array[RigidBody3D] = []
+var _eyes: Camera3D
+var _bottle: ItemBody
+var _tennis: ItemBody
+var _reach_origin := Vector3.ZERO
+var _reach_direction := Vector3.FORWARD
+var activities := BallRules.new()
 
 func _ready() -> void:
 	layer = 12
@@ -71,14 +109,123 @@ func _ready() -> void:
 	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_view.resized.connect(_view.queue_redraw)
 	_view.hide()
-	get_window().focus_exited.connect(cancel)
+	get_window().focus_exited.connect(_lose_focus)
 
-func configure(world: Node3D, language: String) -> void:
+func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	_world = world
 	_language = language
+	_eyes = eyes
+
+func _lose_focus() -> void:
+	cancel()
+	activities.cancel_reach()
+
+func set_active(value: bool) -> void:
+	set_physics_process(value)
+	if not value: activities.cancel_reach()
+
+func _loc(ru: String, en: String) -> String:
+	return ru if _language == "ru" else en
+
+func toggle_practice() -> bool:
+	if wheel_open or selected not in ["bottle","tennis"] or not is_physics_processing(): return false
+	if activities.drill_phase == "running":
+		activities.cancel_drill()
+		activity_notice.emit(_loc("Испытание отменено", "Practice cancelled"))
+	elif activities.start_drill(selected):
+		activity_notice.emit(_practice_status() + " · " + _loc("V отменить", "V cancel"))
+	else:
+		activity_notice.emit(_loc("Дождись конца броска", "Wait for the throw to finish"))
+	return true
+
+func _practice_status() -> String:
+	if activities.drill_phase == "idle" or activities.drill_kind != selected: return ""
+	var completed := activities.drill_phase == "completed"
+	var label := _loc("Готово", "Complete") if completed else _loc("Испытание", "Practice")
+	if activities.drill_phase == "failed": label = _loc("Попытки закончились", "Out of attempts")
+	if selected == "bottle":
+		return "%s · %s %d/3 · %s %d/5" % [label, _loc("успешно", "made"), activities.drill_score,
+			_loc("попытки", "throws"), activities.drill_attempts]
+	var text := "%s · %s %d/3" % [label, _loc("ловли с лёта", "clean catches"), activities.drill_score]
+	if completed: text += " · %.1f %s" % [activities.volley_elapsed_ms * .001, _loc("с","s")]
+	if activities.volley_best_ms > 0: text += " · " + _loc("рекорд", "best") + " %.1f %s" % [activities.volley_best_ms * .001, _loc("с","s")]
+	return text
+
+func _with_practice(message: String, short: String) -> String:
+	var practice := _practice_status()
+	return message if practice.is_empty() else short + " · " + practice
+
+func _bottle_notice() -> void:
+	if selected != "bottle": return
+	var title := _loc("Переворот бутылки", "Bottle Flip")
+	var status := _loc("Бутылка в воздухе", "Bottle in flight")
+	if activities.bottle_phase == "landed": status = _loc("Устояла", "Landed upright")
+	elif activities.bottle_phase == "missed": status = _loc("Не устояла", "Miss")
+	activity_notice.emit(_with_practice("%s · %s · %s %d · %s %d" % [title, status,
+		_loc("серия", "streak"), activities.bottle_streak, _loc("рекорд", "best"), activities.bottle_best], status))
+
+func _tennis_notice(message: String) -> void:
+	if selected != "tennis": return
+	activity_notice.emit(_with_practice("%s · %s %d · %s %d · %s %d" % [message, _loc("серия", "rally"), activities.tennis_streak,
+		_loc("рекорд", "best"), activities.tennis_best, _loc("с лёта", "clean"), activities.clean_streak], message))
+
+func _tennis_contact(kind: String, body: ItemBody) -> void:
+	if body != _tennis: return
+	if activities.tennis_contact(kind):
+		if activities.tennis_phase == "returned":
+			_tennis_notice(_loc("Отскок! Нажми бросок, чтобы поймать", "Rebound! Press throw to catch"))
+		else: _tennis_notice(_loc("Мимо · серия сброшена", "Miss · rally reset"))
+
+func _try_catch(origin: Vector3, heading: Vector3) -> bool:
+	if not is_instance_valid(_tennis) or _tennis.is_queued_for_deletion() or not activities.tennis_can_catch(): return false
+	var delta := _tennis.global_position - origin
+	if delta.length_squared() > 1.75 ** 2 or delta.normalized().dot(heading) < .59: return false
+	var trace := PhysicsRayQueryParameters3D.create(origin, _tennis.global_position, WORLD_MASK, [_tennis.get_rid()])
+	trace.hit_from_inside = true
+	if not _world.get_world_3d().direct_space_state.intersect_ray(trace).is_empty(): return false
+	var clean := activities.catch_tennis()
+	_tennis.queue_free()
+	_tennis = null
+	contact.emit(&"tap", origin + heading * .25)
+	_tennis_notice(_loc("Поймано с лёта", "Clean catch") if clean else _loc("Поймано после отскока от пола", "Caught after one floor bounce"))
+	return true
+
+func _physics_process(dt: float) -> void:
+	if not is_instance_valid(_world) or not _world.is_inside_tree(): return
+	activities.tick_drill(dt)
+	if activities.bottle_phase == "flight":
+		if not is_instance_valid(_bottle) or _bottle.is_queued_for_deletion():
+			activities.finish_bottle(false)
+			_bottle_notice()
+		else:
+			var speed := _bottle.linear_velocity.length()
+			var spin := _bottle.angular_velocity.length()
+			var supported := false
+			if speed <= .11 and spin <= .22:
+				var at := _bottle.global_position
+				var down := at - Vector3.UP * (SIZES[5].y * .5 + .029)
+				var trace := PhysicsRayQueryParameters3D.create(at, down, WORLD_MASK, [_bottle.get_rid()])
+				var support := _world.get_world_3d().direct_space_state.intersect_ray(trace)
+				supported = not support.is_empty() and (support.normal as Vector3).y >= .72
+			if activities.sample_bottle(dt, _bottle.global_basis.y.normalized().y, supported, speed, spin): _bottle_notice()
+	if activities.tennis_tracking():
+		if not is_instance_valid(_tennis) or _tennis.is_queued_for_deletion():
+			activities.reset_tennis("missed")
+			_tennis_notice(_loc("Мимо · серия сброшена", "Miss · rally reset"))
+		elif activities.tick_tennis(dt):
+			_tennis_notice(_loc("Мяч потерян · серия сброшена", "Ball lost · rally reset"))
+		elif selected == "tennis" and not wheel_open and activities.tennis_can_catch():
+			var origin := _eyes.global_position if is_instance_valid(_eyes) else _reach_origin
+			var heading := -_eyes.global_basis.z if is_instance_valid(_eyes) else _reach_direction
+			_try_catch(origin, heading)
 
 func set_item(id: String, announce := false) -> void:
 	if not id.is_empty() and not IDS.has(id): return
+	if id != selected and selected == activities.drill_kind: activities.cancel_drill()
+	if id != selected and selected == "tennis":
+		activities.reset_tennis()
+		if is_instance_valid(_tennis): _tennis.watch_tennis = false
+		_tennis = null
 	selected = id
 	if is_instance_valid(_view): _view.queue_redraw()
 	if announce: equipped.emit(id)
@@ -90,6 +237,11 @@ func selection_hint() -> String:
 	var controls := "ЛКМ бросить · ПКМ положить" if _language == "ru" else "LMB throw · RMB drop"
 	if selected == "plane":
 		controls = "ЛКМ бросить · P убрать" if _language == "ru" else "LMB throw · P put away"
+	if selected == "bottle":
+		controls = _loc("Нацелься немного вверх и подбрось · бутылка должна устоять", "Aim a little upward and throw · land the bottle upright")
+	elif selected == "tennis":
+		controls = _loc("Брось в стену · повторное нажатие ловит", "Throw against a wall · press again to catch")
+	if selected in ["bottle","tennis"]: controls += _loc(" · V испытание", " · V practice")
 	return title + " · " + controls
 
 func open_touch() -> void:
@@ -138,6 +290,8 @@ func _touch_sector(point: Vector2) -> int:
 func handle_input(event: InputEvent) -> bool:
 	if event is InputEventKey:
 		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if key == KEY_V and event.pressed and not event.echo and not wheel_open:
+			return toggle_practice()
 		if key == KEY_Q:
 			if event.pressed:
 				if not event.echo: _open(false)
@@ -243,6 +397,12 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	var index := IDS.find(selected)
 	if index < 1 or not is_instance_valid(_world) or not _world.is_inside_tree() 			or not origin.is_finite() or not heading.is_finite() or heading.length_squared() < 0.01: return false
 	var forward := heading.normalized()
+	if selected == "tennis" and not drop and activities.tennis_tracking():
+		activities.tennis_reach()
+		_reach_origin = origin
+		_reach_direction = forward
+		_try_catch(origin, forward)
+		return true
 	var spawn := origin + forward * .38 - Vector3.UP * .14
 	var state := _world.get_world_3d().direct_space_state
 	var launch_ray := PhysicsRayQueryParameters3D.create(origin, spawn, WORLD_MASK)
@@ -269,7 +429,7 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	item.collision_mask = WORLD_MASK
 	item.continuous_cd = true
 	item.contact_monitor = true
-	item.max_contacts_reported = 2
+	item.max_contacts_reported = 5 if selected == "tennis" and not drop else 2
 	item.body_entered.connect(item._impact)
 	var impact_kind := IMPACT[index]
 	item.impact.connect(func(at: Vector3) -> void: contact.emit(impact_kind, at))
@@ -299,6 +459,33 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	item.global_position = spawn
 	item.linear_velocity = Vector3.ZERO if drop else forward * float(SPEEDS[index]) + Vector3.UP * .65
 	item.angular_velocity = Vector3.ZERO if drop else Vector3(2.5, 1.8, -1.3)
+	if selected == "bottle" and not drop:
+		var launch := BallRules.bottle_launch(forward)
+		item.linear_damp = .18
+		item.angular_damp = .08
+		item.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		item.center_of_mass = Vector3(0.0,-.034,0.0)
+		item.physics_material_override.bounce = .04
+		item.physics_material_override.friction = .73
+		item.watch_bottle = true
+		item.linear_velocity = launch[0]
+		item.angular_velocity = launch[1]
+		activities.start_bottle()
+		_bottle = item
+		_bottle_notice()
+	elif selected == "tennis":
+		if is_instance_valid(_tennis):
+			_tennis.watch_tennis = false
+			_tennis = null
+		if drop:
+			activities.reset_tennis("ready")
+			_tennis_notice(_loc("Мяч положен", "Ball put down"))
+		else:
+			activities.start_tennis()
+			item.watch_tennis = true
+			item.activity_contact.connect(_tennis_contact.bind(item))
+			_tennis = item
+			_tennis_notice(_loc("Мяч в игре", "Ball in play"))
 	_bodies.append(item)
 	return true
 

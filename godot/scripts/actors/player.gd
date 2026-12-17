@@ -16,6 +16,8 @@ var look_blocked := false:
 		if value: _look_tail = Vector2.ZERO
 var reduced := false
 var sensitivity := 1.0
+var touch_sensitivity := 1.0
+var move_keys := PackedInt32Array([KEY_W, KEY_A, KEY_S, KEY_D])
 var crouched := false
 var stamina := 1.0
 var max_speed := 5.65
@@ -60,9 +62,9 @@ func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
 	eyes.rotation.z = 0.0
 	reset_physics_interpolation()
 
-func look(relative: Vector2) -> void:
+func look(relative: Vector2, from_touch := false) -> void:
 	if not enabled or look_blocked: return
-	var radians := relative * (-0.0023*sensitivity)
+	var radians := relative * (-0.0023 * (touch_sensitivity if from_touch else sensitivity))
 	if reduced:
 		_look_tail = Vector2.ZERO
 		_apply_look(radians)
@@ -129,11 +131,15 @@ func _try_step(motion: Vector3) -> void:
 		global_position.y += rise
 		_smoothing -= rise
 
+func read_move_axis() -> Vector2:
+	return Vector2(
+		float(Input.is_physical_key_pressed(move_keys[3])) - float(Input.is_physical_key_pressed(move_keys[1])),
+		float(Input.is_physical_key_pressed(move_keys[2])) - float(Input.is_physical_key_pressed(move_keys[0])))
+
 func _physics_process(dt: float) -> void:
 	var wish := Vector2.ZERO
 	if enabled:
-		wish = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
-			float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+		wish = read_move_axis()
 		wish = (wish+axis).limit_length()
 		_set_low(Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C) or touch_low)
 	var sprint := enabled and not crouched and not _spent and wish.y < -0.2 and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)

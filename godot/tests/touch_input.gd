@@ -10,7 +10,9 @@ var overlay: Touch
 var checks := 0
 var failures := 0
 var uses := 0
-var papers := 0
+var item_opens := 0
+var throws := 0
+var practice_starts := 0
 var pauses := 0
 var mode_actions := 0
 
@@ -74,7 +76,9 @@ func _run() -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.player = actor
 	overlay.use.connect(func() -> void: uses += 1)
-	overlay.paper.connect(func() -> void: papers += 1)
+	overlay.open_items.connect(func() -> void: item_opens += 1)
+	overlay.throw_item.connect(func() -> void: throws += 1)
+	overlay.practice.connect(func() -> void: practice_starts += 1)
 	overlay.pause.connect(func() -> void: pauses += 1)
 	await process_frame
 
@@ -116,12 +120,21 @@ func _run() -> void:
 
 	_tap(2,&"jump")
 	_tap(2,&"use")
-	_tap(2,&"paper")
+	_tap(2,&"items")
 	_tap(2,&"pause")
-	_expect(actor.touch_jump and uses==1 and papers==1 and pauses==1,"all surface actions fire exactly once")
-	overlay.paper_button.hide()
-	_tap(2,&"paper")
-	_expect(papers==1,"hidden action is not touched")
+	_expect(actor.touch_jump and uses==1 and item_opens==1 and pauses==1,"all surface actions fire exactly once")
+	overlay.set_items_available(true,"")
+	_expect(not overlay.throw_button.visible,"throw appears only when equipped")
+	overlay.set_items_available(true,"tennis")
+	_tap(2,&"throw")
+	_expect(throws==1 and overlay.throw_button.text=="Бросок / ловля","equipped tennis has independent touch throw/catch")
+	_tap(2,&"practice")
+	_expect(practice_starts==1,"tennis challenge has an independent action")
+	overlay.set_items_available(true,"plane")
+	_expect(not overlay.practice_button.visible,"practice is contextual, never shown for the plane")
+	overlay.set_items_available(false,"")
+	_tap(2,&"items")
+	_expect(item_opens==1 and not overlay.throw_button.visible,"hidden actions are not touched")
 	var use_button := overlay.get_node("Use") as Button
 	use_button.grab_focus()
 	_accept(true)

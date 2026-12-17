@@ -4,6 +4,7 @@ signal door_changed(key: String, opened: bool, at: Vector3)
 signal door_blocked(key: String)
 
 const Assets := preload("res://scripts/world/SchoolAssets.gd")
+const FootstepSurface := preload("res://scripts/world/FootstepSurface.gd")
 const Zones := preload("res://scripts/world/SpatialZoneManager.gd")
 const Door := preload("res://scripts/world/Door.gd")
 const DOOR_SCENE := preload("res://scenes/world/Door.tscn")
@@ -22,12 +23,17 @@ var _valid := false
 var _door_parts: Array[Dictionary] = []
 var _light_focus := Vector3.INF
 var _light_clock := 0.0
+var _map_has_footsteps := false
+var _footstep_ray := PhysicsRayQueryParameters3D.new()
 
 
 func _ready() -> void:
 	if not assets.open(solo):
 		return
 	var index := assets.manifest
+	_map_has_footsteps = index.tiles.any(func(tile: Dictionary) -> bool:
+		return tile.collision is Dictionary and tile.collision.has("footsteps"))
+	_footstep_ray.collision_mask = 1
 	interactions = index.interactions
 	navigation = index.navigation
 	_start = Assets.vector(index.floors[index.map.defaultSpawnId])
@@ -139,6 +145,16 @@ func is_ready_for_play() -> bool:
 
 func is_ready_at(point: Vector3) -> bool:
 	return _valid and _door_parts.is_empty() and zones.is_ready_at(point)
+
+
+## Listen to the actual static collision face at foot contact, not to what
+## happens to be visible or to a guessed room rectangle.
+func footstep_surface_at(point: Vector3) -> StringName:
+	if not _valid or not _map_has_footsteps or not point.is_finite():
+		return &"hard"
+	_footstep_ray.from = point + Vector3.UP * 0.16
+	_footstep_ray.to = point + Vector3.DOWN * 0.40
+	return FootstepSurface.for_hit(get_world_3d().direct_space_state.intersect_ray(_footstep_ray))
 
 
 func path_between(start: Vector3, end: Vector3) -> PackedVector3Array:

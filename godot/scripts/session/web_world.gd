@@ -8,6 +8,7 @@ const MAX_BYTES := 96 * 1024 * 1024
 static var _mounted := {}
 static var _retry := {}
 var _request: HTTPRequest
+var _browser_transfer: JavaScriptObject
 var _received := 0
 var _total := 0
 var _partial := ""
@@ -54,6 +55,31 @@ func prepare(solo: bool) -> bool:
 
 func _download(url: String, path: String, digest: String, size: int) -> bool:
 	_partial = path
+	# The release hook drains the browser stream independently of rendered
+	# frames. Both paths use the same SHA256 and PCK mount validation below.
+	var browser := JavaScriptBridge.get_interface("nisWorldPackTransfer")
+	var ok := false
+	if browser != null:
+		ok = await _download_browser(browser, url, size)
+	else:
+		ok = await _download_http(url, path, size)
+	if not ok or not is_inside_tree() or not mount_verified(path, digest, size): return false
+	_partial = ""
+	return true
+
+func _download_browser(browser: JavaScriptObject, url: String, size: int) -> bool:
+	_browser_transfer = browser.start(url, size)
+	if _browser_transfer == null: return false
+	set_process(true)
+	while is_inside_tree() and str(_browser_transfer.state) == "pending":
+		await get_tree().process_frame
+	if not is_inside_tree(): return false
+	set_process(false)
+	var ready := str(_browser_transfer.state) == "ready"
+	_browser_transfer = null
+	return ready
+
+func _download_http(url: String, path: String, size: int) -> bool:
 	_request = HTTPRequest.new()
 	_request.download_file = path
 	_request.download_chunk_size = 1024 * 1024
@@ -68,11 +94,7 @@ func _download(url: String, path: String, digest: String, size: int) -> bool:
 	set_process(false)
 	_request.queue_free()
 	_request = null
-	if not is_inside_tree() or result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200:
-		return false
-	if not mount_verified(path, digest, size): return false
-	_partial = ""
-	return true
+	return is_inside_tree() and result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200
 
 static func mount_verified(path: String, digest: String, size: int) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -82,13 +104,20 @@ static func mount_verified(path: String, digest: String, size: int) -> bool:
 	return FileAccess.get_sha256(path) == digest and ProjectSettings.load_resource_pack(path, false)
 
 func _process(_delta: float) -> void:
-	if _request:
-		var current := mini(_received + _request.get_downloaded_bytes(), _total - 1)
-		if current > _last_bytes:
-			_last_bytes = current
-			progress.emit(current, _total)
+	var downloaded := 0
+	if _browser_transfer:
+		downloaded = int(_browser_transfer.received)
+	elif _request:
+		downloaded = _request.get_downloaded_bytes()
+	else:
+		return
+	var current := mini(_received + downloaded, _total - 1)
+	if current > _last_bytes:
+		_last_bytes = current
+		progress.emit(current, _total)
 
 func _exit_tree() -> void:
+	if _browser_transfer: _browser_transfer.cancel()
 	if _request: _request.cancel_request()
 	if not _partial.is_empty() and FileAccess.file_exists(_partial):
 		DirAccess.remove_absolute(_partial)
