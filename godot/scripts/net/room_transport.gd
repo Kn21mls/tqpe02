@@ -49,7 +49,7 @@ func enter(selected: String, invite: String, nickname: String, origin: String) -
 	mode = selected
 	code = invite.strip_edges().to_upper()
 	_name = nickname.strip_edges().left(20)
-	if not selected in MODES or (not code.is_empty() and (code.length()!=10 or not code.is_valid_hex_number())):
+	if not selected in MODES or (not code.is_empty() and not valid_room_code(code)):
 		failed.emit("room-unavailable")
 		return
 	if not OS.has_feature("web"):
@@ -117,7 +117,7 @@ static func capability_error(caps: Dictionary, online: bool, invite: String, sel
 	# The Worker's default remains the Three.js map. Never infer support
 	# from that default, or from the Operators capability alone.
 	if not caps.get("mapVersions") is Array or not VERSION in caps.mapVersions:
-		return "room-version"
+		return "room-service-version"
 	if invite != "":
 		if caps.get("roomMapVersion") == null: return "room-unavailable"
 		if caps.roomMapVersion != VERSION: return "room-version"
@@ -132,6 +132,13 @@ static func routed_socket(service: Dictionary, invite: String) -> String:
 	url += "?mapVersion=" + VERSION
 	if not invite.is_empty(): url += "&room=" + invite.uri_encode()
 	return url
+
+
+static func valid_room_code(value: String) -> bool:
+	if value.length() != 10: return false
+	for ch in value:
+		if not ch in "0123456789ABCDEF": return false
+	return true
 
 
 func _request(url: String) -> Dictionary:
@@ -222,7 +229,7 @@ func _read(packet: Dictionary) -> void:
 			if packet.get("mode") not in MODES or ((code.is_empty() or not player_id.is_empty()) and packet.mode != mode) or not packet.get("id") is String or not packet.get("ticket") is String or not packet.get("code") is String:
 				_fail("room-mode")
 				return
-			if _welcomed or packet.id.is_empty() or packet.ticket.is_empty() or packet.code.length() != 10 or not packet.code.is_valid_hex_number() or (code != "" and code != packet.code) or (player_id != "" and player_id != packet.id):
+			if _welcomed or packet.id.is_empty() or packet.ticket.is_empty() or not valid_room_code(packet.code) or (code != "" and code != packet.code) or (player_id != "" and player_id != packet.id):
 				_fail("room-unavailable")
 				return
 			_welcomed = true

@@ -9,6 +9,8 @@ var role := ""
 var folder := OS.get_environment("NIS_ROOM_TEST_DIR")
 var restored := false
 var detached := false
+var test_origin := Room.DEFAULT
+var join_any_mode := false
 
 
 func _mark(key: String, value := "ok") -> void:
@@ -35,14 +37,18 @@ func _listener(info: String) -> void:
 
 
 func _lobby(host: bool) -> bool:
-	if not await _click("select_%d" % Menu.MODES.find(mode)) or not await _click("play"):
+	# Join by code is independent of the picker. Select an intentionally
+	# different mode for local Worker guests, but keep LAN baselines intact.
+	var chosen := mode
+	if not host and join_any_mode: chosen = "seek" if mode == "chaos" else "chaos"
+	if not await _click("select_%d" % Menu.MODES.find(chosen)) or not await _click("play"):
 		return false
-	if mode == "hunt" and not await _click("connect"):
+	if chosen == "hunt" and not await _click("connect"):
 		return false
 	if not await _until(func() -> bool: return _menu().page == "lobby"):
 		return false
 	_menu().name_field.text = "Test " + role
-	_menu().address.text = Room.DEFAULT
+	_menu().address.text = test_origin
 	if host:
 		if not await _click("host") or not await _until(func() -> bool: return _menu().page == "wait"):
 			return false
@@ -135,6 +141,14 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() != 2 or folder.is_empty() or not DirAccess.dir_exists_absolute(folder):
 		printerr("Use node godot/tests/room_boot_pair.mjs <mode>")
+		quit(1)
+		return
+	var origin := OS.get_environment("NIS_ROOM_TEST_ORIGIN")
+	if origin == "http://127.0.0.1:4691":
+		test_origin = origin
+		join_any_mode = true
+	elif origin != "" and origin != Room.DEFAULT:
+		printerr("ROOM_BOOT_FAIL Native fixture is loopback only")
 		quit(1)
 		return
 	mode = args[0]

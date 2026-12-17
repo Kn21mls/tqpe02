@@ -46,7 +46,7 @@ func _test() -> void:
 
 	var old := {"operators":1}
 	var available := {"operators":1, "mapVersion":"legacy", "mapVersions":["legacy",Transport.VERSION]}
-	_check(Transport.capability_error(old, true, "", "hunt") == "room-version", "Older deployed Worker fails closed")
+	_check(Transport.capability_error(old, true, "", "hunt") == "room-service-version", "Older deployed Worker fails closed")
 	_check(Transport.capability_error(available, true, "", "operators") == "", "Explicit pin overrides legacy default")
 	for rejected_map in [null, "legacy"]:
 		available.roomMapVersion = rejected_map
@@ -54,6 +54,10 @@ func _test() -> void:
 		_check(Transport.capability_error(available, true, CODE, "hunt") == reason, "Never enter other or unallocated maps")
 	available.roomMapVersion = Transport.VERSION
 	_check(Transport.capability_error(available, true, CODE, "hunt") == "", "Correct allocated room pin")
+
+	_check(Transport.valid_room_code(CODE), "Room code canonical hex")
+	for code in ["+4CA089DEF", "-4CA089DEF", "0xCA089DEF", "04CA089DE "]:
+		_check(not Transport.valid_room_code(code), "Reject non-server code: " + code)
 
 	print("ROOM_ENDPOINT_CHECK ", checks - misses, "/", checks)
 	quit(0 if misses == 0 else 1)

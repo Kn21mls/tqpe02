@@ -386,7 +386,8 @@ func _network_failed(reason: String) -> void:
 	feedback.cue("error")
 	var notices := {
 		"address":_t("Проверьте адрес сервера.","Check the server address."),
-		"room-version":_t("Версии карты не совпадают. Обновите игру.","Map versions differ. Update the game."),
+		"room-version":_t("У этой комнаты другая версия карты.","This room uses a different map version."),
+		"room-service-version":_t("Сервер ещё не поддерживает эту карту Godot. Старые комнаты доступны в прежней версии.","The server does not support this Godot map yet. Existing rooms are still in the previous version."),
 		"room-mode":_t("Сервер не поддерживает этот режим.","This server does not support the selected mode."),
 		"room-unavailable":_t("Проверьте код из 10 символов или создайте комнату.","Check the 10-character code or create a room."),
 		"unreachable":_t("Сервис комнат недоступен. Повторите попытку или откройте прежнюю версию.","Room service is offline. Try again or open the previous version."),

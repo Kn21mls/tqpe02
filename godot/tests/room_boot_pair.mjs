@@ -1,5 +1,6 @@
 // GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators] [--objective]
-// Two separate game processes. Only the existing loopback RC07 service is used.
+// Two separate game processes. Default: loopback LAN RC07. Set the documented
+// NIS_ROOM_TEST_ORIGIN=http://127.0.0.1:4691 for the local Workerd pair.
 // No test hook in the production scene and no admission ticket written to disk.
 import {spawn} from 'node:child_process';
 import {mkdtemp, rm} from 'node:fs/promises';
