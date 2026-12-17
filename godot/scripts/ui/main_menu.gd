@@ -1,6 +1,8 @@
 extends Control
 signal action(id: String)
 const Preferences := preload("res://scripts/ui/preferences.gd")
+const NisTheme := preload("res://scripts/ui/nis_theme.gd")
+const MenuScaffold := preload("res://scripts/ui/menu_scaffold.gd")
 const MODES := ["free","hunt","chaos","seek","operators"]
 const RU := ["СВОБОДНАЯ ИГРА","ОХОТА ДЕЖУРНОГО","ШКОЛЬНЫЙ ХАОС","ПРЯТКИ","ОПЕРАТОРЫ"]
 const EN := ["FREE PLAY","HALL MONITOR HUNT","SCHOOL CHAOS","HIDE AND SEEK","OPERATORS"]
@@ -29,7 +31,12 @@ var _nick := ""
 var _invite := ""
 var _font: FontVariation
 var _mono: FontVariation
+var _theme: Theme
 var _clock_next := 0
+var _page_serial := 0
+var _focus_serial := 0
+var _focus_target := &""
+var _animations: Array[Tween] = []
 
 func _ready() -> void:
 	_font = FontVariation.new()
@@ -38,6 +45,7 @@ func _ready() -> void:
 	_mono = FontVariation.new()
 	_mono.base_font = ThemeDB.fallback_font
 	_mono.spacing_glyph = 1
+	_theme = NisTheme.build()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func tr2(ru: String, en: String) -> String:
@@ -47,6 +55,9 @@ func title() -> String:
 	return (EN if prefs.lang=="en" else RU)[selected]
 
 func _reset(next: String, shade := true) -> void:
+	_cancel_animations()
+	_focus_target = _focused_control_id()
+	_page_serial += 1
 	if is_instance_valid(name_field):
 		_nick = name_field.text
 		_invite = invite.text
@@ -63,6 +74,7 @@ func _reset(next: String, shade := true) -> void:
 	_message = null
 	_loading_title = null
 	visible = true
+	_schedule_focus_restore()
 	if not shade: return
 	var overlay := ColorRect.new()
 	add_child(overlay)
@@ -75,6 +87,60 @@ func _reset(next: String, shade := true) -> void:
 	mat.shader = SHADE
 	mat.set_shader_parameter("depth",1.0 if next=="main" else 1.45)
 	overlay.material = mat
+
+func _focused_control_id() -> StringName:
+	if not is_inside_tree() or get_viewport() == null:
+		return &""
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner == null or focus_owner == self or not is_ancestor_of(focus_owner):
+		return &""
+	var id := focus_owner.name
+	if id == &"" or String(id).begins_with("@"):
+		return &""
+	return id
+
+func _focus_after_layout(id: StringName = &"") -> void:
+	if id != &"":
+		_focus_target = id
+	_schedule_focus_restore()
+
+func _schedule_focus_restore() -> void:
+	if _focus_target == &"" or not is_inside_tree():
+		return
+	_focus_serial += 1
+	_apply_focus_after_layout(_focus_serial, _page_serial)
+
+func _apply_focus_after_layout(request: int, page: int) -> void:
+	await get_tree().process_frame
+	if not is_inside_tree() or request != _focus_serial or page != _page_serial:
+		return
+	if _focus_target == &"":
+		return
+	var target := find_child(String(_focus_target), true, false) as Control
+	if target == null or not is_instance_valid(target) or target.is_queued_for_deletion():
+		return
+	if not target.is_inside_tree() or not target.is_visible_in_tree():
+		return
+	if target.focus_mode == Control.FOCUS_NONE:
+		return
+	var current := get_viewport().gui_get_focus_owner()
+	if current != null and is_instance_valid(current) and is_ancestor_of(current) and current != target:
+		return
+	target.grab_focus()
+
+func _track_animation(tween: Tween) -> Tween:
+	_animations.append(tween)
+	tween.finished.connect(_animation_finished.bind(tween), CONNECT_ONE_SHOT)
+	return tween
+
+func _animation_finished(tween: Tween) -> void:
+	_animations.erase(tween)
+
+func _cancel_animations() -> void:
+	for tween in _animations:
+		if tween != null and tween.is_valid():
+			tween.kill()
+	_animations.clear()
 
 func _put(item: Control, x: float, y: float, w: float, h: float, corner := PRESET_TOP_LEFT) -> void:
 	add_child(item)
@@ -172,13 +238,36 @@ func _process(_dt: float) -> void:
 		var place: String = (["АТРИУМ","КОРИДОР ФИЗИКИ","СПОРТЗАЛ","ЛЕСТНИЦА","АКТОВЫЙ ЗАЛ"] if prefs.lang=="ru" else ["ATRIUM","PHYSICS HALL","GYM","STAIRS","AUDITORIUM"])[selected]
 		_clock.text = place + "    |    " + Time.get_time_string_from_system()
 
-func _heading(text: String, y := 105.0) -> Label:
+func _theme_label(value: String, x: float, y: float, w: float, h: float, variation: StringName) -> Label:
+	var item := Label.new()
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item.text = value
+	item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	item.theme = _theme
+	item.theme_type_variation = variation
+	_put(item,x,y,w,h)
+	return item
+
+func _text_action(value: String, id: String, x: float, y: float, h := 46.0, corner := PRESET_TOP_LEFT) -> Button:
+	var item := Button.new()
+	item.name = id
+	item.text = value
+	item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	item.theme = _theme
+	item.theme_type_variation = &"TextAction"
+	item.pressed.connect(_pressed.bind(id))
+	_put(item,x,y,NisTheme.action_width(value),h,corner)
+	return item
+
+func _heading(text: String, y := 105.0, themed := false) -> Label:
 	_label("NIS FILES     /     "+title(),83,y-36,620,26,14,AMBER)
+	if themed:
+		return _theme_label(text,83,y,780,56,&"Heading")
 	return _label(text,83,y,780,56,34)
 
 func info() -> void:
 	_reset("info")
-	_heading(tr2("Как играть","How to play"))
+	_heading(tr2("Как играть","How to play"),105.0,true)
 	var ru := ["Исследуйте школу без таймера. Нажмите P, чтобы достать бумажный самолётик. ЛКМ — бросок.","Выполните задания на трёх щитках. Дежурный слышит бег и открывающиеся двери. Уходите из поля зрения и прячьтесь.","Доставьте предмет в зону своей команды, затем соревнуйтесь в точности бросков. Игра для двух и более участников.","Спрячьтесь до конца отсчёта или найдите других игроков. Пользуйтесь укрытиями и отвлекающими звуками.","Снимите необычное событие вместе с друзьями. Удерживайте цель в видоискателе и посмотрите запись в кабинете 305."]
 	var en := ["Explore without a timer. Press P to take out a paper plane, then click to throw.","Solve three panel puzzles. The monitor hears running and doors. Break line of sight and find cover.","Deliver an object to your team’s zone, then compete for accurate throws. Two or more players.","Hide before the countdown ends or find other players. Use cover and distractions.","Film unusual events with friends. Keep the subject framed and replay your footage in room 305."]
 	var text: String = (en if prefs.lang=="en" else ru)[selected]
@@ -186,14 +275,31 @@ func info() -> void:
 	para.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label(tr2("WASD   Ходьба      Shift   Бег      C   Присед\nПробел   Прыжок      E   Действие\nЛКМ   Бросок      Esc   Пауза","WASD   Walk      Shift   Run      C   Crouch\nSpace   Jump      E   Interact\nLeft click   Throw      Esc   Pause"),83,345,520,110,16)
 	_button(tr2("ИГРАТЬ","PLAY"),"play",83,487,364,48,true)
-	_button(tr2("НАЗАД","BACK"),"back",83,546)
+	_text_action(tr2("НАЗАД","BACK"),"back",83,546)
 
 func pick_hunt() -> void:
-	_reset("hunt")
-	_heading(tr2("Охота Дежурного","Hall Monitor Hunt"))
-	_button(tr2("ИГРАТЬ ОДНОМУ","PLAY SOLO"),"solo",83,225,364,50,true)
-	_button(tr2("ИГРАТЬ С ДРУЗЬЯМИ","PLAY WITH FRIENDS"),"connect",83,286)
-	_button(tr2("НАЗАД","BACK"),"back",83,347)
+	_reset("hunt", false)
+	var frame := MenuScaffold.new(_theme, 1.45)
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	frame.set_context(tr2("NIS FILES     /     ОХОТА", "NIS FILES     /     HUNT"))
+	frame.set_heading(tr2("Охота Дежурного", "Hall Monitor Hunt"))
+	frame.set_body(tr2(
+		"Выполните задания на трёх щитках. Дежурный слышит бег и открывающиеся двери. Уходите из поля зрения и прячьтесь.",
+		"Solve three panel puzzles. The monitor hears running and doors. Break line of sight and find cover."
+	))
+	frame.set_status(tr2(
+		"Tab — выбрать · Enter — подтвердить · Esc — назад",
+		"Tab — select · Enter — confirm · Esc — back"
+	))
+	var solo := frame.add_action(tr2("ИГРАТЬ ОДНОМУ", "PLAY SOLO"), &"solo")
+	solo.pressed.connect(_pressed.bind("solo"))
+	var connect := frame.add_action(tr2("ИГРАТЬ С ДРУЗЬЯМИ", "PLAY WITH FRIENDS"), &"connect")
+	connect.pressed.connect(_pressed.bind("connect"))
+	var back := frame.add_action(tr2("НАЗАД", "BACK"), &"back")
+	back.pressed.connect(_pressed.bind("back"))
+	_status = frame.status
+	_focus_after_layout(&"solo")
 
 func _edit(placeholder: String, value: String, y: float, length: int) -> LineEdit:
 	var line := LineEdit.new()
