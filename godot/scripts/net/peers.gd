@@ -26,7 +26,7 @@ func sync(packet: Dictionary, me: String) -> void:
 			if actor.clips != null:
 				actor.clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 			actors[entry.id] = {"node":actor,"point":pos,"yaw":position_data[3],"speed":0.0,
-				"screen":screen,"frames":0,"clock":0.0}
+				"screen":screen,"frames":0,"clock":0.0,"down":false}
 		var record: Dictionary = actors[entry.id]
 		var distance: float = record.point.distance_to(pos)
 		record.speed = minf(distance*20.0,6.6)
@@ -37,7 +37,13 @@ func sync(packet: Dictionary, me: String) -> void:
 		record.node.crouched = bool(flags&1)
 		record.node.airborne = bool(flags&2)
 		record.node.carrying = bool(flags&8)
-		if flags&4: record.node.gesture("fall",0.15)
+		var down := bool(flags&4)
+		if down:
+			record.speed = 0.0
+			record.node.gesture("fall",0.15)
+		elif record.down:
+			record.node.gesture("getup",0.55)
+		record.down = down
 	for id in actors.keys():
 		if not visible_ids.has(id): _remove(id)
 

@@ -1,4 +1,4 @@
-// GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators] [--objective]
+// GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs [hunt|seek|chaos|operators] [--objective|--shove]
 // Two separate game processes. Default: loopback LAN RC07. Set the documented
 // NIS_ROOM_TEST_ORIGIN=http://127.0.0.1:4691 for the local Workerd pair.
 // No test hook in the production scene and no admission ticket written to disk.
@@ -11,8 +11,10 @@ import {fileURLToPath} from 'node:url';
 const mode = process.argv[2] ?? 'hunt';
 if (!['hunt','seek','chaos','operators'].includes(mode)) throw new Error('Unknown room mode');
 const objective = process.argv[3] === '--objective';
+const shove = process.argv[3] === '--shove';
+if (shove && mode !== 'chaos') throw new Error('Shove scenario requires Chaos');
 if (objective && !['chaos','operators','seek'].includes(mode)) throw new Error('Objective scenario requires chaos, operators, or seek');
-const scenario = objective ? `${mode}_match` : 'room_boot_client';
+const scenario = shove ? 'player_shove_match' : objective ? `${mode}_match` : 'room_boot_client';
 const dir = await mkdtemp(join(tmpdir(), 'nis-godot-room-'));
 const game = fileURLToPath(new URL('..', import.meta.url));
 const clients = [];

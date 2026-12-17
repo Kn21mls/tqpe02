@@ -6,6 +6,7 @@ signal pause
 signal open_items
 signal throw_item
 signal practice
+signal body_action(action: String)
 signal turn_furniture(direction: float)
 
 const Player := preload("res://scripts/actors/player.gd")
@@ -20,6 +21,7 @@ const DISPLAY := {
 	&"items": ["Предметы", "Items"],
 	&"throw": ["Бросить", "Throw"],
 	&"practice": ["Испытание", "Practice"],
+	&"body_action": ["Встать", "Get up"],
 	&"rotate_left": ["Повернуть влево", "Turn left"],
 	&"rotate_right": ["Повернуть вправо", "Turn right"],
 	&"pause": ["Пауза", "Pause"],
@@ -49,6 +51,8 @@ var items_button: Button
 var throw_button: Button
 var practice_button: Button
 var _furniture_active := false
+var _body_action := ""
+var _body_button: Button
 var _rotate_left: Button
 var _rotate_right: Button
 var _held_item := ""
@@ -67,6 +71,8 @@ func _ready() -> void:
 	items_button = _button(&"items",2,1)
 	throw_button = _button(&"throw",2,0)
 	throw_button.hide()
+	_body_button = _button(&"body_action",2,0)
+	_body_button.hide()
 	practice_button = _button(&"practice",1,0,true)
 	practice_button.hide()
 	_rotate_right = _button(&"rotate_right",1,0,true)
@@ -118,6 +124,22 @@ func set_furniture_active(active: bool) -> void:
 	throw_button.visible = not active and not _held_item.is_empty()
 	practice_button.visible = not active and _held_item in ["bottle","tennis","basketball"]
 
+func set_body_action(action: String) -> void:
+	if _body_action == action: return
+	_body_action = action
+	for index in _action_touches.keys():
+		if _action_touches[index] == &"body_action": _action_touches.erase(index)
+	_localize_body_action()
+
+
+func _localize_body_action() -> void:
+	var shove := _body_action == "shove"
+	_body_button.visible = shove or _body_action in ["rise","down"]
+	_body_button.disabled = _body_action == "down"
+	_body_button.text = ("Толкнуть" if shove else "Встать") if language == "ru" else ("Shove" if shove else "Get up")
+	_body_button.tooltip_text = _body_button.text
+
+
 func _localize_throw() -> void:
 	var title: String = DISPLAY[&"throw"][1 if language == "en" else 0]
 	if _held_item == "tennis": title = "Throw / catch" if language == "en" else "Бросок / ловля"
@@ -131,6 +153,7 @@ func _localize() -> void:
 		button.text = title
 		button.tooltip_text = title
 	_localize_throw()
+	_localize_body_action()
 	_rotate_left.text = "↶"
 	_rotate_right.text = "↷"
 
@@ -162,6 +185,8 @@ func _activate(action: StringName, from_button := false) -> void:
 		&"items": open_items.emit()
 		&"throw": throw_item.emit()
 		&"practice": practice.emit()
+		&"body_action":
+			if _body_action in ["rise","shove"]: body_action.emit(_body_action)
 		&"rotate_left": turn_furniture.emit(-1.0)
 		&"rotate_right": turn_furniture.emit(1.0)
 		&"pause": pause.emit()

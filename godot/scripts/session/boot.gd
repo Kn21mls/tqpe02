@@ -46,6 +46,8 @@ var _inspect_finger := -1
 var _hint_until := 0
 var _classroom_prompt_at := 0
 var _classroom_prompt := ""
+var _body_prompt_at := 0
+var _body_prompt := ""
 var _web_page := ""
 var _web_selection := -1
 var _web_language := ""
@@ -84,6 +86,7 @@ func _ready() -> void:
 	room.status.connect(_network_status)
 	room.failed.connect(_network_failed)
 	if room.has_signal("cover_changed"): room.cover_changed.connect(_cover_changed)
+	if room.has_signal("shove_notice"): room.shove_notice.connect(_shove_notice)
 	prefs.read()
 	menu.prefs = prefs
 	menu.action.connect(_action)
@@ -496,6 +499,7 @@ func _make_hud() -> void:
 	touch_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	touch_ui.hide()
 	touch_ui.use.connect(_use)
+	touch_ui.body_action.connect(_body_action)
 	touch_ui.pause.connect(_pause)
 	touch_ui.open_items.connect(func() -> void:
 		if is_instance_valid(game): game.open_item_wheel())
@@ -555,6 +559,25 @@ func _use() -> void:
 		game.interact(room)
 		_refresh_touch()
 
+func _body_action(action: String) -> void:
+	if is_instance_valid(game) and menu.page == "game" and _network and game.running and not game.controls_locked \
+			and room.has_method("use_shove_action"):
+		room.call("use_shove_action",action)
+
+
+func _shove_notice(kind: String) -> void:
+	if not is_instance_valid(game) or menu.page != "game": return
+	match kind:
+		"shoved": _hint(_t("Соперник сбит с ног","Opponent knocked down"))
+		"refused": _hint(_t("Толчок не прошёл","Shove didn't connect"))
+		"blocked": _hint(_t("Нет места, чтобы встать. Попробуй снова.","No room to stand here. Try again."))
+
+
+func _shove_key() -> int:
+	# Preserve an existing G movement binding without double-firing.
+	return KEY_H if prefs.movement.has(KEY_G) else KEY_G
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
 		feedback.armed = true
@@ -593,6 +616,8 @@ func _input(event: InputEvent) -> void:
 			else:
 				menu.refresh_movement_bindings(_t("Клавиша зарезервирована. Выберите другую.","Reserved key. Try another."))
 			return
+		if menu.page == "game" and key in [_shove_key(),KEY_X]:
+			_body_action("rise" if key == KEY_X else "shove")
 		match key:
 			KEY_ESCAPE:
 				if living.inspecting: _action("look")
@@ -705,8 +730,24 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 			_classroom_prompt = control + " · " + (_t("выключить свет","turn lights off") if on else _t("включить свет","turn lights on"))
 		else:
 			_classroom_prompt = game.furniture_action_prompt(_touch)
-	if now > _hint_until:
-		_set_hint_text(_classroom_prompt)
+
+	if not playing or not _network or game.mode != "chaos" or not game.running or game.controls_locked:
+		_body_prompt = ""
+		_body_prompt_at = 0
+		touch_ui.set_body_action("")
+	elif now >= _body_prompt_at:
+		_body_prompt_at = now + 110
+		var action: String = room.call("shove_action") if room.has_method("shove_action") else ""
+		touch_ui.set_body_action(action)
+		match action:
+			"down": _body_prompt = _t("Ты сбит с ног","Knocked down")
+			"rise": _body_prompt = _t("Встать","Get up") if _touch else "X · " + _t("встать","get up")
+			"shove": _body_prompt = _t("Толкнуть соперника","Shove opponent") if _touch else \
+				OS.get_keycode_string(_shove_key()) + " · " + _t("толкнуть соперника","shove opponent")
+			_: _body_prompt = ""
+	var down_hint := not _body_prompt.is_empty() and is_instance_valid(game.player) and game.player.network_down
+	if now > _hint_until or down_hint:
+		_set_hint_text(_body_prompt if not _body_prompt.is_empty() else _classroom_prompt)
 
 
 func _process(_dt: float) -> void:

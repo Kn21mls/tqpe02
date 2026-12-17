@@ -48,6 +48,11 @@ var _stride_blend := 0.0
 var _ground_velocity := Vector3.ZERO
 var _last_safe := Vector3.ZERO
 var _standing := CapsuleShape3D.new()
+var network_down := false
+var _fall_age := 0.0
+var _fall_eye := STANDING_EYE
+var _fall_roll := 0.0
+var _rise_time := 0.0
 
 func _ready() -> void:
 	_standing.height = 1.76
@@ -71,8 +76,76 @@ func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
 	eyes.rotation.z = 0.0
 	reset_physics_interpolation()
 
+func begin_network_fall(pos: Vector3, yaw: float, impulse: Vector3) -> void:
+	spawn(pos,yaw,eyes.rotation.x)
+	enabled = false
+	network_down = true
+	move_intent = Vector2.ZERO
+	axis = Vector2.ZERO
+	touch_jump = false
+	touch_run = false
+	_fall_eye = eyes.position.y
+	_fall_age = 0.0
+	_fall_roll = clampf(impulse.dot(global_basis.x)*0.04,-0.07,0.07)
+	_rise_time = 0.0
+	body.gesture("fall",0.6)
+
+
+func finish_network_fall(pos: Vector3, yaw: float) -> void:
+	var before := eyes.position.y
+	clear_network_fall()
+	spawn(pos,yaw,eyes.rotation.x if reduced else 0.0)
+	_fall_eye = before
+	_rise_time = 0.0 if reduced else 0.26
+	body.gesture("getup",0.55)
+
+
+func clear_network_fall() -> void:
+	network_down = false
+	_fall_roll = 0.0
+	_rise_time = 0.0
+	eyes.rotation.z = 0.0
+	eyes.position.y = _height
+
+
+func network_stand_pose(feet: Vector3, yaw: float, attempt: int) -> Array:
+	# The room rechecks the proposed floor, free standing capsule and trace.
+	# Retrying gives a genuinely obstructed landing nearby alternatives only.
+	const OFFSETS := [Vector2.ZERO, Vector2(0,0.33),Vector2(0.33,0),Vector2(-0.33,0),Vector2(0,-0.33),
+		Vector2(0,0.68),Vector2(0.58,0.42),Vector2(-0.58,0.42),Vector2(0.68,0),Vector2(-0.68,0),
+		Vector2(0,-0.68),Vector2(0.65,-0.48),Vector2(-0.65,-0.48)]
+	var space := get_world_3d().direct_space_state
+	var test_capsule := PhysicsShapeQueryParameters3D.new()
+	test_capsule.shape = _standing
+	test_capsule.collision_mask = 5
+	test_capsule.exclude = [get_rid()]
+	for i in OFFSETS.size():
+		var offset: Vector2 = OFFSETS[posmod(i + attempt,OFFSETS.size())].rotated(-yaw)
+		var point := feet + Vector3(offset.x,0,offset.y)
+		var floor := space.intersect_ray(PhysicsRayQueryParameters3D.create(point+Vector3.UP*0.28,point-Vector3.UP*0.23,1))
+		if floor.is_empty() or floor.normal.y < 0.61: continue
+		point = floor.position
+		test_capsule.transform = Transform3D(Basis.IDENTITY,point+Vector3.UP*0.898)
+		if not space.intersect_shape(test_capsule,1).is_empty(): continue
+		if offset != Vector2.ZERO and not space.intersect_ray(PhysicsRayQueryParameters3D.create(
+				feet+Vector3.UP*1.20,point+Vector3.UP*1.20,5)).is_empty(): continue
+		return [point.x,point.y,point.z,yaw]
+	return []
+
+
+func _present_network_fall(dt: float) -> void:
+	_fall_age += dt
+	var progress := smoothstep(0.0,0.38,_fall_age) if not reduced else 1.0
+	# Only the eye moves, inside the authoritative vertical capsule. A little
+	# inertial roll is optional; reduced motion gets a steady, low view.
+	eyes.position.y = lerpf(_fall_eye,0.32,progress)
+	eyes.rotation.z = 0.0 if reduced else _fall_roll*sin(PI*progress)
+	body.gesture("fall",0.15)
+	body.animate(0.0,dt)
+
+
 func look(relative: Vector2, from_touch := false) -> void:
-	if not enabled or look_blocked: return
+	if not enabled or look_blocked or network_down: return
 	var radians := relative * (-0.0023 * (touch_sensitivity if from_touch else sensitivity))
 	if reduced:
 		_look_tail = Vector2.ZERO
@@ -89,7 +162,7 @@ func _apply_look(radians: Vector2) -> void:
 	eyes.rotation.x = clampf(eyes.rotation.x+radians.y,-1.48,1.48)
 
 func _process(dt: float) -> void:
-	if look_blocked: return
+	if look_blocked or network_down: return
 	if not enabled or reduced:
 		_look_tail = Vector2.ZERO
 		_view_roll = 0.0
@@ -146,6 +219,9 @@ func read_move_axis() -> Vector2:
 		float(Input.is_physical_key_pressed(move_keys[2])) - float(Input.is_physical_key_pressed(move_keys[0])))
 
 func _physics_process(dt: float) -> void:
+	if network_down:
+		_present_network_fall(dt)
+		return
 	var wish := Vector2.ZERO
 	if enabled:
 		wish = read_move_axis()
@@ -224,7 +300,9 @@ func _physics_process(dt: float) -> void:
 		# Comfort setting only: keep real locomotion/footstep phase and step smoothing.
 		_stride_blend = 0.0
 		_stride_offset = 0.0
-	eyes.position.y = _height+_smoothing+_stride_offset
+	var target_height := _height+_smoothing+_stride_offset
+	_rise_time = 0.0 if reduced else maxf(0.0,_rise_time-dt)
+	eyes.position.y = lerpf(target_height,_fall_eye,smoothstep(0.0,0.26,_rise_time))
 	body.crouched = crouched
 	body.airborne = not on_ground
 	body.animate(body_speed,dt,walking_back)
