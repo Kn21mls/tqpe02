@@ -25,11 +25,13 @@ export async function prepareGodotStartup(file, expectedSize, { idleMs = 25000, 
     if (source) void source.cancel(error).catch(() => {});
   }
   const watch = promise => Promise.race([promise, failure]);
-  const timeout = () => {
-    const error = new Error('Godot startup response timed out: ' + file);
-    error.name = 'NISStartupTimeout';
-    stop(error);
+  const startupError = (name, message) => {
+    const error = new Error(message);
+    error.name = name;
+    return error;
   };
+  const badAsset = message => startupError('NISStartupInvalidAsset', message);
+  const timeout = () => stop(startupError('NISStartupTimeout', 'Godot startup response timed out: ' + file));
   const progress = () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(timeout, idleMs);
@@ -40,7 +42,8 @@ export async function prepareGodotStartup(file, expectedSize, { idleMs = 25000, 
     const response = await watch(fetchFile(file, {
       signal:controller.signal, redirect:'error', credentials:'same-origin',
     }));
-    if (!response.ok || !response.body) throw new Error('Could not load Godot startup file: ' + file);
+    if (!response.ok) throw startupError('NISStartupUnavailable', 'Could not load Godot startup file: ' + file);
+    if (!response.body) throw badAsset('Missing Godot startup body: ' + file);
     progress();
     source = response.body.getReader();
     const sized = Number.isSafeInteger(expectedSize) && expectedSize > 0;
@@ -51,11 +54,11 @@ export async function prepareGodotStartup(file, expectedSize, { idleMs = 25000, 
       try {
         const packet = await watch(source.read());
         if (packet.done) {
-          if (sized && observed !== expectedSize) throw new Error('Incomplete Godot startup file: ' + file);
+          if (sized && observed !== expectedSize) throw badAsset('Incomplete Godot startup file: ' + file);
           stop();
         } else {
           observed += packet.value.byteLength;
-          if (sized && observed > expectedSize) throw new Error('Oversized Godot startup file: ' + file);
+          if (sized && observed > expectedSize) throw badAsset('Oversized Godot startup file: ' + file);
           if (packet.value.byteLength) progress();
         }
         return packet;
@@ -73,10 +76,10 @@ export async function prepareGodotStartup(file, expectedSize, { idleMs = 25000, 
       let at = 0;
       while (at < signature.length) {
         const packet = await read();
-        if (packet.done) throw new Error('Incomplete WebAssembly header');
+        if (packet.done) throw badAsset('Incomplete WebAssembly header');
         const {value} = packet;
         for (let i = 0; i < value.length && at < signature.length; i++) {
-          if (value[i] !== signature[at++]) throw new Error('Invalid WebAssembly header');
+          if (value[i] !== signature[at++]) throw badAsset('Invalid WebAssembly header');
         }
         if (value.length) prefix.push(value);
       }

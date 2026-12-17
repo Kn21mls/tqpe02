@@ -44,7 +44,7 @@ test('validate the WASM header without mutating, losing, or duplicating streamed
   assert.deepEqual(await readAll(transfer.reader),all);
   await transfer.failure;
   assert.equal(requests,1);
-  await assert.rejects(prepareGodotStartup('index.wasm',20,opt, async()=>response([[0,0,0,0]])),/Invalid WebAssembly header/);
+  await assert.rejects(prepareGodotStartup('index.wasm',20,opt, async()=>response([[0,0,0,0]])),{name:'NISStartupInvalidAsset',message:/Invalid WebAssembly header/});
   await assert.rejects(prepareGodotStartup('index.wasm',0,opt, async()=>response([[0,97,115,109]])),/Incomplete WebAssembly header/);
 });
 
@@ -55,6 +55,8 @@ test('a short or oversized decoded bootstrap response never counts as a successf
   await assert.rejects(short.failure,/Incomplete Godot startup file/);
   const oversized=await prepareGodotStartup('index.pck',2,opts,async()=>response([[1,2,3]]));
   await assert.rejects(oversized.reader.read(),/Oversized Godot startup file/);
+  await assert.rejects(prepareGodotStartup('index.pck',2,opts,async()=>new Response(null,{status:503})),
+    {name:'NISStartupUnavailable'});
 });
 
 test('a missing response aborts and reports a startup deadline even if fetch ignores its signal',async ()=>{
