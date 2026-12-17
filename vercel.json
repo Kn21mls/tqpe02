@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run check:map && npm run build && node tools/godot-loader.mjs",
+  "buildCommand": "npm run check:map && npm run build && node tools/godot-loader.mjs && node tools/godot-room-config.mjs",
   "outputDirectory": "dist",
   "git": {
     "deploymentEnabled": {

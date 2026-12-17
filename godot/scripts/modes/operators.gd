@@ -2,8 +2,10 @@ extends "res://scripts/modes/mode.gd"
 ## Room-controlled filming. The client can request a shot, never manufacture
 ## a recording, a witness, a score, or its playback start.
 const Finder := preload("res://scripts/modes/finder.gd")
+const ReviewAudio := preload("res://scripts/modes/review_audio.gd")
 const SHOTS := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6]
 var finder := Finder.new()
+var _review_audio := ReviewAudio.new()
 var ops: Dictionary = {}
 var host := false
 var reviewing := false
@@ -14,6 +16,7 @@ var notice := ""
 var notice_until := 0
 
 func begin() -> void:
+	add_child(_review_audio)
 	add_child(finder)
 	finder.setup(world,hud)
 	show_action(KEY_V, "REC", _record)
@@ -72,6 +75,7 @@ func _finish() -> void:
 		return
 	if world.has_method("apply_doors"):
 		world.call("apply_doors", state.get("doorsOpen",[]),true)
+	_review_audio.clear()
 	outcome(_result())
 
 func _button(key: Key, title: String) -> void:
@@ -241,16 +245,24 @@ func handle_event(packet: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	if ended or ops.is_empty() or not hud.visible:
+		_review_audio.silence()
 		return
 	if reviewing:
-		if ops.view is Dictionary and int(ops.view.clip) == int(clip.get("id",-1)):
-			var local_now := int(ops.now) + Time.get_ticks_msec()-received_at
-			# A highlight offset is a seek into the take, never permission to
-			# display it before the common playback anchor.
-			if local_now < int(ops.view.at):
+		var view: Variant = ops.get("view")
+		if not view is Dictionary:
+			_review_audio.clear()
+			return
+		var stamp := Time.get_ticks_msec()
+		var local_now := int(ops.now) + stamp - received_at
+		_review_audio.observe(view,local_now)
+		if int(view.get("clip",-1)) == int(clip.get("id",-2)):
+			# Both playheads share the server anchor. Waiting for a clip never
+			# plays a backlog of missed sounds at connect/seek time.
+			if local_now < int(view.at):
 				return
-			var time := local_now - int(ops.view.at) + int(ops.view.get("offset",0))
+			var time := local_now - int(view.at) + int(view.get("offset",0))
 			if time >= 0 and time < int(clip.duration)+140:
+				_review_audio.tick(clip,time,stamp)
 				finder.play(clip,mini(time,int(clip.duration)),dt)
 		return
 	var raised: bool = ops.device == "raised" or ops.recording != null

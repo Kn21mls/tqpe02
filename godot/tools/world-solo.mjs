@@ -65,8 +65,8 @@ export async function loadSoloCollision(bytes, digest) {
   };
   // Resolve the same visibility/interaction records as the accepted Solo
   // map; removed lockers must not leave phantom interaction points.
-  const spots=findCoverSpots({scene,meshes,hit,requireShell:true,reviewedGreyLockers:true,
-    props:scanSchoolProps(sourceMeshes).entries});
+  const props=scanSchoolProps(sourceMeshes).entries;
+  const spots=findCoverSpots({scene,meshes,hit,requireShell:true,reviewedGreyLockers:true,props});
   const covers=spots.map(spot=>({
     id:spot.id,...(spot.prop ? {prop:spot.prop}:{}), entry:spot.entry.toArray(),
     threshold:spot.threshold.toArray(), inside:spot.inside.toArray(), ...(usesReviewedGreyLocker(spot) ? {
@@ -114,5 +114,5 @@ export async function loadSoloCollision(bytes, digest) {
     const fit=fits.get(cover.id);
     if (fit) cover.lockerMotion=fit.motion;
   }
-  return {meshes, doors, hit, sourceMeshes, covers};
+  return {meshes, doors, hit, sourceMeshes, covers, props};
 }

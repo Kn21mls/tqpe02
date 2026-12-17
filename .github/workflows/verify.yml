@@ -7,6 +7,16 @@ on:
         description: Publish the public Worker after client compatibility verification
         type: boolean
         default: false
+      worker_profile:
+        description: Existing Worker profile (Godot-only rejects legacy-map rooms)
+        type: choice
+        options: [classic, godot-existing]
+        default: classic
+      expected_worker_version:
+        description: Full active rollback version UUID (required for Godot-only)
+        type: string
+        required: false
+        default: ''
   push:
     branches: [main, 'feature/**']
 permissions:
@@ -107,9 +117,26 @@ jobs:
       - name: Publish the verified Worker
         if: steps.release.outputs.current == 'true'
         env:
+          WORKER_PROFILE: ${{ inputs.worker_profile }}
+          EXPECTED_WORKER_VERSION: ${{ inputs.expected_worker_version }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 50e012cb1124759224d23e460931e64d
-        run: npx --yes wrangler@4.170.0 deploy --config internet/wrangler.production.toml
-      - name: Verify a real room on both public sites
-        if: steps.release.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          case "$WORKER_PROFILE" in
+            classic) config=internet/wrangler.production.toml ;;
+            godot-existing)
+              node internet/check-existing-godot-release.mjs preflight
+              config=internet/wrangler.godot-existing.toml
+              ;;
+            *) echo "Unsupported Worker release profile"; exit 1 ;;
+          esac
+          # Do not deploy an older branch if main advanced during preflight.
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          npx --yes wrangler@4.170.0 deploy --config "$config"
+      - name: Verify a real classic room on both sites
+        if: steps.release.outputs.current == 'true' && inputs.worker_profile == 'classic'
         run: node internet/probe-production.mjs
+      - name: Verify existing Godot Worker capabilities on both sites
+        if: steps.release.outputs.current == 'true' && inputs.worker_profile == 'godot-existing'
+        run: node internet/check-existing-godot-release.mjs capabilities

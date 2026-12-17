@@ -1,0 +1,13 @@
+# Solo furniture: the red sofa and two wooden desks
+
+This slice moves three existing objects from the current school map in **Solo Free Play**: the original 40 kg red sofa and two 24 kg wooden desks. It does not duplicate any prop, change the GLB/Blender source, or add a map position, wrap an interaction in a fake animation, or modify a room, protocol or server.
+
+- Aim at the furniture and press E (Use on touch). Press it again to release.
+- The existing movement controls push, pull or slide the held object. Its authored weight limits movement speed; sprint and jump are unavailable until release.
+- R turns with bounded physical torque; Shift+R reverses. Walls, other props and the player can obstruct rotation. The control is scaled by mass to turn the desks without making them snap. `GameSession.turn_active_furniture()` can be called by a touch button, but this slice only includes touch grip, translation and release, not a dedicated touch rotation button.
+- Opening item selection, taking cover, pausing, leaving or losing reach ends the grip. Released furniture can settle. It does not persist between sessions.
+- Any unreviewed prop and any furniture used as a hiding spot stay static. Online never mounts these nodes. Non-Free Solo keeps the same exact authored static face sets, with no movable prop available.
+
+The Solo generator separates 3,706 authored visual and 1,579 authored collision triangles, including the original sofa. Both desk assets add 96 visual and 96 collision triangles to the movable group instead of to the original static tiles; neither source gains or loses triangles. It checks stable IDs, exclusive ownership, original mass, parts, nearby interactive/door clearance and the absence of overlapping props for the new desks. The four investigated chairs were not promoted; their authored footprints failed the physical occupancy check. Existing package manifests with only the original sofa remain compatible. To enable the desks in a Web export, build with newly generated hash-addressed world packages rather than reusing the earlier Solo pack.
+
+Verification: import using the pinned engine, then `node godot/tools/world-check.mjs` and `python3 godot/tools/build.py test --suite solo_furniture.gd`. This compares static triangle ownership and uses the ordinary Boot → Free Play entry point and genuine E, W/S/D and R input, on supported player spawn poses near the three objects. Coverage includes pause and rotation guards, releasing, a solid obstruction, footprints against actual map colliders, exact non-Free collision and shared-profile exclusion. Exported-browser/mobile hardware behavior, general furniture, movable hiding spots, co-op, Ragdoll/carry and networking are outside this patch.

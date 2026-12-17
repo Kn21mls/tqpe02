@@ -58,6 +58,11 @@ func _setup_status() -> void:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lines.add_child(label)
 
+func apply_hud_preferences(prefs: RefCounted) -> void:
+	_status.add_theme_stylebox_override("panel",HudSkin.hint_panel(prefs))
+	_status_head.add_theme_font_size_override("font_size",prefs.hud_pixels(19))
+	_status_detail.add_theme_font_size_override("font_size",prefs.hud_pixels(18))
+
 func begin() -> void:
 	pass
 

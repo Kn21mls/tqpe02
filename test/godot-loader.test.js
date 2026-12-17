@@ -2,12 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { isSchoolPack, patchGodotLoader, schoolPackReader } from '../tools/godot-loader.mjs';
+import { isSchoolPack, patchGodotLoader, patchGodotShell, schoolPackReader } from '../tools/godot-loader.mjs';
 
 const origin = 'https://game.test';
 const pack = origin + '/godot/rc07-shared-' + 'b'.repeat(64) + '.pck';
 const block = 1024 * 1024;
 const engine = readFileSync(new URL('../dist/godot/index.js', import.meta.url), 'utf8');
+
+test('the Godot shell only starts the existing WASM early, preserving the rest byte for byte', () => {
+  const hint = '<link rel="preload" href="index.wasm" as="fetch" crossorigin fetchpriority="low">';
+  const shell = readFileSync(new URL('../dist/godot/index.html', import.meta.url), 'utf8').replace('\n' + hint, '');
+  const patched = patchGodotShell(shell);
+  assert.ok(patched.indexOf(hint) >= 0 && patched.indexOf(hint) < patched.indexOf('</head>'));
+  assert.equal(patched.replace('\n' + hint, ''), shell);
+  assert.equal(patchGodotShell(patched), patched);
+  const unrelated = shell.replace('<script src="index.js"></script>', '<script src="new-engine.js"></script>');
+  assert.equal(patchGodotShell(unrelated), unrelated);
+  const existing = shell.replace('</head>', '<link href="./index.wasm" rel="preload">\n</head>');
+  assert.equal(patchGodotShell(existing), existing);
+});
 
 test('only exact, same-origin, successful world packs and engine retries are eligible', () => {
   const res = {url: pack, status: 200, body: {}};

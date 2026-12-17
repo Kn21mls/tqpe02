@@ -12,8 +12,8 @@ import {listableRoom} from '../room-directory.js';
 
 const buildingCollision = new Map(), previousCollision = new Map();
 let latestCollision;
-// The dedicated Godot service uses a separate deployment, directory and
-// durable-object namespace. It never loads or admits the legacy arena.
+// Godot-only uses one collision map per deployment. A verified current-map
+// room gets its own authority key; old room keys remain unchanged for rollback.
 const godotOnly = env => env.GODOT_ROOMS_ONLY === '1';
 const defaultMap = env => godotOnly(env) ? rc07Pin.version : legacyPin.version;
 function roomMaps(env) {
@@ -63,6 +63,9 @@ const leaseMs = 120_000;
 const maxRooms = 12;
 const maxCreationsPerMinute = 24;
 const directory = env => env.DIRECTORY.getByName('rooms');
+const gameAuthority = (env, code, version) =>
+  env.GAME.getByName(version === rc07Pin.version ? 'map:' + version + ':' + code : code);
+
 const allowsOrigin = (env, origin) => env.CLIENT_ORIGIN.split(',').some(value => value.trim() === origin);
 
 // Only explicitly published invitations appear in this bounded index.
@@ -100,9 +103,13 @@ export class RoomDirectory extends DurableObject {
     return record ? record.version ?? legacyPin.version : null;
   }
 
-  publicCodes() {
-    return this.sql.exec('SELECT code FROM public_rooms JOIN rooms USING (code) WHERE expires > ?', Date.now())
-      .toArray().map(row => row.code);
+  // Keep the old RPC available across rollback of the same Worker.
+  publicCodes() { return this.publicRooms().map(room => room.code); }
+
+  publicRooms() {
+    return this.sql.exec('SELECT rooms.code, room_maps.version FROM public_rooms JOIN rooms USING (code) ' +
+      'LEFT JOIN room_maps USING (code) WHERE expires > ?', Date.now()).toArray()
+      .map(row => ({code: row.code, version: row.version ?? legacyPin.version}));
   }
 
   renew(code) {
@@ -132,9 +139,12 @@ export default {
       }
       const mode = url.searchParams.get('mode');
       const capacity = url.searchParams.get('capacity');
-      const codes = await directory(env).publicCodes();
-      // The live authority knows about reservations, starts and restarts. A stale lease cannot advertise a dead match.
-      const results = await Promise.allSettled(codes.map(code => env.GAME.getByName(code).listing(code)));
+      const maps = roomMaps(env);
+      const allowed = (await directory(env).publicRooms()).filter(room => maps.includes(room.version));
+      // Ask only the authority selected by the stored pin. Don't wake a
+      // legacy object for a Godot room or restore an unsupported listing.
+      const results = await Promise.allSettled(allowed.map(({code, version}) =>
+        gameAuthority(env, code, version).listing(code)));
       const rooms = results.flatMap(result => {
         const r = result.status === 'fulfilled' && result.value;
         return r && (!mode || r.mode === mode) && (!capacity || String(r.capacity) === capacity) ? [r] : [];
@@ -157,13 +167,13 @@ export default {
     } else {
       version = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
       if (!version) return roomError('room-unavailable');
-      if ((godotOnly(env) && version !== rc07Pin.version) || (requested !== null && requested !== version)) return roomError('room-version');
+      if (!roomMaps(env).includes(version) || (requested !== null && requested !== version)) return roomError('room-version');
     }
     // Construct the entire internal URL here. Only the allocator can open a creation socket.
     const internal = new URL(create ? '/create' : '/join', url.origin);
     internal.searchParams.set('room', code);
     internal.searchParams.set('mapVersion', version);
-    return env.GAME.getByName(code).fetch(new Request(internal, request));
+    return gameAuthority(env, code, version).fetch(new Request(internal, request));
   },
 };
 

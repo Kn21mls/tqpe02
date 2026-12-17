@@ -1,6 +1,7 @@
 extends Control
 signal action(id: String)
 
+const LocalProgress := preload("res://scripts/session/local_progress.gd")
 const Preferences := preload("res://scripts/ui/preferences.gd")
 const MODES := ["free","hunt","chaos","seek","operators"]
 const RU := ["Свободная игра","Охота Дежурного","Школьный хаос","Прятки","Операторы"]
@@ -55,6 +56,8 @@ var _status: Label
 var _message: Label
 var _loading_title: Label
 var _values: Dictionary[String, Label] = {}
+var _movement_buttons: Array[Button] = []
+var capture_movement_slot := -1
 var _notice: Label
 var _mode_help: Label
 var _mode_meta: Label
@@ -93,6 +96,8 @@ func _reset(next: String) -> void:
 	_rows.clear()
 	_tools.clear()
 	_values.clear()
+	_movement_buttons.clear()
+	capture_movement_slot = -1
 	_status = null
 	_message = null
 	_loading_title = null
@@ -623,9 +628,19 @@ func info() -> void:
 		"Stay hidden until time runs out or find other players. Use cover and distractions.",
 		"Film an unusual event with friends. Keep the subject framed and replay your footage in Room 305."]
 	_para((en if prefs.lang=="en" else ru)[selected])
-	_para(tr2("WASD  ходьба   Shift  бег   C  присед\nПробел  прыжок   E  действие   Esc  пауза",
-		"WASD  walk   Shift  run   C  crouch\nSpace  jump   E  interact   Esc  pause"),16,SOFT_INK)
+	_para(tr2("%s  ходьба   Shift  бег   C  присед\nПробел  прыжок   E  действие   Esc  пауза",
+		"%s  walk   Shift  run   C  crouch\nSpace  jump   E  interact   Esc  pause") % prefs.movement_help(),16,SOFT_INK)
 	_command(tr2("Играть →","Play →"),"play",true)
+	if selected == 0:
+		_group("ЛОКАЛЬНЫЙ ПРОГРЕСС","LOCAL PROGRESS")
+		var profile := LocalProgress.new()
+		_para(tr2("Уровень %d · %d XP · Самолёт %.1f м","Level %d · %d XP · Plane %.1f m")
+			% [profile.level(),profile.xp(),profile.best_plane],17,SOFT_INK)
+		var title := profile.feature_title(prefs.lang=="en")
+		if not title.is_empty(): _para(title,18)
+		var names := PackedStringArray()
+		for id in profile.earned(): names.append(profile.badge(id,prefs.lang=="en"))
+		if not names.is_empty(): _para(" · ".join(names),16,SOFT_INK)
 	_command(tr2("Назад","Back"),"back")
 
 func pick_hunt() -> void:
@@ -759,6 +774,9 @@ func options() -> void:
 	_setting("fov","Угол обзора","Field of view")
 	_setting("auto_scale","Авторазрешение","Auto resolution")
 	_setting("fps","Показывать FPS","Show FPS")
+	_group("ИГРОВОЙ ИНТЕРФЕЙС","IN-GAME INTERFACE")
+	_setting("hud_size","Размер подсказок","Hint and status size")
+	_setting("hud_opacity","Фон подсказок","Hint and status background")
 	_group("ЗВУК","SOUND")
 	_setting("volume","Общий звук","Master")
 	_setting("effects_volume","Шаги и эффекты","Foley and effects")
@@ -766,15 +784,31 @@ func options() -> void:
 	_setting("music_volume","Музыка","Music")
 	_setting("ui_volume","Интерфейс","Interface")
 	_group("УПРАВЛЕНИЕ И ЭФФЕКТЫ","CONTROLS AND EFFECTS")
-	_setting("sensitivity","Чувствительность","Sensitivity")
+	_setting("sensitivity","Чувствительность мыши","Mouse sensitivity")
+	_setting("touch_sensitivity","Чувствительность касания","Touch sensitivity")
 	_setting("reduced","Меньше движения","Reduced motion")
+	_setting("stride_camera","Покачивание при ходьбе","Walking camera bob")
 	_setting("intensity","Атмосфера","Atmosphere")
 	_setting("vhs","VHS","VHS")
+	if not OS.has_feature("mobile"):
+		_group("КЛАВИШИ ДВИЖЕНИЯ","MOVEMENT KEYS")
+		for slot in Preferences.MOVE_DEFAULT.size():
+			_movement_buttons.append(_command("", "movement_bind_%d" % slot))
+		_command(tr2("Восстановить WASD","Restore WASD"),"movement_reset")
 	_notice = _para("",16,STAMP)
 	settings_updated()
 
+func refresh_movement_bindings(message := "") -> void:
+	var actions := ["Вперёд","Влево","Назад","Вправо"] if prefs.lang == "ru" else ["Forward","Left","Back","Right"]
+	for i in _movement_buttons.size():
+		var value := tr2("Нажмите клавишу…","Press a key…") if capture_movement_slot == i else OS.get_keycode_string(prefs.movement[i])
+		_movement_buttons[i].text = "%s   ·   %s" % [actions[i],value]
+	if is_instance_valid(_notice) and not message.is_empty():
+		_notice.text = message
+
 func settings_updated() -> void:
 	if page != "options": return
+	refresh_movement_bindings()
 	for key in _values:
 		var value: Variant = prefs.get(key)
 		var text := str(value)
@@ -782,9 +816,11 @@ func settings_updated() -> void:
 			"quality": text = (["Низкая","Средняя","Высокая"] if prefs.lang=="ru" else ["Low","Med","High"])[value]
 			"intensity": text = (["Выкл.","Мягкая","Обычная"] if prefs.lang=="ru" else ["Off","Soft","Standard"])[value]
 			"msaa": text = [tr2("Авто","Auto"),tr2("Выкл.","Off"),"2×","4×"][int(value)+1]
-			"reduced","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
-			"volume","effects_volume","ambience_volume","music_volume","ui_volume","sensitivity": text += "%"
+			"reduced","stride_camera","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
+			"volume","effects_volume","ambience_volume","music_volume","ui_volume","sensitivity","touch_sensitivity": text += "%"
 			"fov": text += "°"
+			"hud_size": text = [tr2("Малый","Small"),tr2("Обычный","Default"),tr2("Крупный","Large")][value]
+			"hud_opacity": text = ["75%","90%","100%"][value]
 		_values[key].text = text
 	if is_instance_valid(_notice):
 		_notice.text = "" if prefs.durable else tr2("Сохраняется только в этой сессии","Settings apply to this session only")

@@ -3,7 +3,11 @@ extends Control
 ## represent movement, camera and a held action from separate fingers.
 signal use
 signal pause
-signal paper
+signal open_items
+signal throw_item
+signal practice
+signal body_action(action: String)
+signal turn_furniture(direction: float)
 
 const Player := preload("res://scripts/actors/player.gd")
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
@@ -14,7 +18,13 @@ const STICK_RADIUS := 80.0
 const DISPLAY := {
 	&"use": ["Действие", "Use"],
 	&"jump": ["Прыжок", "Jump"],
-	&"paper": ["Самолёт", "Plane"],
+	&"items": ["Предметы", "Items"],
+	&"throw": ["Бросить", "Throw"],
+	&"practice": ["Испытание", "Practice"],
+	&"body_action": ["Встать", "Get up"],
+	&"carry_decline": ["Отказать", "Decline"],
+	&"rotate_left": ["Повернуть влево", "Turn left"],
+	&"rotate_right": ["Повернуть вправо", "Turn right"],
 	&"pause": ["Пауза", "Pause"],
 	&"run": ["Бег", "Run"],
 	&"crouch": ["Присесть", "Crouch"],
@@ -38,7 +48,16 @@ var mode_actions: Control:
 		_mode_touches.clear()
 		mode_actions = value
 		_layout_context()
-var paper_button: Button
+var items_button: Button
+var throw_button: Button
+var practice_button: Button
+var _furniture_active := false
+var _body_action := ""
+var _body_offer_id := -1
+var _body_button: Button
+var _rotate_left: Button
+var _rotate_right: Button
+var _held_item := ""
 var _buttons: Dictionary[StringName, Button] = {}
 var _action_touches: Dictionary[int, StringName] = {}
 var _mode_touches: Dictionary[int, BaseButton] = {}
@@ -51,7 +70,18 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_button(&"use",0,0)
 	_button(&"jump",1,0)
-	paper_button = _button(&"paper",2,1)
+	items_button = _button(&"items",2,1)
+	throw_button = _button(&"throw",2,0)
+	throw_button.hide()
+	_body_button = _button(&"body_action",2,0)
+	_body_button.hide()
+	_button(&"carry_decline",1,0).hide()
+	practice_button = _button(&"practice",1,0,true)
+	practice_button.hide()
+	_rotate_right = _button(&"rotate_right",1,0,true)
+	_rotate_left = _button(&"rotate_left",2,0,true)
+	_rotate_right.hide()
+	_rotate_left.hide()
 	_button(&"pause",0,0,true)
 	var run := _button(&"run",0,1)
 	run.button_down.connect(_run_down)
@@ -82,12 +112,60 @@ func _layout_context() -> void:
 	if is_instance_valid(mode_actions):
 		HudSkin.context_layout(mode_actions,is_visible_in_tree())
 
+func set_items_available(can_use: bool, held: String) -> void:
+	_held_item = held if can_use else ""
+	items_button.visible = can_use
+	throw_button.visible = not _furniture_active and not _held_item.is_empty()
+	practice_button.visible = not _furniture_active and _held_item in ["bottle","tennis","basketball"]
+	_localize_throw()
+
+func set_furniture_active(active: bool) -> void:
+	if _furniture_active == active: return
+	_furniture_active = active
+	_rotate_left.visible = active
+	_rotate_right.visible = active
+	throw_button.visible = not active and not _held_item.is_empty()
+	practice_button.visible = not active and _held_item in ["bottle","tennis","basketball"]
+
+func set_body_action(action: String, offer_id := -1) -> void:
+	if _body_action == action and _body_offer_id == offer_id: return
+	_body_action = action
+	_body_offer_id = offer_id
+	for index in _action_touches.keys():
+		if _action_touches[index] in [&"body_action",&"carry_decline"]: _action_touches.erase(index)
+	_localize_body_action()
+
+
+func _localize_body_action() -> void:
+	var text := {
+		"shove":["Толкнуть","Shove"], "rise":["Встать","Get up"], "down":["Встать","Get up"],
+		"carry_offer":["Помочь","Offer carry"], "carry_accept":["Согласен","Accept"], "carry_cancel":["Отпустить","End carry"],
+	}
+	var consent := _body_action == "carry_accept"
+	_buttons[&"carry_decline"].visible = consent
+	_buttons[&"jump"].visible = not consent
+	_body_button.visible = text.has(_body_action)
+	_body_button.disabled = _body_action == "down"
+	_body_button.text = text.get(_body_action,["",""])[0 if language == "ru" else 1]
+	_body_button.tooltip_text = _body_button.text
+
+
+func _localize_throw() -> void:
+	var title: String = DISPLAY[&"throw"][1 if language == "en" else 0]
+	if _held_item == "tennis": title = "Throw / catch" if language == "en" else "Бросок / ловля"
+	throw_button.text = title
+	throw_button.tooltip_text = title
+
 func _localize() -> void:
 	for action in _buttons:
 		var title: String = DISPLAY[action][1 if language == "en" else 0]
 		var button := _buttons[action]
 		button.text = title
 		button.tooltip_text = title
+	_localize_throw()
+	_localize_body_action()
+	_rotate_left.text = "↶"
+	_rotate_right.text = "↷"
 
 func _reset() -> void:
 	_stick = -1
@@ -114,7 +192,15 @@ func _activate(action: StringName, from_button := false) -> void:
 	match action:
 		&"use": use.emit()
 		&"jump": player.touch_jump = true
-		&"paper": paper.emit()
+		&"items": open_items.emit()
+		&"throw": throw_item.emit()
+		&"practice": practice.emit()
+		&"body_action":
+			if _body_action in ["rise","shove","carry_offer","carry_accept","carry_cancel"]: body_action.emit(_body_action)
+		&"carry_decline":
+			if _body_action == "carry_accept": body_action.emit("carry_decline")
+		&"rotate_left": turn_furniture.emit(-1.0)
+		&"rotate_right": turn_furniture.emit(1.0)
 		&"pause": pause.emit()
 		&"crouch":
 			var crouch := _buttons[&"crouch"]
@@ -213,7 +299,7 @@ func _drag(event: InputEventScreenDrag) -> bool:
 		queue_redraw()
 		return true
 	if event.index == _look:
-		player.look(event.screen_relative * 1.16)
+		player.look(event.screen_relative * 1.16,true)
 		return true
 	return false
 

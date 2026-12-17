@@ -46,6 +46,15 @@ function finish(mesh, materials, images, albedos) {
   if (/^(steel|stainless|aluminium|window_frame)/.test(name)) { rough = .30; metal = Math.min(.72, metal); }
   if (/^(door_oak|cabinet_oak|desk_laminate|chair_beech)/.test(name)) rough = .43;
   // Finish coefficients are compiled once, not material-name checks in the game.
+  if (name === 'tactile_yellow2' && !texture && !mesh.material.map && Math.min(...rgba.slice(0,3)) >= .99) {
+    // Same placeholder repair as Three's interior.js. Use the authored finish
+    // from this very GLB; no global exposure, geometry or texture replacement.
+    const reference = materials.get('tactile_yellow')?.pbrMetallicRoughness?.baseColorFactor;
+    if (reference && reference[0] > reference[1] && reference[1] > reference[2]) {
+      rgba = [...reference.slice(0,3).map((value,i) => value*.63 + [.47,.41,.29][i]*.37),rgba[3]];
+      rough = Math.max(.68,rough);
+    }
+  }
   if (name === 'floor_f2') rough = .42;
   if (name === 'stair') rough = .53;
   if (/^room_/.test(name)) rough = .50;
@@ -83,21 +92,37 @@ function finish(mesh, materials, images, albedos) {
     flags: [byte(rough),byte(metal),byte(light / 2.5),role]};
 }
 
+// Local presentation metadata only. Mirror the current Three.js groundStepSurface
+// classification; zero means ordinary tile/stone or an unknown material.
+export function footstepMaterial(name) {
+  if (name === 'f3_lino_light') return 4;
+  if (name === 'V15 • спортивное покрытие' || name === 'V15 • синяя разметка' ||
+      name === 'court_white') return 3;
+  if (name === '77 · Антрацитовый ворс' || /carpet|rubber|fabric/i.test(name)) return 2;
+  if (name === 'hall_maple' || /wood|oak|parquet/i.test(name)) return 1;
+  return 0;
+}
+function addFootstepRun(runs, first, end, kind) {
+  const last = runs.length;
+  if (last && runs[last - 1] === kind && runs[last - 2] === first) runs[last - 2] = end;
+  else runs.push(first,end,kind);
+}
+
 function newZone(id) {
   return {id, bounds:new Box3(), surfaces:new Map(), triangles:0};
 }
 function surfaceFor(zone, mat, solid, collisionOnly, lockerLeaf) {
   const key = [mat.texture,mat.glass,mat.uv2,solid,collisionOnly,lockerLeaf].join('/');
   if (!zone.surfaces.has(key)) zone.surfaces.set(key, {
-    texture: mat.texture, glass: mat.glass, solid, collisionOnly, lockerLeaf, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[]
+    texture: mat.texture, glass: mat.glass, solid, collisionOnly, lockerLeaf, p:[], n:[], uv:[], uv2:[], color:[], finish:[], index:[], footsteps:[]
   });
   return zone.surfaces.get(key);
 }
-export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
+export function packMap({meshes, doors, byHinge, gltf, images, albedos, movable = new Map()}) {
   assert.equal(endianness(), 'LE', 'The pinned Godot targets and generator require LE');
   const materials = new Map();
   for (const m of gltf.materials) if (!materials.has(m.name)) materials.set(m.name, m);
-  const zones = new Map(), leaves = new Map(), bounds = new Box3();
+  const zones = new Map(), leaves = new Map(), furniture = new Map(), bounds = new Box3();
   function getZone(key, bins=zones) {
     if (!bins.has(key)) bins.set(key, newZone(key));
     return bins.get(key);
@@ -108,6 +133,8 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
     const hinge = doors.get(mesh);
     const model = mesh.matrixWorld;
     const target = hinge ? getZone(byHinge.get(hinge), leaves) : null;
+    const owned = movable.get(mesh);
+    assert.ok(!owned || !hinge, 'A moving prop cannot own a hinged surface');
     if (hinge) inverse.copy(hinge.matrixWorld).invert();
     const transform = hinge ? combined.multiplyMatrices(inverse,model) : model;
     const reverse = transform.determinant() >= 0; // glTF CCW, Godot CW
@@ -116,10 +143,11 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
     assert.ok(normal && position, 'Every RC07 surface needs position and normal');
     const index = mesh.geometry.index?.array;
     const mat = finish(mesh,materials,images,albedos);
+    const footstep = footstepMaterial(mesh.material.name);
     const map = new Map();
     const angle = mat.binding ? mat.binding.rotation * Math.PI / 180 : mat.angle;
     const co = Math.cos(angle), si = Math.sin(angle);
-    function put(s,id,point) {
+    function put(s,id,point,prop) {
       let cache = map.get(s);
       if (!cache) { cache = new Map(); map.set(s, cache); }
       const old = cache.get(id);
@@ -128,6 +156,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       cache.set(id,next); s.index.push(next);
       v.copy(point);
       if (hinge) v.applyMatrix4(inverse);
+      else if (prop) v.sub(prop.home);
       n.fromBufferAttribute(normal,id).applyMatrix3(axis).normalize();
       s.p.push(v.x,v.y,v.z); s.n.push(n.x,n.y,n.z);
       if (mat.binding) {
@@ -158,7 +187,12 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       if (area < 1e-16) { rejected++; continue; }
       const large = Math.max(a.x,b.x,c.x)-Math.min(a.x,b.x,c.x)>8 || Math.max(a.z,b.z,c.z)-Math.min(a.z,b.z,c.z)>8;
       const key = large ? 'shell' : Math.floor((a.x+b.x+c.x)/(3*cellSize))+'_'+Math.floor((a.z+b.z+c.z)/(3*cellSize));
-      const zone = target ?? getZone(key);
+      const prop = owned?.get(ia);
+      assert.ok(!owned || (prop === owned.get(ib) && prop === owned.get(ic)),
+        'Furniture must own the whole source triangle');
+      // Exactly one owner per source triangle: its moving body OR its original
+      // visual and static collision tile, never both.
+      const zone = prop ? getZone(prop.id,furniture) : target ?? getZone(key);
       // The F1 grout is itself a walking surface at the ground-floor spawn,
       // not a decal. Keep it even where its narrow triangles are tiny.
       const support = mesh.material.name === '77 · Межплиточный шов';
@@ -169,12 +203,18 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       zone.bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       if (!collisionOnly) zone.triangles++;
-      put(s,ia,a);
-      if (reverse) { put(s,ic,c); put(s,ib,b); }
-      else { put(s,ib,b); put(s,ic,c); }
+      // The collision builder reads surfaces in this same order. Store only
+      // walkable non-default faces without changing vertices, winding or indices.
+      if (solid && footstep && Math.abs(ab.y) >= .55 * Math.sqrt(area)) {
+        const face = s.index.length / 3;
+        addFootstepRun(s.footsteps,face,face+1,footstep);
+      }
+      put(s,ia,a,prop);
+      if (reverse) { put(s,ic,c,prop); put(s,ib,b,prop); }
+      else { put(s,ib,b,prop); put(s,ic,c,prop); }
     }
   }
-  return {zones, leaves, bounds, rejected};
+  return {zones, leaves, furniture, bounds, rejected};
 }
 
 // A single 16 m × 16 m surface can span all three levels. A camera inside its
@@ -262,12 +302,19 @@ export function encodeCollision(zone) {
   if (!vertices) return null;
   const raw = new Float32Array(vertices*3);
   let at=0;
-  for (const {p,index} of parts) for (const id of index) {
-    const offset = id*3;
-    raw[at++]=p[offset]; raw[at++]=p[offset+1]; raw[at++]=p[offset+2];
+  const footsteps = [];
+  for (const {p,index,footsteps:runs=[]} of parts) {
+    const first = at / 9;
+    for (let i=0;i<runs.length;i+=3) {
+      addFootstepRun(footsteps,first+runs[i],first+runs[i+1],runs[i+2]);
+    }
+    for (const id of index) {
+      const offset = id*3;
+      raw[at++]=p[offset]; raw[at++]=p[offset+1]; raw[at++]=p[offset+2];
+    }
   }
   assert.equal(at,raw.length);
-  return {data:deflateSync(raw,{level:6}), rawBytes:raw.byteLength};
+  return {data:deflateSync(raw,{level:6}), rawBytes:raw.byteLength, footsteps};
 }
 
 // The edited lobby and lockers share large arrays with the server profile.

@@ -70,6 +70,10 @@ func _run() -> void:
 	_check(mix._foot.stream != first, "next footstep differs from the previous one")
 	mix.step(Vector3.ZERO, false, false, false, &"wood")
 	_check(mix._foot.stream in Mix._clips.slice(4, 8), "explicit wood surface uses its own original bank")
+	mix.step(Vector3.ZERO, false, false, false, &"lino")
+	_check(mix._foot.stream in Mix._clips.slice(0, 4), "linoleum keeps the original tile recording")
+	_check(mix._foot.bus == Mix.LINO and AudioServer.get_bus_send(AudioServer.get_bus_index(Mix.LINO)) == Mix.EFFECTS,
+		"linoleum damps the step without bypassing the Foley slider")
 	mix._foot.stop()
 
 	var beside := eyes.global_position + Vector3(0.5, 0.0, -1.8)
@@ -82,6 +86,43 @@ func _run() -> void:
 	await create_timer(0.29).timeout
 	var door_peak := _peak(effects)
 	_check(door_peak > 0.025, "a real listener receives spatial door/contact output")
+
+	# The same sample, listener and source, with a physical wall added between.
+	for voice in mix._voices: voice.stop()
+	await create_timer(0.12).timeout
+	effects.clear_buffer()
+	mix._rng.seed = 106
+	mix._last_clip.erase(&"open")
+	mix.door(beside, true)
+	await create_timer(0.25).timeout
+	var clear_peak := _peak(effects)
+	for voice in mix._voices: voice.stop()
+	var wall := StaticBody3D.new()
+	wall.position = eyes.global_position.lerp(beside,0.52)
+	var wall_shape := CollisionShape3D.new()
+	var wall_box := BoxShape3D.new()
+	wall_box.size = Vector3(2.0,2.5,0.045)
+	wall_shape.shape = wall_box
+	wall.add_child(wall_shape)
+	world.add_child(wall)
+	await physics_frame
+	await create_timer(0.12).timeout
+	effects.clear_buffer()
+	mix._rng.seed = 106
+	mix._last_clip.erase(&"open")
+	mix.door(beside, true)
+	_check(mix._voices.any(func(voice: AudioStreamPlayer3D) -> bool:
+		return voice.playing and voice.bus == Mix.OCCLUDED),"physical wall routes playback through the occlusion filter")
+	await create_timer(0.25).timeout
+	var blocked_peak := _peak(effects)
+	_check(blocked_peak > 0.001 and blocked_peak < clear_peak * 0.60,
+		"wall muffles rather than silences the same recorded door action")
+	wall.position = eyes.global_position.lerp(beside,0.96)
+	await physics_frame
+	await physics_frame
+	_check(not mix._wall_between_listener_and(beside),"the sound's own contact surface is not treated as a wall")
+	wall.queue_free()
+	print("SCHOOL_OCCLUSION clear=%.5f blocked=%.5f" % [clear_peak,blocked_peak])
 
 	mix.set_cover(true, eyes.global_position)
 	_check(is_equal_approx(mix._muffle.cutoff_hz, 780.0), "cover muffles effects")

@@ -17,6 +17,9 @@ uniform vec4 doorway_light = vec4(0.0);
 varying vec3 rest_position;
 varying vec3 world_normal;
 varying vec4 finish;
+#ifdef PANE
+varying float transom_coverage;
+#endif
 
 #ifdef LOCKER_LEAF
 #include "res://scripts/world/LockerMotion.gdshaderinc"
@@ -28,6 +31,14 @@ void vertex() {
 	rest_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	finish = CUSTOM0;
+#ifdef PANE
+	// The same vertex mask as the Three.js glazing, rather than a pixel-height
+	// cut that tints the upper half of a full-height window.
+	float floor_base = rest_position.y < 3.3 ? 0.0 : (rest_position.y < 7.4 ? 3.55 : 7.65);
+	float pane_height = rest_position.y - floor_base;
+	transom_coverage = smoothstep(1.94, 2.14, pane_height) *
+		(1.0 - smoothstep(2.95, 3.35, pane_height));
+#endif
 }
 
 bool inside_map(vec2 uv) {
@@ -220,7 +231,18 @@ void fragment() {
 		float beam = doorway_light.w * (1.0 - smoothstep(0.5, 4.5, dot(q, q)));
 		door_return = vec3(0.17, 0.126, 0.073) * beam * (0.55 + 0.45 * up);
 	}
-	vec3 colour = (base * bounce + spec + rim * gloss * 0.015) * wash + emitted + base * (task_glow + door_return);
+	vec3 diffuse = base * bounce;
+#ifndef PANE
+	// Corridor tile: the established Three.js receiver replaces the broad
+	// diffuse fill where the same baked floor has coverage. Keep specular,
+	// contact, doorway light and the existing fallback at unapplied edges.
+	if (role == 244.0 && up > 0.89) {
+		float receiver = smoothstep(0.25, 0.88, baked.a) * smoothstep(0.89, 0.97, up);
+		vec3 baked_diffuse = base * (vec3(0.036, 0.034, 0.031) + 0.133 * radiance);
+		diffuse = mix(diffuse, baked_diffuse, receiver);
+	}
+#endif
+	vec3 colour = (diffuse + spec + rim * gloss * 0.015) * wash + emitted + base * (task_glow + door_return);
 
 	// The first-floor Oral NIS hall carries warm reflected wood and a much
 	// narrower blue-green return from the lit sign. It is bounded in plan/height.
@@ -236,8 +258,12 @@ void fragment() {
 	}
 
 #ifdef PANE
-	float transom = (role == 176.0 ? 1.0 : 0.0) * smoothstep(2.1, 2.7, p.y - (floor_id < 0.5 ? 0.0 : (floor_id < 1.5 ? 3.55 : 7.65)));
+	float transom = role == 176.0 ? transom_coverage *
+		smoothstep(0.78, 0.98, 1.0 - abs(n.y)) : 0.0;
 	float reflect_weight = mix(0.78, 0.43, transom);
+	// Clear glazing keeps its old transmission. Transoms use the same more
+	// opaque envelope at every preset, independent of reflections.
+	float pane_alpha = COLOR.a + rim * (reflections ? 0.22 : 0.09);
 #else
 	float reflect_weight = role >= 250.0 ? 1.0 : (role >= 241.0 ? 0.88 : (role >= 230.0 ? 0.43 : (role >= 220.0 ? 0.65 : 0.0)));
 	reflect_weight *= smoothstep(0.89, 0.97, up);
@@ -264,14 +290,16 @@ void fragment() {
 		float reflected = min(0.18, reflect_weight * energy * (0.15 + 1.10 * rim) * (0.60 + 0.54 * gloss));
 		colour += vec3(1.0, 0.986, 0.957) * reflected;
 #ifdef PANE
-		colour += vec3(0.046, 0.079, 0.101) * (0.48 + rim + sky);
-		ALPHA = clamp(COLOR.a + rim * 0.22 + reflected * 0.20, 0.034, 0.76);
+		colour += vec3(0.046, 0.079, 0.101) * (0.48 + rim + sky) * (1.0 - transom);
+		pane_alpha += reflected * 0.20;
 #else
 		colour += vec3(0.012, 0.015, 0.015) * reflect_weight * rim * sky;
 #endif
 	}
 #ifdef PANE
-	if (!reflections) { ALPHA = clamp(COLOR.a + rim * 0.09, 0.034, 0.8); }
+	vec3 room_return = vec3(0.0078, 0.0076, 0.0073) * (1.0 + 0.24 * rim);
+	colour = mix(colour, colour * 0.77 + room_return, transom);
+	ALPHA = mix(clamp(pane_alpha, 0.034, reflections ? 0.76 : 0.8), 0.923 + 0.045 * rim, transom);
 #endif
 	// Only compress lamp cores, while profiles retain the same exposure and contrast.
 	colour /= 1.0 + colour * 0.28;

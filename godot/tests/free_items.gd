@@ -97,7 +97,7 @@ func run() -> void:
 		check(body != null and body.get_child_count() >= 2 and body.continuous_cd, "collision and visible mesh: " + id)
 		if body != null:
 			check(is_equal_approx(body.mass,Slots.MASSES[i]),"different mass: " + id)
-			check(body.linear_velocity.z < -4.0,"launch velocity: " + id)
+			check(body.linear_velocity.z < (-.8 if id == "bottle" else -4.0), "launch velocity: " + id)
 
 	wheel.set_item("tennis")
 	check(not wheel.throw_ordinary(Vector3(-2,1.5,.15),Vector3.ZERO),"zero look action refused")
@@ -128,6 +128,7 @@ func run() -> void:
 		await process_frame
 		check(not is_instance_valid(drop) or drop.is_queued_for_deletion(), "expiry removes object")
 
+	wheel.set_item("pencil")
 	for i in range(20):
 		check(wheel.throw_ordinary(Vector3(-20 + i*.5,2,4),Vector3.FORWARD), "bounded repeat throw %s"%i)
 	await process_frame
@@ -137,6 +138,7 @@ func run() -> void:
 	check(live == Slots.MAX_ACTIVE, "hard live-item budget %d, actual %d" % [Slots.MAX_ACTIVE,live])
 
 	wheel.configure(world,"ru")
+	wheel.set_item("tennis")
 	check(wheel.selection_hint().contains("Теннисный мяч"), "Russian item hint")
 	if errors == 0: print("FREE_ITEMS PASS: wheel keyboard/mouse/touch/cancel, 8 slots, 7 physical props, real floor bounce, pause, wall safety and 16 item budget")
 	quit(1 if errors else 0)

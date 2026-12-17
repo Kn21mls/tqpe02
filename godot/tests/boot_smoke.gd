@@ -53,7 +53,9 @@ func _click(id: String) -> bool:
 		e.button_mask = MOUSE_BUTTON_MASK_LEFT if phase else 0
 		e.pressed = phase
 		root.push_input(e, true)
-	await process_frame
+		# A native pointer has separate down and up events. Let the GUI
+		# commit focus in between rather than synthesizing both in one tick.
+		await process_frame
 	return true
 
 func _key(key: Key, pressed: bool) -> void:
@@ -85,6 +87,13 @@ func _capture(name_part: String) -> void:
 	_check(picture != null and picture.save_png(capture_dir.path_join(name_part + ".png")) == OK, "capture " + name_part)
 
 func _exit() -> void:
+	if is_instance_valid(boot):
+		var held_audio: Node = boot.get("feedback")
+		if OS.has_feature("pc"):
+			_check(not auto_accept_quit and root.close_requested.is_connected(boot._native_close),
+				"the native window close routes through the bounded audio cleanup")
+		_check(await boot.prepare_close(), "native quit drains the last UI/score playback before removing the audio device")
+		_check(held_audio.shutdown_drained() and not held_audio.cue("yes"),"terminal shutdown cannot enqueue late cues after the final menu")
 	print("BOOT_SMOKE ", JSON.stringify({"success": failures == 0, "checks": successes, "failures": failures,
 		"renderer": DisplayServer.get_name(), "synthetic_input": true, "load_ms": timings}))
 	quit(0 if failures == 0 else 1)

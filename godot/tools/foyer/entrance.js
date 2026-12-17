@@ -1,4 +1,5 @@
 import { animate, createAnimatable, createScope, createTimeline, engine } from 'animejs';
+import { startupFailureCopy } from './startup-feedback.js';
 
 // Godot owns mode, input and focus as soon as its first frame is ready.
 const byId = id => document.getElementById(id);
@@ -34,7 +35,7 @@ scope.add(({matches}) => {
   createTimeline({defaults:{ease:MOTION.ease}})
     .add('figure img',{opacity:[0.89,1],duration:MOTION.reveal},0);
 });
-let closed = false, failed = false, watchdog, lastProgress = -1, progressMotion, handoff;
+let closed = false, failureState = null, watchdog, lastProgress = -1, progressMotion, handoff;
 const motionListeners = new AbortController();
 
 // Mirror the language only, so refresh and errors match the user's last choice.
@@ -83,12 +84,14 @@ function transfer() {
   if (skipMotion()) remove();
   else handoff = animate(foyer,{opacity:0,duration:MOTION.handoff,ease:MOTION.ease,onComplete:remove});
 }
-function failure(reason) {
-  if (closed) return;
+// A watchdog is a warning: progress can resume. Rejection from the
+// engine is terminal, even if another boot file keeps downloading.
+function failure(reason, terminal = true) {
+  if (closed || failureState === 'terminal') return;
   clearTimeout(watchdog);
   scope.revert();
   settleBar();
-  failed = true;
+  failureState = terminal ? 'terminal' : 'waiting';
   message.textContent = reason;
   progress.hidden = percent.hidden = true;
   retry.hidden = false;
@@ -97,14 +100,14 @@ function failure(reason) {
 }
 function deadline() {
   clearTimeout(watchdog);
-  watchdog = setTimeout(() => failure(say('Загрузка затянулась. Проверьте соединение.','Loading is taking longer than usual. Check your connection.')),60000);
+  watchdog = setTimeout(() => failure(say('Загрузка затянулась. Проверьте соединение.','Loading is taking longer than usual. Check your connection.'),false),60000);
 }
 function onProgress(current,total) {
-  if (closed || !total || !current) return;
+  if (closed || failureState === 'terminal' || !total || !current) return;
   deadline();
   const n = Math.min(100,Math.floor(current * 100 / total));
-  if (failed) {
-    failed = false;
+  if (failureState === 'waiting') {
+    failureState = null;
     progress.hidden = percent.hidden = false;
     retry.hidden = true;
   } else if (lastProgress === n) return;
@@ -123,9 +126,9 @@ try {
   if (missing.length) failure(say('Браузер не поддерживает ','This browser needs ') + missing.join(', '));
   else {
     deadline();
-    new Engine(NIS_GODOT_CONFIG).startGame({onProgress}).then(transfer,() =>
-      failure(say('Не удалось загрузить игру. Проверьте соединение.','Could not load the game. Check your connection.')));
+    new Engine(NIS_GODOT_CONFIG).startGame({onProgress}).then(transfer,error =>
+      failure(startupFailureCopy(error,english)));
   }
-} catch {
-  failure(say('Не удалось запустить игру. Проверьте WebGL 2.','Could not start the game. Check WebGL 2.'));
+} catch (error) {
+  failure(startupFailureCopy(error,english));
 }

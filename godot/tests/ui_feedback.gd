@@ -87,8 +87,18 @@ func _run() -> void:
 	prefs.volume = 0
 	prefs.apply(root)
 	_check(not feedback.cue("back"), "Master mute suppresses all new cues")
+	feedback.begin_shutdown()
+	feedback.armed = true  # A late input cannot re-arm an instance being disposed.
+	_check(not feedback.cue("yes"), "terminal shutdown blocks late cues")
+	_check(not feedback.score.playing, "terminal shutdown stops the score")
+	for player in feedback.voices:
+		_check(not player.playing, "terminal shutdown stops each UI voice")
+	var deadline := Time.get_ticks_msec()+250
+	while not feedback.shutdown_drained() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_check(feedback.shutdown_drained(), "audio mixer actually released the just-stopped cues")
 	feedback.queue_free()
-	await create_timer(0.10).timeout
+	await process_frame
 	print("UI_FEEDBACK %s: 8 cues; UI peak %.4f, PA peak %.4f; gain routing, repeat and focus gates" %
 		["PASS" if failures == 0 else "FAIL", ui_peak, score_peak])
 	quit(0 if failures == 0 else 1)

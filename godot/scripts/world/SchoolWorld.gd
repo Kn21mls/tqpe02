@@ -4,11 +4,14 @@ signal door_changed(key: String, opened: bool, at: Vector3)
 signal door_blocked(key: String)
 
 const Assets := preload("res://scripts/world/SchoolAssets.gd")
+const FootstepSurface := preload("res://scripts/world/FootstepSurface.gd")
 const Zones := preload("res://scripts/world/SpatialZoneManager.gd")
 const Door := preload("res://scripts/world/Door.gd")
 const DOOR_SCENE := preload("res://scenes/world/Door.tscn")
+const Furniture := preload("res://scripts/session/local_furniture.gd")
 ## Select before entering the tree. Peer rooms must retain the server profile.
 @export var solo := false
+var allow_dynamic_furniture := false
 var markers: Dictionary = {}
 var marker_directions: Dictionary = {}
 var interactions: Dictionary = {}
@@ -16,18 +19,24 @@ var navigation: Dictionary = {}
 var doors: Dictionary = {}
 var assets := Assets.new()
 var zones := Zones.new()
+var furniture: Furniture
 var _graph := AStar3D.new()
 var _start := Vector3.ZERO
 var _valid := false
 var _door_parts: Array[Dictionary] = []
 var _light_focus := Vector3.INF
 var _light_clock := 0.0
+var _map_has_footsteps := false
+var _footstep_ray := PhysicsRayQueryParameters3D.new()
 
 
 func _ready() -> void:
 	if not assets.open(solo):
 		return
 	var index := assets.manifest
+	_map_has_footsteps = index.tiles.any(func(tile: Dictionary) -> bool:
+		return tile.collision is Dictionary and tile.collision.has("footsteps"))
+	_footstep_ray.collision_mask = 1
 	interactions = index.interactions
 	navigation = index.navigation
 	_start = Assets.vector(index.floors[index.map.defaultSpawnId])
@@ -37,6 +46,11 @@ func _ready() -> void:
 	_build_graph()
 	if not _build_doors(index.doors):
 		return
+	if solo and not index.get("furniture", []).is_empty():
+		furniture = Furniture.new()
+		add_child(furniture)
+		if not furniture.install(assets, index.furniture, allow_dynamic_furniture):
+			return
 	zones.configure($Zones, assets, _start, markers.hunter)
 	_valid = true
 
@@ -139,6 +153,16 @@ func is_ready_for_play() -> bool:
 
 func is_ready_at(point: Vector3) -> bool:
 	return _valid and _door_parts.is_empty() and zones.is_ready_at(point)
+
+
+## Listen to the actual static collision face at foot contact, not to what
+## happens to be visible or to a guessed room rectangle.
+func footstep_surface_at(point: Vector3) -> StringName:
+	if not _valid or not _map_has_footsteps or not point.is_finite():
+		return &"hard"
+	_footstep_ray.from = point + Vector3.UP * 0.16
+	_footstep_ray.to = point + Vector3.DOWN * 0.40
+	return FootstepSurface.for_hit(get_world_3d().direct_space_state.intersect_ray(_footstep_ray))
 
 
 func path_between(start: Vector3, end: Vector3) -> PackedVector3Array:

@@ -6,6 +6,7 @@ const RATE := 16000
 const UI_BUS := &"SchoolUI"
 const SCORE_BUS := &"SchoolScore"
 const FOCUS_WAIT := 160
+const MAX_PENDING_PLAYBACKS := 32
 const LEVEL := {"focus": -25.0, "view": -16.0, "yes": -14.0, "back": -17.0,
 	"error": -16.0, "join": -18.0}
 const REPEAT := {"view": 65, "yes": 75, "back": 75, "error": 360, "join": 320,
@@ -20,6 +21,8 @@ var _foreground := true
 var _last_focus := -1000
 var _last_action := -1000
 var _last_cue: Dictionary[String, int] = {}
+var _shutdown := false
+var _pending_playbacks: Array[int] = []
 
 
 func _ready() -> void:
@@ -96,7 +99,7 @@ static func _audible(bus: StringName) -> bool:
 
 
 func cue(id: String) -> bool:
-	if not armed or not _foreground or not tones.has(id):
+	if _shutdown or not armed or not _foreground or not tones.has(id):
 		return false
 	var is_score := id in ["start","end"]
 	if not _audible(SCORE_BUS if is_score else UI_BUS):
@@ -124,10 +127,33 @@ func cue(id: String) -> bool:
 	return true
 
 
-static func _play(voice: AudioStreamPlayer, clip: AudioStreamWAV) -> void:
+func _play(voice: AudioStreamPlayer, clip: AudioStreamWAV) -> void:
 	voice.stop()
 	voice.stream = clip
 	voice.play()
+	if OS.has_feature("pc"):
+		var playback := voice.get_stream_playback()
+		if playback:
+			_prune_playbacks()
+			# IDs do not themselves keep audio resource references alive.
+			if _pending_playbacks.size() >= MAX_PENDING_PLAYBACKS: _pending_playbacks.pop_front()
+			_pending_playbacks.append(playback.get_instance_id())
+
+
+func _prune_playbacks() -> void:
+	for i in range(_pending_playbacks.size()-1, -1, -1):
+		if not is_instance_id_valid(_pending_playbacks[i]): _pending_playbacks.remove_at(i)
+
+
+func begin_shutdown() -> void:
+	_shutdown = true
+	armed = false
+	_stop()
+
+
+func shutdown_drained() -> bool:
+	_prune_playbacks()
+	return _pending_playbacks.is_empty()
 
 
 func _notification(what: int) -> void:
@@ -139,7 +165,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
-	_stop()
+	begin_shutdown()
 
 
 func _stop() -> void:

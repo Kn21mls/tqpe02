@@ -14,6 +14,7 @@ import {cellSize,deltaBlocks,encodeCollision,encodeZones,packMap} from './world-
 
 import {loadSoloCollision} from './world-solo.mjs';
 import {bindLockerPeeks} from './world-locker-peek.mjs';
+import {selectFurniture, furnitureHulls} from './world-furniture.mjs';
 
 const out = new URL('../assets/world/generated/',import.meta.url);
 const src = new URL('../../dist/room-305/',import.meta.url);
@@ -157,7 +158,8 @@ async function prepare(solo) {
   assert.ok(ids.every(id => typeof id === 'string' && id.length));
   assert.equal(ids.length,new Set(ids).size,'Duplicate gameplay ID');
   assert.equal(interactions.covers.length,solo?371:383);
-  const {zones,leaves,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo});
+  const selected = solo ? selectFurniture(source,map) : null;
+  const {zones,leaves,furniture,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo,movable:selected?.owners});
   if (solo) bindLockerPeeks(interactions.covers,zones);
   assert.equal(leaves.size,keys.size,'Not every fitted hinge has a visual');
   assert.ok(zones.has('shell') && zones.has('4_2'));
@@ -167,11 +169,30 @@ async function prepare(solo) {
     const visual = await binary('zone-'+zone.id+'.bin',{data,rawBytes});
     const hull = encodeCollision(zone);
     const collision = hull ? await binary('solid-'+zone.id+'.bin',hull) : null;
+    if (hull?.footsteps.length) collision.footsteps = hull.footsteps;
     tiles.push({...descriptors[0],...visual,collision});
   }
   const leafData = encodeZones(leaves.values());
   const leafFile = await binary('doors.bin',leafData);
-  const all = [...tiles,...leafData.descriptors];
+  const props = [];
+  if (selected) {
+    assert.equal(furniture.size,selected.selected.length,'Only audited furniture may leave static tiles');
+    for (const {prop,spec} of selected.selected) {
+      const zone = furniture.get(prop.id);
+      const total = prop.parts.reduce((sum,p)=>sum+p.triangles.length/3,0);
+      assert.equal(zone.triangles,total,'Each prop triangle leaves the static tile exactly once');
+      assert.equal(total,spec.triangles,'Pinned furniture visual coverage changed: '+prop.id);
+      const solid = [...zone.surfaces.values()].reduce((sum,s)=>sum+(s.solid?s.index.length/3:0),0);
+      assert.equal(solid,spec.solid,'Incomplete static furniture collision: '+prop.id);
+      const {data,rawBytes,descriptors} = encodeZones([zone]);
+      const file = prop.id==='leather_red#1lgoxff' ? 'solo-furniture.bin'
+        : 'solo-furniture-'+prop.id.replace('#','-')+'.bin';
+      await emit(file,data);
+      props.push({...descriptors[0],file,rawBytes,
+        home:prop.home.toArray(),mass:prop.mass,solidTriangles:solid,hulls:furnitureHulls(prop)});
+    }
+  }
+  const all = [...tiles,...leafData.descriptors,...props];
   const audit = {
     mapVersion:map.version,geometrySha256:map.geometry.sha256,sourceBytes:bytes.length,
     sourceNodes:gltf.nodes.length,sourceMeshes:gltf.meshes.length,sourceMaterials:gltf.materials.length,
@@ -190,7 +211,7 @@ async function prepare(solo) {
     assert.ok(!part.texture || files.has(part.texture),'Unresolved RC07 texture: '+part.texture);
   }
   assert.equal(tiles.reduce((n,t)=>n+(t.collision?.rawBytes??0),0),audit.collisionTriangles*36);
-  return {floors,interactions,tiles,audit,
+  return {floors,interactions,tiles,audit,...(solo?{furniture:props}:{}),
     doors:{...leafFile,leaves:leafData.descriptors}};
 }
 const network = await prepare(false);
@@ -201,7 +222,7 @@ const index = {format:1,map,lamps,cellSize,bake,navigation,...network,solo,hashe
 await emit('index.json',JSON.stringify(index)+'\n');
 for (const [file,data] of changed) await writeFile(new URL(file,out),data);
 for (const file of await readdir(out)) {
-  if (/^(?:solo-)?(?:zone|solid)-[a-z0-9_-]+\.bin$/.test(file) && !files.has(file)) await unlink(new URL(file,out));
+  if (/^(?:(?:solo-)?(?:zone|solid)-[a-z0-9_-]+|solo-furniture(?:-[a-z0-9_-]+)?)\.bin$/.test(file) && !files.has(file)) await unlink(new URL(file,out));
 }
 console.log('RC07 Godot import ready',JSON.stringify(network.audit,null,2));
 console.log('RC07 local overlays',JSON.stringify(solo.audit,null,2));
