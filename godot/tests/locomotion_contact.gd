@@ -57,6 +57,24 @@ func _verify() -> void:
 	await _wait_ticks(23)
 	_test(actor.global_position.z > near_wall.z+0.50 and clip.current_animation == "walk"
 		and clip.speed_scale < 0.0,"actual backwards motion reverses local authored gait")
+	actor.stride_camera = false
+	var before_flat_walk := actor.global_position
+	var before_flat_steps := _steps
+	var flat := true
+	for i in 48:
+		await physics_frame
+		flat = flat and is_equal_approx(actor.eyes.position.y,Player.STANDING_EYE)
+	_test(flat and actor.global_position.z > before_flat_walk.z+1.5 and _steps > before_flat_steps
+		and clip.current_animation == "walk","camera bob off leaves real walking, animation and footsteps running")
+	actor.stride_camera = true
+	var saw_bob := false
+	for i in 22:
+		await physics_frame
+		saw_bob = saw_bob or absf(actor.eyes.position.y-Player.STANDING_EYE) > 0.003
+	_test(saw_bob,"camera bob resumes without changing walking input")
+	actor.reduced = true
+	await _wait_ticks(3)
+	_test(is_equal_approx(actor.eyes.position.y,Player.STANDING_EYE),"reduced motion takes priority over camera bob")
 	actor.set_physics_process(false)
 	clip.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	actor.body.airborne = true

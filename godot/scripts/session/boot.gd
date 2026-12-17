@@ -216,7 +216,7 @@ func _adjust(key: String, direction: int) -> void:
 			_apply_hud_preferences()
 			return
 		"quality","intensity": prefs.set(key,clampi(prefs.get(key) + direction,0,2))
-		"reduced","fps","vhs","auto_scale": prefs.set(key,not prefs.get(key))
+		"reduced","stride_camera","fps","vhs","auto_scale": prefs.set(key,not prefs.get(key))
 	prefs.save()
 	_settings()
 

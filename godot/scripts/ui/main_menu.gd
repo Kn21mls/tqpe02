@@ -787,6 +787,7 @@ func options() -> void:
 	_setting("sensitivity","Чувствительность мыши","Mouse sensitivity")
 	_setting("touch_sensitivity","Чувствительность касания","Touch sensitivity")
 	_setting("reduced","Меньше движения","Reduced motion")
+	_setting("stride_camera","Покачивание при ходьбе","Walking camera bob")
 	_setting("intensity","Атмосфера","Atmosphere")
 	_setting("vhs","VHS","VHS")
 	if not OS.has_feature("mobile"):
@@ -815,7 +816,7 @@ func settings_updated() -> void:
 			"quality": text = (["Низкая","Средняя","Высокая"] if prefs.lang=="ru" else ["Low","Med","High"])[value]
 			"intensity": text = (["Выкл.","Мягкая","Обычная"] if prefs.lang=="ru" else ["Off","Soft","Standard"])[value]
 			"msaa": text = [tr2("Авто","Auto"),tr2("Выкл.","Off"),"2×","4×"][int(value)+1]
-			"reduced","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
+			"reduced","stride_camera","vhs","fps","auto_scale": text = tr2("Вкл.","On") if value else tr2("Выкл.","Off")
 			"volume","effects_volume","ambience_volume","music_volume","ui_volume","sensitivity","touch_sensitivity": text += "%"
 			"fov": text += "°"
 			"hud_size": text = [tr2("Малый","Small"),tr2("Обычный","Default"),tr2("Крупный","Large")][value]

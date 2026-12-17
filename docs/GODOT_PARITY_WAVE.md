@@ -41,3 +41,10 @@ not implied by one tested material and two ball activities. General
 furniture sandbox, co-op ownership, shove/ragdoll/carry, equivalent public
 Operators playback, permanent profiles and a complete physical-device matrix
 need their own implementation and acceptance. Do not restore removed game modes.
+
+### Walking camera comfort
+
+Like Three.js, Godot exposes a separate walking-camera-bob switch (enabled by
+default, including for older profiles). Disabling it only removes the stride
+offset from the camera. It does not change input, crouching, step-up smoothing,
+footsteps or animation. Reduced motion still overrides the switch.

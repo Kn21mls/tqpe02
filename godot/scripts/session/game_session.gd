@@ -126,6 +126,7 @@ func _process(dt: float) -> void:
 func apply_settings() -> void:
 	if not is_instance_valid(player): return
 	player.reduced = _settings.reduced
+	player.stride_camera = _settings.stride_camera
 	player.sensitivity = _settings.sensitivity * 0.01
 	if cover.key.is_empty(): player.eyes.fov = _settings.fov
 	else: cover.set_fov(_settings.fov)

@@ -15,6 +15,7 @@ var look_blocked := false:
 		look_blocked = value
 		if value: _look_tail = Vector2.ZERO
 var reduced := false
+var stride_camera := true
 var sensitivity := 1.0
 var touch_sensitivity := 1.0
 var move_keys := PackedInt32Array([KEY_W, KEY_A, KEY_S, KEY_D])
@@ -198,11 +199,16 @@ func _physics_process(dt: float) -> void:
 	_smoothing = move_toward(_smoothing,0.0,dt*1.9)
 	_height = move_toward(_height,CROUCHED_EYE if crouched else STANDING_EYE,dt*3.6)
 	_place_view_body()
-	var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
-	_stride_blend = lerpf(_stride_blend,target_bob if on_ground and enabled else 0.0,1.0-exp(-dt*10.0))
-	var bob := _stride_blend*(0.84*sin(_step)+0.16*sin(2.0*_step))
-	_stride_offset = lerpf(_stride_offset,bob,1.0-exp(-dt*27.0))
-	eyes.position.y = _height+_smoothing+(0.0 if reduced else _stride_offset)
+	if stride_camera and not reduced:
+		var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
+		_stride_blend = lerpf(_stride_blend,target_bob if on_ground and enabled else 0.0,1.0-exp(-dt*10.0))
+		var bob := _stride_blend*(0.84*sin(_step)+0.16*sin(2.0*_step))
+		_stride_offset = lerpf(_stride_offset,bob,1.0-exp(-dt*27.0))
+	else:
+		# Comfort setting only: keep real locomotion/footstep phase and step smoothing.
+		_stride_blend = 0.0
+		_stride_offset = 0.0
+	eyes.position.y = _height+_smoothing+_stride_offset
 	body.crouched = crouched
 	body.airborne = not on_ground
 	body.animate(body_speed,dt,walking_back)

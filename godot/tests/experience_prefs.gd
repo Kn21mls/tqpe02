@@ -15,6 +15,7 @@ func _run() -> void:
 	a.ui_volume = 32
 	a.ambience_volume = 84
 	a.msaa = 2
+	a.stride_camera = false
 	a.hud_size = 2
 	a.hud_opacity = 0
 	a.sensitivity = 119
@@ -29,7 +30,7 @@ func _run() -> void:
 	var good := a.durable and b.music_volume == 19 and b.ui_volume == 32 and b.ambience_volume == 84
 	good = good and AudioServer.is_bus_mute(AudioServer.get_bus_index("SchoolFoley")) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("SchoolUI"))
 	good = good and root.msaa_3d == Viewport.MSAA_4X
-	good = good and b.hud_size == 2 and b.hud_opacity == 0 and b.hud_pixels(18) == 22
+	good = good and not b.stride_camera and b.hud_size == 2 and b.hud_opacity == 0 and b.hud_pixels(18) == 22
 	good = good and b.sensitivity == 119 and b.touch_sensitivity == 148
 	good = good and b.movement == PackedInt32Array([KEY_I,KEY_S,KEY_A,KEY_D])
 	good = good and not b.bind_movement(0,KEY_E) and not b.bind_movement(4,KEY_K)
@@ -45,7 +46,7 @@ func _run() -> void:
 	good = good and legacy.save(f) == OK
 	var old := Preferences.new()
 	old.read(f)
-	good = good and old.fov == 83 and old.hud_size == 1 and old.hud_opacity == 1
+	good = good and old.fov == 83 and old.stride_camera and old.hud_size == 1 and old.hud_opacity == 1
 	good = good and old.touch_sensitivity == 137 and old.movement == PackedInt32Array(Preferences.MOVE_DEFAULT)
 	legacy.set_value("ui","hud_size",99)
 	legacy.set_value("ui","hud_opacity",-99)
@@ -66,6 +67,7 @@ func _run() -> void:
 	menu.options()
 	good = good and menu.find_child("more_hud_size",true,false) is Button
 	good = good and menu.find_child("more_touch_sensitivity",true,false) is Button
+	good = good and menu.find_child("more_stride_camera",true,false) is Button
 	var bind := menu.find_child("movement_bind_0",true,false) as Button
 	good = good and bind != null and bind.text.ends_with("I")
 	good = good and menu.find_child("less_hud_opacity",true,false) is Button

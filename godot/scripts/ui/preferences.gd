@@ -4,7 +4,7 @@ const MOVE_DEFAULT := [KEY_W, KEY_A, KEY_S, KEY_D]
 # Do not steal the keys for mode actions, Space/Esc, switching items, or station arrows.
 const MOVE_KEYS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_I, KEY_J, KEY_K, KEY_L,
 	KEY_U, KEY_O, KEY_B, KEY_N, KEY_G, KEY_T]
-const KEYS := ["lang","quality","intensity","fov","volume","sensitivity","touch_sensitivity","reduced","fps","vhs","auto_scale","msaa","effects_volume","ambience_volume","music_volume","ui_volume","hud_size","hud_opacity"]
+const KEYS := ["lang","quality","intensity","fov","volume","sensitivity","touch_sensitivity","reduced","stride_camera","fps","vhs","auto_scale","msaa","effects_volume","ambience_volume","music_volume","ui_volume","hud_size","hud_opacity"]
 const MIX := {"Master":"volume","SchoolFoley":"effects_volume","SchoolAmbience":"ambience_volume","SchoolScore":"music_volume","SchoolUI":"ui_volume"}
 var lang := "ru"
 var quality := 1
@@ -18,6 +18,7 @@ var ui_volume := 70
 var sensitivity := 100
 var touch_sensitivity := 100
 var reduced := false
+var stride_camera := true
 var fps := false
 var vhs := false
 var auto_scale := OS.has_feature("web")
