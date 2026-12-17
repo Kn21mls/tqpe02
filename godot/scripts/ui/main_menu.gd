@@ -5,18 +5,18 @@ const Preferences := preload("res://scripts/ui/preferences.gd")
 const MODES := ["free","hunt","chaos","seek","operators"]
 const RU := ["Свободная игра","Охота Дежурного","Школьный хаос","Прятки","Операторы"]
 const EN := ["Free play","Hall Monitor Hunt","School Chaos","Hide and Seek","Operators"]
-const DARK := Color("151718")
-const INK := Color("eeede7")
+const DARK := Color("192425")
+const INK := Color("f0f0e7")
 const SOFT_INK := Color("b2b2a8")
-const STOCK := Color("121812")
+const STOCK := Color("142022")
 const MILK := Color("f1efe7")
 const FAINT := Color("d9d9d2")
-const RULE := Color("667065")
-const PAPER_RULE := Color("435048")
-const STAMP := Color("e0c68f")
-const DOCUMENT := Color("171d1a")
-const SCREEN := Color("101811")
-const LCD := Color("e1dfc9")
+const RULE := Color("6e817d")
+const PAPER_RULE := Color("415454")
+const STAMP := Color("f1cb8d")
+const DOCUMENT := Color("192425")
+const SCREEN := Color("142022")
+const LCD := Color("e1e8df")
 const REGULAR_PATH := "res://assets/ui_archive/PlexSansCondensed-Medium.ttf"
 const DISPLAY_PATH := "res://assets/ui_archive/PlexMono-Medium.ttf"
 
@@ -35,12 +35,17 @@ var _meta: FontVariation
 var _scroll: ScrollContainer
 var _surface: Control
 var _section: Label
+var _index_heading: Label
+var _mark: FontVariation
+var _placard := Rect2()
+var _utility_area := Rect2()
+var _mode_area := Rect2()
 var _legacy: Button
 var _go: Button
 var _how: Button
 var _rows: Array[Button] = []
 var _tools: Array[Button] = []
-var _chapter_area := Rect2()
+var _row_rects: Array[Rect2] = []
 var _action_area := Rect2()
 var _main_layout_queued := false
 var _unit := 1.0
@@ -63,6 +68,10 @@ func _ready() -> void:
 	_meta = FontVariation.new()
 	_meta.base_font = _display
 	_meta.spacing_glyph = 1
+	_mark = FontVariation.new()
+	_mark.base_font = _font
+	_mark.variation_embolden = 0.8
+	_mark.spacing_glyph = 1
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_queue_layout)
 	get_window().size_changed.connect(_queue_layout)
@@ -143,20 +152,27 @@ func _skin(item: Button, kind: String, active := false) -> void:
 	var color := INK
 	var over := Color.WHITE
 	var base := Color.TRANSPARENT
+	var pressed := Color("3b4e4e")
 	var hover := Color(1.0,1.0,1.0,.09)
 	var accent := STAMP
 	var edge := Color.TRANSPARENT
 	var edge_width := 0
 	var pad := 9
 	if kind == "rail":
-		color = MILK if active else FAINT
-		pad = roundi(23.0 * _unit)
+		color = Color("fff2ce") if active else FAINT
+		edge = Color("526563")
+		edge_width = 1
+		pad = roundi(43.0 * _unit)
 	elif kind == "chapter":
-		color = MILK
-		pad = 9
+		color = DARK
+		over = DARK
+		base = Color("e0e4d1")
+		hover = STAMP
+		pressed = Color("c4cabb")
+		pad = roundi(12.0 * _unit)
 	elif kind == "ink":
-		base = Color("314339")
-		hover = Color("44594b")
+		base = Color("344949")
+		hover = Color("435c5b")
 		edge = RULE
 		edge_width = 1
 	elif kind == "ghost":
@@ -167,7 +183,7 @@ func _skin(item: Button, kind: String, active := false) -> void:
 		edge_width = 1
 	item.add_theme_stylebox_override("normal", _box(base,edge,0,edge_width,pad))
 	item.add_theme_stylebox_override("hover", _box(hover,edge,0,edge_width,pad))
-	item.add_theme_stylebox_override("pressed", _box(Color("4b4334"),edge,0,edge_width,pad))
+	item.add_theme_stylebox_override("pressed", _box(pressed,edge,0,edge_width,pad))
 	item.add_theme_stylebox_override("disabled", _box(Color.TRANSPARENT,edge,0,edge_width,pad))
 	var focus := _box(Color.TRANSPARENT,accent,1,1,pad)
 	var stroke := maxi(1,roundi(_unit))
@@ -176,9 +192,9 @@ func _skin(item: Button, kind: String, active := false) -> void:
 	item.add_theme_color_override("font_color",color)
 	item.add_theme_color_override("font_focus_color",color)
 	item.add_theme_color_override("font_hover_color",over)
-	item.add_theme_color_override("font_pressed_color",MILK)
+	item.add_theme_color_override("font_pressed_color",DARK if kind == "chapter" else MILK)
 	item.add_theme_color_override("font_disabled_color",SOFT_INK)
-	item.add_theme_color_override("font_shadow_color",Color(0,0,0,.73))
+	item.add_theme_color_override("font_shadow_color",Color.TRANSPARENT if kind == "chapter" else Color(0,0,0,.64))
 	item.add_theme_constant_override("shadow_offset_y",1)
 
 func _button(text: String, id: String, pixels: int, kind: String, parent: Node) -> Button:
@@ -227,7 +243,9 @@ func main() -> void:
 	_reset("main")
 	_viewport_scroll()
 	_surface.draw.connect(_draw_chapters)
-	_section = _main_label("NIS FILES",26,MILK,"display")
+	_section = _main_label("NIS FILES",58,MILK)
+	_section.add_theme_font_override("font",_mark)
+	_index_heading = _main_label(tr2("РЕЖИМ ИГРЫ","GAME MODE"),13,STAMP,"meta")
 	for i in MODES.size():
 		var title_text: String = (EN if prefs.lang == "en" else RU)[i]
 		var line := _button(title_text,"select_%d" % i,21,"rail",_surface)
@@ -265,7 +283,7 @@ func _focus_chain(items: Array[Control]) -> void:
 
 func _console_shell(padding := 19) -> StyleBoxFlat:
 	var shell := _box(DOCUMENT,RULE,1,1,padding)
-	shell.border_width_top = 2
+	shell.border_width_top = 4
 	shell.border_width_right = 1
 	shell.shadow_color = Color(0.01,0.014,0.011,.55)
 	shell.shadow_size = 7
@@ -275,11 +293,9 @@ func _console_shell(padding := 19) -> StyleBoxFlat:
 	return shell
 
 func _display_well(padding := 12) -> StyleBoxFlat:
-	var well := _box(SCREEN,Color("#48564a"),1,1,padding)
-	well.border_width_top = 2
-	well.border_width_right = 1
-	well.content_margin_top = 10
-	well.content_margin_bottom = 10
+	var well := _box(SCREEN,Color("#476363"),3,0,padding)
+	well.content_margin_top = 7
+	well.content_margin_bottom = 7
 	return well
 
 func _make_mode_monitor() -> void:
@@ -366,90 +382,136 @@ func _layout_main() -> void:
 	_scale_tree(_surface)
 	var view := size / _unit
 	var safe := _insets() / _unit
-	var gutter := clampf(view.x*.048,17.0,65.0)
+	var gutter := clampf(view.x*.031,12.0,44.0)
 	var left := gutter + safe.x
 	var right := view.x - gutter - safe.z
-	var top := maxf(19.0,gutter*.54) + safe.y
-	var width := maxf(0.0,right-left)
-	var portrait := width < 490.0
-	var compact := view.y < 480.0 and not portrait
-	var row_height := 44.0 if portrait or compact else 39.0
-	var tool_height := 44.0 if portrait or compact else 37.0
-	var title_width := 138.0
-	var tools_top := top + 34.0 if portrait else top
-	_place(_section,Rect2(left,top,title_width,34.0))
-	var tool_sizes := [105.0,76.0,91.0,43.0,42.0]
-	var tool_scale := minf(1.0,maxf(0.2,(width-143.0 if not portrait else width)/357.0))
-	var tools_x := right - 357.0*tool_scale
+	var width := maxf(1.0,right-left)
+	var top := maxf(12.0,gutter*.62) + safe.y
+	var narrow := width < 590.0
+	var low := view.y < 580.0 and not narrow
+	var board_w := width if narrow else minf(382.0,width*.43)
+	var tool_sizes := [110.0,81.0,99.0,48.0,48.0]
+	var tools_w := minf(width,386.0)
+	var tools_x := left if narrow else right-tools_w
+	var tool_y := top if narrow or low else top+6.0
+	_utility_area = Rect2(tools_x,tool_y,tools_w,46.0)
 	for i in _tools.size():
-		var w: float = tool_sizes[i]*tool_scale
+		var w: float = tool_sizes[i] * tools_w / 386.0
 		_tools[i].alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_tools[i].add_theme_font_size_override("font_size",roundi(maxf(12.0,15.0*tool_scale)*_unit))
-		_place(_tools[i],Rect2(tools_x,tools_top,w,tool_height))
+		_tools[i].add_theme_font_size_override("font_size",roundi(clampf(w*.20,13.0,16.0)*_unit))
+		_place(_tools[i],Rect2(tools_x,tool_y,w,46.0))
 		tools_x += w
-	var resume_bottom := view.y - maxf(21.0,gutter*.45) - safe.w
-	var list_width := minf(width,maxf(217.0,minf(316.0,width*.68)))
-	var reserve := (139.0 if portrait and is_instance_valid(_legacy) else 97.0) if not compact else 1.0
-	var list_top := maxf(tools_top+tool_height+17.0,resume_bottom - row_height*5.0 - reserve)
-	_chapter_area = Rect2(left,list_top,list_width,row_height*5.0)
+	if width >= 830.0 and view.y >= 570.0:
+		_layout_receiver(Rect2(left,0.0,width,view.y-safe.w),safe.w)
+		return
+	var board_y := top
+	if narrow:
+		# Leave a window onto the school above the controls on tall phones.
+		board_y = tool_y + 55.0 + clampf(view.y-670.0-safe.y-safe.w,0.0,158.0)
+	var pad := 15.0 if board_w < 290.0 else 23.0
+	var inner := maxf(1.0,board_w-pad*2.0)
+	var bx := left + pad
+	var by := board_y + (9.0 if low else 15.0)
+	_section.add_theme_font_size_override("font_size",roundi((34.0 if low else (43.0 if board_w < 300.0 else 58.0))*_unit))
+	_place(_section,Rect2(bx,by,inner,40.0 if low else 61.0))
+	by += 39.0 if low else 64.0
+	_place(_index_heading,Rect2(bx,by,inner,21.0))
+	by += 22.0
+	_row_rects.clear()
 	for i in _rows.size():
-		_skin(_rows[i],"rail",i == selected)
-		_place(_rows[i],Rect2(left,list_top+i*row_height,list_width,row_height))
-	var play_x := left
-	var play_y := _chapter_area.end.y+11.0
-	var play_w := minf(232.0,width)
-	if compact:
-		play_x = right-minf(232.0,maxf(152.0,width-_chapter_area.size.x-18.0))
-		play_y = maxf(tools_top+tool_height+12.0,resume_bottom-95.0)
-		play_w = right-play_x
-	_go.add_theme_font_size_override("font_size",roundi((21.0 if compact else 23.0)*_unit))
-	_place(_go,Rect2(play_x,play_y,play_w,45.0))
-	_place(_how,Rect2(play_x,play_y+45.0,play_w,44.0 if portrait or compact else 36.0))
-	_action_area = Rect2(play_x,play_y,play_w,89.0)
-	_monitor.visible = not portrait and not compact and width >= 820.0
-	if _monitor.visible:
-		_place(_monitor,Rect2(right-260.0,resume_bottom-122.0,260.0,78.0))
-	var height := maxf(view.y,maxf(_chapter_area.end.y,_action_area.end.y)+maxf(21.0,gutter*.45)+safe.w)
+		_place_mode(i,Rect2(bx,by+i*44.0,inner,44.0),21.0)
+	var rows_end := by + 44.0*MODES.size()
+	by = rows_end + (7.0 if low else 12.0)
+	var ax := bx
+	var action_w := inner
+	if low:
+		# A rotated phone uses a two-column composition with real touch targets.
+		ax = right - minf(320.0,width-board_w-18.0)
+		action_w = right-ax
+		by = maxf(_utility_area.end.y+12.0,view.y-235.0-safe.w)
+	_placard = Rect2(left,board_y,board_w,0.0)
+	_mode_area = Rect2(ax,by,action_w,74.0)
+	_monitor.visible = true
+	_place(_monitor,_mode_area)
+	by += 79.0
+	_go.add_theme_font_size_override("font_size",roundi(23.0*_unit))
+	_place(_go,Rect2(ax,by,action_w,48.0))
+	_place(_how,Rect2(ax,by+48.0,action_w,44.0))
+	_action_area = Rect2(_mode_area.position,Vector2(action_w,171.0))
+	by += 92.0
 	if is_instance_valid(_legacy):
-		if portrait:
-			_place(_legacy,Rect2(left,play_y+89.0,minf(205.0,width),40.0))
-			height = maxf(height,play_y+136.0+safe.w)
-		elif compact:
-			_place(_legacy,Rect2(play_x,play_y+89.0,play_w,40.0))
-			height = maxf(height,play_y+132.0+safe.w)
-		else: _place(_legacy,Rect2(right-190.0,resume_bottom-34.0,190.0,37.0))
+		if narrow or low:
+			_place(_legacy,Rect2(ax,by,action_w,44.0))
+			by += 44.0
+		else:
+			_place(_legacy,Rect2(right-207.0,view.y-safe.w-59.0,207.0,44.0))
+	_placard.size.y = (rows_end if low else by) - board_y + 13.0
+	var height := maxf(view.y,maxf(_placard.end.y,by)+safe.w+12.0)
 	_surface.custom_minimum_size = Vector2(size.x,height*_unit)
 	_surface.size = _surface.custom_minimum_size
 	_surface.queue_redraw()
 
-func _fade(rect: Rect2,a: float,b: float,c: float,d: float) -> void:
-	# Four canvas vertices, no shader pass, no texture over the school footage.
-	var dark := Color(.022,.024,.026,0.0)
-	_surface.draw_polygon(PackedVector2Array([rect.position,Vector2(rect.end.x,rect.position.y),
-		rect.end,Vector2(rect.position.x,rect.end.y)]),
-		PackedColorArray([Color(dark,a),Color(dark,b),Color(dark,c),Color(dark,d)]))
+func _place_mode(index: int, rect: Rect2, font_size: float) -> void:
+	_row_rects.append(rect)
+	_skin(_rows[index],"rail",index == selected)
+	_rows[index].add_theme_font_size_override("font_size",roundi(font_size*_unit))
+	_place(_rows[index],rect)
+
+func _layout_receiver(area: Rect2, safe_bottom: float) -> void:
+	# Wide desktop furniture: a single low video receiver with a left status
+	# readout, three channels per line, and the actual scene above it.
+	var cols := 3 if area.size.x >= 1000.0 else 2
+	var rows := ceili(float(MODES.size())/float(cols))
+	var height := 199.0 if cols == 3 else 243.0
+	var x := area.position.x+18.0
+	var y := area.end.y-height-20.0
+	var left_width := clampf(area.size.x*.265,231.0,319.0)
+	var right_x := x+left_width+19.0
+	var channel_w := (area.end.x-right_x-18.0-8.0*(cols-1))/float(cols)
+	_placard = Rect2(area.position.x,y,area.size.x,height)
+	_section.add_theme_font_size_override("font_size",roundi(57.0*_unit))
+	_place(_section,Rect2(x,y+15.0,left_width,61.0))
+	_mode_area = Rect2(x,y+83.0,left_width,71.0)
+	_monitor.visible = true
+	_place(_monitor,_mode_area)
+	if is_instance_valid(_legacy):
+		_place(_legacy,Rect2(x,y+height-49.0,left_width,44.0))
+	_place(_index_heading,Rect2(right_x,y+13.0,160.0,21.0))
+	_row_rects.clear()
+	for i in _rows.size():
+		_place_mode(i,Rect2(right_x+float(i%cols)*(channel_w+8.0),y+36.0+floorf(float(i)/float(cols))*48.0,channel_w,44.0),
+			19.0 if channel_w < 230.0 else 21.0)
+	var command_y := y+40.0+float(rows)*48.0
+	var action_w := minf(265.0,(area.end.x-right_x-18.0)*.55)
+	_place(_go,Rect2(right_x,command_y,action_w,48.0))
+	_place(_how,Rect2(right_x+action_w+8.0,command_y,149.0,48.0))
+	_action_area = Rect2(right_x,command_y,action_w,48.0)
+	_surface.custom_minimum_size = Vector2(size.x,maxf(size.y,(area.end.y+safe_bottom)*_unit))
+	_surface.size = _surface.custom_minimum_size
+	_surface.queue_redraw()
 
 func _draw_chapters() -> void:
-	if _chapter_area.size.x <= 0.0: return
-	var bound := _surface.size / _unit
+	if _placard.size.x <= 0.0 or _row_rects.size() != MODES.size(): return
 	_surface.draw_set_transform(Vector2.ZERO,0.0,Vector2(_unit,_unit))
-	# The living school remains full-frame. Only the interface has a legibility wash.
-	_fade(Rect2(0,0,bound.x,minf(111.0,bound.y)),.56,.56,0.0,0.0)
-	var in_list := _action_area.position.x < _chapter_area.end.x
-	var edge := minf(bound.x,_chapter_area.end.x+maxf(115.0,bound.x*.12))
-	var brush_y := maxf(0.0,_chapter_area.position.y-40.0)
-	var brush_bottom := _action_area.end.y+20.0 if in_list else _chapter_area.end.y+23.0
-	_fade(Rect2(0,brush_y,edge,40.0),0.0,0.0,0.0,.78)
-	_fade(Rect2(0,brush_y+40.0,edge,maxf(1.0,brush_bottom-brush_y-40.0)),.78,0.0,0.0,.78)
-	if not in_list:
-		_fade(Rect2(_action_area.position.x-30.0,_action_area.position.y-35.0,
-			bound.x-_action_area.position.x+30.0,140.0),0.0,.22,.68,.40)
-	if is_instance_valid(_legacy):
-		var y := _legacy.position.y/_unit
-		if _legacy.position.x/_unit > _chapter_area.end.x and in_list:
-			_fade(Rect2(bound.x-230.0,y-11.0,230.0,48.0),0.0,.55,.58,0.0)
-	var active := _chapter_area.position + Vector2(9.0,(float(selected)+.5)*_chapter_area.size.y/5.0)
-	_surface.draw_rect(Rect2(active-Vector2(2.0,3.0),Vector2(5.0,6.0)),STAMP)
+	# One painted metal placard; no tint or overlay on the 3D view.
+	_surface.draw_rect(Rect2(_placard.position+Vector2(5,6),_placard.size),Color(0,0,0,.54))
+	_surface.draw_rect(_placard,DARK)
+	_surface.draw_rect(_placard,Color("50605e"),false,1.0)
+	_surface.draw_rect(Rect2(_placard.position,Vector2(_placard.size.x,4.0)),Color("ac7660"))
+	_surface.draw_rect(_utility_area,DARK)
+	_surface.draw_rect(_utility_area,Color("50605e"),false,1.0)
+	if _mode_area.position.x >= _placard.end.x:
+		var more := 49.0 if is_instance_valid(_legacy) else 5.0
+		_surface.draw_rect(Rect2(_action_area.position-Vector2(4,4),_action_area.size+Vector2(8,more)),DARK)
+	elif is_instance_valid(_legacy) and _legacy.position.x/_unit >= _placard.end.x:
+		_surface.draw_rect(Rect2(_legacy.position/_unit,_legacy.size/_unit),DARK)
+	var chip := _row_rects[selected]
+	_surface.draw_rect(chip,Color("304445"))
+	for i in MODES.size():
+		var at := _row_rects[i].position + Vector2(9.0,27.0)
+		_surface.draw_string(_display,at,"%02d"%(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1.0,13,
+			STAMP if i == selected else SOFT_INK)
+	_surface.draw_rect(Rect2(chip.position,Vector2(3.0,chip.size.y)),STAMP)
 
 func _document(next: String, _caption: String, heading: String) -> void:
 	_reset(next)
@@ -480,21 +542,24 @@ func _document(next: String, _caption: String, heading: String) -> void:
 	led.custom_minimum_size = Vector2(5,5)
 	status_line.add_child(led)
 	var meta := _label(_channel_name(next),12,STAMP,"meta")
+	meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_line.add_child(meta)
-	var head := _label(heading,26,LCD,"display")
+	var head := _label(heading,29,LCD)
+	head.add_theme_font_override("font",_mark)
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	readout.add_child(head)
 	_queue_layout()
 
 func _channel_name(target: String) -> String:
 	match target:
-		"pause": return tr2("КАДР УДЕРЖАН","FRAME HOLD")
+		"pause": return title().to_upper()
 		"result": return tr2("СЕАНС ЗАКОНЧЕН","SESSION ENDED")
 		"loading": return tr2("ЗАПУСК","STARTUP")
 		"error": return tr2("ЗАПУСК ПРЕРВАН","STARTUP INTERRUPTED")
 		"wait": return tr2("ОЖИДАНИЕ ИГРОКОВ","WAITING FOR PLAYERS")
 		"lobby": return tr2("СЕТЕВОЕ ПОДКЛЮЧЕНИЕ","ONLINE CONNECTION")
-		"options": return tr2("КАНАЛЫ СИГНАЛА","SIGNAL CHANNELS")
+		"options": return tr2("ИЗОБРАЖЕНИЕ / ЗВУК / УПРАВЛЕНИЕ","DISPLAY / AUDIO / CONTROLS")
 		_: return title().to_upper()
 
 func _layout_doc() -> void:
@@ -503,7 +568,7 @@ func _layout_doc() -> void:
 	var safe := _insets()
 	var margin := clampf(size.x*.049,18.0*_unit,64.0*_unit)
 	var compact := page in ["pause","hunt","loading","error","result"]
-	var sheet_w := maxf(240.0*_unit,minf((394.0 if compact else 520.0)*_unit,size.x-margin*2.0-safe.x-safe.z))
+	var sheet_w := maxf(1.0,minf((394.0 if compact else 520.0)*_unit,size.x-margin*2.0-safe.x-safe.z))
 	_sheet.size = Vector2(sheet_w,0)
 	var top := maxf(24.0*_unit,margin*.88) + safe.y
 	if page == "pause": top = maxf(top,size.y*.24)
@@ -587,10 +652,14 @@ func _edit(placeholder: String, value: String, length: int) -> LineEdit:
 
 func lobby(origin: String, reason := "") -> void:
 	_document("lobby",_subfile(),tr2("Комната","Room"))
-	name_field = _edit(tr2("Имя игрока","Player name"),_nick,20)
+	_item_label(tr2("ИМЯ ИГРОКА","PLAYER NAME"),12,STAMP,"meta")
+	name_field = _edit(tr2("Гость","Guest"),_nick,20)
+	if not OS.has_feature("web"): _item_label(tr2("АДРЕС СЕРВЕРА","SERVER ADDRESS"),12,STAMP,"meta")
 	address = _edit("http://127.0.0.1:4682",room_host if not room_host.is_empty() else origin,140)
 	address.editable = not OS.has_feature("web")
-	invite = _edit(tr2("Код комнаты","Room code"),_invite,10)
+	address.visible = address.editable
+	_item_label(tr2("КОД ПРИГЛАШЕНИЯ","INVITE CODE"),12,STAMP,"meta")
+	invite = _edit(tr2("Вставь код, чтобы войти","Paste a code to join"),_invite,10)
 	_command(tr2("Создать комнату →","Create room →"),"host",true)
 	_command(tr2("Войти по коду","Join by code"),"join")
 	if OS.has_feature("web"): _command(tr2("Старая сетевая версия","Classic online version"),"legacy")
@@ -624,8 +693,6 @@ func status(value: String) -> void:
 
 func pause_menu() -> void:
 	_document("pause",_subfile(),tr2("Пауза","Pause"))
-	var context := _item_label(title(),16,FAINT)
-	context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var resume := _command(tr2("Продолжить","Resume"),"resume",true)
 	resume.tooltip_text = tr2("Продолжить · Esc","Resume · Esc")
 	_command(tr2("Настройки","Settings"),"options")

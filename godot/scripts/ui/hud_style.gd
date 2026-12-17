@@ -1,14 +1,14 @@
 extends RefCounted
 ## Shared, static gameplay UI palette. No screen treatment or per-frame theme work.
-const STOCK := Color("171d1a")
-const STOCK_FIRM := Color("2b342d")
-const PANEL := Color("171d1aef")
-const SCREEN := Color("121812")
-const PAPER := Color("e1dfc9")
+const STOCK := Color("192425")
+const STOCK_FIRM := Color("2b3e3e")
+const PANEL := Color("192425ef")
+const SCREEN := Color("142022")
+const PAPER := Color("e1e8df")
 const TEXT := Color("ebe9d8")
 const MUTED := Color("b4bdae")
-const EDGE := Color("667065")
-const FOCUS := Color("e3c884")
+const EDGE := Color("6e817d")
+const FOCUS := Color("f1cb8d")
 const SIGNAL := Color("b8d8a3")
 const ERROR := Color("efad91")
 const LAMP_OFF := Color("36443b")
@@ -68,7 +68,7 @@ static func slate(margin := 14.0) -> StyleBoxFlat:
 
 
 static func screen(margin := 10.0) -> StyleBoxFlat:
-	var glass := _box(SCREEN,Color("475349"),1,margin)
+	var glass := _box(SCREEN,Color("476363"),1,margin)
 	glass.border_width_top = 2
 	return glass
 
@@ -83,11 +83,11 @@ static func label(item: Label, px: int, color := TEXT, readout := false) -> void
 static func button(item: Button, px: int, padding := 12.0) -> void:
 	if not _button_boxes.has(padding):
 		_button_boxes[padding] = {
-			"normal":_box(Color("1d251fe8"),EDGE,1,padding),
+			"normal":_box(Color("223034ed"),EDGE,1,padding),
 			"hover":_box(STOCK_FIRM,PAPER,1,padding),
 			"pressed":_box(PAPER,FOCUS,1,padding),
 			"hover_pressed":_box(FOCUS,FOCUS,1,padding),
-			"disabled":_box(Color("1c251fdf"),Color("465149"),1,padding),
+			"disabled":_box(Color("253034ed"),Color("465149"),1,padding),
 			"focus":_box(Color.TRANSPARENT,FOCUS,2,0.0),
 		}
 	var styles: Dictionary = _button_boxes[padding]

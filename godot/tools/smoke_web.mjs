@@ -150,19 +150,19 @@ try {
 
   if (!bootOnly) {
     if (fixedResolution) {
-      await page.mouse.click(990,50); // Settings
+      await page.mouse.click(1095,54); // Settings
       await page.waitForTimeout(800);
-      await page.mouse.click(358,565); // Auto resolution, minus/toggle off
+      await page.mouse.click(413,441); // Auto resolution, minus/toggle off
       await page.waitForTimeout(800);
       await capture('01b-fixed-settings.png');
-      await page.mouse.click(260,627); // Done
+      await page.mouse.click(323,184); // Done
       await page.waitForTimeout(800);
     }
     if (rejectSoloOnce) {
       const soloPattern = /[\/]rc07-solo-[a-f0-9]{64}\.pck(?:\?.*)?$/;
       assert.ok(deferredPattern != null, 'A deferred pack pattern is required for the retry test');
       await page.route(soloPattern, route=>route.abort('failed'),{times:1});
-      await page.mouse.click(260,505);
+      await page.mouse.click(527,661);
       await page.locator('canvas[data-nis-load-error="true"]').waitFor({timeout:90000});
       assert.equal(await page.locator('canvas[data-nis-ready="true"]').count(),0,'Never ready with missing Solo pack');
       await capture('01c-deferred-rejected.png');
@@ -180,7 +180,7 @@ try {
       }
     }
     const freeStart = performance.now();
-    await page.mouse.click(260,505);  // Living School, Play (default Free Play)
+    await page.mouse.click(527,661);  // Living School, Play (default Free Play)
     if (rejectedRetry) await page.locator('canvas[data-nis-load-error="true"]').waitFor({state:'detached',timeout:12000});
     // The game sets this only after collision tiles and the spawn are ready.
     // Pointer lock is not gameplay readiness: the click may capture before loading.
@@ -243,21 +243,21 @@ try {
       await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
       await page.waitForTimeout(250); // allow the next UI frame after browser releases lock
       await capture('04-esc.png');
-      await page.mouse.click(260,238);  // Resume in pause menu
+      await page.mouse.click(260,301);  // Resume in pause menu
       await waitForLock(12000);
       resumed = true;
       await page.waitForTimeout(800); // the normal post-capture guard
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.pointerLockElement, {}, {timeout:8000});
       await page.waitForTimeout(250);
-      await page.mouse.click(260,352);  // Main menu
+      await page.mouse.click(260,410);  // Main menu
       await page.locator('canvas[data-nis-ready="true"]').waitFor({state:'detached',timeout:8000});
       returned = true;
       await capture('05-menu-returned.png');
       if (warmReload) {
         const beforeWarm = [...requests].filter(([name])=>deferredPattern?.test(name));
         const warmStart = performance.now();
-        await page.mouse.click(260,505);
+        await page.mouse.click(527,661);
         await waitForWorld();
         warmMs = Math.round(performance.now()-warmStart);
         assert.deepEqual([...requests].filter(([name])=>deferredPattern?.test(name)), beforeWarm,

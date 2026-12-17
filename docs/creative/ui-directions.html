@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NIS Files: три композиции</title>
+<style>
+@font-face{font-family:Plex;src:url("../../godot/assets/ui_archive/PlexSansCondensed-Medium.ttf")}
+@font-face{font-family:Mono;src:url("../../godot/assets/ui_archive/PlexMono-Medium.ttf")}
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;color:#eae8de;background:#182021;font:18px Plex,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 26px;background:#141919;border-bottom:1px solid #545b59}header strong{margin-right:12px}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;background:none;border:0;text-align:left;padding:0 10px}
+header button{border:1px solid #545b59}.active,button[aria-pressed=true],button:hover{background:#edf0d7;color:#162122}button:focus-visible{outline:2px solid #f3c481;outline-offset:2px}
+main{position:relative;min-height:660px;height:calc(100dvh - 65px);background:#13181a center/cover no-repeat url("../../dist/night-corridor-800.webp")}
+section{position:absolute}section[hidden]{display:none}h1,h2,p{margin:0}h1{font-size:56px;line-height:1;font-weight:900;letter-spacing:-.03em}span,h2,small{font:13px Mono,monospace}
+.modes{display:grid;padding:15px 0 0;gap:2px}button.entry{border-bottom:1px solid #566663;width:100%}.entry span{display:inline-block;min-width:30px}.enter{display:block;margin-top:12px;border-left:4px solid #d5a76c;background:#324446;width:100%}
+.detail{margin-top:14px;min-height:68px}.detail p{font-size:19px}.detail h2{color:#f3c481;margin-bottom:4px}
+.door{top:7%;left:4%;width:365px;padding:25px;background:#192425;border:1px solid #728383;border-top:5px solid #ac7660;box-shadow:6px 10px #0d1316a6}.door header{padding:0 0 10px;background:none;border:0}.door header span{color:#f3c481}
+.channels{inset:auto 4% 6%;display:grid;grid-template-columns:1.3fr 2fr;gap:30px;background:#1a1d1df5;padding:16px 22px;border-top:5px double #d5a76c}.channels .modes{padding:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.directory{inset:10% 5% auto auto;width:520px;max-width:90vw;padding:20px 26px;color:#242725;background:#b8c2b3;border:5px double #535f59}.directory h1{font-size:47px}.directory button{border-color:#737f78}.directory .entry[aria-pressed=true]{background:#2b4343;color:white}.directory .detail h2{color:#405950}.directory .enter{color:white}
+@media(max-width:600px){main{height:auto}.door{left:5%;top:3%;max-width:90vw}.channels{grid-template-columns:1fr;gap:8px}.channels .modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header><strong>Варианты композиции</strong><button data-view="door" aria-pressed="true">А / Дверная табличка</button><button data-view="channels" aria-pressed="false">Б / Видеоприёмник</button><button data-view="directory" aria-pressed="false">В / Этажный указатель</button></header>
+<main>
+<section class="door"><header><span>РЕЖИМ ИГРЫ</span></header><h1>NIS FILES</h1><div class="modes"></div><div class="detail"><h2></h2><p></p></div><button class="enter"></button></section>
+<section class="channels" hidden><div><h1>NIS FILES</h1><div class="detail"><h2></h2><p></p></div></div><div><div class="modes"></div><button class="enter"></button></div></section>
+<section class="directory" hidden><small>ШКОЛА / ВЫБОР РЕЖИМА</small><h1>NIS FILES</h1><div class="modes"></div><div class="detail"><h2></h2><p></p></div><button class="enter"></button></section>
+</main>
+<script>
+const modes = [
+  ['Свободная игра','ОДИНОЧНАЯ ИГРА','Исследуй опустевшую школу без таймера.','Войти в школу'],
+  ['Охота Дежурного','СОЛО / СЕТЬ','Почини три щитка. Дежурный слышит шаги.','Играть'],
+  ['Школьный хаос','СЕТЕВАЯ ИГРА','Доставь предмет в зону своей команды.','В комнату'],
+  ['Прятки','СЕТЕВАЯ ИГРА','Найди укрытие до начала поиска.','В комнату'],
+  ['Операторы','СЕТЕВАЯ ИГРА','Сними эпизод и посмотри запись в 305-м.','В комнату']
+];
+const sections = [...document.querySelectorAll('main section')];
+let mode = 0;
+for (const section of sections) {
+  modes.forEach(([name], i) => {
+    const btn = document.createElement('button');
+    btn.className = 'entry';
+    const number = document.createElement('span');
+    number.textContent = String(i + 1).padStart(2, '0');
+    btn.append(number, ' ' + name);
+    btn.onclick = () => { mode = i; render(); };
+    section.querySelector('.modes').append(btn);
+  });
+  section.querySelector('.enter').onclick = () => {
+    section.querySelector('.detail p').textContent = 'Прототип: открыт режим «' + modes[mode][0] + '».';
+  };
+}
+document.querySelectorAll('header [data-view]').forEach(btn => btn.onclick = () => {
+  sections.forEach(section => section.hidden = !section.classList.contains(btn.dataset.view));
+  document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed',x === btn));
+  render();
+});
+function render() {
+  for (const section of sections) {
+    [...section.querySelector('.modes').children].forEach((btn,i) => btn.setAttribute('aria-pressed', i === mode));
+    section.querySelector('.detail h2').textContent = modes[mode][1];
+    section.querySelector('.detail p').textContent = modes[mode][2];
+    section.querySelector('.enter').textContent = modes[mode][3] + ' ›';
+  }
+}
+render();
+</script>
+</html>
