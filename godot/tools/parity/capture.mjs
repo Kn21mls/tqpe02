@@ -41,11 +41,12 @@ async function engine(kind){
       const result=await build({entryPoints:['app.js'],outdir:'dist/room-305/_solo',
         bundle:true,splitting:true,format:'esm',minify:true,write:false,chunkNames:'chunks/[name]-[hash]',
         define:{NIS_RC07:'true',NIS_BUILD_IDENTITY:'null'},plugins:[{name:'pose',setup(api){
-          api.onLoad({filter:/[/\\\\]tour\\.js$/},async ({path})=>({loader:'js',
-            contents:await readFile(path,'utf8')+'\\n'+await readFile(new URL('reference.js.in',import.meta.url),'utf8')}));
+          api.onLoad({filter:/[/\\]tour\.js$/},async ({path})=>({loader:'js',
+            contents:await readFile(path,'utf8')+'\n'+await readFile(new URL('reference.js.in',import.meta.url),'utf8')}));
         }}]});
-      const chunks=new Map(result.outputFiles.map(f=>['/'+relative('dist',f.path).replaceAll('\\\\','/'),f.contents]));
-      await page.route('**/_solo/**/*.js*',route=>{
+      const chunks=new Map(result.outputFiles.map(f=>['/'+relative('dist',f.path).replaceAll('\\','/'),f.contents]));
+      assert.ok([...chunks.values()].some(c=>Buffer.from(c).includes('nisParityShot')),'Missing reference probe');
+      await page.route(url=>chunks.has(url.pathname),route=>{
         const body=chunks.get(new URL(route.request().url()).pathname);
         return body?route.fulfill({contentType:'text/javascript',body}):route.continue();
       });

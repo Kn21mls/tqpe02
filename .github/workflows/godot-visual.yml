@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: visual-parity-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -26,7 +26,7 @@ jobs:
       - run: node godot/tools/parity/capture.mjs
         env:
           NIS_WEB_SOFTWARE: 1
-          NIS_VIEWS: 8
+          NIS_VIEWS: 32
       - if: always()
         run: |
           python3 -c 'import PIL' || python3 -m pip install Pillow==11.3.0
