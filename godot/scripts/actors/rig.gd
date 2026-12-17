@@ -91,9 +91,11 @@ func _install_view_body() -> void:
 
 
 func gesture(clip: String, seconds: float) -> void:
+	# Repeated snapshots can extend one gesture while it plays; they are
+	# not a new event and must not return it to its starting pose.
+	_new_gesture = _new_gesture or override_clip != clip or override_time <= 0.0
 	override_time = seconds
 	override_clip = clip
-	_new_gesture = true
 
 func animate(speed: float, delta: float, backwards := false) -> void:
 	if monitor:

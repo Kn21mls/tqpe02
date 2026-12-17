@@ -69,6 +69,12 @@ func _verify() -> void:
 	actor.body.gesture("land",0.24)
 	actor.body.animate(0.0,0.016)
 	_test(clip.current_animation == "land","landing gesture follows a held jump")
+	clip.advance(0.05)
+	var first := clip.current_animation_position
+	actor.body.gesture("land",0.24)
+	actor.body.animate(0.0,0.016)
+	clip.advance(0.05)
+	_test(clip.current_animation_position > first+0.01,"repeated gesture snapshots do not rewind a live animation")
 	var lobby := LobbyScene.instantiate()
 	root.add_child(lobby)
 	lobby.set_process(false)
