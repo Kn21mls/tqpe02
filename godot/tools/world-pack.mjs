@@ -118,11 +118,11 @@ function surfaceFor(zone, mat, solid, collisionOnly, lockerLeaf) {
   });
   return zone.surfaces.get(key);
 }
-export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
+export function packMap({meshes, doors, byHinge, gltf, images, albedos, movable = new Map()}) {
   assert.equal(endianness(), 'LE', 'The pinned Godot targets and generator require LE');
   const materials = new Map();
   for (const m of gltf.materials) if (!materials.has(m.name)) materials.set(m.name, m);
-  const zones = new Map(), leaves = new Map(), bounds = new Box3();
+  const zones = new Map(), leaves = new Map(), furniture = new Map(), bounds = new Box3();
   function getZone(key, bins=zones) {
     if (!bins.has(key)) bins.set(key, newZone(key));
     return bins.get(key);
@@ -133,6 +133,8 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
     const hinge = doors.get(mesh);
     const model = mesh.matrixWorld;
     const target = hinge ? getZone(byHinge.get(hinge), leaves) : null;
+    const owned = movable.get(mesh);
+    assert.ok(!owned || !hinge, 'A moving prop cannot own a hinged surface');
     if (hinge) inverse.copy(hinge.matrixWorld).invert();
     const transform = hinge ? combined.multiplyMatrices(inverse,model) : model;
     const reverse = transform.determinant() >= 0; // glTF CCW, Godot CW
@@ -145,7 +147,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
     const map = new Map();
     const angle = mat.binding ? mat.binding.rotation * Math.PI / 180 : mat.angle;
     const co = Math.cos(angle), si = Math.sin(angle);
-    function put(s,id,point) {
+    function put(s,id,point,prop) {
       let cache = map.get(s);
       if (!cache) { cache = new Map(); map.set(s, cache); }
       const old = cache.get(id);
@@ -154,6 +156,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       cache.set(id,next); s.index.push(next);
       v.copy(point);
       if (hinge) v.applyMatrix4(inverse);
+      else if (prop) v.sub(prop.home);
       n.fromBufferAttribute(normal,id).applyMatrix3(axis).normalize();
       s.p.push(v.x,v.y,v.z); s.n.push(n.x,n.y,n.z);
       if (mat.binding) {
@@ -184,7 +187,12 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
       if (area < 1e-16) { rejected++; continue; }
       const large = Math.max(a.x,b.x,c.x)-Math.min(a.x,b.x,c.x)>8 || Math.max(a.z,b.z,c.z)-Math.min(a.z,b.z,c.z)>8;
       const key = large ? 'shell' : Math.floor((a.x+b.x+c.x)/(3*cellSize))+'_'+Math.floor((a.z+b.z+c.z)/(3*cellSize));
-      const zone = target ?? getZone(key);
+      const prop = owned?.get(ia);
+      assert.ok(!owned || (prop === owned.get(ib) && prop === owned.get(ic)),
+        'Furniture must own the whole source triangle');
+      // Exactly one owner per source triangle: its moving body OR its original
+      // visual and static collision tile, never both.
+      const zone = prop ? getZone(prop.id,furniture) : target ?? getZone(key);
       // The F1 grout is itself a walking surface at the ground-floor spawn,
       // not a decal. Keep it even where its narrow triangles are tiny.
       const support = mesh.material.name === '77 · Межплиточный шов';
@@ -201,12 +209,12 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
         const face = s.index.length / 3;
         addFootstepRun(s.footsteps,face,face+1,footstep);
       }
-      put(s,ia,a);
-      if (reverse) { put(s,ic,c); put(s,ib,b); }
-      else { put(s,ib,b); put(s,ic,c); }
+      put(s,ia,a,prop);
+      if (reverse) { put(s,ic,c,prop); put(s,ib,b,prop); }
+      else { put(s,ib,b,prop); put(s,ic,c,prop); }
     }
   }
-  return {zones, leaves, bounds, rejected};
+  return {zones, leaves, furniture, bounds, rejected};
 }
 
 // A single 16 m × 16 m surface can span all three levels. A camera inside its

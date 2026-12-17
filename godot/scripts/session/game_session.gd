@@ -60,6 +60,7 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 			return
 	world = WORLD.instantiate() as World
 	if "solo" in world: world.set("solo",not online)
+	world.allow_dynamic_furniture = mode == "free" and not online
 	add_child(world)
 	var end := Time.get_ticks_msec() + 45000
 	while is_inside_tree() and not world.is_ready_for_play():
@@ -72,6 +73,8 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 	add_child(player)
 	var forward: Vector3 = world.marker_directions.get(world.assets.manifest.map.defaultSpawnId, Vector3.FORWARD)
 	player.spawn(world.spawn_point(), atan2(-forward.x,-forward.z), asin(clampf(forward.y,-1.0,1.0)))
+	if mode == "free" and not online and is_instance_valid(world.furniture):
+		world.furniture.bind_player(player)
 	director = DIRECTOR.instantiate() as Director
 	add_child(director)
 	director.hint.connect(hint.emit)
@@ -157,12 +160,18 @@ func interact(transport: Node) -> bool:
 			return transport != null and transport.has_method("use_cover") and transport.use_cover()
 		return set_cover("")
 	if online and not network_movement: return false
+	if _holding_furniture():
+		world.furniture.release()
+		hint.emit("")
+		return true
 	if director.use(): return true
 	if mode == "free" and not online and ClassroomPower.aimed(world,player):
 		var light_on := ClassroomPower.toggle(world)
 		_audio.contact(&"switch",ClassroomPower.CENTER)
 		hint.emit(("Свет включён" if light_on else "Свет выключен") if _settings.lang == "ru"
 			else ("Lights on" if light_on else "Lights off"))
+		return true
+	if _can_use_items() and is_instance_valid(world.furniture) and world.furniture.try_grab():
 		return true
 	var pos := player.eyes.global_position
 	var direction := -player.eyes.global_basis.z
@@ -201,18 +210,45 @@ func _wheel_open() -> bool:
 	return is_instance_valid(items) and items.wheel_open
 
 func _cancel_items() -> void:
+	if _holding_furniture(): world.furniture.release()
 	if is_instance_valid(items): items.cancel()
 	if is_instance_valid(player): player.look_blocked = false
 
 func open_item_wheel() -> void:
 	if _can_use_items() and is_instance_valid(items):
+		if _holding_furniture(): world.furniture.release()
 		items.open_touch()
+
+func _holding_furniture() -> bool:
+	return is_instance_valid(world) and is_instance_valid(world.furniture) and world.furniture.is_gripping()
+
+
+func furniture_action_prompt(touch: bool) -> String:
+	if not _can_use_items() or _wheel_open() or not is_instance_valid(world.furniture): return ""
+	if _holding_furniture():
+		if touch:
+			return "Стик · двигать диван   ·   Действие: отпустить" if _settings.lang=="ru" else "Stick · move sofa   ·   Use: release"
+		return "Движение · толкать / тянуть   ·   R повернуть   ·   E отпустить" if _settings.lang=="ru" \
+			else "Move · push / pull / slide   ·   R turn   ·   E release"
+	if not world.furniture.can_grab(): return ""
+	if touch: return "Действие · взяться за диван" if _settings.lang=="ru" else "Use · grip sofa"
+	return "E · взяться за диван" if _settings.lang=="ru" else "E · grip sofa"
+
 
 func item_input(event: InputEvent) -> bool:
 	if not is_instance_valid(items): return false
 	if not _can_use_items():
 		_cancel_items()
 		return false
+	if _holding_furniture():
+		if event is InputEventKey and event.pressed:
+			var key: int = event.physical_keycode if event.physical_keycode else event.keycode
+			if key == KEY_R:
+				if not event.echo: world.furniture.turn(-1.0 if event.shift_pressed else 1.0)
+				return true
+			if key in [KEY_Q, KEY_P] and not event.echo: world.furniture.release()
+		elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			return true
 	return items.handle_input(event)
 
 func _item_equipped(id: String) -> void:
@@ -221,6 +257,7 @@ func _item_equipped(id: String) -> void:
 
 func toggle_paper() -> void:
 	if not _can_use_items() or _wheel_open(): return
+	if _holding_furniture(): world.furniture.release()
 	paper_armed = not paper_armed
 	if is_instance_valid(items): items.set_item("plane" if paper_armed else "")
 	if paper_armed:
@@ -228,14 +265,14 @@ func toggle_paper() -> void:
 	else: hint.emit("")
 
 func use_item(drop := false) -> bool:
-	if not _can_use_items() or _wheel_open(): return false
+	if not _can_use_items() or _wheel_open() or _holding_furniture(): return false
 	if paper_armed:
 		return not drop and throw_paper()
 	if not is_instance_valid(items): return false
 	return items.throw_ordinary(player.eyes.global_position,-player.eyes.global_basis.z,drop)
 
 func throw_paper() -> bool:
-	if not _can_use_items() or not paper_armed or _wheel_open() or is_instance_valid(_paper): return false
+	if not _can_use_items() or not paper_armed or _wheel_open() or _holding_furniture() or is_instance_valid(_paper): return false
 	var origin := player.eyes.global_position
 	var direction := -player.eyes.global_basis.z
 	var start := origin + direction * 0.27 - Vector3.UP * 0.12

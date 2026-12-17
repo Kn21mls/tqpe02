@@ -651,8 +651,10 @@ func _refresh_classroom_prompt(now: int, playing: bool) -> void:
 		_classroom_prompt = ""
 		if ClassroomPower.aimed(game.world, game.player):
 			var on := bool(game.world.get_meta(ClassroomPower.STATE, false))
-			_classroom_prompt = _t("E · выключить свет", "E · turn lights off") if on \
-				else _t("E · включить свет", "E · turn lights on")
+			var control := _t("Действие","Use") if _touch else "E"
+			_classroom_prompt = control + " · " + (_t("выключить свет","turn lights off") if on else _t("включить свет","turn lights on"))
+		else:
+			_classroom_prompt = game.furniture_action_prompt(_touch)
 	if now > _hint_until:
 		_set_hint_text(_classroom_prompt)
 

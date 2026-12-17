@@ -22,6 +22,8 @@ var crouched := false
 var stamina := 1.0
 var max_speed := 5.65
 var forced_speed := 0.0
+var furniture_speed := 0.0
+var move_intent := Vector2.ZERO
 var axis := Vector2.ZERO
 var touch_run := false
 var touch_jump := false
@@ -142,13 +144,16 @@ func _physics_process(dt: float) -> void:
 		wish = read_move_axis()
 		wish = (wish+axis).limit_length()
 		_set_low(Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C) or touch_low)
-	var sprint := enabled and not crouched and not _spent and wish.y < -0.2 and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
+	move_intent = wish
+	var gripping := furniture_speed > 0.0
+	var sprint := enabled and not gripping and not crouched and not _spent and wish.y < -0.2 and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
 	stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
 	if stamina <= 0.0 or stamina >= 0.24:
 		_spent = stamina <= 0.0
 	var speed := minf(max_speed,1.48 if crouched else (5.65 if sprint else 2.8))
 	if enabled and forced_speed>0.0 and not crouched:
 		speed = minf(forced_speed,6.0)
+	if gripping: speed = minf(speed,furniture_speed)
 	var direction := basis * Vector3(wish.x,0,wish.y)
 	var horizontal := Vector3(velocity.x,0,velocity.z).move_toward(direction*speed,dt*(24.0 if is_on_floor() else 6.5))
 	velocity.x = horizontal.x
@@ -156,7 +161,7 @@ func _physics_process(dt: float) -> void:
 	var jump := enabled and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
 	touch_jump = false
 	var grounded := is_on_floor()
-	if grounded and jump and not _last_jump and not crouched:
+	if grounded and jump and not _last_jump and not crouched and not gripping:
 		velocity.y = 4.25
 	elif not grounded:
 		velocity.y = maxf(velocity.y-13.5*dt,-32.0)

@@ -53,7 +53,9 @@ func _click(id: String) -> bool:
 		e.button_mask = MOUSE_BUTTON_MASK_LEFT if phase else 0
 		e.pressed = phase
 		root.push_input(e, true)
-	await process_frame
+		# A native pointer has separate down and up events. Let the GUI
+		# commit focus in between rather than synthesizing both in one tick.
+		await process_frame
 	return true
 
 func _key(key: Key, pressed: bool) -> void:

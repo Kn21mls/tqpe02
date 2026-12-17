@@ -8,6 +8,7 @@ signal activity_notice(text: String)
 
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const BallRules := preload("res://scripts/session/ball_activities.gd")
+const ChalkBoard := preload("res://scripts/session/classroom_chalk.gd")
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
 const RU := ["Бумажный самолётик", "Откусанное яблоко", "Скомканная бумага", "Ластик",
 	"Карандаш", "Бутылка с водой", "Теннисный мяч", "Мел"]
@@ -94,6 +95,7 @@ var _world: Node3D
 var _view: WheelDisplay
 var _bodies: Array[RigidBody3D] = []
 var _eyes: Camera3D
+var _chalk: ChalkBoard
 var _bottle: ItemBody
 var _tennis: ItemBody
 var _reach_origin := Vector3.ZERO
@@ -115,14 +117,22 @@ func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	_world = world
 	_language = language
 	_eyes = eyes
+	if is_instance_valid(_chalk) or not "assets" in world: return
+	var assets: Variant = world.get("assets")
+	if assets == null or assets.manifest.get("map",{}).get("geometry",{}).get("sha256","") != ChalkBoard.MODEL: return
+	_chalk = ChalkBoard.new()
+	_world.add_child(_chalk)
 
 func _lose_focus() -> void:
 	cancel()
 	activities.cancel_reach()
+	if is_instance_valid(_chalk): _chalk.finish()
 
 func set_active(value: bool) -> void:
 	set_physics_process(value)
-	if not value: activities.cancel_reach()
+	if not value:
+		activities.cancel_reach()
+		if is_instance_valid(_chalk): _chalk.finish()
 
 func _loc(ru: String, en: String) -> String:
 	return ru if _language == "ru" else en
@@ -193,6 +203,8 @@ func _try_catch(origin: Vector3, heading: Vector3) -> bool:
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(_world) or not _world.is_inside_tree(): return
 	activities.tick_drill(dt)
+	if is_instance_valid(_chalk) and _chalk.drawing and is_instance_valid(_eyes):
+		_chalk.update_stroke(_chalk.target(_eyes.global_position,-_eyes.global_basis.z))
 	if activities.bottle_phase == "flight":
 		if not is_instance_valid(_bottle) or _bottle.is_queued_for_deletion():
 			activities.finish_bottle(false)
@@ -221,6 +233,7 @@ func _physics_process(dt: float) -> void:
 
 func set_item(id: String, announce := false) -> void:
 	if not id.is_empty() and not IDS.has(id): return
+	if id != selected and is_instance_valid(_chalk): _chalk.finish()
 	if id != selected and selected == activities.drill_kind: activities.cancel_drill()
 	if id != selected and selected == "tennis":
 		activities.reset_tennis()
@@ -242,6 +255,10 @@ func selection_hint() -> String:
 	elif selected == "tennis":
 		controls = _loc("Брось в стену · повторное нажатие ловит", "Throw against a wall · press again to catch")
 	if selected in ["bottle","tennis"]: controls += _loc(" · V испытание", " · V practice")
+	if is_instance_valid(_chalk) and selected == "chalk":
+		controls = _loc("Наведи на учебную доску F3 · начни и заверши действием", "Aim at the F3 board · press action to start or finish")
+	elif is_instance_valid(_chalk) and selected == "eraser":
+		controls = _loc("Наведи на линию на доске F3 · сотри действием", "Aim at a stroke on the F3 board · press action to erase")
 	return title + " · " + controls
 
 func open_touch() -> void:
@@ -258,6 +275,7 @@ func cancel() -> void:
 
 func _open(touch: bool) -> void:
 	if wheel_open or not is_instance_valid(_view): return
+	if is_instance_valid(_chalk): _chalk.finish()
 	wheel_open = true
 	_touch = touch
 	_finger = -1
@@ -397,6 +415,21 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	var index := IDS.find(selected)
 	if index < 1 or not is_instance_valid(_world) or not _world.is_inside_tree() 			or not origin.is_finite() or not heading.is_finite() or heading.length_squared() < 0.01: return false
 	var forward := heading.normalized()
+	if is_instance_valid(_chalk) and selected in ["chalk","eraser"] and not drop:
+		if _chalk.drawing:
+			_chalk.finish()
+			activity_notice.emit(_loc("Линия сохранена", "Stroke saved"))
+			return true
+		var at := _chalk.target(origin,forward)
+		if at.is_finite():
+			if selected == "chalk":
+				_chalk.begin(at)
+				activity_notice.emit(_loc("Рисуешь · нажми ещё раз, чтобы закончить", "Drawing · press again to finish"))
+			elif _chalk.erase(at):
+				activity_notice.emit(_loc("Линия стёрта", "Stroke erased"))
+			else:
+				activity_notice.emit(_loc("Наведи на нарисованную линию", "Aim at a drawn line"))
+			return true
 	if selected == "tennis" and not drop and activities.tennis_tracking():
 		activities.tennis_reach()
 		_reach_origin = origin

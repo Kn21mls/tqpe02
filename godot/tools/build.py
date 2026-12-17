@@ -32,8 +32,8 @@ TEST_SCRIPTS = ("modes_hunt.gd", "free_interactions.gd", "modes_rooms.gd",
                 "modes_patrol.gd", "boot_smoke.gd", "render_budget.gd", "touch_input.gd",
                 "camera_response.gd", "spawn_readiness.gd", "classroom_power.gd",
                 "classroom_rc07.gd", "school_audio.gd", "footstep_surfaces.gd", "free_items.gd",
-                "free_ball_activities.gd", "locker_play.gd", "touch_inventory_boot.gd",
-                "ui_feedback.gd", "experience_prefs.gd")
+                "free_ball_activities.gd", "free_chalk_board.gd", "locker_play.gd", "touch_inventory_boot.gd",
+                "ui_feedback.gd", "experience_prefs.gd", "solo_furniture.gd")
 
 
 def prepare_assets():
@@ -54,6 +54,8 @@ def verify_generated_assets():
     hashes = index["hashes"]
     required = {"field.bin", "evening.bin"}
     for profile in (index, index["solo"]):
+        for prop in profile.get("furniture", []):
+            required.add(prop["file"])
         if not profile["tiles"]:
             raise RuntimeError("School asset manifest has an empty world profile")
         required.add(profile["doors"]["file"])

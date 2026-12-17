@@ -14,6 +14,7 @@ import {cellSize,deltaBlocks,encodeCollision,encodeZones,packMap} from './world-
 
 import {loadSoloCollision} from './world-solo.mjs';
 import {bindLockerPeeks} from './world-locker-peek.mjs';
+import {selectSofa, sofaHulls} from './world-furniture.mjs';
 
 const out = new URL('../assets/world/generated/',import.meta.url);
 const src = new URL('../../dist/room-305/',import.meta.url);
@@ -157,7 +158,8 @@ async function prepare(solo) {
   assert.ok(ids.every(id => typeof id === 'string' && id.length));
   assert.equal(ids.length,new Set(ids).size,'Duplicate gameplay ID');
   assert.equal(interactions.covers.length,solo?371:383);
-  const {zones,leaves,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo});
+  const selected = solo ? selectSofa(source) : null;
+  const {zones,leaves,furniture,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo,movable:selected?.owners});
   if (solo) bindLockerPeeks(interactions.covers,zones);
   assert.equal(leaves.size,keys.size,'Not every fitted hinge has a visual');
   assert.ok(zones.has('shell') && zones.has('4_2'));
@@ -172,7 +174,22 @@ async function prepare(solo) {
   }
   const leafData = encodeZones(leaves.values());
   const leafFile = await binary('doors.bin',leafData);
-  const all = [...tiles,...leafData.descriptors];
+  const props = [];
+  if (selected) {
+    const {sofa} = selected;
+    const zone = furniture.get(sofa.id);
+    assert.equal(furniture.size,1,'Only the audited Sofa may leave the static tile');
+    const total = sofa.parts.reduce((sum,p)=>sum+p.triangles.length/3,0);
+    assert.equal(zone.triangles,total,'Each sofa triangle leaves the static tile exactly once');
+    assert.equal(total,3610,'Pinned sofa visual coverage changed');
+    assert.equal([...zone.surfaces.values()].reduce((sum,s)=>sum+(s.solid?s.index.length/3:0),0),1483,
+      'The solo static collision must release the whole sofa');
+    const {data,rawBytes,descriptors} = encodeZones([zone]);
+    await emit('solo-furniture.bin',data);
+    props.push({...descriptors[0],file:'solo-furniture.bin',rawBytes,
+      home:sofa.home.toArray(),mass:sofa.mass,hulls:sofaHulls(sofa)});
+  }
+  const all = [...tiles,...leafData.descriptors,...props];
   const audit = {
     mapVersion:map.version,geometrySha256:map.geometry.sha256,sourceBytes:bytes.length,
     sourceNodes:gltf.nodes.length,sourceMeshes:gltf.meshes.length,sourceMaterials:gltf.materials.length,
@@ -191,7 +208,7 @@ async function prepare(solo) {
     assert.ok(!part.texture || files.has(part.texture),'Unresolved RC07 texture: '+part.texture);
   }
   assert.equal(tiles.reduce((n,t)=>n+(t.collision?.rawBytes??0),0),audit.collisionTriangles*36);
-  return {floors,interactions,tiles,audit,
+  return {floors,interactions,tiles,audit,...(solo?{furniture:props}:{}),
     doors:{...leafFile,leaves:leafData.descriptors}};
 }
 const network = await prepare(false);

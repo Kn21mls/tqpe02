@@ -106,8 +106,52 @@ for (const profile of [root,root.solo]) {
       checkLighting(part,pos,idx,finish);
     });
   }
+  for (const prop of profile.furniture ?? []) {
+    assert.equal(profile,root.solo,'No dynamic Solo furniture in the room profile');
+    assert.equal(prop.id,'leather_red#1lgoxff');
+    assert.equal(prop.mass,40);
+    assert.equal(prop.parts.reduce((sum,part)=>sum+part.triangles,0),3610);
+    assert.equal(prop.triangles,3610);
+    assert.equal(prop.hulls.length,10);
+    assert.ok(prop.hulls.every(part=>part.length>=12 && part.length<=372 &&
+      part.length%3===0 && part.every(Number.isFinite)));
+    unpack(prop,prop.parts);
+    triangles+=prop.triangles;
+  }
   assert.equal(triangles,profile.audit.triangles);
   if (profile===root) assert.ok(lodStats.surfaces>before,'Regenerate RC07 detail LODs');
+}
+// Verify that nothing at the original sofa position is duplicated in the
+// published static batches or in the static colliders. Winding is immaterial.
+const sKey = (read,tri,home=[0,0,0]) => [0,1,2].map(i =>
+  [0,1,2].map(axis=>Math.round((read(i,axis,tri)+home[axis])*1000)).join(',')).sort().join('/');
+for (const prop of root.solo.furniture ?? []) {
+  const moving=new Set();
+  const readIndexed=(xyz, idx)=>(point,axis,face)=>xyz[idx[face*3+point]*3+axis];
+  unpack(prop,prop.parts,(_part,xyz,idx)=>{
+    for (let face=0;face<idx.length/3;face++)
+      moving.add(sKey(readIndexed(xyz,idx),face,prop.home));
+  });
+  assert.ok(moving.size>=1500,'Expected many distinct original sofa triangles');
+  function assertNoGhost(tri, read) {
+    for (let face=0;face<tri;face++) {
+      if ([0,1,2].some(axis=>[0,1,2].some(i=>{
+        const x = read(i,axis,face);
+        return x < prop.min[axis]-.002 || x > prop.max[axis]+.002;
+      }))) continue;
+      assert.ok(!moving.has(sKey(read,face)),'Duplicated furniture in static world');
+    }
+  }
+  for (const tile of root.solo.tiles) {
+    if ([0,1,2].some(axis=>tile.min[axis]>prop.max[axis] || tile.max[axis]<prop.min[axis])) continue;
+    unpack(tile,tile.parts,(_part,xyz,idx)=>assertNoGhost(idx.length/3,readIndexed(xyz,idx)));
+    if (tile.collision) {
+      const bytes=block(tile.collision);
+      const xyz=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
+      assertNoGhost(xyz.length/9,(point,axis,face)=>xyz[face*9+point*3+axis]);
+    }
+  }
+  console.log({furniture:prop.id,distinctTriangles:moving.size,duplicateStaticTriangles:0});
 }
 const networkLods=lodStats.surfaces;
 const count=root.solo.audit.triangles*3;
@@ -126,7 +170,12 @@ function edge(a,b) {
   else boundary.set(key,[a,b]);
 }
 let vertices=0, corners=0;
-for (const tile of root.solo.tiles) unpack(tile,tile.parts,(part,pos,idx,finish,uv2)=>{
+for (const tile of [...root.solo.tiles,...(root.solo.furniture ?? [])]) unpack(tile,tile.parts,(part,pos,idx,finish,uv2)=>{
+  if (tile.home) {
+    pos = pos.slice();
+    for (let v=0;v<pos.length;v+=3)
+      for (let axis=0;axis<3;axis++) pos[v+axis] += tile.home[axis];
+  }
   checkLighting(part,pos,idx,finish);
   if (part.lockerLeaf) {
     assert.ok(!part.solid && !part.glass && /^image-(22|23|24)\.png$/.test(part.texture),

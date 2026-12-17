@@ -8,8 +8,10 @@ const FootstepSurface := preload("res://scripts/world/FootstepSurface.gd")
 const Zones := preload("res://scripts/world/SpatialZoneManager.gd")
 const Door := preload("res://scripts/world/Door.gd")
 const DOOR_SCENE := preload("res://scenes/world/Door.tscn")
+const Furniture := preload("res://scripts/session/local_furniture.gd")
 ## Select before entering the tree. Peer rooms must retain the server profile.
 @export var solo := false
+var allow_dynamic_furniture := false
 var markers: Dictionary = {}
 var marker_directions: Dictionary = {}
 var interactions: Dictionary = {}
@@ -17,6 +19,7 @@ var navigation: Dictionary = {}
 var doors: Dictionary = {}
 var assets := Assets.new()
 var zones := Zones.new()
+var furniture: Furniture
 var _graph := AStar3D.new()
 var _start := Vector3.ZERO
 var _valid := false
@@ -43,6 +46,11 @@ func _ready() -> void:
 	_build_graph()
 	if not _build_doors(index.doors):
 		return
+	if solo and not index.get("furniture", []).is_empty():
+		furniture = Furniture.new()
+		add_child(furniture)
+		if not furniture.install(assets, index.furniture, allow_dynamic_furniture):
+			return
 	zones.configure($Zones, assets, _start, markers.hunter)
 	_valid = true
 
