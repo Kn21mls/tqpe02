@@ -42,6 +42,11 @@ jobs:
       - run: python3 godot/tools/build.py import
       - run: python3 godot/tools/build.py test
       - run: python3 godot/tools/build.py export web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-web
+          path: build/godot/web/
+          retention-days: 14
       - run: npx playwright install chromium --with-deps
       - run: |
           node godot/tools/preview.mjs build/godot/web &

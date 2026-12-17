@@ -10,6 +10,7 @@ const godot=process.argv.includes('--godot') || (!check && existsSync('build/god
 const dir=godot?'build/godot/web':'dist';
 let ok=false;
 try{
+  if(godot&&!existsSync(dir+'/index.html'))throw Error('Не найден экспорт Godot в build/godot/web. Создайте Web Export или выберите --three.');
   const url=await serve(dir,godot?4693:4692);
   for (const engine of check?[chromium,firefox,webkit]:[chromium]){
     let browser;
@@ -34,6 +35,7 @@ try{
       }
       if(engine===chromium)ok=true;
     }catch(error){
+      if(check)process.exitCode=1;
       console.error('LAUNCH',engine.name(),String(error).slice(0,610));
     }finally{await browser?.close();}
   }

@@ -17,7 +17,7 @@ export async function serve(dir,port){
   for(let i=0;i<80;++i){
     if(failed)throw failed;
     if(proc.exitCode!==null) throw Error('Preview exited '+proc.exitCode);
-    try{if((await fetch(url+'/index.html')).ok)return url;}catch{}
+    try{if((await fetch(url+'/index.html',{signal:AbortSignal.timeout(700)})).ok)return url;}catch{}
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   throw Error('Preview startup timeout');

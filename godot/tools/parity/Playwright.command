@@ -10,9 +10,15 @@ if [[ ! -d node_modules/playwright ]]; then
   fi
   npm ci --no-audit --no-fund
 fi
-if [[ ! -x "$(node -p "require('playwright').chromium.executablePath()")" ]]; then
-  node node_modules/playwright/cli.js install chromium
+browsers=(chromium)
+if (( ${argv[(Ie)--check]} )); then
+  browsers+=(firefox webkit)
 fi
+for engine in "${browsers[@]}"; do
+  if [[ ! -x "$(node -p "require('playwright')['$engine'].executablePath()")" ]]; then
+    node node_modules/playwright/cli.js install "$engine"
+  fi
+done
 if [[ ! -r dist/room-305/index.html ]]; then
   npm run build
 fi
