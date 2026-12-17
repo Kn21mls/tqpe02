@@ -259,6 +259,7 @@ func main() -> void:
 		["options",tr2("Настройки","Settings")], ["language",tr2("EN","RU")], ["full","[ ]"]
 	]:
 		_tools.append(_button(pair[1],pair[0],15,"ghost",_surface))
+	_tools[0].tooltip_text = tr2("Осмотреться","Look around")
 	_tools[3].tooltip_text = tr2("English","Русский")
 	_tools[4].tooltip_text = tr2("На весь экран","Full screen")
 	if OS.has_feature("web"):
@@ -395,10 +396,13 @@ func _layout_main() -> void:
 	var tools_x := left if narrow else right-tools_w
 	var tool_y := top if narrow or low else top+6.0
 	_utility_area = Rect2(tools_x,tool_y,tools_w,46.0)
+	var tight_tools := tools_w < 354.0
+	var quick_w := maxf(44.0,48.0*tools_w/386.0)
+	_tools[0].text = tr2("Обзор","Look") if tight_tools else _tools[0].tooltip_text
 	for i in _tools.size():
-		var w: float = tool_sizes[i] * tools_w / 386.0
+		var w: float = quick_w if i >= 3 else tool_sizes[i] * maxf(1.0,tools_w-2.0*quick_w) / 290.0
 		_tools[i].alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_tools[i].add_theme_font_size_override("font_size",roundi(clampf(w*.20,13.0,16.0)*_unit))
+		_tools[i].add_theme_font_size_override("font_size",roundi((13.0 if tight_tools else clampf(w*.20,13.0,16.0))*_unit))
 		_place(_tools[i],Rect2(tools_x,tool_y,w,46.0))
 		tools_x += w
 	if width >= 830.0 and view.y >= 570.0:
