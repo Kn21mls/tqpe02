@@ -89,4 +89,3 @@ func _verify() -> void:
 	lobby._process(1.0/120.0)
 	_test(lobby.weight == 0.0,"reduced motion clears inspection in one frame")
 	quit(0 if _failures == 0 else 1)
-
