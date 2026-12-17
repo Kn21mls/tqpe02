@@ -56,7 +56,9 @@ Measured in the pinned Godot scene: walk 2.4 m/s (including diagonals), sprint
 4.3 m/s (including strafe), crouch 1.35 m/s, matching the Three.js normal
 horizontal pace. Acceleration/braking follow the same horizontal constants.
 This is scoped to Solo Free; Hunt and online retain their existing pace. It does
-not claim jump, stamina, collision tolerances or animated gait are identical.
+not claim jump, collision tolerances or animated gait are identical. Solo
+Free stamina now follows the same six-second sprint, one-second recovery
+delay and 27% restart threshold; running against a wall does not spend it.
 
 See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
 
@@ -66,10 +68,16 @@ See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
 - Upper transom only: fixed-frame Chromium 143 at 640×360, FOV 72°, Medium,
   no VHS. Mean RGB error against the Three.js crop dropped 57.10 → 25.85
   (54.7%); luma 114.85 → 83.92, Three.js 58.34. Blinds, nearby ceiling and
-  corridor floor control crops did not change; globally matched light and
-  visual class 305 verification remain open. Canonical map and role packs
+  corridor floor control crops did not change in this transom-only slice;
+  globally matched light and visual class 305 verification remain open. Canonical map and role packs
   were byte-identical. Graphics shown are gameplay renderings at fixed QA
   camera poses, not a real-hardware performance comparison.
+- Next isolated floor fix: the baked Floor 2 role only. RGB error versus
+  Three.js dropped 61.3% in the atrium crop and 65.1% from a second
+  floor-facing view. Transom, blinds and atrium-ceiling control crops stayed
+  byte-identical. Three.js captured the comparison frames before a remote
+  font fetch failed; both Godot runs had no JS/HTTP faults. This does not
+  confirm lighting parity in 305, changes to pendants, or a GPU speed-up.
 - Free inventory shows actual held item geometry in the existing camera and
   scene. Native integration checks cover occlusion gates and real throws;
   keyboard/touch checks exercise the same inventory controls. No extra camera
@@ -103,7 +111,7 @@ See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
 
 ### Next release blockers
 
-1. On look-dev: still compare blinds, floor, pendants and 305 with the
+1. On look-dev: still compare blinds, other floors, pendants and 305 with the
    identical current map, light switches, clean view and output size.
 2. On network physics: use the same server-confirmed geometry at the moved
    pose for player/prop/door sweeps before enabling shared furniture. Default
