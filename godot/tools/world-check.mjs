@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
 import {BufferGeometry,BufferAttribute,DoubleSide,Ray,Vector3} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
+import {furnitureSpecs} from './world-furniture.mjs';
 
 const read=name=>readFileSync(new URL('../assets/world/generated/'+name,import.meta.url));
 const root=JSON.parse(read('index.json'));
@@ -106,13 +107,17 @@ for (const profile of [root,root.solo]) {
       checkLighting(part,pos,idx,finish);
     });
   }
-  for (const prop of profile.furniture ?? []) {
-    assert.equal(profile,root.solo,'No dynamic Solo furniture in the room profile');
-    assert.equal(prop.id,'leather_red#1lgoxff');
-    assert.equal(prop.mass,40);
-    assert.equal(prop.parts.reduce((sum,part)=>sum+part.triangles,0),3610);
-    assert.equal(prop.triangles,3610);
-    assert.equal(prop.hulls.length,10);
+  const expectedFurniture = profile===root.solo ? furnitureSpecs : [];
+  const props = profile.furniture ?? [];
+  assert.deepEqual(props.map(p=>p.id),expectedFurniture.map(p=>p.id),'Furniture IDs and mode scope');
+  for (const [i,prop] of props.entries()) {
+    const spec=expectedFurniture[i];
+    assert.equal(prop.mass,spec.mass);
+    assert.equal(prop.parts.reduce((sum,part)=>sum+part.triangles,0),spec.triangles);
+    assert.equal(prop.triangles,spec.triangles);
+    assert.equal(prop.parts.reduce((sum,part)=>sum+(part.solid?part.triangles:0),0),spec.solid);
+    assert.equal(prop.solidTriangles,spec.solid);
+    assert.equal(prop.hulls.length,spec.parts);
     assert.ok(prop.hulls.every(part=>part.length>=12 && part.length<=372 &&
       part.length%3===0 && part.every(Number.isFinite)));
     unpack(prop,prop.parts);
@@ -121,18 +126,23 @@ for (const profile of [root,root.solo]) {
   assert.equal(triangles,profile.audit.triangles);
   if (profile===root) assert.ok(lodStats.surfaces>before,'Regenerate RC07 detail LODs');
 }
-// Verify that nothing at the original sofa position is duplicated in the
+// Verify that no original prop triangle is duplicated in the
 // published static batches or in the static colliders. Winding is immaterial.
 const sKey = (read,tri,home=[0,0,0]) => [0,1,2].map(i =>
   [0,1,2].map(axis=>Math.round((read(i,axis,tri)+home[axis])*1000)).join(',')).sort().join('/');
-for (const prop of root.solo.furniture ?? []) {
+const propTriangles=new Set();
+for (const prop of root.solo.furniture) {
   const moving=new Set();
   const readIndexed=(xyz, idx)=>(point,axis,face)=>xyz[idx[face*3+point]*3+axis];
   unpack(prop,prop.parts,(_part,xyz,idx)=>{
     for (let face=0;face<idx.length/3;face++)
       moving.add(sKey(readIndexed(xyz,idx),face,prop.home));
   });
-  assert.ok(moving.size>=1500,'Expected many distinct original sofa triangles');
+  assert.ok(moving.size>=prop.triangles*.85,'Unexpectedly duplicated prop geometry: '+prop.id);
+  for (const key of moving) {
+    assert.ok(!propTriangles.has(key),'Same face assigned to multiple rigid bodies: '+prop.id);
+    propTriangles.add(key);
+  }
   function assertNoGhost(tri, read) {
     for (let face=0;face<tri;face++) {
       if ([0,1,2].some(axis=>[0,1,2].some(i=>{

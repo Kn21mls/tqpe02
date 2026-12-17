@@ -13,6 +13,7 @@ var uses := 0
 var item_opens := 0
 var throws := 0
 var practice_starts := 0
+var furniture_turns: Array[float] = []
 var pauses := 0
 var mode_actions := 0
 
@@ -42,7 +43,7 @@ func _drag(index: int, point: Vector2, step: Vector2) -> void:
 	root.push_input(event,true)
 
 func _point(action: StringName) -> Vector2:
-	var button := overlay.get_node(String(action).capitalize()) as Button
+	var button := overlay.get_node(String(action).capitalize().replace(" ","")) as Button
 	return button.get_global_transform_with_canvas() * (button.size / 2.0)
 
 func _tap(index: int, action: StringName) -> void:
@@ -79,6 +80,7 @@ func _run() -> void:
 	overlay.open_items.connect(func() -> void: item_opens += 1)
 	overlay.throw_item.connect(func() -> void: throws += 1)
 	overlay.practice.connect(func() -> void: practice_starts += 1)
+	overlay.turn_furniture.connect(func(direction: float) -> void: furniture_turns.append(direction))
 	overlay.pause.connect(func() -> void: pauses += 1)
 	await process_frame
 
@@ -130,6 +132,14 @@ func _run() -> void:
 	_expect(throws==1 and overlay.throw_button.text=="Бросок / ловля","equipped tennis has independent touch throw/catch")
 	_tap(2,&"practice")
 	_expect(practice_starts==1,"tennis challenge has an independent action")
+	overlay.set_furniture_active(true)
+	_expect(not overlay.practice_button.visible and not overlay.throw_button.visible,"furniture only exposes relevant item controls")
+	_tap(2,&"rotate_left")
+	_tap(3,&"rotate_right")
+	_expect(furniture_turns==[-1.0,1.0],"both turn angles send independent touch action")
+	overlay.set_furniture_active(false)
+	_tap(2,&"rotate_left")
+	_expect(furniture_turns.size()==2 and overlay.practice_button.visible,"release restores practice and hides rotation")
 	overlay.set_items_available(true,"plane")
 	_expect(not overlay.practice_button.visible,"practice is contextual, never shown for the plane")
 	overlay.set_items_available(false,"")

@@ -1,6 +1,7 @@
 extends Control
 signal action(id: String)
 
+const LocalProgress := preload("res://scripts/session/local_progress.gd")
 const Preferences := preload("res://scripts/ui/preferences.gd")
 const MODES := ["free","hunt","chaos","seek","operators"]
 const RU := ["Свободная игра","Охота Дежурного","Школьный хаос","Прятки","Операторы"]
@@ -630,6 +631,16 @@ func info() -> void:
 	_para(tr2("%s  ходьба   Shift  бег   C  присед\nПробел  прыжок   E  действие   Esc  пауза",
 		"%s  walk   Shift  run   C  crouch\nSpace  jump   E  interact   Esc  pause") % prefs.movement_help(),16,SOFT_INK)
 	_command(tr2("Играть →","Play →"),"play",true)
+	if selected == 0:
+		_group("ЛОКАЛЬНЫЙ ПРОГРЕСС","LOCAL PROGRESS")
+		var profile := LocalProgress.new()
+		_para(tr2("Уровень %d · %d XP · Самолёт %.1f м","Level %d · %d XP · Plane %.1f m")
+			% [profile.level(),profile.xp(),profile.best_plane],17,SOFT_INK)
+		var title := profile.feature_title(prefs.lang=="en")
+		if not title.is_empty(): _para(title,18)
+		var names := PackedStringArray()
+		for id in profile.earned(): names.append(profile.badge(id,prefs.lang=="en"))
+		if not names.is_empty(): _para(" · ".join(names),16,SOFT_INK)
 	_command(tr2("Назад","Back"),"back")
 
 func pick_hunt() -> void:

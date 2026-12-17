@@ -14,7 +14,7 @@ import {cellSize,deltaBlocks,encodeCollision,encodeZones,packMap} from './world-
 
 import {loadSoloCollision} from './world-solo.mjs';
 import {bindLockerPeeks} from './world-locker-peek.mjs';
-import {selectSofa, sofaHulls} from './world-furniture.mjs';
+import {selectFurniture, furnitureHulls} from './world-furniture.mjs';
 
 const out = new URL('../assets/world/generated/',import.meta.url);
 const src = new URL('../../dist/room-305/',import.meta.url);
@@ -158,7 +158,7 @@ async function prepare(solo) {
   assert.ok(ids.every(id => typeof id === 'string' && id.length));
   assert.equal(ids.length,new Set(ids).size,'Duplicate gameplay ID');
   assert.equal(interactions.covers.length,solo?371:383);
-  const selected = solo ? selectSofa(source) : null;
+  const selected = solo ? selectFurniture(source,map) : null;
   const {zones,leaves,furniture,bounds,rejected} = packMap({meshes,doors,byHinge,gltf,images,albedos:bake.albedo,movable:selected?.owners});
   if (solo) bindLockerPeeks(interactions.covers,zones);
   assert.equal(leaves.size,keys.size,'Not every fitted hinge has a visual');
@@ -176,18 +176,21 @@ async function prepare(solo) {
   const leafFile = await binary('doors.bin',leafData);
   const props = [];
   if (selected) {
-    const {sofa} = selected;
-    const zone = furniture.get(sofa.id);
-    assert.equal(furniture.size,1,'Only the audited Sofa may leave the static tile');
-    const total = sofa.parts.reduce((sum,p)=>sum+p.triangles.length/3,0);
-    assert.equal(zone.triangles,total,'Each sofa triangle leaves the static tile exactly once');
-    assert.equal(total,3610,'Pinned sofa visual coverage changed');
-    assert.equal([...zone.surfaces.values()].reduce((sum,s)=>sum+(s.solid?s.index.length/3:0),0),1483,
-      'The solo static collision must release the whole sofa');
-    const {data,rawBytes,descriptors} = encodeZones([zone]);
-    await emit('solo-furniture.bin',data);
-    props.push({...descriptors[0],file:'solo-furniture.bin',rawBytes,
-      home:sofa.home.toArray(),mass:sofa.mass,hulls:sofaHulls(sofa)});
+    assert.equal(furniture.size,selected.selected.length,'Only audited furniture may leave static tiles');
+    for (const {prop,spec} of selected.selected) {
+      const zone = furniture.get(prop.id);
+      const total = prop.parts.reduce((sum,p)=>sum+p.triangles.length/3,0);
+      assert.equal(zone.triangles,total,'Each prop triangle leaves the static tile exactly once');
+      assert.equal(total,spec.triangles,'Pinned furniture visual coverage changed: '+prop.id);
+      const solid = [...zone.surfaces.values()].reduce((sum,s)=>sum+(s.solid?s.index.length/3:0),0);
+      assert.equal(solid,spec.solid,'Incomplete static furniture collision: '+prop.id);
+      const {data,rawBytes,descriptors} = encodeZones([zone]);
+      const file = prop.id==='leather_red#1lgoxff' ? 'solo-furniture.bin'
+        : 'solo-furniture-'+prop.id.replace('#','-')+'.bin';
+      await emit(file,data);
+      props.push({...descriptors[0],file,rawBytes,
+        home:prop.home.toArray(),mass:prop.mass,solidTriangles:solid,hulls:furnitureHulls(prop)});
+    }
   }
   const all = [...tiles,...leafData.descriptors,...props];
   const audit = {
@@ -219,7 +222,7 @@ const index = {format:1,map,lamps,cellSize,bake,navigation,...network,solo,hashe
 await emit('index.json',JSON.stringify(index)+'\n');
 for (const [file,data] of changed) await writeFile(new URL(file,out),data);
 for (const file of await readdir(out)) {
-  if (/^(?:solo-)?(?:zone|solid)-[a-z0-9_-]+\.bin$/.test(file) && !files.has(file)) await unlink(new URL(file,out));
+  if (/^(?:(?:solo-)?(?:zone|solid)-[a-z0-9_-]+|solo-furniture(?:-[a-z0-9_-]+)?)\.bin$/.test(file) && !files.has(file)) await unlink(new URL(file,out));
 }
 console.log('RC07 Godot import ready',JSON.stringify(network.audit,null,2));
 console.log('RC07 local overlays',JSON.stringify(solo.audit,null,2));

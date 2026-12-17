@@ -1,11 +1,14 @@
 extends Node3D
-## Physical Solo-only school prop. Contents of the existing map are moved,
+## Physical, audited Solo-only furniture. Existing school meshes are moved,
 ## never duplicated. Online and Solo Hunt do not get this interaction.
 const Assets := preload("res://scripts/world/SchoolAssets.gd")
 const Player := preload("res://scripts/actors/player.gd")
 const REACH := 1.90
 const DROP_REACH := 2.30
 const MASK := 1 | 4
+const MAX_BODIES := 8
+const MAX_COMPONENTS := 16
+const REFERENCE_ID := "leather_red#1lgoxff"
 var bodies: Array[RigidBody3D] = []
 var _player: Player
 var _held: RigidBody3D
@@ -15,18 +18,24 @@ var _angle := 0.0
 var _turning := false
 var _turn_age := 0.0
 var _turn_load := 0.0
+var _turn_scale := 1.0
 
 
 func install(assets: Assets, records: Array, dynamic: bool) -> bool:
-	if records.size()!=1:
+	if records.is_empty() or records.size() > MAX_BODIES:
 		return assets.fail("Invalid Solo furniture manifest")
+	var ids := {}
 	for record: Dictionary in records:
+		var id := String(record.get("id",""))
+		if id.is_empty() or ids.has(id) or not record.get("home",[]) is Array or record.home.size()!=3:
+			return assets.fail("Invalid authored furniture identity")
+		ids[id] = true
 		var surfaces := assets.read_surfaces(record)
-		if surfaces.size()!=record.parts.size() or surfaces.is_empty() or record.hulls.size()!=10:
+		if surfaces.size()!=record.parts.size() or surfaces.is_empty() or record.hulls.is_empty() or record.hulls.size()>MAX_COMPONENTS:
 			return assets.fail("Incomplete Solo furniture mesh")
 		if not dynamic:
 			# Hunt and the world checker retain the exact authored static face
-			# shell. Only Solo Free opts into the practical convex rigid body.
+			# shell. Only Solo Free opts into practical convex rigid bodies.
 			if not _install_static(assets,record,surfaces): return false
 			continue
 		if not _install_rigid(assets,record,surfaces): return false
@@ -35,18 +44,22 @@ func install(assets: Assets, records: Array, dynamic: bool) -> bool:
 
 func _install_static(assets: Assets, record: Dictionary, surfaces: Array) -> bool:
 	var body := StaticBody3D.new()
-	body.name = "AuthoredSofaStatic"
+	body.name = "AuthoredSofaStatic" if record.id == REFERENCE_ID else ("AuthoredStatic_"+record.id).validate_node_name()
 	body.position = Assets.vector(record.home)
 	body.collision_layer = 1
+	body.collision_mask = 2 | 4
+	body.set_meta("author_id",record.id)
 	var faces := PackedVector3Array()
 	for i in record.parts.size():
 		if record.parts[i].solid:
 			var vertices: PackedVector3Array = surfaces[i][0]
 			var indices: PackedInt32Array = surfaces[i][6]
 			for at in indices: faces.append(vertices[at])
-	if faces.size()!=1483*3:
+	# Preserve compatibility with the single-sofa package shipped by R6.
+	var expected := int(record.get("solidTriangles",1483 if record.id == REFERENCE_ID else 0))
+	if expected < 1 or faces.size()!=expected*3:
 		body.free()
-		return assets.fail("Missing authored static sofa collision")
+		return assets.fail("Missing authored static furniture collision")
 	var exact := ConcavePolygonShape3D.new()
 	exact.backface_collision = true
 	exact.set_faces(faces)
@@ -61,9 +74,12 @@ func _install_static(assets: Assets, record: Dictionary, surfaces: Array) -> boo
 
 func _install_rigid(assets: Assets, record: Dictionary, surfaces: Array) -> bool:
 	var body := RigidBody3D.new()
-	body.name = "AuthoredSofa"
+	body.name = "AuthoredSofa" if record.id == REFERENCE_ID else ("Authored_"+record.id).validate_node_name()
 	body.position = Assets.vector(record.home)
 	body.mass = float(record.mass)
+	if not is_finite(body.mass) or body.mass < 1.0 or body.mass > 64.0:
+		body.free()
+		return assets.fail("Invalid furniture mass")
 	body.collision_layer = 4
 	body.collision_mask = 1 | 2 | 4
 	body.freeze = true
@@ -92,6 +108,11 @@ func _install_rigid(assets: Assets, record: Dictionary, surfaces: Array) -> bool
 		body.add_child(collider)
 	if not _visuals(body,assets,record,surfaces): return false
 	body.set_meta("author_id",record.id)
+	# Scale the grip's force with mass. Scaling by footprint squared as well
+	# made flat desks stick to the ground under the available yaw torque.
+	# A desk still gets less effort than the 40 kg reference sofa.
+	var scale := clampf(body.mass/40.0,0.04,1.0)
+	body.set_meta("turn_scale",scale)
 	add_child(body)
 	bodies.append(body)
 	return true
@@ -137,6 +158,7 @@ func try_grab() -> bool:
 	_point = _held.to_local(hit.position)
 	_rest = hit.position - _player.global_position
 	_angle = _held.global_rotation.y
+	_turn_scale = float(_held.get_meta("turn_scale",1.0))
 	_turning = false
 	_held.freeze = false
 	_held.sleeping = false
@@ -171,9 +193,8 @@ func _physics_process(delta: float) -> void:
 	if separation.length_squared() > DROP_REACH * DROP_REACH:
 		release()
 		return
-	# If a door or another solid comes between the palm and the sofa, the
-	# player cannot retain a grab through it. A near point on the sofa itself
-	# is fine because articulated cushions can occlude their own exact anchor.
+	# Do not retain a grip through a door, wall or another object. The
+	# furniture's own collider can occlude its local anchor during a turn.
 	var ray := PhysicsRayQueryParameters3D.create(eye,contact,MASK,[_player.get_rid()])
 	var obstruction := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not obstruction.is_empty() and obstruction.collider != _held:
@@ -206,8 +227,9 @@ func _physics_process(delta: float) -> void:
 			# The same 640 N arm effort and 0.56 m torque lever as the existing
 			# room grip; nothing accumulated against a wall can survive a release.
 			if _turn_load*desired < 0.0: _turn_load = 0.0
-			_turn_load = clampf(_turn_load + error * delta * 1800.0,-358.4,358.4)
-			_held.apply_torque(Vector3.UP * clampf(error*115.0 + _turn_load,-358.4,358.4))
+			var limit := 358.4 * _turn_scale
+			_turn_load = clampf(_turn_load + error * delta * 1800.0 * _turn_scale,-limit,limit)
+			_held.apply_torque(Vector3.UP * clampf(error*115.0*_turn_scale + _turn_load,-limit,limit))
 
 
 func _exit_tree() -> void:

@@ -496,6 +496,9 @@ func _make_hud() -> void:
 	touch_ui.practice.connect(func() -> void:
 		if is_instance_valid(game) and is_instance_valid(game.items) and not game._wheel_open():
 			game.items.toggle_practice())
+	touch_ui.turn_furniture.connect(func(direction: float) -> void:
+		if is_instance_valid(game) and game.has_method("turn_active_furniture"):
+			game.call("turn_active_furniture",direction))
 	_hud.show()
 
 func _layout_hint() -> void:
@@ -531,10 +534,18 @@ func _refresh_touch() -> void:
 	var item_ready := is_instance_valid(game) and is_instance_valid(game.items)
 	var wheel := item_ready and game.items.wheel_open
 	touch_ui.set_items_available(item_ready,game.items.selected if item_ready else "")
+	_update_touch_furniture()
 	touch_ui.visible = _touch and is_instance_valid(game) and menu.page == "game" and game.running and not game.controls_locked and not wheel
 
+func _update_touch_furniture() -> void:
+	var dragging := (is_instance_valid(game) and game.has_method("is_holding_furniture")
+		and bool(game.call("is_holding_furniture")))
+	touch_ui.set_furniture_active(dragging)
+
 func _use() -> void:
-	if is_instance_valid(game): game.interact(room)
+	if is_instance_valid(game):
+		game.interact(room)
+		_refresh_touch()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
@@ -675,6 +686,7 @@ func _process(_dt: float) -> void:
 	_last_frame_usec = stamp
 	fps_label.visible = prefs.fps
 	var playing := is_instance_valid(game) and menu.page == "game"
+	if _touch: _update_touch_furniture()
 	if budget.sample(elapsed,playing and game.running and not game.controls_locked):
 		_apply_render_scale()
 	var sheltered := playing and not game.cover.key.is_empty()

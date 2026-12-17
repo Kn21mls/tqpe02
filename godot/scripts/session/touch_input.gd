@@ -6,6 +6,7 @@ signal pause
 signal open_items
 signal throw_item
 signal practice
+signal turn_furniture(direction: float)
 
 const Player := preload("res://scripts/actors/player.gd")
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
@@ -19,6 +20,8 @@ const DISPLAY := {
 	&"items": ["Предметы", "Items"],
 	&"throw": ["Бросить", "Throw"],
 	&"practice": ["Испытание", "Practice"],
+	&"rotate_left": ["Повернуть влево", "Turn left"],
+	&"rotate_right": ["Повернуть вправо", "Turn right"],
 	&"pause": ["Пауза", "Pause"],
 	&"run": ["Бег", "Run"],
 	&"crouch": ["Присесть", "Crouch"],
@@ -45,6 +48,9 @@ var mode_actions: Control:
 var items_button: Button
 var throw_button: Button
 var practice_button: Button
+var _furniture_active := false
+var _rotate_left: Button
+var _rotate_right: Button
 var _held_item := ""
 var _buttons: Dictionary[StringName, Button] = {}
 var _action_touches: Dictionary[int, StringName] = {}
@@ -63,6 +69,10 @@ func _ready() -> void:
 	throw_button.hide()
 	practice_button = _button(&"practice",1,0,true)
 	practice_button.hide()
+	_rotate_right = _button(&"rotate_right",1,0,true)
+	_rotate_left = _button(&"rotate_left",2,0,true)
+	_rotate_right.hide()
+	_rotate_left.hide()
 	_button(&"pause",0,0,true)
 	var run := _button(&"run",0,1)
 	run.button_down.connect(_run_down)
@@ -96,9 +106,17 @@ func _layout_context() -> void:
 func set_items_available(can_use: bool, held: String) -> void:
 	_held_item = held if can_use else ""
 	items_button.visible = can_use
-	throw_button.visible = can_use and not _held_item.is_empty()
-	practice_button.visible = can_use and _held_item in ["bottle","tennis"]
+	throw_button.visible = not _furniture_active and not _held_item.is_empty()
+	practice_button.visible = not _furniture_active and _held_item in ["bottle","tennis","basketball"]
 	_localize_throw()
+
+func set_furniture_active(active: bool) -> void:
+	if _furniture_active == active: return
+	_furniture_active = active
+	_rotate_left.visible = active
+	_rotate_right.visible = active
+	throw_button.visible = not active and not _held_item.is_empty()
+	practice_button.visible = not active and _held_item in ["bottle","tennis","basketball"]
 
 func _localize_throw() -> void:
 	var title: String = DISPLAY[&"throw"][1 if language == "en" else 0]
@@ -113,6 +131,8 @@ func _localize() -> void:
 		button.text = title
 		button.tooltip_text = title
 	_localize_throw()
+	_rotate_left.text = "↶"
+	_rotate_right.text = "↷"
 
 func _reset() -> void:
 	_stick = -1
@@ -142,6 +162,8 @@ func _activate(action: StringName, from_button := false) -> void:
 		&"items": open_items.emit()
 		&"throw": throw_item.emit()
 		&"practice": practice.emit()
+		&"rotate_left": turn_furniture.emit(-1.0)
+		&"rotate_right": turn_furniture.emit(1.0)
 		&"pause": pause.emit()
 		&"crouch":
 			var crouch := _buttons[&"crouch"]

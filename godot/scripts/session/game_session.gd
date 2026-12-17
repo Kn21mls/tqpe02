@@ -17,6 +17,7 @@ const Paper := preload("res://scripts/session/paper_flight.gd")
 const Cover := preload("res://scripts/session/local_cover.gd")
 const ClassroomPower := preload("res://scripts/session/classroom_power.gd")
 const LocalItems := preload("res://scripts/session/local_items.gd")
+const LocalProgress := preload("res://scripts/session/local_progress.gd")
 const SchoolAudio := preload("res://scripts/session/school_audio.gd")
 const WORLD := preload("res://scenes/world/SchoolWorld.tscn")
 const PLAYER := preload("res://scenes/actors/Player.tscn")
@@ -40,6 +41,7 @@ var network_movement := true
 var paper_armed := false
 var paper_count := 0
 var paper_record := 0.0
+var _progress: LocalProgress
 var _paper: Paper
 var _after_hours: AfterHours
 
@@ -88,6 +90,8 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 	world.door_changed.connect(_door_changed)
 	director.setup(mode,world,player,player.eyes,_settings.lang,online)
 	if mode == "free" and not online:
+		_progress = LocalProgress.new()
+		paper_record = _progress.best_plane
 		_after_hours = AfterHours.new()
 		add_child(_after_hours)
 		_after_hours.configure(player.eyes,randi())
@@ -95,7 +99,8 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 		add_child(items)
 		items.configure(world,_settings.lang,player.eyes)
 		items.contact.connect(_audio.contact)
-		items.activity_notice.connect(hint.emit)
+		items.activity_notice.connect(_ball_notice)
+		items.basket_scored.connect(_basket_scored)
 		items.equipped.connect(_item_equipped)
 		items.open_changed.connect(func(value: bool) -> void:
 			if is_instance_valid(player): player.look_blocked = value)
@@ -223,16 +228,28 @@ func _holding_furniture() -> bool:
 	return is_instance_valid(world) and is_instance_valid(world.furniture) and world.furniture.is_gripping()
 
 
+# Shared by physical R / Shift+R and the scene's optional touch rotation control.
+func is_holding_furniture() -> bool:
+	return _holding_furniture()
+
+
+func turn_active_furniture(direction: float) -> bool:
+	if not _can_use_items() or _wheel_open() or not _holding_furniture() or not is_finite(direction) or is_zero_approx(direction):
+		return false
+	world.furniture.turn(direction)
+	return true
+
+
 func furniture_action_prompt(touch: bool) -> String:
 	if not _can_use_items() or _wheel_open() or not is_instance_valid(world.furniture): return ""
 	if _holding_furniture():
 		if touch:
-			return "Стик · двигать диван   ·   Действие: отпустить" if _settings.lang=="ru" else "Stick · move sofa   ·   Use: release"
+			return "Стик · двигать мебель   ·   Действие: отпустить" if _settings.lang=="ru" else "Stick · move furniture   ·   Use: release"
 		return "Движение · толкать / тянуть   ·   R повернуть   ·   E отпустить" if _settings.lang=="ru" \
 			else "Move · push / pull / slide   ·   R turn   ·   E release"
 	if not world.furniture.can_grab(): return ""
-	if touch: return "Действие · взяться за диван" if _settings.lang=="ru" else "Use · grip sofa"
-	return "E · взяться за диван" if _settings.lang=="ru" else "E · grip sofa"
+	if touch: return "Действие · взяться за мебель" if _settings.lang=="ru" else "Use · grip furniture"
+	return "E · взяться за мебель" if _settings.lang=="ru" else "E · grip furniture"
 
 
 func item_input(event: InputEvent) -> bool:
@@ -244,7 +261,7 @@ func item_input(event: InputEvent) -> bool:
 		if event is InputEventKey and event.pressed:
 			var key: int = event.physical_keycode if event.physical_keycode else event.keycode
 			if key == KEY_R:
-				if not event.echo: world.furniture.turn(-1.0 if event.shift_pressed else 1.0)
+				if not event.echo: turn_active_furniture(-1.0 if event.shift_pressed else 1.0)
 				return true
 			if key in [KEY_Q, KEY_P] and not event.echo: world.furniture.release()
 		elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
@@ -287,9 +304,33 @@ func throw_paper() -> bool:
 	return true
 
 func _paper_scored(distance: float) -> void:
-	paper_record = maxf(distance,paper_record)
 	var label := "Самолётик: %.1f м · Лучший: %.1f м" if _settings.lang=="ru" else "Paper plane: %.1f m · Best: %.1f m"
-	hint.emit(label % [distance,paper_record])
+	var new_badge := ""
+	if is_instance_valid(_progress):
+		new_badge = _progress.observe_plane(distance)
+		paper_record = _progress.best_plane
+	_emit_progress_notice(label % [distance,paper_record],new_badge)
+
+func _ball_notice(text: String) -> void:
+	var new_badge := ""
+	if is_instance_valid(_progress) and is_instance_valid(items) and running and not online:
+		var state := items.activities
+		var ids := _progress.observe_ball(state.bottle_phase,state.bottle_streak,state.tennis_streak,state.clean_streak)
+		if not ids.is_empty(): new_badge = ids[-1]
+	_emit_progress_notice(text,new_badge)
+
+func _basket_scored(count: int) -> void:
+	if not is_instance_valid(_progress) or not running or online: return
+	var id := _progress.observe_basket(count)
+	if not id.is_empty():
+		_emit_progress_notice(("Корзины: %d" if _settings.lang=="ru" else "Baskets: %d") % count,id)
+
+func _emit_progress_notice(text: String, new_badge: String) -> void:
+	if new_badge.is_empty() or not is_instance_valid(_progress):
+		hint.emit(text)
+		return
+	var en := _settings.lang == "en"
+	hint.emit(text + "\n" + ("Achievement: " if en else "Достижение: ") + _progress.badge(new_badge,en))
 
 func _lock(value: bool) -> void:
 	controls_locked = value

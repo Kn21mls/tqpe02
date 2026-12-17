@@ -1,58 +1,89 @@
-# Godot Web: isolated room service rollout
+# Godot Web: existing Worker rollout
 
-This document does not authorize a deployment. Default production and preview
-builds keep the existing Three.js room service and do not contact a Worker to
-verify this opt-in. Godot Solo and LAN do not depend on it.
+Publish only after explicit approval and successful checkpoints below. The
+target is **the existing** `nis-files-rooms`, not `nis-files-rooms-rc07`.
+Do not create a Worker or change `room-service.json`. The published Godot client
+already probes the existing address and refuses an unsupported arena. The
+Worker configuration selects either the existing profiles or Godot-only with
+the exact current map pin; no new map geometry, endpoint, paid dependency,
+Durable Object class or migration is introduced. Current-map authority keys
+include the map pin; legacy keys and directory records are kept.
 
-## Before opt-in
+**Expected tradeoff:** during Godot-only, new Godot matches use the current
+school. Old legacy-map invitations are refused with a version error, not
+silently redirected or deleted. Do not switch profiles during an active match.
+A blank public list cannot establish that private games are inactive.
 
-1. Keep the production checkpoint for both domains (Vercel deployment and
-   commit plus the active **classic** Cloudflare Worker version). Preserve
-   existing private rooms, meanings of `/?room=<code>`, and the classic
-   `socketURL`. Do not run the classic publish workflow as a shortcut for
-   this rollout.
-2. In the Godot source branch, use `internet/wrangler.godot.toml` for the
-   **separate** `nis-files-rooms-rc07` service and its independent Durable
-   Objects. Check the current manifest/pin, rebuild and verify the collision
-   package, then run the two-local-Worker isolation probe
-   `node internet/probe-godot-stage.mjs` with two separate persist paths.
-   The repository's token scoped to `nis-files-rooms` is not evidence of
-   authority over the second Worker. A release operator with separate scoped
-   authorization must verify the target, plan, limits and credentials
-   without sharing a secret. Do not copy or migrate the existing room DB.
-3. Only after a separately approved deployment of the new service, verify
-   its own deployment/version and rollback history (or, for a first
-   deployment, the site-off rollback below). Check the real HTTPS
-   `/rooms?capabilities=1` from both public origins: HTTP 200, matching CORS,
-   `operators:1`, and one current map hash matching the Godot client's
-   admission pin; the original Worker must still accept classic invitations.
-   The build check is read-only and does not create any rooms.
-4. In approved test rooms with synthetic players, run two rendered clients across several
-   match modes including Operators; test start, late/invalid code, private
-   listing, reconnect/rematch, one old invite, and memory under simultaneous
-   matches. Local/headless tests, HTTP capability and empty public lists
-   cannot establish those conditions. Do not widen production CORS to test
-   a random preview host.
+## Gates (stop if any are missing)
 
-## Switch and rollback
+1. Record the exact intended candidate commit, both production site aliases'
+   active Vercel deployment, the Cloudflare account, and the active deployment
+   and rollback version of **nis-files-rooms**. Verify that the rollback
+   version is still available, traffic is not split, and the existing GAME and
+   DIRECTORY bindings and migration tags match the recorded deployment history.
+   Check the Workers plan and known active sessions in the owning account.
+2. Test the reviewed commit: build / check map and verified collision assets;
+   verify same-storage profile switch + rollback with
+   `node internet/probe-godot-existing.mjs` (local only); then pass the two-client
+   rendered objective cases before release, including Operators, reconnect and
+   rematch. Local capabilities or an empty lobby are not equivalent to
+   gameplay/hosted resource acceptance. For the Free plan the SQLite classes
+   are supported; check actual CPU, memory and quotas in the owning account.
+3. Verify read access to the exact existing Worker and its live deployment via
+   the owner's dashboard or scoped API credentials. Cloudflare **Individual
+   Workers → Editor → nis-files-rooms** is the appropriate deployment scope
+   for this *existing* Worker, if the grant is active. Do not create, replace,
+   print, move or broaden the existing GitHub secret. Old workflow revisions
+   only publish the classic profile. Do not run an old workflow as a shortcut.
 
-Set `NIS_GODOT_PUBLIC_ROOMS=1` for **Production only** and build from the
-verified release (enable Vercel’s system environment variables so the
-build sees `VERCEL_ENV=production`).
-`tools/godot-room-config.mjs` fails the opted-in build unless the isolated
-endpoint proves both origins and the exact current-map capabilities. It
-adds only `godotSocketURL` to the deployed `/room-service.json`; the checked-in
-service remains unchanged. Verify the actual served config and that old
-links and both public origins still use their intended paths.
+## Owner-authorized publication
 
-If rollback is necessary, remove that setting and rebuild, or promote the
-saved site deployment without `godotSocketURL`. Check both domains truly
-serve the former config and that the classic invite still works. Stop
-opening new Godot rooms but leave the separate Worker/database available
-for already connected clients and their in-memory reconnects; do not
-delete namespaces or assume an empty public list means no private rooms.
-Treat future Worker code rollback as a separate decision; it does not undo
-stored data. No classic Worker change is needed for site-off rollback.
+When the exact verified Web and server release is on `main` and Vercel
+serves it, use workflow **Verify NIS Files** with `publish_worker=true`,
+`worker_profile=godot-existing`, and the full approved active
+`expected_worker_version` UUID. The workflow keeps the classic default,
+confirms exact Godot HTML/JS/PCK on both sites, and takes a read-only
+checkpoint from the existing Cloudflare script using the existing repository
+secret. A missing credential, stale version or split traffic stops release.
+The post-deploy step only checks production capabilities; run the authorized
+two-player smoke separately. Never print or copy the token.
 
-At implementation the separate endpoint returned 404; this patch does not
-make the production Godot lobby playable before the launch gates above.
+For manual publication, in a clean checkout of the exact approved **server** SHA (includes
+`internet/wrangler.godot-existing.toml`), the release operator can run:
+
+```sh
+npm ci --no-audit --no-fund
+npm run build:arena -- --rc07
+git diff --exit-code -- internet/assets/pin-rc07.json
+npx --yes wrangler@4.170.0 deployments list --config internet/wrangler.godot-existing.toml
+```
+
+Verify the authenticated account owns the existing
+`nis-files-rooms.nis-files-game.workers.dev` deployment and the printed
+active ID agrees with Gate 1. If missing, wrong account, or unauthorized:
+**stop**, do not let deployment bootstrap a resource. Only after the separate
+go-ahead, use that account's verified existing-Worker credential and run:
+
+```sh
+npx --yes wrangler@4.170.0 deploy --config internet/wrangler.godot-existing.toml
+```
+
+Verify `/rooms?capabilities=1` on the same Worker from both site origins:
+HTTP 200, exact CORS, `operators:1`, and `mapVersion` and the only entry in
+`mapVersions` equal the current Godot pin. Then test two real clients in
+authorized synthetic rooms and verify runtime resource budget. No Vercel
+redeployment or config change is required to switch the Worker profile if the
+already deployed client passes acceptance. Optional CI verification:
+`NIS_GODOT_PUBLIC_ROOMS=1` on Production only makes builds require these
+capabilities on both origins; it **never changes routing or turns on rooms**.
+
+## Rollback
+
+Do not create new rooms if results regress. Restore the recorded prior
+Worker version on the same account and script in **Deployments**; verify
+active traffic and both site origins, then verify a classic link. Switch off
+the optional Vercel build readiness check if it was set. Reverting the site
+alone does not roll back the Worker. No deletion, migration or copy of
+the database and no assumption that old/new in-flight matches survive a
+code/profile switch. Keep version IDs and rollout timing, not room
+tickets, in the release record.

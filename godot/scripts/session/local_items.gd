@@ -5,30 +5,33 @@ signal equipped(id: String)
 signal open_changed(value: bool)
 signal contact(kind: StringName, at: Vector3)
 signal activity_notice(text: String)
+signal basket_scored(count: int)
 
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const BallRules := preload("res://scripts/session/ball_activities.gd")
 const ChalkBoard := preload("res://scripts/session/classroom_chalk.gd")
+const Court := preload("res://scripts/session/local_basketball.gd")
+const BASKETBALL := "basketball"
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
 const RU := ["Бумажный самолётик", "Откусанное яблоко", "Скомканная бумага", "Ластик",
-	"Карандаш", "Бутылка с водой", "Теннисный мяч", "Мел"]
+	"Карандаш", "Бутылка с водой", "Теннисный мяч", "Мел", "Баскетбольный мяч"]
 const EN := ["Paper plane", "Bitten apple", "Paper ball", "Eraser",
-	"Pencil", "Water bottle", "Tennis ball", "Chalk"]
-const TAB_RU := ["Самолёт","Яблоко","Бумага","Ластик","Карандаш","Бутылка","Мяч","Мел"]
-const TAB_EN := ["Plane","Apple","Paper","Eraser","Pencil","Bottle","Ball","Chalk"]
+	"Pencil", "Water bottle", "Tennis ball", "Chalk", "Basketball"]
+const TAB_RU := ["Самолёт","Яблоко","Бумага","Ластик","Карандаш","Бутылка","Мяч","Мел","Баскетбол"]
+const TAB_EN := ["Plane","Apple","Paper","Eraser","Pencil","Bottle","Ball","Chalk","Basketball"]
 const SIZES := [Vector3(.28,.045,.32), Vector3(.082,.076,.082), Vector3(.073,.071,.075),
 	Vector3(.064,.025,.036), Vector3(.009,.177,.009), Vector3(.067,.211,.067),
-	Vector3(.067,.067,.067), Vector3(.012,.063,.012)]
-const MASSES := [.005,.125,.013,.026,.007,.024,.058,.011]
-const DRAGS := [.38,.22,1.45,.28,.58,.92,.31,.43]
-const BOUNCES := [.05,.24,.16,.19,.30,.37,.79,.29]
-const SPEEDS := [7.8,8.6,5.8,7.4,7.1,6.8,10.1,6.7]
+	Vector3(.067,.067,.067), Vector3(.012,.063,.012), Vector3(.24,.24,.24)]
+const MASSES := [.005,.125,.013,.026,.007,.024,.058,.011,.62]
+const DRAGS := [.38,.22,1.45,.28,.58,.92,.31,.43,.18]
+const BOUNCES := [.05,.24,.16,.19,.30,.37,.79,.29,.72]
+const SPEEDS := [7.8,8.6,5.8,7.4,7.1,6.8,10.1,6.7,6.75]
 const COLORS := [Color("e6dfcd"),Color("a9362d"),Color("ded8c4"),Color("ca7779"),
-	Color("db9e39"),Color("9bb7af"),Color("aaa54a"),Color("e4ddca")]
+	Color("db9e39"),Color("9bb7af"),Color("aaa54a"),Color("e4ddca"),Color("b55324")]
 const MAX_ACTIVE := 16
 const TIME_TO_LIVE := 30.0
 const WORLD_MASK := 1 | 4
-const IMPACT: Array[StringName] = [&"paper", &"thump", &"paper", &"tap", &"tap", &"tin", &"tap", &"tap"]
+const IMPACT: Array[StringName] = [&"paper", &"thump", &"paper", &"tap", &"tap", &"tin", &"tap", &"tap", &"thump"]
 
 class ItemBody extends RigidBody3D:
 	signal impact(at: Vector3)
@@ -96,6 +99,9 @@ var _view: WheelDisplay
 var _bodies: Array[RigidBody3D] = []
 var _eyes: Camera3D
 var _chalk: ChalkBoard
+var _court: Court
+var _court_enabled := false
+var _court_model := ""
 var _bottle: ItemBody
 var _tennis: ItemBody
 var _reach_origin := Vector3.ZERO
@@ -122,6 +128,46 @@ func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	if assets == null or assets.manifest.get("map",{}).get("geometry",{}).get("sha256","") != ChalkBoard.MODEL: return
 	_chalk = ChalkBoard.new()
 	_world.add_child(_chalk)
+	_court_model = str(assets.manifest.map.geometry.sha256)
+	_court_enabled = _court_model == Court.MODEL
+
+func _slot_count() -> int:
+	return IDS.size()+int(_court_enabled)
+
+func _slot_id(i: int) -> String:
+	return BASKETBALL if i == IDS.size() and _court_enabled else IDS[i]
+
+func _slot_index(id: String) -> int:
+	return IDS.size() if id == BASKETBALL and _court_enabled else IDS.find(id)
+
+func _court_setup() -> bool:
+	if not _court_enabled: return false
+	if is_instance_valid(_court): return _court.rim.is_finite()
+	var court := Court.new()
+	_world.add_child(court)
+	if not court.install(_court_model):
+		court.queue_free()
+		return false
+	_court = court
+	_court.scored.connect(_basket_score.bind(true))
+	_court.drill_changed.connect(_basket_score.bind(false))
+	return true
+
+func basketball_baskets() -> int:
+	return _court.baskets if is_instance_valid(_court) else 0
+
+func _basket_score(scored: bool) -> void:
+	if not is_instance_valid(_court): return
+	if scored: basket_scored.emit(_court.baskets)
+	if selected != BASKETBALL: return
+	var label := _loc("Попадание", "Basket") if scored else _loc("Баскетбол", "Basketball")
+	var value := "%s · %d · %s %d" % [label,_court.baskets,_loc("рекорд","best"),_court.best]
+	match _court.drill_phase:
+		"ready": value = _loc("Три попадания за 60 с · время с первого броска", "Three baskets in 60 s · first throw starts the clock")
+		"running": value += " · %d/3 · %d" % [_court.drill_hits,ceili(60.0-_court.drill_elapsed)] + _loc(" с"," s")
+		"expired": value += _loc(" · время вышло"," · time up")
+		"completed": value += " · 3/3 · %.1f %s" % [_court.drill_elapsed,_loc("с","s")]
+	activity_notice.emit(value)
 
 func _lose_focus() -> void:
 	cancel()
@@ -138,7 +184,13 @@ func _loc(ru: String, en: String) -> String:
 	return ru if _language == "ru" else en
 
 func toggle_practice() -> bool:
-	if wheel_open or selected not in ["bottle","tennis"] or not is_physics_processing(): return false
+	if wheel_open or not is_physics_processing(): return false
+	if selected == BASKETBALL:
+		if not _court_setup():
+			activity_notice.emit(_loc("Не удалось подтвердить кольца спортзала", "Could not verify the gym hoops"))
+		else: _court.toggle_drill()
+		return true
+	if selected not in ["bottle","tennis"]: return false
 	if activities.drill_phase == "running":
 		activities.cancel_drill()
 		activity_notice.emit(_loc("Испытание отменено", "Practice cancelled"))
@@ -203,6 +255,7 @@ func _try_catch(origin: Vector3, heading: Vector3) -> bool:
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(_world) or not _world.is_inside_tree(): return
 	activities.tick_drill(dt)
+	if is_instance_valid(_court): _court.tick(dt)
 	if is_instance_valid(_chalk) and _chalk.drawing and is_instance_valid(_eyes):
 		_chalk.update_stroke(_chalk.target(_eyes.global_position,-_eyes.global_basis.z))
 	if activities.bottle_phase == "flight":
@@ -232,7 +285,7 @@ func _physics_process(dt: float) -> void:
 			_try_catch(origin, heading)
 
 func set_item(id: String, announce := false) -> void:
-	if not id.is_empty() and not IDS.has(id): return
+	if not id.is_empty() and _slot_index(id) < 0: return
 	if id != selected and is_instance_valid(_chalk): _chalk.finish()
 	if id != selected and selected == activities.drill_kind: activities.cancel_drill()
 	if id != selected and selected == "tennis":
@@ -240,11 +293,12 @@ func set_item(id: String, announce := false) -> void:
 		if is_instance_valid(_tennis): _tennis.watch_tennis = false
 		_tennis = null
 	selected = id
+	if id == BASKETBALL: _court_setup()
 	if is_instance_valid(_view): _view.queue_redraw()
 	if announce: equipped.emit(id)
 
 func selection_hint() -> String:
-	var i := IDS.find(selected)
+	var i := _slot_index(selected)
 	if i < 0: return ""
 	var title: String = RU[i] if _language == "ru" else EN[i]
 	var controls := "ЛКМ бросить · ПКМ положить" if _language == "ru" else "LMB throw · RMB drop"
@@ -259,6 +313,9 @@ func selection_hint() -> String:
 		controls = _loc("Наведи на учебную доску F3 · начни и заверши действием", "Aim at the F3 board · press action to start or finish")
 	elif is_instance_valid(_chalk) and selected == "eraser":
 		controls = _loc("Наведи на линию на доске F3 · сотри действием", "Aim at a stroke on the F3 board · press action to erase")
+	if selected == BASKETBALL:
+		controls = _loc("Кольца в спортзале · приподними прицел · V испытание", "Hoops in the gym · aim up · V practice") if is_instance_valid(_court) \
+			else _loc("Кольца недоступны для этой версии карты", "Hoops unavailable on this map build")
 	return title + " · " + controls
 
 func open_touch() -> void:
@@ -288,21 +345,21 @@ func _open(touch: bool) -> void:
 func _confirm() -> void:
 	var index := choice
 	cancel()
-	if index >= 0: set_item(IDS[index], true)
+	if index >= 0 and index < _slot_count(): set_item(_slot_id(index), true)
 
 func _pick(index: int) -> void:
 	if index == choice: return
 	choice = index
 	_view.queue_redraw()
 
-static func sector(offset: Vector2, deadzone := 12.0) -> int:
+static func sector(offset: Vector2, deadzone := 12.0, slots := 8) -> int:
 	if offset.length_squared() < deadzone * deadzone: return -1
-	return posmod(roundi(atan2(offset.x, -offset.y) / TAU * IDS.size()), IDS.size())
+	return posmod(roundi(atan2(offset.x, -offset.y) / TAU * slots), slots)
 
 func _touch_sector(point: Vector2) -> int:
 	var offset := point - _view.size * .5
 	var factor := _fit(_view.size)
-	return sector(offset, 64.0 * factor) if offset.length() <= 236.0 * factor else -1
+	return sector(offset, 64.0 * factor, _slot_count()) if offset.length() <= 236.0 * factor else -1
 
 ## Boot calls before mouse look or gameplay hotkeys and marks true as consumed.
 func handle_input(event: InputEvent) -> bool:
@@ -321,14 +378,15 @@ func handle_input(event: InputEvent) -> bool:
 			match key:
 				KEY_ESCAPE: cancel()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _confirm()
-				KEY_LEFT, KEY_UP: _pick(0 if choice < 0 else posmod(choice - 1, IDS.size()))
-				KEY_RIGHT, KEY_DOWN: _pick(0 if choice < 0 else posmod(choice + 1, IDS.size()))
-				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8: _pick(key - KEY_1)
+				KEY_LEFT, KEY_UP: _pick(0 if choice < 0 else posmod(choice - 1, _slot_count()))
+				KEY_RIGHT, KEY_DOWN: _pick(0 if choice < 0 else posmod(choice + 1, _slot_count()))
+				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+					if key - KEY_1 < _slot_count(): _pick(key - KEY_1)
 		return true
 	if not wheel_open: return false
 	if event is InputEventMouseMotion and not _touch:
 		_pointer = (_pointer + event.relative).limit_length(88.0)
-		_pick(sector(_pointer))
+		_pick(sector(_pointer,12.0,_slot_count()))
 		return true
 	if event is InputEventMouseButton and not _touch:
 		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT: _confirm()
@@ -359,12 +417,12 @@ func draw_wheel(canvas: Control) -> void:
 	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("12181259"))
 	canvas.draw_circle(center,85.0*factor,HudSkin.SCREEN,true,-1,true)
 	canvas.draw_arc(center,85.0*factor,0.0,TAU,48,HudSkin.EDGE,maxf(1.0,1.4*factor),true)
-	for i in IDS.size():
-		var angle := i*TAU/IDS.size()
+	for i in _slot_count():
+		var angle := i*TAU/_slot_count()
 		var dir := Vector2(sin(angle),-cos(angle))
 		var pos := center+dir*149.0*factor
 		var hot := i == choice
-		var active: bool = IDS[i] == selected
+		var active: bool = _slot_id(i) == selected
 		var wedge := _sector_shape(center,angle,factor)
 		canvas.draw_colored_polygon(wedge,HudSkin.STOCK_FIRM if hot else HudSkin.PANEL)
 		wedge.append(wedge[0])
@@ -376,7 +434,7 @@ func draw_wheel(canvas: Control) -> void:
 			HudSkin.FOCUS if hot else HudSkin.MUTED)
 		_text(canvas,font,pos+Vector2(0,19)*factor,title,
 			_fit_text(font,title,106.0*factor,maxi(11,roundi(16*factor))),HudSkin.PAPER)
-	var shown := choice if choice >= 0 else IDS.find(selected)
+	var shown := choice if choice >= 0 else _slot_index(selected)
 	var title := "Предметы" if _language == "ru" else "Items"
 	if shown >= 0:
 		title = RU[shown] if _language == "ru" else EN[shown]
@@ -389,9 +447,9 @@ func draw_wheel(canvas: Control) -> void:
 		_fit_text(font,help,canvas.size.x-30.0,maxi(11,roundi(15*factor))),HudSkin.TEXT)
 
 func _sector_shape(center: Vector2, angle: float, factor: float) -> PackedVector2Array:
-	# Same eight angles as the existing input selection; no invisible
+	# Same angles as the current input selection; no invisible
 	# mismatch between the highlighted tab and the selected item.
-	var width := TAU/IDS.size()*0.5-0.023
+	var width := TAU/_slot_count()*0.5-0.023
 	var path := PackedVector2Array()
 	for i in 9:
 		var ray := angle+lerpf(-width,width,float(i)/8.0)
@@ -412,9 +470,19 @@ func _text(canvas: Control,font: Font,pos: Vector2,value: String,px: int,ink: Co
 
 ## The player remains outside the throwable collision mask; refuse a spawn through the map.
 func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
-	var index := IDS.find(selected)
+	var index := _slot_index(selected)
 	if index < 1 or not is_instance_valid(_world) or not _world.is_inside_tree() 			or not origin.is_finite() or not heading.is_finite() or heading.length_squared() < 0.01: return false
 	var forward := heading.normalized()
+	if selected == BASKETBALL:
+		if not _court_setup():
+			activity_notice.emit(_loc("Не удалось подтвердить кольца спортзала", "Could not verify the gym hoops"))
+			return true
+		if not _court.nearest(origin).is_finite():
+			activity_notice.emit(_loc("Подойди к кольцу в спортзале", "Approach a hoop in the gym"))
+			return true
+		if not drop and Court.shot_velocity(forward).length_squared() < .01:
+			activity_notice.emit(_loc("Направь бросок к кольцу", "Aim toward the hoop"))
+			return true
 	if is_instance_valid(_chalk) and selected in ["chalk","eraser"] and not drop:
 		if _chalk.drawing:
 			_chalk.finish()
@@ -443,7 +511,7 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	if not state.intersect_ray(launch_ray).is_empty(): return false
 	var size: Vector3 = SIZES[index]
 	var clearance := SphereShape3D.new()
-	clearance.radius = size.length() * 0.5
+	clearance.radius = Court.BALL_RADIUS if selected == BASKETBALL else size.length() * 0.5
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
 	query.transform = Transform3D(Basis.IDENTITY, spawn)
@@ -473,7 +541,7 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 	item.physics_material_override.bounce = BOUNCES[index]
 	item.physics_material_override.friction = .56
 	var coll := CollisionShape3D.new()
-	if index in [1,2,6]:
+	if index in [1,2,6,8]:
 		var shape := SphereShape3D.new()
 		shape.radius = maxf(size.x,size.z)*.5
 		coll.shape = shape
@@ -519,6 +587,10 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 			item.activity_contact.connect(_tennis_contact.bind(item))
 			_tennis = item
 			_tennis_notice(_loc("Мяч в игре", "Ball in play"))
+	if selected == BASKETBALL and not drop:
+		item.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+		item.linear_velocity = Court.shot_velocity(forward)
+		_court.track(item)
 	_bodies.append(item)
 	return true
 
@@ -560,6 +632,20 @@ func _model(item: Node3D, index: int, size: Vector3) -> void:
 		7:
 			_cylinder(item,.0051,.0059,.058,-.001,tint,8)
 			_cylinder(item,.0047,.0051,.003,.029,Color("f1e7d7"),8)
+		8:
+			var sphere := SphereMesh.new()
+			sphere.radius = Court.BALL_RADIUS
+			sphere.height = size.y
+			sphere.radial_segments = 18
+			sphere.rings = 10
+			_mesh(item,sphere,Vector3.ZERO,tint)
+			var seam := TorusMesh.new()
+			seam.inner_radius = .1193
+			seam.outer_radius = .1205
+			seam.rings = 22
+			seam.ring_segments = 4
+			for angle: float in [0.0,PI*.5]:
+				_mesh(item,seam,Vector3.ZERO,Color("#553325")).rotate_x(angle)
 
 func _apple(item: Node3D, tint: Color) -> void:
 	var fruit := SphereMesh.new()

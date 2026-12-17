@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { patchGodotWorldTransfer } from './godot-world-transfer.mjs';
+import { patchGodotStartup } from './godot-startup-guard.mjs';
 
 export function isSchoolPack(response, origin) {
   if (!response.body || response.status !== 200 || response.redirected || !response.url) return false;
@@ -83,7 +84,7 @@ export function patchGodotShell(html) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   for (const [target, transform] of [
-    ['dist/godot/index.js', js => patchGodotWorldTransfer(patchGodotLoader(js))],
+    ['dist/godot/index.js', js => patchGodotStartup(patchGodotWorldTransfer(patchGodotLoader(js)))],
     ['dist/godot/index.html', patchGodotShell],
   ]) {
     const original = readFileSync(target, 'utf8');

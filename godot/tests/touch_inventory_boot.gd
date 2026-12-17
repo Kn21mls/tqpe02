@@ -48,7 +48,12 @@ func _run() -> void:
 		return
 	await process_frame
 	var wheel: Control = boot.game.items._view
-	_tap(wheel.get_global_transform_with_canvas() * (wheel.size * 0.5 - Vector2(149,0)),3)
+	# Select the centre of the actual tennis sector, including the ninth
+	# basket slot on the approved 305 map. Do not bypass wheel input.
+	var tennis := int(boot.game.items.IDS.find("tennis"))
+	var angle := TAU * float(tennis) / float(boot.game.items._slot_count())
+	var direction := Vector2(sin(angle),-cos(angle))
+	_tap(wheel.get_global_transform_with_canvas() * (wheel.size * 0.5 + direction * 149.0),3)
 	if boot.game.items.selected != "tennis" or not controls.visible or not controls.throw_button.visible:
 		_finish(false,"tennis selected, throw button restored")
 		return
