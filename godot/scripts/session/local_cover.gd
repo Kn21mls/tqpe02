@@ -8,6 +8,7 @@ var actor: Player
 var _eye := Vector3.ZERO
 var _yaw := 0.0
 var _pitch := 0.0
+var _near := 0.1
 var _fov := 72.0
 
 func target(world: Node3D, origin: Vector3, direction: Vector3) -> String:
@@ -40,6 +41,8 @@ func set_confirmed(world: Node3D, player: Player, next: String) -> bool:
 		_yaw = player.rotation.y
 		_pitch = player.eyes.rotation.x
 		_fov = player.eyes.fov
+		_near = player.eyes.near
+		player.eyes.near = 0.035
 		var entry := _vec(record.entry)
 		var threshold := _vec(record.threshold)
 		var exit_dir := (entry-threshold)*Vector3(1.0,0.0,1.0)
@@ -71,6 +74,7 @@ func exit() -> void:
 		actor.rotation.y = _yaw
 		actor.eyes.rotation.x = _pitch
 		actor.eyes.fov = _fov
+		actor.eyes.near = _near
 		actor.body.show()
 		actor.set_meta("hidden_in_cover",false)
 		actor.set_physics_process(true)

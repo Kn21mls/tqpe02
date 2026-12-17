@@ -1,0 +1,80 @@
+# Appended only to a disposable copy for Web regression tests.
+var _probe_id := ""
+var _probe_frames := 0
+var _probe_target := Vector3.ZERO
+var _probe_at := Vector3.ZERO
+var _probe_active := false
+var _clock := []
+
+func _probe_frame() -> bool:
+	if not OS.has_feature("web"): return false
+	var win := JavaScriptBridge.get_interface("window")
+	if str(win.location.hostname) != "127.0.0.1": return false
+	if not _probe_active:
+		if str(win.location.search) != "?parity": return false
+		_probe_active = true
+		prefs.auto_scale = false
+		prefs.quality = 1
+		prefs.fov = 72
+		prefs.intensity = 0
+		_settings()
+		_touch = true
+		_enter_game(false)
+		return true
+	if not is_instance_valid(game) or game.online: return true
+	if not game.running:
+		if is_instance_valid(game.world): game.world.hide()
+		return true
+	var canvas: Variant = win.document.querySelector("canvas")
+	var raw: Variant = canvas.getAttribute("data-pose")
+	if raw == null: return true
+	var data: Dictionary = JSON.parse_string(str(raw))
+	var cam := game.player.eyes
+	if _probe_id != data.id:
+		_probe_id = data.id
+		_probe_frames = 0
+		_probe_at = Vector3(data.p[0], data.p[1], data.p[2])
+		_probe_target = Vector3(data.t[0], data.t[1], data.t[2])
+		game.set_process(false)
+		game.player.enabled = false
+		game.player.set_physics_process(false)
+		game.player.set_process(false)
+		game.player.body.hide()
+		$Overlay.hide()
+		_hud.hide()
+		game.world.hide()
+		game.world.track(_probe_at)
+		# Only the new client has this circuit. Never simulate a lit baseline.
+		if data.get("lit", false):
+			var at := Vector3(37.625,9.27,41.373)
+			var target := Vector3(36.81905,9.396,42.17892)
+			if not game.world.call("toggle_classroom",at,at.direction_to(target)):
+				push_error("305 rocker failed visibility test")
+		cam.look_at_from_position(_probe_at, _probe_target)
+		cam.reset_physics_interpolation()
+	if _probe_frames >= 3 and _probe_id != "walk": return true
+	if not game.world.is_ready_at(_probe_at): return true
+	var zones := game.world.zones
+	if not zones._current.is_empty() or (not zones.pending.is_empty() and zones.resident.size() < zones.MAX_RESIDENT):
+		return true
+	game.world.show()
+	if _probe_id == "walk":
+		if _clock.size() >= data.route.size(): return true
+		var pose: Dictionary = data.route[_clock.size()]
+		cam.look_at_from_position(Vector3(pose.p[0],pose.p[1],pose.p[2]),Vector3(pose.t[0],pose.t[1],pose.t[2]))
+		cam.reset_physics_interpolation()
+		_clock.append(Time.get_ticks_usec()/1000.0)
+		if _clock.size() == data.route.size(): canvas.setAttribute("data-time",JSON.stringify(_clock))
+		return true
+	_probe_frames += 1
+	if _probe_frames == 3:
+		var pixels := get_viewport().get_texture().get_image()
+		win.nisPoseImage = Marshalls.raw_to_base64(pixels.save_png_to_buffer())
+		game.world.hide()
+		var direction := -cam.global_basis.z
+		assert(cam.global_position.distance_to(_probe_at)<0.001)
+		canvas.setAttribute("data-result",JSON.stringify({"id":_probe_id, "fov":cam.fov,
+			"p":[cam.global_position.x,cam.global_position.y,cam.global_position.z],
+			"d":[direction.x,direction.y,direction.z], "map":game.world.assets.manifest.map.geometry.sha256,
+			"near":cam.near, "far":cam.far, "tiles":zones.resident.size()}))
+	return true

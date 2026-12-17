@@ -191,6 +191,7 @@ func _install_pendants(points: Array) -> void:
 	sheet.size = Vector2(0.49, 0.49)
 	var glow := ShaderMaterial.new()
 	glow.shader = preload("res://scripts/world/Pendant.gdshader")
+	glow.render_priority = 2 # Draw over panes after the depth-tested geometry.
 	sheet.material = glow
 	batch.mesh = sheet
 	batch.instance_count = points.size() / 3
@@ -201,6 +202,48 @@ func _install_pendants(points: Array) -> void:
 	lights.name = "AtriumPendants"
 	lights.multimesh = batch
 	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lights.visibility_range_end = 30.0
+	lights.visibility_range_end = 24.0
 	lights.visibility_range_end_margin = 2.0
 	add_child(lights)
+
+
+# The two existing rockers share a circuit in local Free Play. A ray may not
+# pass through a wall or a closed leaf. The player and capsule stay untouched.
+func toggle_classroom(origin: Vector3, forward: Vector3) -> bool:
+	if not solo or not markers.has("room.305"): return false
+	if (origin.z - origin.x) * 0.70710678 >= 3.79: return false
+	var point := Vector3(36.81905, 9.396, 42.17892)
+	var delta := point - origin
+	var distance := delta.length()
+	var along := delta.dot(forward)
+	if distance < 0.05 or distance > 1.8 or along <= 0.0 or delta.length_squared() - along*along > 0.0289:
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(origin, point - delta.normalized()*0.015, 1 | 4)
+	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): return false
+	assets.set_classroom_light(not assets.classroom_on)
+	return true
+
+
+var _next_spill := 0
+var _spill_leaf: Door
+var _spill_center := Vector3.ZERO
+
+func update_spill(eye: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if now >= _next_spill:
+		_next_spill = now + 420
+		_spill_leaf = null
+		var best := 100.0
+		for leaf: Door in doors.values():
+			if absf(leaf.angle) < 0.015: continue
+			var center := leaf.closed * (leaf.get_node("Panel") as CollisionShape3D).position
+			var d := eye.distance_squared_to(center)
+			if d < best and absf(eye.y - center.y) < 1.95:
+				_spill_leaf = leaf
+				_spill_center = center
+				best = d
+	if not is_instance_valid(_spill_leaf):
+		assets.set_doorway(Vector4.ZERO)
+		return
+	var gain := absf(sin(_spill_leaf.angle))*clampf((10.0-eye.distance_to(_spill_center))/3.0,0.0,1.0)
+	assets.set_doorway(Vector4(_spill_center.x,_spill_center.y,_spill_center.z,gain))

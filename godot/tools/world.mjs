@@ -36,7 +36,7 @@ async function texture(name,data) {
   await emit(name,data);
   const sidecar = new URL(name+'.import',out);
   try {
-    await writeFile(sidecar,'[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\ncompress/mode=0\nmipmaps/generate=true\ndetect_3d/compress_to=0\n',{flag:'wx'});
+    await writeFile(sidecar,'[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\ncompress/mode=0\nprocess/fix_alpha_border=false\nmipmaps/generate=true\ndetect_3d/compress_to=0\n',{flag:'wx'});
   } catch (error) { if (error.code !== 'EEXIST') throw error; }
 }
 const {map,bytes} = await readArenaMap(true);
@@ -87,8 +87,7 @@ assert.equal(inflateSync(field).length,256*192*24*4);
 await emit('field.bin',field);
 
 await texture('night-panels.png',await read('night-panels.png'));
-const lamps = await json('atrium-lamps.json');
-assert.equal(lamps.length % 3,0);
+let lamps;
 
 // The server-compatible profile is unchanged. A local round references the
 // same bytes for each unaffected visual/collision tile rather than a second map.
@@ -121,6 +120,8 @@ async function prepare(solo) {
   while (root.parent) root = root.parent;
   if (!solo) {
     const evening = buildEveningField(root);
+    lamps=evening.bulbs.flatMap(p=>p.toArray());
+    assert.ok(lamps.length>0 && lamps.every(Number.isFinite),'Missing pendant filaments');
     await emit('evening.bin',deflateSync(evening.texture.image.data));
   }
   const byHinge = new Map([...keys].map(([key,hinge])=>[hinge,key]));
@@ -195,7 +196,7 @@ const network = await prepare(false);
 const solo = await prepare(true);
 for (const door of network.interactions.doors)
   assert.ok(solo.interactions.doors.some(x=>x.key===door.key),'Solo lost shared door '+door.key);
-const index = {format:1,map,lamps,cellSize,bake,navigation,...network,solo,hashes:{...hashes}};
+const index = {format:1,finishEncoding:2,map,lamps,cellSize,bake,navigation,...network,solo,hashes:{...hashes}};
 await emit('index.json',JSON.stringify(index)+'\n');
 for (const [file,data] of changed) await writeFile(new URL(file,out),data);
 for (const file of await readdir(out)) {
