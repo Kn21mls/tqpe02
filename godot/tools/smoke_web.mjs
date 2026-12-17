@@ -9,7 +9,8 @@ import {chromium} from 'playwright';
 const origin = new URL(process.argv[2] ?? 'http://127.0.0.1:4690/');
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname), 'Only loopback previews');
 assert.equal(origin.protocol, 'http:');
-assert.equal(origin.pathname, '/');
+assert.ok(['/', '/godot/index.html'].includes(origin.pathname), 'Expected preview root or Vercel Godot path');
+const engineAsset = name => new URL(name, origin).pathname;
 const out = resolve(process.argv[3] ?? 'build/godot/web-smoke');
 await mkdir(out, {recursive:true});
 const bootOnly = process.argv.includes('--boot-only');
@@ -136,9 +137,9 @@ try {
   await page.locator('canvas').waitFor({state:'visible'});
   await page.waitForFunction(() => !!window.qaWebGL, {}, {timeout:20000});
   await page.waitForTimeout(700);
-  assert.equal(assets.get('/index.wasm')?.status, 200);
-  assert.match(assets.get('/index.wasm')?.type ?? '', /^application\/wasm\b/);
-  assert.equal(assets.get('/index.pck')?.status, 200);
+  assert.equal(assets.get(engineAsset('index.wasm'))?.status, 200);
+  assert.match(assets.get(engineAsset('index.wasm'))?.type ?? '', /^application\/wasm\b/);
+  assert.equal(assets.get(engineAsset('index.pck'))?.status, 200);
   phases.menu = await phaseResources();
   logStep(`menu ${bootMs}ms and ${phases.menu.totalWire} bytes`);
   if (deferredPattern) {
