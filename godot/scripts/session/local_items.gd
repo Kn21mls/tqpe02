@@ -12,6 +12,7 @@ const BallRules := preload("res://scripts/session/ball_activities.gd")
 const ChalkBoard := preload("res://scripts/session/classroom_chalk.gd")
 const HeldView := preload("res://scripts/session/free_item_view.gd")
 const Paper := preload("res://scripts/session/paper_flight.gd")
+const Waste := preload("res://scripts/session/local_bin.gd")
 const Court := preload("res://scripts/session/local_basketball.gd")
 const BASKETBALL := "basketball"
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
@@ -102,6 +103,7 @@ var _bodies: Array[RigidBody3D] = []
 var _eyes: Camera3D
 var _held: HeldView
 var _chalk: ChalkBoard
+var _bin: Waste
 var _court: Court
 var _court_enabled := false
 var _court_model := ""
@@ -138,6 +140,18 @@ func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	_world.add_child(_chalk)
 	_court_model = str(assets.manifest.map.geometry.sha256)
 	_court_enabled = _court_model == Court.MODEL
+
+	if _court_model == Waste.MODEL and is_instance_valid(eyes):
+		var at := Waste.locate(_world.get_world_3d().direct_space_state,eyes.global_position,-eyes.global_basis.z)
+		if at.is_finite():
+			_bin = Waste.new()
+			_bin.name = "FreeWasteBin"
+			_world.add_child(_bin)
+			_bin.install(at)
+			_bin.scored.connect(_bin_score)
+
+func _bin_score(count: int, best: int) -> void:
+	activity_notice.emit(_loc("В корзине","In the bin") + " · %d · %s %d" % [count,_loc("рекорд","best"),best])
 
 func _exit_tree() -> void:
 	_discard_held()
@@ -634,6 +648,7 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 		item.linear_velocity = Court.shot_velocity(forward)
 		_court.track(item)
 	_bodies.append(item)
+	if not drop and is_instance_valid(_bin): _bin.track(item)
 	item_view_gesture(&"drop" if drop else &"release")
 	return true
 
