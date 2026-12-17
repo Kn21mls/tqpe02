@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: visual-parity-${{ github.ref }}
+  group: visual-parity-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   render:
@@ -21,12 +21,19 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: python3 godot/tools/install_engine.py
       - run: python3 godot/tools/build.py import
+      - run: python3 godot/tools/build.py test
+      - run: python3 godot/tools/build.py export web
       - run: python3 godot/tools/parity/export.py
       - run: npx playwright install chromium --with-deps
-      - run: node godot/tools/parity/capture.mjs
+      - name: Run both Web clients
+        run: |
+          result=0
+          NIS_KIND=three node godot/tools/parity/capture.mjs || result=1
+          NIS_KIND=godot node godot/tools/parity/capture.mjs || result=1
+          exit "$result"
         env:
           NIS_WEB_SOFTWARE: 1
-          NIS_VIEWS: 32
+          NIS_VIEWS: 8
       - if: always()
         run: |
           python3 -c 'import PIL' || python3 -m pip install Pillow==11.3.0

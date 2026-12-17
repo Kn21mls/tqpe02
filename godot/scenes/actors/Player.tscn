@@ -23,8 +23,8 @@ position = Vector3(0, 0.88, 0)
 
 [node name="Eyes" type="Camera3D" parent="."]
 position = Vector3(0, 1.62, 0)
-near = 0.045
-far = 165.0
+near = 0.1
+far = 350.0
 fov = 72.0
 
 [node name="Body" parent="." instance=ExtResource("2")]

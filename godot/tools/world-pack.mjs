@@ -5,6 +5,7 @@ import {endianness} from 'node:os';
 import {deflateSync} from 'node:zlib';
 import {MeshoptSimplifier} from 'meshoptimizer';
 import {Box3, Matrix3, Matrix4, Vector3} from 'three';
+import {corridorFixtureMaterial} from '../../corridor-lights.js';
 import bindings from '../../rc07-materials.json' with {type: 'json'};
 
 await MeshoptSimplifier.ready;
@@ -39,31 +40,57 @@ function finish(mesh, materials, images, albedos) {
   const albedo = !binding && !base && albedos[name];
   const texture = file || binding?.texture || (albedo ? 'albedo-' + name + '.jpg' : '');
   let rgba = pbr?.baseColorFactor ?? (mat ? [1,1,1,1] : [...mesh.material.color.toArray(),mesh.material.opacity]);
-  if (name === 'glass') rgba = [.19,.179,.164,.23];
+  if (name === 'glass') rgba = [.19,.179,.164,Math.max(.23,rgba[3])];
   if (binding || albedo) rgba = [1,1,1,1];
   let metal = pbr?.metallicFactor ?? (mat ? 1 : mesh.material.metalness ?? 0);
   let rough = pbr?.roughnessFactor ?? (mat ? 1 : mesh.material.roughness ?? .8);
-  if (/^(steel|stainless|aluminium|window_frame)/.test(name)) { rough = .30; metal = Math.min(.72, metal); }
-  if (/^(door_oak|cabinet_oak|desk_laminate|chair_beech)/.test(name)) rough = .43;
-  const strength = mat?.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
-  const emission = mat?.emissiveFactor ?? mesh.material.emissive?.toArray() ?? [0,0,0];
-  let light = Math.min(2.5, Math.max(...emission) * strength);
-  if (/blind|plenum|grid_bronze/.test(name)) light = 0;
-  if (/^(led_panel|led_off|kz_led_panel|fluor_tube|drop_light)/.test(name)) {
-    light = name.endsWith('off') ? 1.05 : 1.65;
-    rgba = name === 'drop_light' ? [1,.74,.40,1] : [1,.97,.86,1];
-  }
-  if (/Тёплая нить/.test(name)) { rgba = [1,.58,.24,1]; light = 2.5; }
+  if (/^(steel|steel_legs|stainless|aluminium|window_frame)$/.test(name)) { rough=.30; metal=Math.min(.72,metal); }
+  if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$/.test(name)) rough=.43;
+  if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(name)) rough=.94;
+  if (/^leather_/.test(name)) rough=.56;
+  if (/^(leaf_|plant_)/.test(name)) rough=.78;
+  if (/^locker_(door|steel)/.test(name)) { rough=.39; metal=.18; }
+  if (/^(rail_glass|door_glass|glass)$/.test(name)) rough=.15;
+  if (name==='floor_f2') rough=.42;
+  if (/^room_/.test(name)) rough=.50;
+  if (name==='stair') rough=.53;
+  if (name==='granite') rough=.45;
+  const strength=mat?.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
+  const emission=mat?.emissiveFactor ?? mesh.material.emissive?.toArray() ?? [0,0,0];
+  let light=Math.max(...emission)*strength;
+  if (/^(blind|roller_blind|vertical_blind|stair_blind|laptop_screen|tv_screen)/.test(name)) light*=.025;
+  if (/^(led_rim|values_panel)/.test(name)) light*=.24;
+  if (name==='drop_glass') { rgba=[...rgba.slice(0,3),.53]; light=Math.max(...emission)*.34; }
+  if (name==='drop_light') light=Math.max(...emission)*3.6;
+  if (/Стекло подвесок/.test(name)) light*=.41;
   if (name==='grid_bronze' || name==='plenum') {
-    rgba = name==='grid_bronze' ? [.15,.112,.08,1] : [.132,.100,.074,1];
-    rough=.78; metal=0;
+    rgba=name==='grid_bronze' ? [.15,.112,.08,1] : [.132,.100,.074,1];
+    rough=.78; metal=0; light=0;
   }
-  const glass = mat?.alphaMode === 'BLEND' || rgba[3] < .995;
-  const floor = /^(floor_f|room_|NiS • InfoCenter terrazzo)/.test(name);
+  const glass=mat?.alphaMode==='BLEND'||rgba[3]<.995;
+  // CUSTOM0.a is an integer role, independent of zone, node order or door ID.
+  // Keep the original custom byte layout so LOD and physics data stay independent.
+  let role=0;
+  if (glass) role=name==='glass'?16:/^(rail_glass|door_glass|window_glass|door_glass_insert|V77 · Стекло галереи)$/.test(name)?17:18;
+  else if (name==='ceiling') role=1;
+  else if (name==='ceiling_diag') role=2;
+  else if (name==='grid_bronze'||name==='plenum') role=3;
+  else if (corridorFixtureMaterial(name)) { role=name==='fluor_tube'?5:4; light=2.45*(name.endsWith('off')?.86:1); }
+  else if (/Тёплая нить/.test(name)) { role=6; light=2.2; }
+  else if (/^(roller_blind|vertical_blind|blind_white|stair_blind|curtain_cream|blinds_pink|blind$)/.test(name)) role=7;
+  else if (name==='nis305_fixture_unlit') {role=8; light=0;}
+  else if (/^(led_|drop_|tv_screen|laptop_screen|ic_sign|values_panel)/.test(name)) role=9;
+  else if (name==='floor_f1') role=10;
+  else if (name==='floor_f2') role=11;
+  else if (name==='room_lab') role=12;
+  else if (/^room_/.test(name)) role=13;
+  else if (name==='f3_lino_light') role=14;
+  else if (/^(stair$|courtyard$|floor_)/.test(name)) role=15;
+  else if (/^(NiS • InfoCenter|hall_maple|V15 • спортивное)/.test(name)) role=19;
   const detail = /^(text_|leaf_|plant_|kz_knob|V54 • Печать|V77 · Стекло подвесок|V77 · Никель|77 · Молочная глазурь|77 · Ультрамариновый)/.test(name);
   return {texture, binding, albedo, rgba, glass, detail, uv2: Boolean(mesh.geometry.attributes.uv1),
     offset: xform.offset ?? [0,0], scale: xform.scale ?? [1,1], angle: xform.rotation ?? 0,
-    flags: [byte(rough),byte(metal),byte(light / 2.5),floor ? 255 : name==='ceiling' ? 80 : name==='ceiling_diag' ? 125 : 0]};
+    flags: [byte(rough),byte(metal),byte(light / 2.5),role]};
 }
 
 function newZone(id) {
@@ -165,7 +192,7 @@ export function packMap({meshes, doors, byHinge, gltf, images, albedos}) {
 // decorative meshes, in author space, before encoding. No vertex moves: points
 // shared across the small bins have identical full-precision attributes.
 function* batches(s, detail) {
-  if (!detail || s.index.length < 36000) {
+  if (!detail || s.uv.length || s.index.length < 36000) {
     yield s;
     return;
   }

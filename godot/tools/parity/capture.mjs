@@ -13,10 +13,11 @@ assert.ok(selected.length);
 const root='build/godot/parity';
 const manifest=JSON.parse(await readFile('dist/room-305/school-map.json'));
 const children=[];
-const frames=[];
+const frames=JSON.parse(await readFile(root+'/frames.json','utf8').catch(()=>'[]')).filter(f=>process.env.NIS_KIND && f.kind!==process.env.NIS_KIND);
 async function serve(dir,port){
   const url='http://127.0.0.1:'+port;
-  const proc=spawn(process.execPath,['godot/tools/preview.mjs',dir],
+  const proc=dir==='dist'?spawn('python3',['-m','http.server',String(port),'--bind','127.0.0.1','--directory',dir],
+    {stdio:'ignore'}):spawn(process.execPath,['godot/tools/preview.mjs',dir],
     {stdio:'inherit',env:{...process.env,NIS_GODOT_PREVIEW_PORT:String(port)}});
   children.push(proc);
   for(let i=0;i<80;++i){
@@ -44,7 +45,7 @@ async function engine(kind){
           api.onLoad({filter:/[/\\]tour\.js$/},async ({path})=>({loader:'js',
             contents:await readFile(path,'utf8')+'\n'+await readFile(new URL('reference.js.in',import.meta.url),'utf8')}));
         }}]});
-      const chunks=new Map(result.outputFiles.map(f=>['/'+relative('dist',f.path).replaceAll('\\','/'),f.contents]));
+      const chunks=new Map(result.outputFiles.map(f=>['/'+relative('dist',f.path).replaceAll('\\','/'),Buffer.from(f.contents)]));
       assert.ok([...chunks.values()].some(c=>Buffer.from(c).includes('nisParityShot')),'Missing reference probe');
       await page.route(url=>chunks.has(url.pathname),route=>{
         const body=chunks.get(new URL(route.request().url()).pathname);
@@ -52,6 +53,8 @@ async function engine(kind){
       });
     }
     const errors=[];
+    page.on('response',r=>{if(r.status()>=400&&r.url().startsWith(origin))console.warn('HTTP',r.status(),r.url());});
+    page.on('console',m=>{if(m.type()==='error') console.warn('Browser:',m.text().slice(0,320));});
     page.on('pageerror',e=>{console.error(String(e));errors.push(String(e));});
     page.on('console',m=>{if(/SCRIPT ERROR|SHADER ERROR|WebGL context lost|^ERROR:|GL_INVALID/.test(m.text())){
       console.error(m.text().slice(0,450));errors.push(m.text().slice(0,450));}});
@@ -61,7 +64,10 @@ async function engine(kind){
     const start=Date.now();
     await page.goto(origin+(three?'/room-305/index.html?debug=1&presenceQA=1&presenceSeed=41&parity=1#solo':'/?parity'),
       {waitUntil:'domcontentloaded',timeout:90000});
-    await page.waitForSelector(three?'#tour.live-view canvas':'canvas[data-nis-ready=true]',{timeout:180000});
+    await page.waitForSelector(three?'#tour.live-view #viewport canvas':'canvas[data-nis-ready=true]',{timeout:140000}).catch(async err=>{
+      console.error(await page.evaluate(()=>[document.body.innerText.slice(-750),window.location.pathname,typeof window.nisParityShot]));
+      throw err;
+    });
     const ready=Date.now()-start;
     console.log(kind,'ready',ready);
     for(const pose of selected){
@@ -97,5 +103,5 @@ async function engine(kind){
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 }
-try {for(const kind of ['three','godot'])await engine(kind);}
+try {for(const kind of (process.env.NIS_KIND?[process.env.NIS_KIND]:['three','godot']))await engine(kind);}
 finally{for(const child of children)child.kill();}

@@ -12,6 +12,8 @@ var evening: ImageTexture
 var panels: Texture2D
 var disturbance := Vector4.ZERO
 var reflections := true
+var classroom_on := false
+var doorway := Vector4.ZERO
 var floors: Array[Texture2D] = []
 var error_message := ""
 
@@ -32,6 +34,8 @@ func open(solo := false) -> bool:
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	if not data is Dictionary or data.get("format") != 1:
 		return fail("Unsupported RC07 index")
+	if data.get("finishEncoding") != 2:
+		return fail("Rebuild the school with the current material packer.")
 	manifest = data
 	if solo:
 		if not manifest.get("solo") is Dictionary:
@@ -164,6 +168,9 @@ func material(part: Dictionary) -> ShaderMaterial:
 	mat.set_shader_parameter("panel_atlas", panels)
 	mat.set_shader_parameter("disturbance", disturbance)
 	mat.set_shader_parameter("reflections", reflections)
+	mat.set_shader_parameter("power_305", classroom_on)
+	mat.set_shader_parameter("doorway", doorway)
+	mat.set_shader_parameter("mirrored", part.texture.begins_with("albedo-"))
 	mat.set_shader_parameter("bake_max", manifest.bake.max)
 	for i in floors.size():
 		mat.set_shader_parameter("floor_%d" % (i + 1), floors[i])
@@ -220,3 +227,16 @@ func set_reflections(enabled: bool) -> void:
 	reflections = enabled
 	for mat: ShaderMaterial in materials.values():
 		mat.set_shader_parameter("reflections", enabled)
+
+
+func set_classroom_light(enabled: bool) -> void:
+	classroom_on = enabled
+	for mat: ShaderMaterial in materials.values():
+		mat.set_shader_parameter("power_305", enabled)
+
+
+func set_doorway(value: Vector4) -> void:
+	if value.is_equal_approx(doorway): return
+	doorway = value
+	for mat: ShaderMaterial in materials.values():
+		mat.set_shader_parameter("doorway", value)

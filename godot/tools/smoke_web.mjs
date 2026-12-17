@@ -110,7 +110,7 @@ await page.addInitScript(() => {
     requestAnimationFrame(track);
   });
 });
-const capture = (name) => page.screenshot({path:resolve(out, name), timeout:25000});
+const capture = (name) => page.screenshot({path:resolve(out, name), timeout:process.env.NIS_WEB_SOFTWARE ? 120000 : 25000});
 const phaseResources = () => page.evaluate(() => {
   const records = performance.getEntriesByType('resource')
     .filter(entry=>new URL(entry.name, location.href).origin === location.origin)

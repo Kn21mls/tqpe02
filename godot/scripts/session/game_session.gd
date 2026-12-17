@@ -97,6 +97,7 @@ func _process(_dt: float) -> void:
 	if _entered and is_instance_valid(player):
 		player.enabled = running and not controls_locked and cover.key.is_empty() and network_movement
 		world.track(director.stream_focus(player.global_position))
+		if running: world.update_spill(player.eyes.global_position)
 		if is_instance_valid(_after_hours): _after_hours.quiet = not cover.key.is_empty()
 
 func apply_settings() -> void:
@@ -142,6 +143,10 @@ func interact(transport: Node) -> bool:
 	if director.use(): return true
 	var pos := player.eyes.global_position
 	var direction := -player.eyes.global_basis.z
+	if mode == "free" and not online and world.toggle_classroom(pos, direction):
+		var on := world.assets.classroom_on
+		hint.emit(("Свет включён" if on else "Свет выключен") if _settings.lang == "ru" else ("Lights on" if on else "Lights off"))
+		return true
 	var target := cover.target(world,pos,direction)
 	if not target.is_empty():
 		if online:
