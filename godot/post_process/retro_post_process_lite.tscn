@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vhs_shader_pack_lite/post_process/retro_post_process_lite.gd" id="1"]
+
+[node name="RetroPostProcessLite" type="CanvasLayer"]
+layer = 100
+script = ExtResource("1")
