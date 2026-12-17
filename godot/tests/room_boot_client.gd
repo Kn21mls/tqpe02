@@ -144,7 +144,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var origin := OS.get_environment("NIS_ROOM_TEST_ORIGIN")
-	if origin == "http://127.0.0.1:4691":
+	if origin in ["http://127.0.0.1:4691", "http://127.0.0.1:4696"]:
 		test_origin = origin
 		join_any_mode = true
 	elif origin != "" and origin != Room.DEFAULT:

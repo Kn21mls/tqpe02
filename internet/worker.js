@@ -4,6 +4,7 @@ import {readArenaCollisionStream} from '../arena-collision.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import legacyPin from './assets/pin.json';
 import rc07Pin from './assets/pin-rc07.json';
+import rc07Map from '../dist/room-305/school-map.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
@@ -11,7 +12,12 @@ import {listableRoom} from '../room-directory.js';
 
 const buildingCollision = new Map(), previousCollision = new Map();
 let latestCollision;
+// The dedicated Godot service uses a separate deployment, directory and
+// durable-object namespace. It never loads or admits the legacy arena.
+const godotOnly = env => env.GODOT_ROOMS_ONLY === '1';
+const defaultMap = env => godotOnly(env) ? rc07Pin.version : legacyPin.version;
 function roomMaps(env) {
+  if (godotOnly(env)) return [rc07Pin.version];
   return env.RC07_ROOMS === '1' ? [legacyPin.version, rc07Pin.version] : [legacyPin.version];
 }
 
@@ -117,7 +123,7 @@ export default {
       if (!allowsOrigin(env, origin)) return reject(403);
       const headers = {'Access-Control-Allow-Origin': origin, 'Cache-Control': 'no-store', Vary: 'Origin'};
       if (url.searchParams.get('capabilities') === '1') {
-        const details = {operators:1, mapVersion:legacyPin.version, mapVersions:roomMaps(env)};
+        const details = {operators:1, mapVersion:defaultMap(env), mapVersions:roomMaps(env)};
         if (url.searchParams.has('room')) {
           const code = url.searchParams.get('room');
           details.roomMapVersion = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
@@ -144,14 +150,14 @@ export default {
     const requested = url.searchParams.get('mapVersion');
     let version;
     if (create) {
-      version = requested ?? legacyPin.version;
+      version = requested ?? defaultMap(env);
       if (!roomMaps(env).includes(version)) return roomError('room-version');
       code = await directory(env).reserve(url.searchParams.get('visibility') === 'public', version);
       if (!code) return roomError('room-capacity');
     } else {
       version = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
       if (!version) return roomError('room-unavailable');
-      if (requested !== null && requested !== version) return roomError('room-version');
+      if ((godotOnly(env) && version !== rc07Pin.version) || (requested !== null && requested !== version)) return roomError('room-version');
     }
     // Construct the entire internal URL here. Only the allocator can open a creation socket.
     const internal = new URL(create ? '/create' : '/join', url.origin);
@@ -190,15 +196,22 @@ export class GameAuthority extends DurableObject {
   async #loadSchool(code, version) {
     // Each authority has its own rules and state. The verified geometry is
     // immutable and can be shared by rooms within an isolate.
+    const godot = godotOnly(this.env);
+    if (godot && (version !== rc07Pin.version || rc07Map.version !== version)) throw new Error('Godot map metadata and collision do not match');
     this.#collision = await loadSchoolCollision(this.env.ARENA_ASSETS, version);
     const {arena, hit, interactions} = this.#collision;
     const hub = createRoomHub({
       now: Date.now,
       mapVersion: version,
       fixedRoomCode: code,
+      playtestCircuit: godot,
+      playtestAssignment: godot,
       modes: {
-        ...Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
-        operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+        hunt: createArenaRoomRules('hunt', arena, hit, interactions, {playtestStations:godot}),
+        chaos: createArenaRoomRules('chaos', arena, hit, interactions, {playtestCircuit:godot}),
+        seek: createArenaRoomRules('seek', arena, hit, interactions, {playtestSearch:godot}),
+        operators: createSchoolOperatorsRoomRules({arena, hit, interactions,
+          map: godot ? rc07Map : undefined, operatorsAssignment:godot}),
       },
     });
     hub.restore(await this.ctx.storage.get('checkpoint'));
@@ -223,7 +236,7 @@ export class GameAuthority extends DurableObject {
     const url = new URL(request.url);
     const code = url.searchParams.get('room');
     const create = url.pathname === '/create';
-    const version = url.searchParams.get('mapVersion') ?? legacyPin.version;
+    const version = url.searchParams.get('mapVersion') ?? defaultMap(this.env);
     if (this.#mapVersion && this.#mapVersion !== version) return roomError('room-version');
     this.#mapVersion = version;
 

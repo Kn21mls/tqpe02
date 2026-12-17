@@ -29,3 +29,48 @@ node internet/probe.mjs
 Задача `Publish production Worker` в GitHub Actions запускается после проверок `main`. Она ждёт, пока оба адреса Vercel отдадут те же версии карты, лобби и игры, затем публикует Worker и проверяет вход в одну комнату с обоих адресов. Для запуска вручную выбери `Verify NIS Files → Run workflow → main`.
 
 Владелец репозитория один раз добавляет отдельный токен с ролью Workers Editor только для `nis-files-rooms` как секрет `CLOUDFLARE_API_TOKEN` в GitHub. При отсутствии секрета задача выдаёт уведомление и пропускает публикацию. Токен не используется в проверках pull request.
+
+## Godot: отдельный кандидат RC07, без переключения старых комнат
+
+Godot использует тот же прикладной JSON v1 через WebSocketPeer. Он проверяет
+pin в `/rooms?capabilities=1`, при входе также сверяет `roomMapVersion`,
+затем открывает `/socket?mapVersion=…[&room=…]`. Старый production Worker
+может отвечать только `{"operators":1}`: это не подтверждение RC07.
+LAN остаётся на прежних same-origin маршрутах.
+
+`wrangler.godot.toml` описывает **отдельный** сервис
+`nis-files-rooms-rc07`, а не обновление `nis-files-rooms`.
+Его собственная directory/SQLite и GameAuthority хранят только новые RC07
+комнаты. Старая directory, её приглашения и production-конфигурация не
+изменены. Это отдельная граница памяти: два текущих collision pack занимают
+в сумме около 95 MiB без служебных объектов, а Cloudflare применяет лимит
+128 MiB на isolate, а не на комнату. Не добавлять второй pin в выделенный
+профиль без новой проверки бюджета. Отдельный профиль включает те же
+сетевые флаги Station/Chaos Circuit/Seek/Operators Assignment, что и
+соответствующие RC07 LAN-фикстуры, и привязывает воспроизведение в 305 к
+метаданным того же map manifest. Это не утверждение о полной паритетности.
+
+Проверки кандидата (только loopback):
+
+1. Собрать арены командой `npm run build:arena`. Запустить старый dev Worker
+   на 4692 с origin `http://127.0.0.1:4691` по инструкции выше.
+2. Запустить отдельный кандидат:
+   `npx --yes wrangler@4.170.0 dev --local --config internet/wrangler.godot.toml --ip 127.0.0.1 --port 4695 --inspector-port 9235 --persist-to /tmp/nis-godot-stage --var CLIENT_ORIGIN:http://127.0.0.1:4696`.
+3. `node internet/probe-godot-stage.mjs` проверяет изоляцию pin и сохранение
+   доступа к старой комнате при одновременной работе обеих служб.
+4. Для реального Godot матча отдать на loopback :4696 `/room-service.json`
+   с `protocol:1`, `kind:"online"`,
+   `socketURL:"ws://127.0.0.1:4695/socket"`, `listingURL:"/rooms"` и
+   `modes:["hunt","chaos","seek","operators"]`. После импорта Godot:
+   `NIS_ROOM_TEST_ORIGIN=http://127.0.0.1:4696 GODOT=/path/to/godot node godot/tests/room_boot_pair.mjs hunt`.
+   Повторить для Chaos, Seek и Operators. Это headless, не браузерная приёмка.
+
+Для opt-in сайта добавить отдельное поле `godotSocketURL` в
+`room-service.json` **только после** создания и проверки именно отдельного
+production сервиса. URL строго ограничен
+`wss://nis-files-rooms-rc07.nis-files-game.workers.dev/socket`; основной
+`socketURL` остаётся прежним для Three.js и старых ссылок. Сначала проверить
+двух реальных браузерных клиентов и бюджет памяти в Cloudflare, затем
+включать opt-in. Для отката убрать **только** `godotSocketURL`; не удалять
+отдельную службу или её данные, пока действующие сессии не завершены.
+Общий workflow старого production Worker эту конфигурацию не публикует.

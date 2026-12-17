@@ -34,6 +34,12 @@ func _test() -> void:
 	_check(Transport.routed_socket(online, "") == WORKER + "?mapVersion=" + Transport.VERSION, "Worker allocates private exact-version room")
 	_check(Transport.routed_socket(online, CODE) == WORKER + "?mapVersion=" + Transport.VERSION + "&room=" + CODE, "Join/reconnect URL keeps room identity")
 	_check(Transport.approved_service("https://example.org", config).is_empty(), "Preview origin unauthorized")
+	config.godotSocketURL = "wss://nis-files-rooms-rc07.nis-files-game.workers.dev/socket"
+	var separated := Transport.approved_service(SITE, config)
+	_check(not separated.is_empty() and separated.capabilities.begins_with(Transport.GODOT_WORKER_ORIGIN + "/"), "New Godot service opt-in")
+	config.godotSocketURL = "wss://unapproved.example.org/socket"
+	_check(Transport.approved_service(SITE, config).is_empty(), "Reject unapproved Godot service override")
+	config.erase("godotSocketURL")
 	for invalid in [WORKER + "?room=" + CODE, WORKER + "/", WORKER.replace("wss://", "ws://"), WORKER.replace("/socket", ".example.org/socket")]:
 		config.socketURL = invalid
 		_check(Transport.approved_service(SITE, config).is_empty(), "Invalid public endpoint: " + invalid)

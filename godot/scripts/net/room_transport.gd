@@ -8,6 +8,7 @@ const VERSION := "93dc77f6a176cd26f91ac7544fde2fa4b365791fca557e3a5283ac6f12d108
 const DEFAULT := "http://127.0.0.1:4682"
 const MODES := ["hunt","seek","chaos","operators"]
 const WORKER_ORIGIN := "https://nis-files-rooms.nis-files-game.workers.dev"
+const GODOT_WORKER_ORIGIN := "https://nis-files-rooms-rc07.nis-files-game.workers.dev"
 const SITE_ORIGINS := ["https://nisfiles.vercel.app", "https://tqpe02.vercel.app"]
 var base := DEFAULT
 var socket: WebSocketPeer
@@ -94,14 +95,17 @@ static func approved_service(site: String, config: Dictionary) -> Dictionary:
 		return {"online":false, "socketURL":expected, "capabilities":site + "/api/lan/rooms?capabilities=1"}
 	if config.get("kind") != "online" or config.get("listingURL") != "/rooms":
 		return {}
-	var actual: Variant = config.get("socketURL")
+	# The site may opt in the Godot build to the separately deployed RC07
+	# authority without changing the legacy socket used by old room links.
+	var actual: Variant = config.get("godotSocketURL", config.get("socketURL"))
 	if not actual is String: return {}
 	# Never send private room state/tickets to a host selected by an invite
 	# or by arbitrary config. Only the shipped production Worker and an
 	# explicit numeric-loopback development pair can use cross-origin WSS/WS.
-	var wss := WORKER_ORIGIN.replace("https://", "wss://") + "/socket"
-	if site in SITE_ORIGINS and actual == wss:
-		return {"online":true, "socketURL":wss, "capabilities":WORKER_ORIGIN + "/rooms?capabilities=1"}
+	for origin: String in [WORKER_ORIGIN, GODOT_WORKER_ORIGIN]:
+		var wss := origin.replace("https://", "wss://") + "/socket"
+		if site in SITE_ORIGINS and actual == wss:
+			return {"online":true, "socketURL":wss, "capabilities":origin + "/rooms?capabilities=1"}
 	var local := RegEx.create_from_string("^http://127[.]0[.]0[.]1:[0-9]{1,5}$")
 	var socket_pattern := RegEx.create_from_string("^ws://127[.]0[.]0[.]1:[0-9]{1,5}/socket$")
 	if local.search(site) and socket_pattern.search(actual):
