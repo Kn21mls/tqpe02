@@ -34,6 +34,38 @@ bool inside_map(vec2 uv) {
 	return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
 }
 
+void floor_receivers(vec2 uv, vec2 atlas_uv, float floor_id, out vec4 irradiance, out vec4 sheet) {
+	irradiance = vec4(0.0);
+	sheet = vec4(0.0);
+	if (inside_map(uv)) {
+		irradiance = floor_id < 0.5 ? texture(floor_1, uv) :
+			(floor_id < 1.5 ? texture(floor_2, uv) : texture(floor_3, uv));
+	}
+	if (inside_map(atlas_uv)) {
+		vec2 at = clamp(atlas_uv, vec2(0.0015), vec2(0.9985));
+		sheet = texture(evening, vec2(at.x, (at.y + floor_id) / 3.0));
+	}
+}
+
+void continuous_receivers(vec2 uv, vec2 atlas_uv, float height, float floor_id, out vec4 irradiance, out vec4 sheet) {
+	// Tall walls and stairs cross the boundaries between floor bakes. Blend
+	// only in the gaps between storeys; each actual floor keeps its own bake.
+	float lower = smoothstep(3.18, 3.51, height);
+	float upper = smoothstep(7.36, 7.63, height);
+	if (lower > 0.0 && lower < 1.0 || upper > 0.0 && upper < 1.0) {
+		float first = lower < 1.0 ? 0.0 : 1.0;
+		float weight = lower < 1.0 ? lower : upper;
+		vec4 other_irradiance;
+		vec4 other_sheet;
+		floor_receivers(uv, atlas_uv, first, irradiance, sheet);
+		floor_receivers(uv, atlas_uv, first + 1.0, other_irradiance, other_sheet);
+		irradiance = mix(irradiance, other_irradiance, weight);
+		sheet = mix(sheet, other_sheet, weight);
+	} else {
+		floor_receivers(uv, atlas_uv, floor_id, irradiance, sheet);
+	}
+}
+
 float physics_classroom(vec2 point) {
 	vec2 diag = vec2(point.x - point.y, point.x + point.y);
 	return smoothstep(-21.05, -20.68, diag.x) * (1.0 - smoothstep(-10.8, -9.35, diag.x)) *
@@ -117,22 +149,15 @@ void fragment() {
 
 	float floor_id = p.y < 3.35 ? 0.0 : (p.y < 7.5 ? 1.0 : 2.0);
 	vec2 uv = (p.xz + n.xz * 0.17 - vec2(4.0, 0.0)) / vec2(128.0, 96.0);
-	vec4 baked = vec4(0.0);
-	if (inside_map(uv)) {
-		baked = floor_id < 0.5 ? texture(floor_1, uv) : (floor_id < 1.5 ? texture(floor_2, uv) : texture(floor_3, uv));
-	}
+	vec4 baked;
+	vec4 sheet;
+	continuous_receivers(uv, p.xz / vec2(140.0, 98.0), p.y, floor_id, baked, sheet);
 	vec3 radiance = baked.rgb * baked.rgb * bake_max;
 	radiance /= 1.0 + radiance * 0.34;
 	vec3 bounce = vec3(0.092, 0.098, 0.111) + 0.024 * up;
 	bounce += flux * (0.27 + 0.59 * max(dot(n, toward), 0.0));
 	bounce += radiance * smoothstep(0.13, 0.89, baked.a) * (flooring ? 0.29 : 0.115);
 
-	vec2 at = p.xz / vec2(140.0, 98.0);
-	vec4 sheet = vec4(0.0);
-	if (inside_map(at)) {
-		at = clamp(at, vec2(0.0015), vec2(0.9985));
-		sheet = texture(evening, vec2(at.x, (at.y + floor_id) / 3.0));
-	}
 	float loss = fixture_loss(p);
 	float filled_bay = sheet.r * (1.0 - sheet.b * 0.53) * (1.0 - empty_class * 0.81) * (1.0 - loss * 0.88);
 	// Neutral overhead light; a little blue spill only reaches window bays.
@@ -151,11 +176,17 @@ void fragment() {
 	wash += vec3(0.97, 0.54, 0.24) * atrium_fill;
 	// A modest return from the pendants up to the dark bronze canopy.
 	if (role == 64.0) { wash += vec3(0.15, 0.077, 0.032) * (0.5 + atrium_fill); }
-	if (p.y > 7.46 && p.x < 43.9 && p.z < 44.1) { wash += vec3(0.18, 0.206, 0.24); }
-	if (p.z > 74.8 && p.x > 117.45 && p.y < 7.3) {
+	if (p.y > 7.46 && p.x < 44.3 && p.z < 44.5) {
+		float alcove = smoothstep(7.46, 7.66, p.y) * (1.0 - smoothstep(43.5, 44.3, p.x)) *
+			(1.0 - smoothstep(43.7, 44.5, p.z));
+		wash += vec3(0.18, 0.206, 0.24) * alcove;
+	}
+	if (p.z > 74.4 && p.x > 117.05 && p.y < 7.5) {
+		float auditorium = smoothstep(74.4, 75.2, p.z) * smoothstep(117.05, 117.85, p.x) *
+			(1.0 - smoothstep(7.1, 7.5, p.y));
 		vec2 stage = (p.xz - vec2(120.7, 83.85)) * vec2(0.33, 0.187);
-		wash *= vec3(0.68, 0.68, 0.79);
-		wash += vec3(1.59, 1.03, 0.40) * exp2(-dot(stage, stage) * 1.55) * (0.36 + 0.64 * up);
+		wash *= mix(vec3(1.0), vec3(0.68, 0.68, 0.79), auditorium);
+		wash += vec3(1.59, 1.03, 0.40) * exp2(-dot(stage, stage) * 1.55) * (0.36 + 0.64 * up) * auditorium;
 	}
 	// Contact is the A channel from real cover/furniture positions. Limit it to
 	// upward-facing near-floor receivers: no painted vertical vignette.
