@@ -121,6 +121,8 @@ func _process(dt: float) -> void:
 			cover.step(dt)
 			_sync_cover_view()
 		player.enabled = running and not controls_locked and cover.key.is_empty() and network_movement
+		if is_instance_valid(items) and not items.selected.is_empty():
+			items.update_item_view(_can_use_items() and not _holding_furniture(),player.reduced,not is_instance_valid(_paper),dt)
 		world.track(director.stream_focus(player.global_position))
 		if is_instance_valid(_after_hours): _after_hours.quiet = not cover.key.is_empty()
 
@@ -302,6 +304,7 @@ func throw_paper() -> bool:
 	_paper.launch(start,direction)
 	_paper.landed.connect(_paper_scored)
 	paper_count += 1
+	if is_instance_valid(items): items.item_view_gesture(&"release")
 	_audio.contact(&"paper",start)
 	return true
 

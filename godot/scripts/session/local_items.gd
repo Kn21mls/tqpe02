@@ -10,6 +10,8 @@ signal basket_scored(count: int)
 const HudSkin := preload("res://scripts/ui/hud_style.gd")
 const BallRules := preload("res://scripts/session/ball_activities.gd")
 const ChalkBoard := preload("res://scripts/session/classroom_chalk.gd")
+const HeldView := preload("res://scripts/session/free_item_view.gd")
+const Paper := preload("res://scripts/session/paper_flight.gd")
 const Court := preload("res://scripts/session/local_basketball.gd")
 const BASKETBALL := "basketball"
 const IDS := ["plane", "apple", "paper", "eraser", "pencil", "bottle", "tennis", "chalk"]
@@ -98,6 +100,7 @@ var _world: Node3D
 var _view: WheelDisplay
 var _bodies: Array[RigidBody3D] = []
 var _eyes: Camera3D
+var _held: HeldView
 var _chalk: ChalkBoard
 var _court: Court
 var _court_enabled := false
@@ -123,6 +126,11 @@ func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	_world = world
 	_language = language
 	_eyes = eyes
+	if is_instance_valid(_held) and _held.get_parent() != eyes: _discard_held()
+	if is_instance_valid(eyes) and not is_instance_valid(_held):
+		_held = HeldView.new()
+		_held.setup(eyes)
+		_refresh_held()
 	if is_instance_valid(_chalk) or not "assets" in world: return
 	var assets: Variant = world.get("assets")
 	if assets == null or assets.manifest.get("map",{}).get("geometry",{}).get("sha256","") != ChalkBoard.MODEL: return
@@ -130,6 +138,34 @@ func configure(world: Node3D, language: String, eyes: Camera3D = null) -> void:
 	_world.add_child(_chalk)
 	_court_model = str(assets.manifest.map.geometry.sha256)
 	_court_enabled = _court_model == Court.MODEL
+
+func _exit_tree() -> void:
+	_discard_held()
+
+func _discard_held() -> void:
+	if not is_instance_valid(_held): return
+	_held.hide()
+	_held.queue_free()
+	_held = null
+
+func _refresh_held() -> void:
+	if not is_instance_valid(_held): return
+	var index := _slot_index(selected)
+	if selected == "plane":
+		_held.hold(selected,func(parent: Node3D) -> void: parent.add_child(Paper.make_visual()))
+	elif index > 0:
+		_held.hold(selected,_model.bind(index,SIZES[index]))
+	else:
+		_held.hold("",Callable())
+
+func update_item_view(available: bool, reduced: bool, plane_ready: bool, delta: float) -> void:
+	if not is_instance_valid(_held): return
+	var ready := (selected != "plane" or plane_ready) and (selected != "tennis" or not activities.tennis_tracking())
+	_held.choose_state(available and ready and not wheel_open,reduced)
+	_held.tick(delta)
+
+func item_view_gesture(action: StringName) -> void:
+	if is_instance_valid(_held): _held.gesture(action)
 
 func _slot_count() -> int:
 	return IDS.size()+int(_court_enabled)
@@ -171,12 +207,14 @@ func _basket_score(scored: bool) -> void:
 
 func _lose_focus() -> void:
 	cancel()
+	if is_instance_valid(_held): _held.choose_state(false,false)
 	activities.cancel_reach()
 	if is_instance_valid(_chalk): _chalk.finish()
 
 func set_active(value: bool) -> void:
 	set_physics_process(value)
 	if not value:
+		if is_instance_valid(_held): _held.choose_state(false,false)
 		activities.cancel_reach()
 		if is_instance_valid(_chalk): _chalk.finish()
 
@@ -293,6 +331,7 @@ func set_item(id: String, announce := false) -> void:
 		if is_instance_valid(_tennis): _tennis.watch_tennis = false
 		_tennis = null
 	selected = id
+	_refresh_held()
 	if id == BASKETBALL: _court_setup()
 	if is_instance_valid(_view): _view.queue_redraw()
 	if announce: equipped.emit(id)
@@ -334,6 +373,7 @@ func _open(touch: bool) -> void:
 	if wheel_open or not is_instance_valid(_view): return
 	if is_instance_valid(_chalk): _chalk.finish()
 	wheel_open = true
+	if is_instance_valid(_held): _held.choose_state(false,false)
 	_touch = touch
 	_finger = -1
 	_pointer = Vector2.ZERO
@@ -492,8 +532,10 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 		if at.is_finite():
 			if selected == "chalk":
 				_chalk.begin(at)
+				item_view_gesture(&"touch")
 				activity_notice.emit(_loc("Рисуешь · нажми ещё раз, чтобы закончить", "Drawing · press again to finish"))
 			elif _chalk.erase(at):
+				item_view_gesture(&"touch")
 				activity_notice.emit(_loc("Линия стёрта", "Stroke erased"))
 			else:
 				activity_notice.emit(_loc("Наведи на нарисованную линию", "Aim at a drawn line"))
@@ -592,6 +634,7 @@ func throw_ordinary(origin: Vector3, heading: Vector3, drop := false) -> bool:
 		item.linear_velocity = Court.shot_velocity(forward)
 		_court.track(item)
 	_bodies.append(item)
+	item_view_gesture(&"drop" if drop else &"release")
 	return true
 
 func _model(item: Node3D, index: int, size: Vector3) -> void:

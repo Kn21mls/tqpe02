@@ -8,6 +8,10 @@ var _velocity := Vector3.ZERO
 var _elapsed := 0.0
 
 func _ready() -> void:
+	_mesh = make_visual()
+	add_child(_mesh)
+
+static func make_visual() -> MeshInstance3D:
 	var paper := SurfaceTool.new()
 	paper.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for pt: Vector3 in [
@@ -17,8 +21,8 @@ func _ready() -> void:
 	]:
 		paper.add_vertex(pt)
 	paper.generate_normals()
-	_mesh = MeshInstance3D.new()
-	_mesh.mesh = paper.commit()
+	var visual := MeshInstance3D.new()
+	visual.mesh = paper.commit()
 	var stock := StandardMaterial3D.new()
 	stock.albedo_color = Color("e3decd")
 	stock.roughness = 0.96
@@ -26,8 +30,8 @@ func _ready() -> void:
 	stock.emission_enabled = true
 	stock.emission = Color("3c3c37")
 	stock.emission_energy_multiplier = 0.4
-	_mesh.material_override = stock
-	add_child(_mesh)
+	visual.material_override = stock
+	return visual
 
 func launch(from: Vector3, direction: Vector3) -> void:
 	_origin = from
