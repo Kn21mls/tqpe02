@@ -15,6 +15,8 @@ assert.ok(!target.username && !target.password && !target.search && !target.hash
 assert.ok(['/', '/godot/index.html'].includes(target.pathname));
 const out = resolve(process.argv[3] ?? 'build/godot/web-room-smoke');
 const mode = process.argv[4] ?? 'hunt';
+const pixelRatio = Number(process.env.NIS_ROOM_QA_DPR ?? '1');
+assert.ok(Number.isFinite(pixelRatio) && pixelRatio>=0.5 && pixelRatio<=1,'Expected test DPR between 0.5 and 1');
 const key = {hunt:'2', chaos:'3', seek:'4', operators:'5'}[mode];
 assert.ok(key, 'Expected a multiplayer mode');
 const authority = new URL(process.env.NIS_ROOM_QA_AUTHORITY ?? new URL('/api/lan/socket', target).href.replace(/^http:/,'ws:'));
@@ -39,7 +41,7 @@ const browser = await chromium.launch({
     ...(process.env.NIS_WEB_SOFTWARE ? ['--use-gl=angle','--use-angle=swiftshader'] : [])],
 });
 const started = performance.now();
-const report = {mode, url:target.href, software:Boolean(process.env.NIS_WEB_SOFTWARE), milestones:{}, clients:[], checks:[]};
+const report = {mode, url:target.href, software:Boolean(process.env.NIS_WEB_SOFTWARE), pixelRatio, milestones:{}, clients:[], checks:[]};
 const clients = [];
 const stamp = (event) => {
   report.milestones[event] = Math.round(performance.now()-started);
@@ -78,7 +80,7 @@ async function shot(client, label) {
   await client.page.screenshot({path:resolve(out,client.label+'-'+label+'.png'),timeout:20000});
 }
 async function open(label) {
-  const context = await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1,
+  const context = await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:pixelRatio,
     ...(process.env.NIS_ROOM_QA_VIDEO ? {recordVideo:{dir:resolve(out,'video'),size:{width:800,height:450}}} : {}),
   });
   const page = await context.newPage();
