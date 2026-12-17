@@ -28,19 +28,20 @@ not a deployment of a new client, a server release, or a claim of full parity.
    dimensions. List separately any emulated, physical, Safari, or audio gaps.
 3. Compare material/lighting in like-for-like rooms, including 305 switches,
    and verify that optional cosmetic changes do not drop collisions or Hz.
-4. Before public Godot room activation, verify two separate Worker namespaces,
-   correct map pin and CORS, one **real browser** match on each supported path,
-   and fallback/rollback for classic invites. For Operators, explicitly test
-   phone transfer, clip manifest retrieval and shared playback.
+4. Before activating the existing Worker, verify the current rollback
+   checkpoint, correct map pin and CORS, and a **real two-browser** match on
+   each supported public mode. An old room need not remain playable on the
+   Godot-only profile, but its code must fail clearly, and the prior deployment
+   must stay recoverable. For Operators, test phone transfer, clip retrieval
+   and shared playback.
 5. Publish no package while any new blocker is unresolved or its scope is unclear.
 
 ## Not part of current acceptance
 
-Full-school lighting matching or the entire sports/art catalogue is
-not implied by one tested material and two ball activities. General
-furniture sandbox, co-op ownership, shove/ragdoll/carry, equivalent public
-Operators playback, permanent profiles and a complete physical-device matrix
-need their own implementation and acceptance. Do not restore removed game modes.
+One material correction is not full-school lighting matching. Local sports
+and furniture are not proof of the full school catalogue or network physics.
+Public Operators playback and the physical-device matrix need their own
+acceptance. Permanent server profiles and removed modes are not requirements.
 
 ### Walking camera comfort
 
@@ -58,3 +59,23 @@ This is scoped to Solo Free; Hunt and online retain their existing pace. It does
 not claim jump, stamina, collision tolerances or animated gait are identical.
 
 See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.
+
+
+### Measured visual and interaction slices
+
+- Upper transom only: fixed-frame Chromium 143 at 640×360, FOV 72°, Medium,
+  no VHS. Mean RGB error against the Three.js crop dropped 57.10 → 25.85
+  (54.7%); luma 114.85 → 83.92, Three.js 58.34. Blinds, nearby ceiling and
+  corridor floor control crops did not change; globally matched light and
+  visual class 305 verification remain open. Canonical map and role packs
+  were byte-identical. Graphics shown are gameplay renderings at fixed QA
+  camera poses, not a real-hardware performance comparison.
+- Free inventory shows actual held item geometry in the existing camera and
+  scene. Native integration checks cover occlusion gates and real throws;
+  keyboard/touch checks exercise the same inventory controls. No extra camera
+  or hitboxes; this is not full first-person hand IK.
+- A physical wastebasket now accepts a real thrown item in Solo Free. The
+  placed fixture is on the current school's collision floor and has a bounded
+  opening; dropping an item and a repeated bounce do not score. A native
+  test confirmed ordinary paper throw and local record persistence. This
+  does not implement the separately opt-in distance/medal task.
