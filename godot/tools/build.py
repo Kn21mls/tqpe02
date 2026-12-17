@@ -30,7 +30,7 @@ TARGETS = {
 GODOT_ERROR = re.compile(r"^(?:\x1b\[[0-9;]*m)*(?:SCRIPT ERROR|SHADER ERROR|ERROR):", re.MULTILINE)
 TEST_SCRIPTS = ("modes_hunt.gd", "free_interactions.gd", "modes_rooms.gd",
                 "modes_patrol.gd", "boot_smoke.gd", "render_budget.gd", "touch_input.gd",
-                "camera_response.gd", "spawn_readiness.gd", "classroom_power.gd",
+                "camera_response.gd", "free_pace.gd", "spawn_readiness.gd", "classroom_power.gd",
                 "classroom_rc07.gd", "school_audio.gd", "footstep_surfaces.gd", "free_items.gd",
                 "free_ball_activities.gd", "free_basketball.gd", "free_chalk_board.gd", "locker_play.gd", "touch_inventory_boot.gd",
                 "ui_feedback.gd", "experience_prefs.gd", "solo_furniture.gd", "operators_review_audio.gd", "free_local_progress.gd")

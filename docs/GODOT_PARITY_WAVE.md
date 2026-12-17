@@ -48,3 +48,13 @@ Like Three.js, Godot exposes a separate walking-camera-bob switch (enabled by
 default, including for older profiles). Disabling it only removes the stride
 offset from the camera. It does not change input, crouching, step-up smoothing,
 footsteps or animation. Reduced motion still overrides the switch.
+
+### Horizontal movement in Solo Free
+
+Measured in the pinned Godot scene: walk 2.4 m/s (including diagonals), sprint
+4.3 m/s (including strafe), crouch 1.35 m/s, matching the Three.js normal
+horizontal pace. Acceleration/braking follow the same horizontal constants.
+This is scoped to Solo Free; Hunt and online retain their existing pace. It does
+not claim jump, stamina, collision tolerances or animated gait are identical.
+
+See [the acceptance matrix](GODOT_PARITY_ACCEPTANCE.md) for the full comparison.

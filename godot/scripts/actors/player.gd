@@ -21,6 +21,11 @@ var touch_sensitivity := 1.0
 var move_keys := PackedInt32Array([KEY_W, KEY_A, KEY_S, KEY_D])
 var crouched := false
 var stamina := 1.0
+# Three.js normal Free walking pace. Online and Hunt use their existing profiles.
+const FREE_WALK_SPEED := 2.4
+const FREE_RUN_SPEED := 4.3
+const FREE_CROUCH_SPEED := 1.35
+var free_pace := false
 var max_speed := 5.65
 var forced_speed := 0.0
 var furniture_speed := 0.0
@@ -147,16 +152,23 @@ func _physics_process(dt: float) -> void:
 		_set_low(Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C) or touch_low)
 	move_intent = wish
 	var gripping := furniture_speed > 0.0
-	var sprint := enabled and not gripping and not crouched and not _spent and wish.y < -0.2 and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
+	var can_sprint_here := not wish.is_zero_approx() if free_pace else wish.y < -0.2
+	var sprint := enabled and not gripping and not crouched and not _spent and can_sprint_here and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
 	stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
 	if stamina <= 0.0 or stamina >= 0.24:
 		_spent = stamina <= 0.0
-	var speed := minf(max_speed,1.48 if crouched else (5.65 if sprint else 2.8))
+	var pace := FREE_CROUCH_SPEED if crouched else (FREE_RUN_SPEED if sprint else FREE_WALK_SPEED)
+	if not free_pace: pace = 1.48 if crouched else (5.65 if sprint else 2.8)
+	var speed := minf(max_speed,pace)
 	if enabled and forced_speed>0.0 and not crouched:
 		speed = minf(forced_speed,6.0)
 	if gripping: speed = minf(speed,furniture_speed)
 	var direction := basis * Vector3(wish.x,0,wish.y)
-	var horizontal := Vector3(velocity.x,0,velocity.z).move_toward(direction*speed,dt*(24.0 if is_on_floor() else 6.5))
+	var acceleration := 24.0 if is_on_floor() else 6.5
+	if free_pace and not gripping and enabled:
+		acceleration = (FREE_RUN_SPEED / 0.12 if wish.is_zero_approx() else FREE_WALK_SPEED / 0.16) \
+			* (1.0 if is_on_floor() else 0.28)
+	var horizontal := Vector3(velocity.x,0,velocity.z).move_toward(direction*speed,dt*acceleration)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	var jump := enabled and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)

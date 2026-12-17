@@ -72,6 +72,7 @@ func start(selected: String, preferences: Settings, network: bool) -> void:
 		await get_tree().process_frame
 	if not is_inside_tree(): return
 	player = PLAYER.instantiate() as Player
+	player.free_pace = mode == "free" and not online
 	add_child(player)
 	var forward: Vector3 = world.marker_directions.get(world.assets.manifest.map.defaultSpawnId, Vector3.FORWARD)
 	player.spawn(world.spawn_point(), atan2(-forward.x,-forward.z), asin(clampf(forward.y,-1.0,1.0)))
