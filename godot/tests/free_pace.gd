@@ -54,4 +54,39 @@ func _run() -> void:
 	actor.furniture_speed = .7
 	var grip := await _pace(actor,Vector2.UP,true,false)
 	_check(absf(grip-.7)<.02,"furniture speed cap still overrides sprint")
+	actor.furniture_speed = 0.0
+	actor.spawn(Vector3.ZERO,0.0)
+	actor.axis = Vector2.UP
+	actor.touch_run = true
+	actor.stamina = 1.0
+	await _ticks(353)
+	_check(actor.stamina > .003 and actor.stamina < .045,"near 6 s of real sprint nearly exhausts stamina")
+	await _ticks(16)
+	_check(actor.stamina < .001 and actor._spent,"six-second sprint cap and exhaustion apply")
+	actor.touch_run = false
+	actor.axis = Vector2.ZERO
+	await _ticks(35)
+	_check(actor.stamina < .001,"stamina does not refill during the initial one-second break")
+	await _ticks(165)
+	_check(actor.stamina > .22 and actor.stamina < .29,"stamina refills gradually at the reference rate")
+	await _ticks(20)
+	_check(actor.stamina >= .27 and not actor._spent,"27 percent unlocks sprint again")
+	var stop := StaticBody3D.new()
+	var stop_shape := CollisionShape3D.new()
+	var stop_box := BoxShape3D.new()
+	stop_box.size = Vector3(5,3,.24)
+	stop_shape.shape = stop_box
+	stop.add_child(stop_shape)
+	stop.position = Vector3(0,1.5,10.9)
+	root.add_child(stop)
+	actor.spawn(Vector3(0,0,10.42),PI)
+	actor.stamina = .9
+	actor.axis = Vector2.UP
+	actor.touch_run = true
+	await _ticks(26)
+	var wall_stamina := actor.stamina
+	var wall_position := actor.global_position
+	await _ticks(78)
+	_check(actor.global_position.is_equal_approx(wall_position) and actor.stamina >= wall_stamina,
+		"holding sprint into a wall does not consume stamina")
 	quit(0 if _failures == 0 else 1)

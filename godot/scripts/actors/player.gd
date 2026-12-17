@@ -40,6 +40,7 @@ var _smoothing := 0.0
 var _step := 0.0
 var _last_jump := false
 var _spent := false
+var _free_rest_delay := 0.0
 var _look_tail := Vector2.ZERO
 var _view_roll := 0.0
 var _stride_offset := 0.0
@@ -154,9 +155,10 @@ func _physics_process(dt: float) -> void:
 	var gripping := furniture_speed > 0.0
 	var can_sprint_here := not wish.is_zero_approx() if free_pace else wish.y < -0.2
 	var sprint := enabled and not gripping and not crouched and not _spent and can_sprint_here and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
-	stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
-	if stamina <= 0.0 or stamina >= 0.24:
-		_spent = stamina <= 0.0
+	if not free_pace:
+		stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
+		if stamina <= 0.0 or stamina >= 0.24:
+			_spent = stamina <= 0.0
 	var pace := FREE_CROUCH_SPEED if crouched else (FREE_RUN_SPEED if sprint else FREE_WALK_SPEED)
 	if not free_pace: pace = 1.48 if crouched else (5.65 if sprint else 2.8)
 	var speed := minf(max_speed,pace)
@@ -190,6 +192,8 @@ func _physics_process(dt: float) -> void:
 	# Drive the rig, footsteps and camera from distance actually travelled,
 	# not requested movement. A collision must not "walk" in place.
 	var travelled := (global_position-prev) * Vector3(1,0,1)
+	if free_pace and enabled:
+		_update_free_stamina(dt,sprint and travelled.length_squared() > .003 ** 2)
 	var on_ground := is_on_floor()
 	_ground_velocity = travelled / dt if on_ground and dt > 0.0 else Vector3.ZERO
 	var body_speed := _ground_velocity.length()
@@ -224,6 +228,19 @@ func _physics_process(dt: float) -> void:
 	body.crouched = crouched
 	body.airborne = not on_ground
 	body.animate(body_speed,dt,walking_back)
+
+
+func _update_free_stamina(dt: float, advancing_sprint: bool) -> void:
+	# Three.js Free counts movement, not merely the held sprint key.
+	if advancing_sprint:
+		_free_rest_delay = 1.0
+		stamina = maxf(0.0,stamina - dt/6.0)
+	else:
+		var recovery := maxf(0.0,dt-_free_rest_delay)
+		_free_rest_delay = maxf(0.0,_free_rest_delay-dt)
+		stamina = minf(1.0,stamina+recovery/9.0)
+	if stamina <= 0.0: _spent = true
+	if stamina >= .27: _spent = false
 
 
 func _place_view_body() -> void:
