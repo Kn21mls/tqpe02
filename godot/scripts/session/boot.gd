@@ -340,6 +340,8 @@ func _result(text: String) -> void:
 
 func _snapshot(packet: Dictionary) -> void:
 	_joining = false
+	var confirmed_mode := Menu.MODES.find(packet.get("mode",""))
+	if confirmed_mode >= 0 and confirmed_mode != menu.selected: menu.choose(confirmed_mode)
 	var reconnected := _reconnecting
 	if reconnected:
 		_reconnecting = false

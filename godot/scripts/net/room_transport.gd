@@ -7,6 +7,8 @@ signal failed(reason: String)
 const VERSION := "93dc77f6a176cd26f91ac7544fde2fa4b365791fca557e3a5283ac6f12d108d6"
 const DEFAULT := "http://127.0.0.1:4682"
 const MODES := ["hunt","seek","chaos","operators"]
+const WORKER_ORIGIN := "https://nis-files-rooms.nis-files-game.workers.dev"
+const SITE_ORIGINS := ["https://nisfiles.vercel.app", "https://tqpe02.vercel.app"]
 var base := DEFAULT
 var socket: WebSocketPeer
 var code := ""
@@ -57,32 +59,92 @@ func enter(selected: String, invite: String, nickname: String, origin: String) -
 		return
 	var generation := _generation
 	status.emit("connecting")
-	var config := await _request("/room-service.json")
+	var config := await _request(base + "/room-service.json")
 	if generation != _generation: return
-	if config.get("protocol") != 1 or not config.get("modes") is Array or not selected in config.modes:
-		failed.emit("room-mode" if not config.is_empty() else "unreachable")
+	if config.is_empty():
+		failed.emit("unreachable")
 		return
-	# Restrict tickets to the selected, same-origin room host.
-	var expected := base.replace("https://","wss://").replace("http://","ws://")+"/api/lan/socket"
-	if config.get("socketURL") != expected:
+	if config.get("protocol") != 1 or not config.get("modes") is Array:
+		failed.emit("room-mode")
+		return
+	var service := approved_service(base, config)
+	if service.is_empty():
 		failed.emit("address")
 		return
-	var caps := await _request("/api/lan/rooms?capabilities=1")
-	if generation != _generation: return
-	if caps.get("mapVersion") != VERSION:
-		failed.emit("room-version")
+	var online: bool = service.online
+	if code.is_empty() and not selected in config.modes and not (online and selected == "operators"):
+		failed.emit("room-mode")
 		return
-	_config = config
+	var caps_url: String = service.capabilities
+	if online and not code.is_empty(): caps_url += "&room=" + code
+	var caps := await _request(caps_url)
+	if generation != _generation: return
+	var refusal := capability_error(caps, online, code, selected)
+	if refusal != "":
+		failed.emit(refusal)
+		return
+	_config = service
+	if not online and config.get("zoneRevision") is String: _config.zoneRevision = config.zoneRevision
 	_open()
 
-func _request(path: String) -> Dictionary:
+
+static func approved_service(site: String, config: Dictionary) -> Dictionary:
+	var expected := site.replace("https://", "wss://").replace("http://", "ws://") + "/api/lan/socket"
+	if config.get("kind") == "lan" and config.get("socketURL") == expected:
+		return {"online":false, "socketURL":expected, "capabilities":site + "/api/lan/rooms?capabilities=1"}
+	if config.get("kind") != "online" or config.get("listingURL") != "/rooms":
+		return {}
+	var actual: Variant = config.get("socketURL")
+	if not actual is String: return {}
+	# Never send private room state/tickets to a host selected by an invite
+	# or by arbitrary config. Only the shipped production Worker and an
+	# explicit numeric-loopback development pair can use cross-origin WSS/WS.
+	var wss := WORKER_ORIGIN.replace("https://", "wss://") + "/socket"
+	if site in SITE_ORIGINS and actual == wss:
+		return {"online":true, "socketURL":wss, "capabilities":WORKER_ORIGIN + "/rooms?capabilities=1"}
+	var local := RegEx.create_from_string("^http://127[.]0[.]0[.]1:[0-9]{1,5}$")
+	var socket_pattern := RegEx.create_from_string("^ws://127[.]0[.]0[.]1:[0-9]{1,5}/socket$")
+	if local.search(site) and socket_pattern.search(actual):
+		return {"online":true, "socketURL":actual,
+			"capabilities":actual.trim_suffix("/socket").replace("ws://", "http://") + "/rooms?capabilities=1"}
+	return {}
+
+
+static func capability_error(caps: Dictionary, online: bool, invite: String, selected: String) -> String:
+	if caps.is_empty(): return "unreachable"
+	if not online:
+		return "" if caps.get("mapVersion") == VERSION else "room-version"
+	# The Worker's default remains the Three.js map. Never infer support
+	# from that default, or from the Operators capability alone.
+	if not caps.get("mapVersions") is Array or not VERSION in caps.mapVersions:
+		return "room-version"
+	if invite != "":
+		if caps.get("roomMapVersion") == null: return "room-unavailable"
+		if caps.roomMapVersion != VERSION: return "room-version"
+	elif selected == "operators" and caps.get("operators") != 1:
+		return "room-mode"
+	return ""
+
+
+static func routed_socket(service: Dictionary, invite: String) -> String:
+	var url: String = service.socketURL
+	if not service.online: return url
+	url += "?mapVersion=" + VERSION
+	if not invite.is_empty(): url += "&room=" + invite.uri_encode()
+	return url
+
+
+func _request(url: String) -> Dictionary:
 	var req := HTTPRequest.new()
 	req.timeout = 6.0
 	req.body_size_limit = 16384
 	req.max_redirects = 0
 	add_child(req)
 	var data: Dictionary = {}
-	if req.request(base+path) == OK:
+	var headers := PackedStringArray()
+	if not OS.has_feature("web") and not url.begins_with(base + "/"):
+		headers.append("Origin: " + base)
+	if req.request(url, headers) == OK:
 		var response: Array = await req.request_completed
 		if response[0]==HTTPRequest.RESULT_SUCCESS and response[1]==200:
 			var decoded: Variant = JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())
@@ -114,7 +176,7 @@ func _open() -> void:
 	socket.max_queued_packets = 128
 	if not OS.has_feature("web"):
 		socket.handshake_headers = PackedStringArray(["Origin: "+base])
-	if socket.connect_to_url(_config.socketURL)!=OK:
+	if socket.connect_to_url(routed_socket(_config, code))!=OK:
 		_disconnect()
 
 func _send(packet: Dictionary) -> bool:
@@ -157,7 +219,7 @@ func pose(player: CharacterBody3D, camera: Camera3D) -> void:
 func _read(packet: Dictionary) -> void:
 	match packet.get("type",""):
 		"welcome":
-			if packet.get("mode")!=mode or not packet.get("id") is String or not packet.get("ticket") is String or not packet.get("code") is String:
+			if packet.get("mode") not in MODES or ((code.is_empty() or not player_id.is_empty()) and packet.mode != mode) or not packet.get("id") is String or not packet.get("ticket") is String or not packet.get("code") is String:
 				_fail("room-mode")
 				return
 			if _welcomed or packet.id.is_empty() or packet.ticket.is_empty() or packet.code.length() != 10 or not packet.code.is_valid_hex_number() or (code != "" and code != packet.code) or (player_id != "" and player_id != packet.id):
@@ -168,6 +230,7 @@ func _read(packet: Dictionary) -> void:
 			_last_snapshot = _ping_at
 			ticket = packet.ticket
 			code = packet.code
+			mode = packet.mode
 			player_id = packet.id
 			_use_acks = packet.get("commandAcks",false)
 		"pong":
