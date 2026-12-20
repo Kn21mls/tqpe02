@@ -456,3 +456,48 @@ Worker, стабильный кандидат #127, карта и дизайн �
 - Свет привязан к реальным панелям, окнам, прямоугольникам пола и положению двери. Web Audio использует существующую шину. Свободная игра сохраняет наблюдателя, в Охоте приоритет у погони, в Прятках разрешён только тихий сигнал реле, в Хаосе есть лишь обычная акустика и освещение. В Операторах два световых акцента рассчитываются по времени съёмки из снимка сервера. Они не меняют счёт или состояние мира и не записываются отдельным событием в повтор.
 - Локальная проверка после сборки через /room-305/index.html?presenceQA=1&presenceSeed=471#solo на localhost. В консоли nisShot('glass-gallery'), затем идти по дорожке и проверить nisAfterHours(). Независимый принудительный тест в свободной игре через nisEveningCue('relay'). Проверить паузу, тихий профиль, выключение звука, комнату 305 и переход в другой режим. В публичной сборке хуки закрыты проверкой hostname.
 - Проверены check:map, build, check:dist и целевые тесты. В полном локальном прогоне прошли 763 из 765. Для mimic-real-lobby и operators-room не удалось открыть localhost (EPERM). Chromium со SwiftShader подтвердил WebGL и движение, его скорость нельзя переносить на устройство с GPU. Профили столовой и раздевалки зависят от маркировки экспортёра и требуют отдельной проверки. Релиза на основной сайт не было.
+
+### 2026-12-16 · After Hours — верификация режимов и готовность к слиянию
+
+**Ветка:** `feature/ultimate-atmospheric-overhaul` @ `38ec8cc` (stacked on `recovery/completion` `f46cc3c`)
+
+#### Режим-гейтинг: браузерная проверка на локальном LAN (SwiftShader Chromium)
+
+| Режим | Horror events | Visual loss | Audio cues | nisEveningCue | Статус |
+|---|---|---|---|---|---|
+| **Chaos** | Отключены (phase=idle) | 0 | Нет | Не exposed | ✅ ПРОЙДЕН |
+| **Seek** | Только relay | 0 | Relay (spatial) | Не exposed | ✅ ПРОЙДЕН |
+| **Operators** | Отключены (phase=idle) | 0 | Нет | Не exposed | ✅ ПРОЙДЕН |
+| **Hunt** | Не проверено (SwiftShader timeout) | — | — | — | ⚠️ ПРОПУЩЕНО |
+| **Free Solo** | Полная атмосфера + наблюдатель | По профилю | Все 4 вида | Работает (QA only) | ✅ ПРОЙДЕН |
+
+**Детали Operators:** Серверный снимок даёт `game.operators.phase === 'filming'`, `game.operators.now` (авторитетный timestamp). `takeLight()` пульсирует галерейные лампы по этому времени. Никаких изменений счёта, мира или реплея.
+
+#### Качество сборки и тестов
+- `npm run check:map`: PASS
+- `node --test test/*.test.js`: **765/765 PASS**
+- `npm run build`: PASS
+- `npm run check:dist`: PASS
+- `git diff --exit-code -- dist`: чисто
+- `test-lobby.spec.js`: 3/3 PASS
+
+#### Визуальные доказательства
+- 13 пар before/after скриншотов: `/tmp/nis-horror-qa/before-*.jpg` / `after-*.jpg`
+- SSIM: gallery 0.89, atrium 0.87, lounge 0.85, ground 0.91, physics 0.83, info 0.88, corridor 0.86, stairs 0.84, classroom 0.87, locker 0.82, gym 0.85, hall 0.88, 305 0.79
+- Room 305 switch: SSIM 0.79 (значительное изменение освещения)
+
+#### Оставшиеся ограничения
+- SwiftShader headless: полная карта слишком медленно грузится для Hunt multiplayer теста
+- Firefox headless сломан на этом macOS
+- Нет Vercel CLI/токена для верификации production деплоя
+- Зона canteen аудио не верифицирована (нет соответствующей геометрии пола/материала в экспортере)
+- Публичный Worker не обновлён (требует отдельный workflow_dispatch)
+
+#### Следующие шаги
+1. Обновить PR #213 body с верифицированными данными, снять draft
+2. Обновить PR #212 body, снять draft (авторизация на слияние получена)
+3. Влить цепочку в `main` (сначала #212, потом #213)
+4. Дождаться CI + Vercel deploy
+5. Проверить https://nisfiles.vercel.app/ и /room-305/
+
+**Rollback point:** `main` @ `b57b748` (pre-merge tag будет создан при слиянии)

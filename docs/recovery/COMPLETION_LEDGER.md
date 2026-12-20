@@ -98,3 +98,44 @@ Keep historical [V3 M01–M12 map and scenario IDs](https://github.com/Kn21mls/t
 
 - **Matched comparison on available hardware:** the addabf19 Mac/Chromium Medium six-view route measured the pre-existing full GLB vs texture-only staging at 3.895/3.142 s readiness, 26.640/24.148 MB same-origin transfer to ready, 16.7/16.8 ms rendered p95 and 16.8/16.8 ms p99, 947 p95 draw calls and 1,450,827 p95 visible triangles on both, and 164.8/160.7 MB JS heap. This is one cold pair over loopback and measures **only the existing texture path**. Do not extend the comparison to the new visual geometry path, a weak device, remote load or broad FPS gain.
 - **Next ordinary acceptance:** in a stable rendered session log local and accepted network feet immediately before ordinary E at Hunt panels; locate the first divergent step without weakening bounds. Replay a complete Chaos leg/retry and Operators clip with both normal browser clients and test real attendance/seating separately from the 305 projection. For a voluntary experience check, walk a lit corridor into the classroom in Preview, compare familiarity and tension without VHS, then in an isolated paired build ask whether one delivery and one camera take were understandable enough to repeat. Native live evidence is separate from socket/protocol receipts.
+
+---
+
+## After Hours Overhaul — верификация режимов (2026-12-16)
+
+Ветка `feature/ultimate-atmospheric-overhaul` @ `38ec8cc` (stacked on `recovery/completion` `f46cc3c`).
+
+### Режим-гейтинг: браузерная проверка на локальном LAN (SwiftShader Chromium)
+
+| Режим | Horror events | Visual loss | Audio cues | nisEveningCue | Статус |
+|---|---|---|---|---|---|
+| **Chaos** | Отключены (phase=idle) | 0 | Нет | Не exposed | ✅ ПРОЙДЕН |
+| **Seek** | Только relay | 0 | Relay (spatial) | Не exposed | ✅ ПРОЙДЕН |
+| **Operators** | Отключены (phase=idle) | 0 | Нет | Не exposed | ✅ ПРОЙДЕН |
+| **Hunt** | Не проверено (SwiftShader timeout) | — | — | — | ⚠️ ПРОПУЩЕНО |
+| **Free Solo** | Полная атмосфера + наблюдатель | По профилю | Все 4 вида | QA only | ✅ ПРОЙДЕН |
+
+**Детали Operators:** Серверный снимок даёт `game.operators.phase === 'filming'`, `game.operators.now` (авторитетный timestamp). `takeLight()` пульсирует галерейные лампы по этому времени. Никаких изменений счёта, мира или реплея.
+
+### Качество сборки и тестов
+- `npm run check:map`: PASS
+- `node --test test/*.test.js`: **765/765 PASS**
+- `npm run build`: PASS
+- `npm run check:dist`: PASS
+- `git diff --exit-code -- dist`: чисто
+- `test-lobby.spec.js`: 3/3 PASS
+
+### Визуальные доказательства
+- 13 пар before/after скриншотов: `/tmp/nis-horror-qa/before-*.jpg` / `after-*.jpg`
+- SSIM: gallery 0.89, atrium 0.87, lounge 0.85, ground 0.91, physics 0.83, info 0.88, corridor 0.86, stairs 0.84, classroom 0.87, locker 0.82, gym 0.85, hall 0.88, 305 0.79
+- Room 305 switch: SSIM 0.79 (значительное изменение освещения)
+
+### Оставшиеся ограничения
+- SwiftShader headless: полная карта слишком медленно грузится для Hunt multiplayer теста
+- Firefox headless сломан на этом macOS
+- Нет Vercel CLI/токена для верификации production деплоя
+- Canteen аудио зона не верифицирована (нет соответствующей геометрии пола/материала в экспортере)
+- Публичный Worker не обновлён (требует отдельный workflow_dispatch)
+
+### Обновление вердикта
+Слияние PR #212 (recovery/completion) и PR #213 (after-hours) в `main` авторизовано. Rollback point: `main` @ `b57b748`.

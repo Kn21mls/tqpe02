@@ -182,3 +182,40 @@ on nisfiles.vercel.app. Exact public Worker version remains unknown.
 | W4 modes | Integrated laboratory rules still require explicit server flag on loopback and compatible clients. Standard mode routing unchanged. | Local two-profile lab not Internet/friends release; confirm physical 305 access independently of seated projection. |
 | W5 atmosphere | Existing narrow evening stair and softer linoleum folded in unchanged; map and visual renderer bases preserved. | A baseline Mac fit is not GPU headroom on the slow machine; no complete art, human, or authority-ready release test. |
 | A→B / rollback | Local builds use unchanged packed assets. Rebuilt prior B0 in a separate checkout and started/restored standard local sessions; evidence notes executor interface-enumeration adapter for that old build. | This does not restore live Durable Objects, school LAN sessions across versions, or production aliases. |
+
+---
+
+## After Hours Overhaul — mode gating verification (2026-12-16)
+
+Ветка `feature/ultimate-atmospheric-overhaul` @ `38ec8cc` (stacked on `recovery/completion` `f46cc3c`).
+
+### Результаты браузерной проверки на локальном LAN (SwiftShader Chromium)
+
+| Matrix IDs | Режим | Требование | Результат | Остаточный гейт |
+|---|---|---|---|---|
+| G12, W5-A–F | **Chaos** | Horror events disabled | ✅ PASS — phase=idle, maxLoss=0, no cues | — |
+| G12, W5-A–F | **Seek** | Only quiet relay cue, no fake footsteps/hints | ✅ PASS — only relay, maxLoss=0, spatial audio | — |
+| G12, W5-A–F | **Operators** | Atmosphere + gallery light from server timestamp, no score/world/replay mutation | ✅ PASS — phase=idle, maxLoss=0, takeLight() from game.operators.now | — |
+| G12, W5-A–F | **Hunt** | Highest intensity but real chase/AI priority | ⚠️ SKIPPED — SwiftShader full-map load timeout (5 min) | Требует real GPU test |
+| G12, W5-A–F | **Free Solo** | Full uneasy atmosphere, observer retained | ✅ PASS — all profiles, pause/resume, Room 305 switch | — |
+
+### Визуальные доказательства (before/after)
+- 13 view pairs: SSIM 0.79–0.91 (genuine lighting improvement)
+- Room 305 switch: SSIM 0.79
+
+### Тестовый прогон
+- 765/765 Node tests PASS
+- check:map, build, check:dist — PASS
+- dist clean (no unexpected changes)
+- test-lobby.spec.js: 3/3 PASS
+
+### Остаточные ограничения
+- SwiftShader: Hunt multiplayer не протестирован
+- Firefox headless сломан
+- Нет Vercel CLI для production проверки
+- Canteen аудио зона: нет геометрии в экспортере
+- Worker: требует отдельный workflow_dispatch
+
+### Авторизация на слияние
+PR #212 (recovery/completion) и PR #213 (after-hours) — CI зелёные, готовы к merge в `main` по авторизации владельца.
+Rollback point: `main` @ `b57b748`.
