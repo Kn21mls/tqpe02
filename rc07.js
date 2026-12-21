@@ -127,7 +127,7 @@ export function sharpenFinishes(renderer, finishes, model, quality = 'medium') {
 export async function upload(renderer, root, bake, field, paint) {
   const textures = new Set([field,bake.light1,bake.light2,bake.light3,bake.panelAtlas,bake.panelPool]);
   for (const entry of Object.values(bake.albedo)) textures.add(entry.map);
-  root.traverse(mesh => {
+  root?.traverse(mesh => {
     if (mesh.isMesh) for (const t of Object.values(mesh.material)) if (t?.isTexture) textures.add(t);
   });
   let start = performance.now();

@@ -1100,7 +1100,9 @@ async function load(state, network, {soloV101 = false} = {}){
   if (adapter && !stream) {
     loading('upload');
     await afterPaint();
-    await adapter.upload(renderer, g.scene, bake, field, afterPaint);
+    // The v101 export has more room textures. Let Three upload them as
+    // their meshes enter the view instead of uploading the entire school.
+    await adapter.upload(renderer, soloV101 ? null : g.scene, bake, field, afterPaint);
     // Shader compilation runs on the first real frame. Polling the whole
     // scene here stalls some Safari/Metal drivers.
   }
