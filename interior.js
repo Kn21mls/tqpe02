@@ -454,7 +454,7 @@ export function finishSurfaces(model, renderer, bake) {
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = corridorFixtureMaterial(material.name) || /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
-    if (!atriumCanopy && !floor && !lamp && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
+    if (!atriumCanopy && !floor && !lamp && !pane && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
     // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
     const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor :
       lino ? .66 : /^room_/.test(material.name) ? floorReflection.rooms : 0;
@@ -481,8 +481,8 @@ export function finishSurfaces(model, renderer, bake) {
       }
     }
     if (floor) lightSchoolMaterial(material,'surfaceWorld');
-    else if (!atriumCanopy && !lamp && !material.transparent) lightSchoolMaterial(material,'bakeWorld');
     else if (pane) lightSchoolMaterial(material,'panelWorld');
+    else if (!atriumCanopy && !lamp && !material.transparent) lightSchoolMaterial(material,'bakeWorld');
     const worldPosition = floor ? 'surfaceWorld' : 'bakeWorld';
     if (!material.map && /^(granite|granite_tile_(?:dark|light)|stair)$/.test(material.name)) {
       stoneGrain(material, stone, worldPosition);
