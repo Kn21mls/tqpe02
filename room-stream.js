@@ -162,7 +162,7 @@ export function replaceStreamTextures(targets, chunk, image, upload) {
   for (const index of chunk.images) targets.get(index).clear();
 }
 
-export async function loadRoomStream({map, spawn, report, parse, renderer, camera, signal, invalidate, geometryPilot = false}) {
+export async function loadRoomStream({map, spawn, report, parse, renderer, camera, signal, invalidate, geometryPilot = false, deferDetail = false}) {
   let plan, geometry;
   try {
     const prepareGeometry = geometryPilot ? async io => {
@@ -171,7 +171,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, camer
       geometry = result.controller;
       return result.core;
     } : undefined;
-    plan = await createStreamingPlan(map, spawn, {signal,report,prepareGeometry});
+    plan = await createStreamingPlan(map, spawn, {signal,report,prepareGeometry, concurrency: deferDetail ? 6 : 3});
   } catch (error) {
     if (error.code === 'STREAM_UNAVAILABLE') return null; // 404 before any core bytes only
     throw error;
@@ -219,7 +219,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, camer
       document.removeEventListener('visibilitychange', visibility);
     };
     // Start high-resolution requests while the packed geometry decodes.
-    const zone = plan.preload(apply, spawn);
+    const zone = deferDetail ? Promise.resolve() : plan.preload(apply, spawn);
     zone.catch(() => {}); // awaited after BVH work, do not drop early failures
     const [gltf] = await Promise.all([decoded, bindings]);
     return {
@@ -242,7 +242,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, camer
         for (const tile of Object.values(bake.albedo)) textures.add(tile.map);
         const previews = new Set();
         for (const group of (await bindings).values()) for (const texture of group.keys()) previews.add(texture);
-        gltf.scene.traverse(mesh => {
+        if (!deferDetail) gltf.scene.traverse(mesh => {
           if (!mesh.isMesh) return;
           for (const t of Object.values(mesh.material)) if (t?.isTexture && !previews.has(t)) textures.add(t);
         });
@@ -266,6 +266,7 @@ export async function loadRoomStream({map, spawn, report, parse, renderer, camer
       },
       session: {
         soloGeometry: Boolean(geometry),
+        deferredDetail:deferDetail,
         preload(target) { return plan.preload(apply, target); },
         start() {
           mark('control');

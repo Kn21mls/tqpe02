@@ -1,5 +1,6 @@
-import {readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
 
 const dist = new URL('../dist/', import.meta.url);
 const gamePaths = String.raw`<script>
@@ -78,13 +79,37 @@ export function renderLivingLanding(preview) {
     .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
   return insert(actions, '</body>', bind + shortcuts + languageBridge);
 }
+export function splitLivingGeometry(landing) {
+  const assets = new Map();
+  let html = landing.replace(/(<script type="application\/octet-stream" id="living-geometry-\d+")>([A-Za-z0-9+/=]+)<\/script>/g,
+    (_, tag, encoded) => {
+      const bytes = Buffer.from(encoded, 'base64');
+      const id = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
+      const path = 'living-geometry/mesh-' + id + '.bin';
+      assets.set(path, bytes);
+      return tag + ' data-src="/' + path + '"></script>';
+    });
+  if (assets.size !== 5) throw Error('Expected five original Living School geometry scenes');
+  const embedded = `  const encoded = atob(node.textContent), bytes = new Uint8Array(encoded.length);
+  for (let p2 = 0; p2 < encoded.length; ++p2) bytes[p2] = encoded.charCodeAt(p2);
+  const raw = bytes.buffer;`;
+  const external = `  const response = await fetch(node.dataset.src, {signal, priority: "low"});
+  if (!response.ok) throw Error("Living School view unavailable: " + response.status);
+  const raw = await response.arrayBuffer();`;
+  if (html.split(embedded).length !== 2) throw Error('Cannot locate embedded geometry reader');
+  html = html.replace(embedded, external);
+  return {html, assets};
+}
+
 export async function buildLivingLanding({check = false} = {}) {
-  const output = new URL('welcome.html', dist);
-  const bytes = renderLivingLanding(await readFile(new URL('living-school.html', dist), 'utf8'));
-  if (check) {
-    if ((await readFile(output, 'utf8')) !== bytes) throw new Error('Living School landing output is stale');
-  } else {
-    await writeFile(output, bytes);
+  const preview = await readFile(new URL('living-school.html', dist), 'utf8');
+  const {html, assets} = splitLivingGeometry(renderLivingLanding(preview));
+  if (!check) await mkdir(new URL('living-geometry/', dist), {recursive:true});
+  for (const [path, bytes] of [['welcome.html', Buffer.from(html)], ...assets]) {
+    const output = new URL(path, dist);
+    if (check) {
+      if (!(await readFile(output)).equals(bytes)) throw Error('Living School output is stale: ' + path);
+    } else await writeFile(output, bytes);
   }
   console.log('Verified Living School entry and its original preview source.');
 }

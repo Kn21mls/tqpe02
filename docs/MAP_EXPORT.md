@@ -55,3 +55,9 @@ npm run check:dist
 
 The export excludes packed reference photos and the floor-plan display.
 Ship the manifest, matching parts in `preview-assets/v101/` and the baked field together.
+
+For the v101 texture stream, regenerate the pinned mips with
+`python3 tools/export-map-stream-mips.py --v101` (Pillow required).
+`npm run build` emits the manifest digest if it needs updating. Review the
+output and update the v101 source and index digests in `streaming-plan.js`
+when shipping new geometry or changed stream inputs.

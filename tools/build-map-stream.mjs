@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {Box3, Matrix4, Texture} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {schoolStreamIndex, validateStreamingPlan} from '../streaming-plan.js';
 import {partBytes} from '../rc07-transfer.js';
 
 const jsonTag = 0x4e4f534a, binTag = 0x004e4942;
@@ -190,7 +191,14 @@ export async function buildRC07Stream(root='.',{check=false}={}) {
   if (sha(source)!==sourcePin || map.geometry.sha256!==sourcePin || source.length!==map.geometry.bytes) {
     throw Error('RC07 stream source pin mismatch');
   }
-  const previewRoot='preview-assets/room-305-stream/', index=await readJSON(at(previewRoot+'mips.json'));
+  return buildSchoolStream(root, {check, map, source, previewRoot:'preview-assets/room-305-stream/'});
+}
+
+export async function buildSchoolStream(root, {check, map, source, previewRoot}) {
+  const at=path=>resolve(root,path), dist=path=>at('dist/room-305/'+path);
+  const sourcePin=map.geometry.sha256;
+  if (sha(source)!==sourcePin || source.length!==map.geometry.bytes) throw Error('Stream source pin mismatch');
+  const index=await readJSON(at(previewRoot+'mips.json'));
   if (index.version!==1 || index.sourceSha256!==sourcePin) throw Error('RC07 mip source pin mismatch');
   const previews=new Map();
   for (const [digest,meta] of Object.entries(index.images)) {
@@ -232,8 +240,11 @@ export async function buildRC07Stream(root='.',{check=false}={}) {
   }));
   const manifest={schemaVersion:1,mapVersion:map.version,geometrySha256:sourcePin,sourceBytes:source.length,
     core:{url:coreURL,bytes:core.length,sha256:coreHash,parts},chunks,lighting};
-  await emit(dist('maps/stream-v1-'+sourcePin.slice(0,16)+'.json'),JSON.stringify(manifest)+'\n',check);
-  console.log(`Verified RC07 stream: ${core.length} core bytes, ${chunks.length} upgraded images.`);
+  validateStreamingPlan(map,manifest);
+  const json=JSON.stringify(manifest)+'\n';
+  if (sha(json)!==schoolStreamIndex(sourcePin)) throw Error('School stream index digest mismatch: '+sha(json));
+  await emit(dist('maps/stream-v1-'+sourcePin.slice(0,16)+'.json'),json,check);
+  console.log(`Verified school stream: ${core.length} core bytes, ${chunks.length} upgraded images.`);
   return manifest;
 }
 

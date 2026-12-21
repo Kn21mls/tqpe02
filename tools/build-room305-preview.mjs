@@ -105,7 +105,7 @@ if (rc07Lobby === lobbySource || !rc07Lobby.includes('data-room-map="current"') 
 await emit(at(mapDir + 'online.html'), Buffer.from(rc07Lobby));
 
 // Optional streamed view of the same verified RC07 source.
-const {buildRC07Stream} = await import('./build-map-stream.mjs');
+const {buildRC07Stream, buildSchoolStream} = await import('./build-map-stream.mjs');
 await buildRC07Stream(fileURLToPath(root), {check});
 
 // Only an explicitly enabled candidate build generates the geometry assets.
@@ -119,4 +119,5 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
 }
 
 const {buildV101Map} = await import('./build-v101-map.mjs');
-await buildV101Map({check});
+const v101 = await buildV101Map({check});
+await buildSchoolStream(fileURLToPath(root), {...v101, check, previewRoot:'preview-assets/v101-stream/'});

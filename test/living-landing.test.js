@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {gunzipSync} from 'node:zlib';
-import {renderLivingLanding} from '../tools/build-living-landing.mjs';
+import {renderLivingLanding, splitLivingGeometry} from '../tools/build-living-landing.mjs';
 
 const preview = await readFile(new URL('../dist/living-school.html', import.meta.url), 'utf8');
 const landing = renderLivingLanding(preview);
@@ -67,6 +67,16 @@ test('3D landing retains the original scene and both game entries work without J
   assert.match(landing, /id="launch"/);
   const assets = source => [...source.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/g)].map(m => m[1]);
   assert.deepEqual(assets(landing), assets(preview));
+});
+
+test('production loads the original menu meshes separately from the entry HTML', () => {
+  const {html, assets} = splitLivingGeometry(landing);
+  const original = Array.from(landing.matchAll(/type="application\/octet-stream"[^>]*>([^<]+)<\/script>/g),
+    ([, encoded]) => Buffer.from(encoded, 'base64'));
+  assert.deepEqual([...assets.values()], original);
+  for (const path of assets.keys()) assert.ok(html.includes('data-src="/' + path + '"'));
+  assert.ok(Buffer.byteLength(html) * 6 < Buffer.byteLength(landing));
+  assert.match(html, /fetch\(node.dataset.src, \{signal, priority: "low"\}\)/);
 });
 
 test('the old title is absent from both game entry documents', async () => {

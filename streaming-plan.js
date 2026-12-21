@@ -9,6 +9,9 @@ const detailRadius = 20;
 // an omitted image or a forged far-away bound must never pass as ready.
 const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
 const rc07Index = 'a8a621e0f44f1bb8e51ed78e8a7fa866f5f2a46ad017f65d7b4d43017ea56269';
+const v101Source = '6f2e6200d259b2a0ab66578a4fec0366f5442cb7d9318d8da339b6b1739c14e6';
+const v101Index = '37047d7acf02a324e125c4bbb33b84637293ecdc0887a41442ebc15027c95548';
+export const schoolStreamIndex = hash => hash === v101Source ? v101Index : hash === rc07Source ? rc07Index : null;
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const formats = {'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp'};
 
@@ -99,10 +102,15 @@ async function request(url, signal, options, read) {
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener('abort',stop,{once:true});
-  const timer = setTimeout(stop,35_000);
+  let timer;
+  function activity() {
+    clearTimeout(timer);
+    timer = setTimeout(stop,35_000);
+  }
+  activity();
   try {
     const response = await fetch(url, {...options, signal:controller.signal, redirect:'error'});
-    return await read(response);
+    return await read(response,activity);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort',stop);
@@ -124,7 +132,7 @@ async function readAsset(asset, signal, priority, progress = () => {}) {
   for (let attempt=0; ;attempt++) {
     const headers = offset ? {Range:'bytes=' + offset + '-'} : undefined;
     try {
-      await request(asset.url, signal, {headers,priority,cache:attempt ? 'reload' : 'default'}, async response => {
+      await request(asset.url, signal, {headers,priority,cache:attempt ? 'reload' : 'default'}, async (response, activity) => {
         if (response.status === 200) offset = 0;
         else if (response.status !== 206 || response.headers.get('Content-Range') !==
           'bytes ' + offset + '-' + (asset.bytes-1) + '/' + asset.bytes) throw Error('Invalid asset response');
@@ -132,6 +140,7 @@ async function readAsset(asset, signal, priority, progress = () => {}) {
         while (true) {
           const {value,done} = await reader.read();
           if (done) break;
+          activity();
           if (offset + value.length > asset.bytes) throw Error('Oversized school asset');
           data.set(value,offset);
           offset += value.length;
@@ -152,7 +161,7 @@ async function readAsset(asset, signal, priority, progress = () => {}) {
   return data;
 }
 
-async function readCore(core, signal, report) {
+async function readCore(core, signal, report, concurrency = 3) {
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener('abort',stop,{once:true});
@@ -172,7 +181,7 @@ async function readCore(core, signal, report) {
   }
   try {
     cancelled(signal);
-    await Promise.all([worker(),worker(),worker()]);
+    await Promise.all(Array.from({length:Math.min(concurrency,core.parts.length)},worker));
     await verify(bytes,core.sha256);
     cancelled(signal);
     return bytes.buffer;
@@ -182,7 +191,7 @@ async function readCore(core, signal, report) {
   }
 }
 
-export async function createStreamingPlan(map, spawn, {signal,report = () => {}, prepareGeometry} = {}) {
+export async function createStreamingPlan(map, spawn, {signal,report = () => {}, prepareGeometry, concurrency = 3} = {}) {
   if (!globalThis.crypto?.subtle) throw Error('Secure context required for streaming');
   check(validHash(map.geometry.sha256));
   const url = 'maps/stream-v1-' + map.geometry.sha256.slice(0,16) + '.json';
@@ -191,7 +200,8 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {},
     if (!response.ok) throw Error('Streaming manifest request failed: ' + response.status);
     const bytes = await response.arrayBuffer();
     check(bytes.byteLength <= 1_000_000);
-    if (map.geometry.sha256 === rc07Source) await verify(bytes,rc07Index);
+    const pin = schoolStreamIndex(map.geometry.sha256);
+    if (pin) await verify(bytes,pin);
     return validateStreamingPlan(map,JSON.parse(new TextDecoder().decode(bytes)));
   });
   // An optional, independently pinned visual split consumes the same V1
@@ -206,7 +216,7 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {},
       console.warn('Visual split unavailable; using the original school core', error);
     }
   }
-  core ??= await readCore(manifest.core,signal,report);
+  core ??= await readCore(manifest.core,signal,report,concurrency);
   const pending = new Set(manifest.chunks), unavailable = new Set();
   let controller, disposed = false;
   function stop() {
@@ -239,7 +249,7 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {},
       }
     }
     try {
-      await Promise.all([worker(),worker(),worker()]);
+      await Promise.all(Array.from({length:Math.min(3,queue.length)},worker));
     } finally {
       if (controller === job) stop();
     }

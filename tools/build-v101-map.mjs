@@ -43,6 +43,7 @@ export async function buildV101Map({check = false} = {}) {
   await emit(map.geometry.url, bytes);
   await Promise.all(parts.map((part, i) => emit(map.geometry.url + '.part' + i, part)));
   console.log('Validated v101 Solo map ' + map.geometry.sha256.slice(0, 16));
+  return {map, source:bytes};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
