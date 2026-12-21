@@ -36,16 +36,19 @@ export function validateSchoolMap(map) {
   return map;
 }
 
-let pending;
-export function loadSchoolMap() {
-  pending ??= fetch('school-map.json', {cache: 'no-cache'}).then(response => {
-    if (!response.ok) throw new Error('School map request failed: ' + response.status);
-    return response.json();
-  }).then(validateSchoolMap).catch(error => {
-    pending = null;
-    throw error;
-  });
-  return pending;
+const pending = new Map();
+export function loadSchoolMap({soloV101 = false} = {}) {
+  const url = soloV101 ? 'school-v101.json' : 'school-map.json';
+  if (!pending.has(url)) {
+    pending.set(url, fetch(url, {cache: 'no-cache'}).then(response => {
+      if (!response.ok) throw new Error('School map request failed: ' + response.status);
+      return response.json();
+    }).then(validateSchoolMap).catch(error => {
+      pending.delete(url);
+      throw error;
+    }));
+  }
+  return pending.get(url);
 }
 
 // A player can download the map while the room is still gathering. The tour

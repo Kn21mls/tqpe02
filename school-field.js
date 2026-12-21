@@ -10,8 +10,8 @@ const field = {value:null};
 const actors = new WeakSet();
 // A single trilinear fetch rather than a light loop or shadow draw. Use the
 // original Cycles receivers alone if a school export has moved or is missing.
-export async function loadSchoolField(hash, request = fetch) {
-  if (hash !== fieldDigest || typeof DecompressionStream !== 'function') return null;
+export async function loadSchoolField(hash, request = fetch, {soloV101 = false} = {}) {
+  if ((!soloV101 && hash !== fieldDigest) || typeof DecompressionStream !== 'function') return null;
   try {
     const response = await request('school-field-' + hash.slice(0,16) + (rc07Lighting ? '-r2' : '') + '.bin');
     if (!response.ok) return null;

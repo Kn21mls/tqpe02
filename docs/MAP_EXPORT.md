@@ -35,3 +35,23 @@ node tools/school_map.js check build/school.glb build/spawns.json
 Клиенты Охоты и сетевых режимов школы загружают кэш параллельно с картой, проверяют формат, версию, SHA геометрии и связность и при ошибке используют существующее построение. Полная проверка стен при движении остаётся локальной. При изменении алгоритма навигации обновите формат и повторите экспорт.
 
 Та же команда `--navigation` экспортирует `maps/interactions-v1-<map-version>.json` для локальной/LAN-авторизации: описания дверей и пороги проверенных укрытий. Проверка сравнивает с полной картой. LAN использует оба sidecar при правильном SHA, а коллизии всё равно загружает из полного GLB. Открытие дверей, перемещение мебели и геометрия укрытий в браузере остаются живыми. При изменении правил нахождения дверей или укрытий обновите формат метаданных и выполните экспорт заново.
+
+### Three.js Free Play on NIS v101
+
+The public Free Play entry uses `dist/room-305/school-v101.json`.
+Its source is `NIS_v101.blend` (SHA-256
+`e266a99ad47fd95ef6f72b077a43b92ef09813a3c1b8b16d9bd29df22f470565`).
+The current room authority keeps its RC07 manifest and collision assets.
+
+```sh
+mkdir -p build
+blender -b --factory-startup /path/to/NIS_v101.blend --python-exit-code 2 -P tools/export-v101.py -- build/school-v101-raw.glb
+npx gltfpack -i build/school-v101-raw.glb -o build/school-v101.glb -km -vp 18 -vpf -cc -mi
+node tools/build-v101-map.mjs build/school-v101.glb
+node tools/bake-school-field.mjs --v101
+npm run build
+npm run check:dist
+```
+
+The export excludes packed reference photos and the floor-plan display.
+Ship the manifest, matching parts in `preview-assets/v101/` and the baked field together.

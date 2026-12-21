@@ -46,13 +46,13 @@ export function project(mesh, {scale:[sx,sy,sz],rotation}) {
   mesh.geometry.setAttribute('uv', uv);
 }
 
-export function restore(gltf, finishes, bake) {
+export function restore(gltf, finishes, bake, {soloV101 = false} = {}) {
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(mesh => {
     if (!mesh.isMesh || mesh.geometry.attributes.uv) return;
     const material = mesh.material;
     const binding = bindings[material.name];
-    if (!binding || gltf.parser.associations.get(material)?.materials !== binding.index) return;
+    if (!binding || (!soloV101 && gltf.parser.associations.get(material)?.materials !== binding.index)) return;
     // One material may be shared by several primitives.
     const map = finishes.get(binding.texture);
     if (material.map && material.map !== map) return;
@@ -64,18 +64,18 @@ export function restore(gltf, finishes, bake) {
   });
 }
 
-export async function readGeometry(loader, geometry, report) {
-  if (geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
+export async function readGeometry(loader, geometry, report, {soloV101 = false} = {}) {
+  if (!soloV101 && geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
   const data = await readParts(geometry.url, geometry.bytes, report);
   if (globalThis.crypto?.subtle) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
     if (hex !== geometry.sha256) throw Error('Room 305 geometry hash mismatch');
   }
-  return parseGeometry(loader, data.buffer);
+  return parseGeometry(loader, data.buffer, {soloV101});
 }
 
-export async function parseGeometry(loader, bytes) {
+export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
   // Both the full asset and the verified streaming core are self-contained.
   // Use img for object URLs: the isolated CSP forbids fetch(blob:).
   let failed = false;
@@ -90,8 +90,10 @@ export async function parseGeometry(loader, bytes) {
   const gltf = await loader.parseAsync(bytes, 'maps/');
   if (failed) throw Error('RC07 image decode failed');
   // Before collision trees and static physics so raycasts match the visible fixtures.
-  repairRC07Fixtures(gltf.scene);
-  restoreOralHall(gltf.scene);
+  if (!soloV101) {
+    repairRC07Fixtures(gltf.scene);
+    restoreOralHall(gltf.scene);
+  }
   return gltf;
 }
 
@@ -125,7 +127,7 @@ export function sharpenFinishes(renderer, finishes, model, quality = 'medium') {
 export async function upload(renderer, root, bake, field, paint) {
   const textures = new Set([field,bake.light1,bake.light2,bake.light3,bake.panelAtlas,bake.panelPool]);
   for (const entry of Object.values(bake.albedo)) textures.add(entry.map);
-  root.traverse(mesh => {
+  root?.traverse(mesh => {
     if (mesh.isMesh) for (const t of Object.values(mesh.material)) if (t?.isTexture) textures.add(t);
   });
   let start = performance.now();

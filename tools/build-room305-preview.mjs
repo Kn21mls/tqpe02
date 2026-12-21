@@ -117,3 +117,6 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
   if (createHash('sha256').update(index).digest('hex') !== geometryIndexHash)
     throw Error('RC07 geometry manifest does not match the runtime pin');
 }
+
+const {buildV101Map} = await import('./build-v101-map.mjs');
+await buildV101Map({check});

@@ -848,6 +848,9 @@ let roomStream, streamLoad;
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
 async function coldLoad(spawnId, network, soloMode) {
+  if (rc07 && soloMode && document.body.dataset.rc07Solo === 'true') {
+    return load(undefined, false, {soloV101:true});
+  }
   const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
   if (mode === 'full' || network) return load(undefined, network);
@@ -959,7 +962,7 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
-async function load(state, network){
+async function load(state, network, {soloV101 = false} = {}){
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -979,7 +982,7 @@ async function load(state, network){
     scene.add(camera, player.root);configure(prefs);
   }
   const [school,adapter,runtime] = await Promise.all([
-    loadSchoolMap(),
+    loadSchoolMap({soloV101}),
     rc07 ? import('./rc07.js') : null,
     state ? import('./room-stream.js') : null,
   ]);
@@ -1004,7 +1007,7 @@ async function load(state, network){
       });
       if (state.stream) return state.stream.gltf;
     }
-    if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress);
+    if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress, {soloV101});
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
     if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
     return loader.loadAsync(map.geometry.url, event => {
@@ -1015,7 +1018,7 @@ async function load(state, network){
   const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
     loadSurfaceTextures(renderer, lighting),
-    loadSchoolField(map.geometry.sha256, lighting?.request),
+    loadSchoolField(map.geometry.sha256, lighting?.request, {soloV101}),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
     adapter?.loadFinishes(),
@@ -1037,17 +1040,17 @@ async function load(state, network){
   }
   // The online worker uses the original collision export, not local patches.
   if (!network) repairStairEntry(g.scene, map.geometry.sha256);
-  if (!network && adapter) {
+  if (!network && adapter && !soloV101) {
     clearF2CorridorBlocker(g.scene);
     applyGroundFloorReview(g.scene);
     restoreLoungeF2(g.scene);
   }
-  adapter?.restore(g, finishes, bake);
+  adapter?.restore(g, finishes, bake, {soloV101});
   const eveningField = buildEveningField(g.scene);
   installEveningField(eveningField);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
-  if (!network && adapter) {
+  if (!network && adapter && !soloV101) {
     closeInfoCenterFascia(g.scene);
     removeMarkedLoungeLockerBank(g.scene);
   }
@@ -1057,8 +1060,8 @@ async function load(state, network){
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
-  if (!network && adapter) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
-  if (rc07) {
+  if (!network && adapter && !soloV101) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
+  if (rc07 && !soloV101) {
     recessLk3Entrance(g.scene, hinges, {preserveStair: !network});
     if (network) closeNetworkRoomDoors(hinges);
   }
@@ -1097,7 +1100,9 @@ async function load(state, network){
   if (adapter && !stream) {
     loading('upload');
     await afterPaint();
-    await adapter.upload(renderer, g.scene, bake, field, afterPaint);
+    // The v101 export has more room textures. Let Three upload them as
+    // their meshes enter the view instead of uploading the entire school.
+    await adapter.upload(renderer, soloV101 ? null : g.scene, bake, field, afterPaint);
     // Shader compilation runs on the first real frame. Polling the whole
     // scene here stalls some Safari/Metal drivers.
   }
