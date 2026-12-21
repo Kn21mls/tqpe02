@@ -2977,11 +2977,15 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (phase === 'returned') ballRecords?.tennis.note(streak);
         showScore();
       },
-      onImpact: (strength, pan, profile, point, sound) => {
+      onImpact: (strength, pan, profile, point, sound, thrown) => {
         if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source, sound);
-        hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
+        if (hunt) {
+          impactPoint.copy(point);
+          if (thrown) hunt.thrownImpact(impactPoint, strength);
+          else hunt.noise(impactPoint, 2 + strength * 7);
+        }
       },
       onRagdollContact: strength => {
         if (active && !paused && !document.hidden && !captureView && !hunt?.capturing && !perfRouteRun)
@@ -3052,6 +3056,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
         scene, arena: huntArena, layout, hit, monitor,
+        nearbyCovers: (point, radius) => (coverIndex?.near(point, radius) ?? [])
+          .filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)),
         onStatus: state => {
           huntOutcome = state.result;
           options.onStatus?.(state);

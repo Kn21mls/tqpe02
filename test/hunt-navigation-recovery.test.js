@@ -6,7 +6,7 @@ import {createHuntSession} from '../hunt.js';
 
 // Half-metre links, with an optional side aisle and an object that moved
 // after the walkable graph was built. The AI sees the same live rays as solo.
-function corridor(t, {aisle = false, high = false, low = false, beam = false, hz = 60} = {}) {
+function corridor(t, {aisle = false, high = false, low = false, beam = false, hz = 60, nearbyCovers} = {}) {
   const nodes = [];
   function make(x, z) {
     const node = {x, z, position: new Vector3(x / 2, 0, z / 2), links: []};
@@ -42,7 +42,7 @@ function corridor(t, {aisle = false, high = false, low = false, beam = false, hz
   const route = arena.route;
   arena.route = (from, to) => { routes.push(to); return route(from, to); };
   const hunt = createHuntSession({
-    scene: new Scene(), arena, hit, headStart: 0, random: () => .99,
+    scene: new Scene(), arena, hit, headStart: 0, random: () => .99, nearbyCovers,
     layout: [{mounted: true, position: end.position.clone().setY(1.25), yaw: 0}],
     monitor: {root: new Group(), walk() {}, dispose() {}},
     onNavigation: event => events.push(event),
@@ -167,4 +167,33 @@ test('a mounted station steers patrol to its approach but only guides a player a
   for (let i = 0; i < 5; i++) tick();
   assert.equal(status.stations[0].arrow, '');
   assert.equal(status.stations[0].distance, 4);
+});
+
+test('a thrown impact leads to the audible landing, ignores follow-up noise and never breaks a visible chase', t => {
+  const {hunt, tick, trail, arena} = corridor(t);
+  assert.equal(hunt.thrownImpact(new Vector3(30,0,0), 1), false);
+  assert.equal(hunt.thrownImpact(new Vector3(0,0,-2), .6), true);
+  assert.equal(hunt.thrownImpact(new Vector3(0,0,-5), .8), false);
+  assert.equal(hunt.noise(arena.first.position, 12), false);
+  tick(1.1, true);
+  assert.ok(trail.some(p => p.mode === 'check' && p.z <= -1.8));
+  assert.ok(trail.every(p => p.z >= -2.1), 'no switch to the second sound or hidden student');
+  tick(.8);
+  assert.equal(hunt.mode, 'chase');
+  assert.equal(hunt.thrownImpact(new Vector3(0,0,-1), 1), false);
+});
+
+test('search probes a nearby visible cover at the clue, not the hidden player position', t => {
+  const probed = [];
+  const entry = new Vector3(0, 1.62, -3.5);
+  const {hunt, tick, trail} = corridor(t, {nearbyCovers: point => {
+    probed.push(point.clone());
+    return [{entry}, {entry:new Vector3(0,5.2,-2)}];
+  }});
+  assert.equal(hunt.thrownImpact(new Vector3(0,0,-2), .7), true);
+  tick(4, true);
+  assert.equal(probed.length, 1);
+  assert.equal(probed[0].z, -2);
+  assert.ok(trail.some(p => p.mode === 'search' && p.z < -3.3), 'walks to the nearby entrance');
+  assert.equal(hunt.finished, false, 'a clue cannot reveal or capture a hidden player');
 });
