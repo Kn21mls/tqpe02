@@ -1003,7 +1003,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function release(reason = null, velocity = null, orderly = false) {
     const leaving = held ?? pushing?.prop ?? null;
-    if (leaving) leaving.turn = null;
+    if (leaving) {
+      leaving.turn = null;
+      leaving.distractionUntil = reason === 'throw' ? performance.now() + 4500 : 0;
+    }
     const coast = reason === 'drop' && orderly && pushing?.cooperative && !pushing.helper &&
       pushing.crewCount === 1 && pushing.driver && !ragdoll && leaving?.body && leaving.entry?.id;
     if (coast) {
@@ -1917,6 +1920,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
             }
             const flip = bottleFlip && prop.name === 'bottle' ? bottleFlipLaunch(heading, toss.power) : null;
             release();
+            prop.distractionUntil = now + 4500;
             if (flip) {
               prop.body.setLinvel(flip.linear, true);
               prop.body.setAngvel(flip.angular, true);
@@ -2048,7 +2052,9 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
           if (prop.speed > (prop.item ? 1.6 : 3) && lost > (prop.item ? .75 : 2.4) && now - impactAt > 90) {
             impactAt = now;
             const point = prop.body.translation();
-            onImpact?.(Math.min(1, lost / 7), panFor(point), prop.item?.tone, point, prop.item?.sound);
+            const thrown = now < prop.distractionUntil;
+            prop.distractionUntil = 0;
+            onImpact?.(Math.min(1, lost / 7), panFor(point), prop.item?.tone, point, prop.item?.sound, thrown);
           }
           if (speed < 3 || prop.mass < 2 || now - hitAt < 1200) continue;
           const point = prop.body.translation();

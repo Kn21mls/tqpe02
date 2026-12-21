@@ -29,7 +29,7 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, inspectRouteDoors = false, monitor, headStart, onCapture, onNavigation, reducedCapture = () => false, random = Math.random}) {
+export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, inspectRouteDoors = false, monitor, headStart, onCapture, onNavigation, nearbyCovers = () => [], reducedCapture = () => false, random = Math.random}) {
   const count = panelCount(1, layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
   const round = createHuntRound({taskCount: tasks.length, headStart});
@@ -48,6 +48,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   let mode = 'patrol', modeTime = 0, goal = null, lastSeen = null, unseen = 0, spotted = 0;
   let searchOrigin = null, searchReached = false;
   let searchRoute = [], searchProbeAt = 0, searchDetours = 0;
+  let distractionLeft = 0, coverProbe = null, coverProbeUsed = false;
   const searchInspected = new Set();
   let awareness = 0, contact = 0, visiblePlayer = false, retreatLeft = 0;
   let reportAt = 0, previousResult = '', facing = 0, sparkUntil = 0, sparkTask = -1;
@@ -85,6 +86,8 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       searchRoute = [];
       searchInspected.clear();
       searchProbeAt = searchDetours = 0;
+      coverProbe = null;
+      coverProbeUsed = false;
       scanTime = 0;
       scanBearing = heading;
     }
@@ -121,7 +124,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   // Sound the player made: the monitor walks over to check unless it is busy chasing or retreating.
   function noise(position, radius, footstep = false) {
-    if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat') return false;
+    if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat' || visiblePlayer || distractionLeft > 0) return false;
     const feet = monitor.root.position;
     if (capture || feet.distanceToSquared(position) > radius * radius) return false;
     origin.copy(feet).y += 1.35;
@@ -130,8 +133,36 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     // Investigate a distinct impact long enough for a distraction to work.
     // A visible student can still trigger a chase immediately.
     stepDelay = footstep ? .38 : .95;
-    setMode('check', arena.nearestNode(position));
+    const node = arena.nearestNode(position);
+    if (mode === 'check' && node !== goal) {
+      destination = null;
+      path.reset();
+      modeTime = 0;
+    }
+    setMode('check', node);
     return true;
+  }
+
+  function thrownImpact(position, strength) {
+    if (!Number.isFinite(strength) || strength < .12 || !noise(position, 5 + 9 * Math.min(1, strength))) return false;
+    // Soft follow-up contacts and steps cannot pull him away mid-investigation.
+    distractionLeft = 3.5;
+    heardDoor = null;
+    return true;
+  }
+
+  function findClueCover(from) {
+    const eyePoint = from.position.clone().addScaledVector(up, 1.45);
+    let best, distance = 2.7 ** 2;
+    for (const spot of nearbyCovers(eyePoint, 3)) {
+      const dist = spot.entry.distanceToSquared(eyePoint);
+      if (dist > distance || Math.abs(spot.entry.y - eyePoint.y) > .7 || !clearRay(eyePoint, spot.entry)) continue;
+      const node = arena.nearestNode(spot.entry.clone().addScaledVector(up, -1.62));
+      if (Math.abs(node.position.y - from.position.y) > .46 || node.position.distanceToSquared(from.position) > 3.1 ** 2) continue;
+      best = {node, entry:spot.entry};
+      distance = dist;
+    }
+    return best;
   }
 
   // Only a real moving leaf leaves a clue. Re-check the latch from the
@@ -281,6 +312,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   function rerouteSearch(blocked) {
     searchRoute = [];
+    coverProbe = null;
     if (!searchReached && searchDetours++ < 2) {
       // Look a few existing graph edges ahead so the unchanged shortest path
       // won't immediately select the obstruction again after rejoining.
@@ -411,6 +443,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
 
   function think(dt, player, distance, speed, hidden) {
     stepDelay = Math.max(0, stepDelay - dt);
+    distractionLeft = Math.max(0, distractionLeft - dt);
     awareness -= dt;
     if (awareness <= 0) {
       awareness = 1 / 8;
@@ -451,7 +484,20 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
           searchInspected.add(current);
         }
         if (!searchReached) goal = searchOrigin;
-        else if (!destination && !goal && modeTime >= searchProbeAt && random() < dt * 1.5) {
+        else if (!destination && coverProbe?.node === current) {
+          const point = monitor.root.position, entry = coverProbe.entry;
+          scanBearing = Math.atan2(point.x - entry.x, point.z - entry.z);
+          scanTime = 0;
+          goal = null;
+          coverProbe = null;
+          searchProbeAt = modeTime + 1;
+        } else if (!destination && !coverProbeUsed) {
+          // Look at one plausible entrance from where a clue was found.
+          // Selection never depends on which hideout the player is using.
+          coverProbeUsed = true;
+          coverProbe = findClueCover(searchOrigin);
+          goal = coverProbe?.node ?? null;
+        } else if (!destination && !goal && modeTime >= searchProbeAt && random() < dt * 1.5) {
           searchProbeAt = modeTime + searchProbeInterval;
           searchRoute = freshHuntBranch(current, searchOrigin, searchRadius, searchInspected, searchEdgeClear, random);
           goal = searchRoute.at(-1) ?? null;
@@ -486,7 +532,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     taskAt(position) {
       return round.state.phase === 'round' ? nearbyStation(position, round.state) : -1;
     },
-    noise, doorSound,
+    noise, doorSound, thrownImpact,
     panelLidNoise(position, task) {
       const state = round.state;
       if (!stations[task] || state.phase !== 'round' || task !== nearbyStation(position, state)) return false;

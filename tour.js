@@ -848,20 +848,19 @@ let roomStream, streamLoad;
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
 async function coldLoad(spawnId, network, soloMode) {
-  if (rc07 && soloMode && document.body.dataset.rc07Solo === 'true') {
-    return load(undefined, false, {soloV101:true});
-  }
-  const mode = roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
+  const soloV101 = rc07 && !network && soloMode && document.body.dataset.rc07Solo === 'true';
+  const mode = soloV101 && streamingCapability && streamQuery.get('mapStream') !== '0'
+    ? 'automatic' : soloV101 ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
-  if (mode === 'full' || network) return load(undefined, network);
+  if (mode === 'full' || network) return load(undefined, network, {soloV101});
   const controller = new AbortController();
   streamLoad = controller;
   const state = {signal:controller.signal, spawnId,
     geometryPilot: soloMode && mode === 'explicit' && !streamRender &&
       document.body.dataset.rc07Solo === 'true' && streamQuery.get('mapGeometry') === '1'};
-  const timeout = setTimeout(() => controller.abort(), 120000);
+  const timeout = soloV101 ? undefined : setTimeout(() => controller.abort(), 120000);
   try {
-    await Promise.race([load(state, network), new Promise((_, reject) => {
+    await Promise.race([load(state, network, {soloV101}), new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
@@ -871,7 +870,7 @@ async function coldLoad(spawnId, network, soloMode) {
     state.stream?.session.dispose();
     if (retry) {
       performance.mark('nis-stream:fallback');
-      return load(undefined, network);
+      return load(undefined, network, {soloV101});
     }
     throw error;
   } finally {
@@ -918,7 +917,7 @@ export async function prepare(options = {}) {
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
   await Promise.all(assets);
-  if (reenter && roomStream) await roomStream.preload(options.spawnId ?? map.defaultSpawnId);
+  if (reenter && roomStream && !roomStream.deferredDetail) await roomStream.preload(options.spawnId ?? map.defaultSpawnId);
   if (navigation) {
     const hydrated = await navigation;
     huntArena ??= hydrated;
@@ -1000,9 +999,9 @@ async function load(state, network, {soloV101 = false} = {}){
   async function loadGeometry() {
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
-        geometryPilot:state.geometryPilot,
+        geometryPilot:state.geometryPilot, deferDetail:soloV101,
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer, camera,
-        parse:bytes => adapter.parseGeometry(loader, bytes),
+        parse:bytes => adapter.parseGeometry(loader, bytes, {soloV101}),
         signal:state.signal, invalidate:() => { dirty = true; },
       });
       if (state.stream) return state.stream.gltf;
@@ -2977,11 +2976,15 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         if (phase === 'returned') ballRecords?.tennis.note(streak);
         showScore();
       },
-      onImpact: (strength, pan, profile, point, sound) => {
+      onImpact: (strength, pan, profile, point, sound, thrown) => {
         if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
         const source = schoolSoundAt(point);
         if (source) playImpact(strength, pan, profile, source, sound);
-        hunt?.noise(impactPoint.copy(point), 2 + strength * 7);
+        if (hunt) {
+          impactPoint.copy(point);
+          if (thrown) hunt.thrownImpact(impactPoint, strength);
+          else hunt.noise(impactPoint, 2 + strength * 7);
+        }
       },
       onRagdollContact: strength => {
         if (active && !paused && !document.hidden && !captureView && !hunt?.capturing && !perfRouteRun)
@@ -3052,6 +3055,8 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
         scene, arena: huntArena, layout, hit, monitor,
+        nearbyCovers: (point, radius) => (coverIndex?.near(point, radius) ?? [])
+          .filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)),
         onStatus: state => {
           huntOutcome = state.result;
           options.onStatus?.(state);
@@ -4122,7 +4127,7 @@ function frame(time) {
   if (roomStream) {
     const playable = active && !paused && !document.hidden && !perfRouteRun && !captureView;
     roomStream.tick(time, camera.position, velocity, clockDelta * 1000,
-      playable && streamDetailsAllowed(prefs.quality), playable && !monitorView && !multiplayer && !hunt);
+      playable && (roomStream.deferredDetail || streamDetailsAllowed(prefs.quality)), playable && !monitorView && !multiplayer && !hunt);
   }
   frames++;
   if (time - last > 650) {
