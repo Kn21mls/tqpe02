@@ -40,14 +40,12 @@ test('soft light only changes RGB in the five embedded scenes', () => {
   }
 });
 
-test('bare root opens Godot while room invitations bypass the homepage redirect', async () => {
+test('bare root opens the Three.js landing while room invitations bypass the homepage redirect', async () => {
   const redirects = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8')).redirects;
   assert.deepEqual(redirects.find(r => r.source === '/'), {
-    source: '/', missing: [{type: 'query', key: 'room'}], destination: '/godot/index.html', permanent: false,
+    source: '/', missing: [{type: 'query', key: 'room'}], destination: '/welcome.html', permanent: false,
   });
-  assert.deepEqual(redirects.find(r => r.source === '/godot'), {
-    source: '/godot', destination: '/godot/index.html', permanent: false,
-  });
+  assert.ok(!redirects.some(r => r.source.startsWith('/godot')));
 });
 
 test('legacy welcome shell passes invite and game parameters to the legacy client', () => {
