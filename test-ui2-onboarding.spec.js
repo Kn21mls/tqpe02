@@ -6,7 +6,7 @@ const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
 test('first-time tips can be skipped, remain skipped after reload, and restart', async ({page}) => {
   // The settings are a local option, independent of the room service.
   await page.route('**/room-service.json', route => route.fulfill({status:404}));
-  await page.goto(origin);
+  await page.goto(origin + '/index.html#play');
   await page.locator('#game-language').selectOption('en');
   await page.locator('#menu-settings').click();
   const group = page.locator('.context-guide-settings');

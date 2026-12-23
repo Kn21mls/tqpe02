@@ -104,7 +104,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #pause-mode{color:var(--film-accent);font:600 16px/1.3 var(--film-sans);letter-spacing:0;text-transform:none;overflow-wrap:anywhere}
 .pause-tape{display:none}
 #tour.live-view #pause-view .pause-menu{
-  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--index-gap);align-items:start;margin:0;padding:0
+  width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--index-gap);align-items:start;margin:0;padding:0
 }
 #tour.live-view .pause-controls{display:grid;min-width:0;gap:3px}
 #tour.live-view #pause-view .pause-controls button,#tour .hud-results-actions button{

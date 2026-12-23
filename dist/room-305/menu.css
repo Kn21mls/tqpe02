@@ -99,7 +99,13 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .room-status{margin:0;color:var(--quiet);font:500 15px/1.45 var(--f-text)}
 .room-invite{margin:0;padding-top:18px;border-top:1px solid var(--line)}
 .room-invite code{padding:10px 16px;border:1px solid var(--edge);border-radius:12px;background:rgba(8,9,6,.72);color:var(--lamp-hot);font:650 24px/1.2 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.18em}
-#room-qr{border-radius:10px}
+#room-list .ghost{width:100%;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+/* The QR code stands beside the code, the link and the players. */
+#room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr) auto;gap:8px 16px}
+#room-invite:has(#room-qr:not([hidden])) :is(#room-invite-code,#copy-room,#room-invite-link,#room-roster){grid-column:1}
+#room-invite:has(#room-qr:not([hidden])) #copy-room{justify-self:start}
+#room-qr{grid-column:2;grid-row:1/span 4;align-self:start;width:128px;height:128px;border-radius:10px}
+#room-invite #enter-lan{margin-top:6px}
 
 /* ---------------------------------------------------------------- people */
 #contacts-title{margin:0;color:var(--lamp);font:600 16px/1.3 var(--f-text);letter-spacing:0;text-transform:none}
@@ -131,36 +137,88 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
   .dossier h2{font-size:24px}
 }
 @media (max-width:560px){
-  /* The way into the game stays under the thumb while the list scrolls. */
-  #screen-play{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
-  .dossier-row{position:fixed;inset:auto 0 0;z-index:6;flex-wrap:nowrap;gap:8px;padding:26px 16px max(16px,env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(10,11,8,.97) 62%,transparent)}
-  .dossier-row .go{flex:1 1 0;min-width:0;padding-inline:10px;font-size:16px}
-  .dossier-row:has(#start-solo:not([hidden])) #start-room{background:#17160e}
-  .dossier .profile{display:none}
-  .mode-chips{display:grid;grid-template-columns:1fr 1fr}
-  .chip-mode{padding-right:10px;gap:8px;font-size:14.5px}
-  .chip-mode::before{width:40px}
   .code-row,.room-actions{flex-direction:column}
   .code-row>*,.room-actions>*{flex:none!important;width:100%}
   #room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr)}
+  #room-qr{grid-column:1;grid-row:auto}
   #room-invite-code{justify-self:start;max-width:100%;font-size:clamp(18px,6.2vw,24px)}
   #copy-room{justify-self:start;white-space:normal}
 }
+/* A phone in landscape: the title sits in the top bar and each screen fits without scrolling. */
 @media (max-height:520px) and (min-aspect-ratio:1/1){
-  .screen{gap:12px}
-  .screen-title{font-size:26px}
-  .screen-note{font-size:15px}
-  #screen-play{grid-template-columns:minmax(260px,42%) minmax(0,1fr);grid-template-rows:none;gap:10px 16px}
-  #screen-play .screen-note{display:none}
-  .cams{gap:6px}
-  .cam{min-height:52px;padding:4px 12px 4px 5px;gap:2px 12px}
-  .cam img{width:64px;height:42px}
+  .screen{gap:8px}
+  .screen-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px;min-height:var(--bar);margin-inline:calc(-1*var(--gap));padding:env(safe-area-inset-top) calc(var(--gap) + 160px) 0 var(--gap);
+    background:linear-gradient(180deg,rgba(8,8,5,.96) 72%,transparent)}
+  .screen-title{min-width:0;font-size:clamp(17px,2.7vw,23px)}
+  .screen-note{display:none}
+  .back{flex:none;justify-content:center;width:44px;margin-left:-13px;padding:0}
+  .back svg{width:22px;height:22px}
+  .back span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #screen-play{grid-template-columns:minmax(250px,42%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px 14px;align-content:stretch;overflow:hidden}
+  .cams{gap:6px;grid-auto-rows:minmax(44px,1fr);overflow:auto;scrollbar-width:none}
+  .cams li{display:grid}
+  .cam{min-height:44px;padding:4px 10px 4px 5px;gap:2px 12px}
+  .cam img{width:60px;height:clamp(34px,10vh,44px)}
+  :is(.cam,.back):focus-visible{outline-offset:-2px}
   .cam-name{font-size:13.5px}
   .cam-state{font-size:13px}
-  .dossier{gap:10px;padding-bottom:16px}
-  .dossier::before{height:64px;margin-bottom:0}
-  .dossier h2{font-size:21px}
-  #solo-intro{font-size:15px;line-height:1.35}
-  .dossier-row .go{flex-basis:130px;min-height:44px;padding-inline:12px;font-size:15.5px}
+  .dossier{align-self:stretch;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);gap:8px;min-height:0;padding:14px 16px;
+    background:linear-gradient(90deg,#1b1b12 34%,rgba(27,27,18,.72)),var(--pic) 100% 40%/auto 100% no-repeat,#1b1b12}
+  .dossier::before,.dossier .mode-meta{display:none}
+  .dossier h2{font-size:20px}
+  #solo-intro{overflow:auto;color:var(--paper);font-size:15px;line-height:1.36}
+  .spec li{padding:5px 10px;font-size:13px}
+  .dossier-row{gap:8px}
+  .dossier-row .go{flex:1 1 0;min-width:0;min-height:44px;padding-inline:10px;font-size:15.5px}
+  .profile{font-size:13.5px}
+  #screen-room{display:grid;grid-template-columns:minmax(210px,34%) minmax(0,1fr);grid-template-rows:auto auto;align-content:start;gap:8px 14px}
+  #screen-room .screen-head{grid-column:1/-1}
+  .mode-chips{display:grid;gap:6px;align-content:start}
+  .chip-mode{min-height:46px;font-size:15px}
+  .chip-mode::before{width:50px;height:34px}
+  .stage.room-console .sheet{width:100%;gap:8px;padding:10px 14px}
+  .sheet,.pane{grid-template-columns:minmax(0,1fr)}
+  .code-row,.room-actions{flex-flow:row nowrap}
+  .code-row>*,.room-actions>*{flex:1 1 0!important;width:auto;min-width:0}
+  .code-row #room-code{flex-grow:1.6!important}
+  .stage.room-console :is(#screen-about,#screen-help) .sheet{gap:14px;padding:16px 18px}
+  .tab{min-height:40px}
+  .pane{gap:10px}
+  .room-options label{min-height:44px;font-size:15.5px}
+  .room-status:empty,.sheet:has(#room-invite:not([hidden])) .tabs{display:none}
+  .sheet:has(#room-invite:not([hidden])) .pane{order:1}
+  .room-invite{padding-top:10px}
+  .room-invite code{padding:7px 12px;font-size:20px}
+  .room-options .seats{padding:0}
+  .room-options select{min-height:40px;padding-block:4px}
+  .room-actions .go,.code-row .go,#room-code{min-height:46px}
+  .stage .contact-links{grid-template-columns:1fr 1fr;gap:0 24px}
+  .stage .contact-links li:nth-last-child(2) a{border-bottom:0}
+}
+@media (max-height:520px) and (min-aspect-ratio:1/1) and (max-width:720px){
+  .dossier{gap:6px;padding-block:12px}
+  #solo-intro{font-size:14px;line-height:1.3}
+  .code-row .go{padding-inline:8px;font-size:15px}
+}
+/* The lowest phones: an address bar over a landscape page, or an old small screen. */
+@media (max-height:325px) and (min-aspect-ratio:1/1){
+  .dossier{gap:6px;padding-block:10px}
+  .dossier .profile{display:none}
+  .dossier h2{font-size:18px}
+  #solo-intro{font-size:14px;line-height:1.3}
+  .spec{flex-wrap:nowrap;gap:5px}
+  .spec li{padding:4px 8px;font-size:12px;white-space:nowrap}
+  .cams{gap:4px;grid-auto-rows:minmax(40px,1fr)}
+  .cam{min-height:40px;padding-block:2px}
+  .stage.room-console .sheet{padding-block:8px}
+  .pane{gap:6px}
+  .room-options label{min-height:40px}
+}
+@media (max-height:325px) and (min-aspect-ratio:1/1) and (max-width:600px){
+  #solo-intro{font-size:13px}
+  .spec{gap:4px}
+  .spec li{padding:4px 6px;font-size:11.5px}
+  .dossier-row .go{font-size:14.5px}
+  .code-row .go{padding-inline:6px;font-size:13.5px}
 }
 @media (forced-colors:active){.go,.tab[aria-selected=true]{border:1px solid ButtonText}}

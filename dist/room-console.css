@@ -28,4 +28,12 @@
   .room-console__tools .hum{padding:0;justify-content:center}
   .room-console__tools .hum>:not(svg){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-@media (max-height:520px) and (min-aspect-ratio:1/1){.stage.room-console{--bar:calc(52px + env(safe-area-inset-top))}}
+@media (max-height:520px) and (min-aspect-ratio:1/1){
+  .stage.room-console{--bar:calc(50px + env(safe-area-inset-top))}
+  .stage.room-console .screen{padding:0 var(--gap) max(12px,env(safe-area-inset-bottom))}
+  /* The screen's own heading takes the logo's place: both lead back to the title. */
+  .room-console__bar{justify-content:flex-end;background:none}
+  .room-console__home{display:none}
+  .room-console__tools .hum{padding:0;justify-content:center}
+  .room-console__tools .hum>:not(svg){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}

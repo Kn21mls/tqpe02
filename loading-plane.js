@@ -34,35 +34,35 @@ export function openLoadingPlane(panel, language) {
   try { best = Number(localStorage.getItem(recordKey)) || 0; } catch {}
   function draw() {
     const {y, distance, gates} = run;
-    context.fillStyle = '#171f24';
+    context.fillStyle = '#2b2719';
     context.fillRect(0, 0, width, height);
-    context.fillStyle = '#252d32';
+    context.fillStyle = '#17160e';
     context.fillRect(0, 9, width, 4);
     context.fillRect(0, 71, width, 17);
     for (let x = 16 - Math.floor(distance / 3) % 44; x < width; x += 44) {
-      context.fillStyle = '#20292c';
+      context.fillStyle = '#3a3f22';
       context.fillRect(x, 21, 16, 50);
-      context.fillStyle = '#43504d';
+      context.fillStyle = '#ecd39a';
       context.fillRect(x + 2, 10, 13, 2);
     }
     for (const {x, centre, gap, egg} of gates) {
-      context.fillStyle = '#50594d';
+      context.fillStyle = '#6e6d3a';
       context.fillRect(Math.floor(x), 0, 13, Math.floor(centre - gap / 2));
       context.fillRect(Math.floor(x), Math.floor(centre + gap / 2), 13, height);
       if (egg) {
-        context.fillStyle = '#7b8063';
+        context.fillStyle = '#d6cc9d';
         context.font = '5px monospace';
         context.fillText('305', Math.floor(x) + 1, 10);
       }
     }
-    context.fillStyle = '#ddd7bd';
+    context.fillStyle = '#f6f1e2';
     context.beginPath();
     context.moveTo(planeX + 7, Math.round(y) - 2);
     context.lineTo(planeX - 6, Math.round(y) - 5);
     context.lineTo(planeX - 3, Math.round(y) + 4);
     context.closePath();
     context.fill();
-    context.fillStyle = '#050a121b';
+    context.fillStyle = '#0a0b081b';
     for (let row = 0; row < height; row += 3) context.fillRect(0, row, width, 1);
   }
 
