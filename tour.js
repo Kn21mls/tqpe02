@@ -1027,7 +1027,7 @@ function startsFast() {
 }
 
 // The passes every part of the v101 school goes through, in the order of load().
-async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {}} = {}) {
+async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
   adapter.restore(gltf, finishes, bake, {soloV101:true});
@@ -1051,7 +1051,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) parts.push(mesh);
   });
-  await buildMapBoundsTrees(parts, computeBoundsTree, {budget:complete && !active ? 24 : 5});
+  await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
   return {model, parts, eveningField, light, finish, hinges, filterTextures};
 }
 
@@ -1136,11 +1136,20 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     }
   }
   const fetchPack = index => persist(() => start.readPack(index, {report:bytes => report(index, bytes)}));
-  // Take turns with the game: one step of work, then a rendered frame.
-  const rest = () => new Promise(resolve => {
-    if (document.hidden || !active) setTimeout(resolve, 0);
-    else requestAnimationFrame(() => setTimeout(resolve, 0));
-  });
+  // Take turns with the game: a slice of work, then a rendered frame. A slow
+  // computer gets longer slices, otherwise waiting for frames would never end.
+  let slice = 4, deadline = 0;
+  const rest = async () => {
+    const from = performance.now();
+    await new Promise(resolve => {
+      if (document.hidden || !active) setTimeout(resolve, 0);
+      else requestAnimationFrame(() => setTimeout(resolve, 0));
+    });
+    const now = performance.now();
+    slice = Math.min(150, Math.max(4, (now - from) * .3));
+    deadline = now + slice;
+  };
+  const share = () => performance.now() < deadline ? undefined : rest();
   // One after another, without waiting for the game to unpack each of them.
   const furniture = fetchPack(start.furniture);
   const physics = furniture.then(() => persist(loadPhysics)).then(() => report('physics', physicsBytes));
@@ -1149,7 +1158,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 
   async function complete() {
     const chairs = await furniture;
-    const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest});
+    const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget:() => slice});
     await warm(decorated.model);
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
@@ -1170,12 +1179,11 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
       }}) ?? Promise.reject(Error('School texture index unavailable')), 6);
     await rest();
     look.bake.albedo = {...look.albedo};
-    const whole = await raiseSchool(stream.gltf, look, adapter, {rest});
+    const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget:() => slice});
     await stream.finish(look.bake, currentSchoolField());
     await warm(whole.model);
-    let deadline = 0;
     for (const mesh of whole.parts) {
-      if (performance.now() >= deadline) { await rest(); deadline = performance.now() + 4; }
+      await share();
       splitSchoolProp(mesh);
     }
     const equip = exchange(whole, stream);
@@ -1248,12 +1256,9 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
       queue.push(mesh);
     });
     const spread = async task => {
-      let deadline = performance.now() + 4;
       for (let i = 0; i < queue.length && active; i += 3) {
+        await share();
         task(queue.slice(i, i + 3));
-        if (performance.now() < deadline) continue;
-        await rest();
-        deadline = performance.now() + 4;
       }
     };
     await spread(some => {
