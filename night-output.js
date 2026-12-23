@@ -246,6 +246,28 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         renderer.setRenderTarget(previous);
       }
     },
+    // Draw meshes that are about to appear, clipped to one pixel. The graphics
+    // driver builds its pipelines at the first draw, not when shaders link.
+    rehearse(meshes, view, scene) {
+      const previous = renderer.getRenderTarget(), children = scene.children;
+      const culled = meshes.map(mesh => mesh.frustumCulled), batch = new T.Group();
+      batch.children = meshes; // Borrowed for traversal, never reparented.
+      const clip = direct ? null : target, test = renderer.getScissorTest(), box = renderer.getScissor(new T.Vector4());
+      try {
+        for (const mesh of meshes) mesh.frustumCulled = false;
+        scene.children = [...children.filter(child => child.isLight), batch];
+        if (clip) { clip.scissor.set(0, 0, 1, 1); clip.scissorTest = true; }
+        else { renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); }
+        renderer.setRenderTarget(clip);
+        renderer.render(scene, view);
+      } finally {
+        scene.children = children;
+        meshes.forEach((mesh, i) => { mesh.frustumCulled = culled[i]; });
+        if (clip) { clip.scissor.set(0, 0, clip.width, clip.height); clip.scissorTest = false; }
+        else { renderer.setScissor(box); renderer.setScissorTest(test); }
+        renderer.setRenderTarget(previous);
+      }
+    },
     render(scene, view, exposure = 1, night = true) {
       const started = onPassTiming ? performance.now() : 0;
       if (direct) {
