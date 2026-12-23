@@ -9,11 +9,11 @@ import {repairRC07Fixtures} from './rc07-fixtures.js';
 export {lightOralHall} from './oral-hall.js';
 import {restoreOralHall} from './oral-hall.js';
 
-export async function loadFinishes() {
+export async function loadFinishes(open) {
   const loader = new TextureLoader();
   const finishes = new Map();
   await Promise.all([...new Set(Object.values(bindings).map(b => b.texture))].map(async file => {
-    const map = await loader.loadAsync('v91/' + file);
+    const map = await (open ? open('v91-' + file) : loader.loadAsync('v91/' + file));
     map.colorSpace = SRGBColorSpace;
     map.wrapS = map.wrapT = RepeatWrapping;
     finishes.set(file, map);

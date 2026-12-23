@@ -162,10 +162,11 @@ export function replaceStreamTextures(targets, chunk, image, upload) {
   for (const index of chunk.images) targets.get(index).clear();
 }
 
-export async function loadRoomStream({map, spawn, report, parse, renderer, camera, signal, invalidate, geometryPilot = false, deferDetail = false}) {
+// `core` hands over a school that school-start.js has already joined and verified.
+export async function loadRoomStream({map, spawn, report, parse, renderer, camera, signal, invalidate, geometryPilot = false, deferDetail = false, core}) {
   let plan, geometry;
   try {
-    const prepareGeometry = geometryPilot ? async io => {
+    const prepareGeometry = core ? async () => core : geometryPilot ? async io => {
       const {openGeometryPilot} = await import('./geometry-stream.js');
       const result = await openGeometryPilot(io, {renderer, camera, invalidate, nextUpload});
       geometry = result.controller;
