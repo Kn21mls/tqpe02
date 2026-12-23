@@ -9,7 +9,7 @@ const dist = join(root, 'dist');
 const output = '_build';
 const target = join(dist, output);
 const prefix = 'dist/' + output + '/';
-const pages = {'index.html': 'app.js', 'mod.html': 'mod.js', 'ui-kit.html': 'ui-kit.js'};
+const pages = {'index.html': 'app.js', 'mod.html': 'mod.js', 'ui-kit.html': 'ui-kit.js', 'welcome.html': 'landing.js'};
 
 function outputName(path) {
   path = path.replaceAll('\\', '/');
@@ -60,7 +60,7 @@ export async function compileSiteBundles(identity = buildIdentity()) {
   const bundles = await Promise.all([
     build({...common, entryPoints: ['app.js', 'mod.js'], external: ['./room-qr.js'],
       splitting: true, chunkNames: 'chunks/[name]-[hash]'}),
-    build({...common, entryPoints: ['ui-kit.js', 'room-qr.js']}),
+    build({...common, entryPoints: ['ui-kit.js', 'room-qr.js', 'landing.js']}),
   ]);
   const files = new Map(), imports = [];
   for (const {outputFiles, metafile} of bundles) {

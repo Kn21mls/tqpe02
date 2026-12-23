@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<script>
+(() => {
+  // Links from before the title screen moved here belong to the game itself.
+  const {search, hash} = location;
+  const params = new URLSearchParams(search);
+  if (params.has('room') || params.has('play-mode') ||
+    ['#play', '#solo', '#hunt', '#reports', '#multiplayer'].includes(hash)) {
+    location.replace('/index.html' + search + hash);
+  }
+})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0b08">
+<title>NIS Files — школа после уроков</title>
+<meta name="description" content="NIS Files: пустая школа после уроков в 3D. Играй в одиночку или в комнатах с друзьями прямо в браузере.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NIS Files">
+<meta property="og:description" content="Пустая школа после уроков в 3D. Играй один или с друзьями прямо в браузере.">
+<meta property="og:image" content="https://nisfiles.vercel.app/og-image.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" as="image" href="/landing/corridor.webp" type="image/webp" fetchpriority="high">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600..800&family=Sofia+Sans:wght@400..700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="landing.css">
+<noscript><style>#track{height:0!important}.links .drop:focus-within .drop__panel{visibility:visible;opacity:1}</style></noscript>
+</head>
+<body data-mode="free">
+
+<div class="stage">
+  <div class="cine" id="cine">
+    <div class="film" id="film-box" aria-hidden="true">
+      <img id="plate" src="/landing/corridor.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="async">
+      <canvas id="film" width="1600" height="900"></canvas>
+      <div class="board"><canvas id="tv" width="160" height="90"></canvas></div>
+      <img id="fault" alt="" width="1600" height="900" decoding="async">
+    </div>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <main class="scene" id="scene">
+      <p class="sign" id="sign-a" aria-hidden="true"><small data-en="Third floor">Третий этаж</small><span data-en="The bell">Звонок</span><span data-en="has rung.">уже был.</span></p>
+      <p class="sign" id="sign-b" aria-hidden="true"><small data-en="Same corridor">Тот же коридор</small><span data-en="Lamps go out">Лампы гаснут</span><span data-en="one by one.">по одной.</span></p>
+      <p class="slogan" id="slogan" aria-hidden="true"><span data-en="Don’t">Не</span><span data-en="look back.">оглядывайся.</span></p>
+
+      <section class="zone glass" id="zone" aria-labelledby="zone-title">
+        <h2 id="zone-title" data-en="Room 305">Кабинет 305</h2>
+        <p data-en="The door is open and the TV is all static. Walk in, then wander the whole school: no tasks, no rush.">Дверь открыта, по телевизору помехи. Зайди и пройдись по всей школе: заданий нет, торопиться некуда.</p>
+        <a class="pill" data-room305 href="/room-305/index.html#solo" data-en="Walk in">Войти</a>
+        <div class="more"><div><a class="pill pill--line" href="/look.html" data-en="Just look around">Просто осмотреться</a></div></div>
+      </section>
+
+      <section class="plans" id="plans" aria-labelledby="plans-title">
+        <h2 class="sr" id="plans-title" data-en="Game modes">Режимы игры</h2>
+        <ul>
+          <li><a class="card glass" data-mode="free" href="/room-305/index.html#solo">
+            <img src="/landing/mode-free.webp" alt="" width="480" height="340" loading="lazy" decoding="async">
+            <span class="card__text"><strong data-en="Free Play">Свободная игра</strong><em data-en="Solo">Один</em>
+            <span data-en="The empty school, no tasks. Walk around and throw paper planes.">Пустая школа без заданий. Гуляй и бросай бумажные самолётики.</span></span>
+            <span class="pill" data-en="Play">Играть</span></a></li>
+          <li><a class="card glass" data-mode="hunt" href="/index.html?play-mode=hunt#play">
+            <img src="/landing/mode-hunt.webp" alt="" width="480" height="340" loading="lazy" decoding="async">
+            <span class="card__text"><strong data-en="Hall Monitor Hunt">Охота Дежурного</strong><em data-en="Solo or up to 12 players">Один или до 12 игроков</em>
+            <span data-en="Fix the panels while the Hall Monitor walks the corridors.">Чини щитки, пока Дежурный обходит коридоры.</span></span>
+            <span class="pill" data-en="Play">Играть</span></a></li>
+          <li><a class="card glass" data-mode="chaos" href="/index.html?play-mode=chaos#play">
+            <img src="/landing/mode-chaos.webp" alt="" width="480" height="340" loading="lazy" decoding="async">
+            <span class="card__text"><strong data-en="School Chaos">Школьный хаос</strong><em data-en="2 to 12 players">От 2 до 12 игроков</em>
+            <span data-en="Two teams, one set of panels, one minute.">Две команды, общие щитки и одна минута.</span></span>
+            <span class="pill" data-en="Play">Играть</span></a></li>
+          <li><a class="card glass" data-mode="seek" href="/index.html?play-mode=seek#play">
+            <img src="/landing/mode-seek.webp" alt="" width="480" height="340" loading="lazy" decoding="async">
+            <span class="card__text"><strong data-en="Hide &amp; Seek">Прятки</strong><em data-en="2 to 12 players">От 2 до 12 игроков</em>
+            <span data-en="15 seconds to hide. Then the search begins.">15 секунд, чтобы спрятаться. Потом начинается поиск.</span></span>
+            <span class="pill" data-en="Play">Играть</span></a></li>
+          <li><a class="card glass" data-mode="operators" href="/index.html?play-mode=operators#play">
+            <img src="/landing/mode-operators.webp" alt="" width="480" height="340" loading="lazy" decoding="async">
+            <span class="card__text"><strong data-en="Operators">Операторы</strong><em data-en="2 to 4 players">От 2 до 4 игроков</em>
+            <span data-en="Film it on a shared camera and watch your takes in NIS Tube.">Снимайте на общую камеру и смотрите дубли в NIS Tube.</span></span>
+            <span class="pill" data-en="Play">Играть</span></a></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <header class="nav">
+    <a class="logo" href="/welcome.html" aria-label="NIS Files"><span>NIS</span><span>Files</span></a>
+    <nav class="links" aria-label="Главное меню" data-en-label="Main menu">
+      <div class="drop">
+        <button type="button" aria-expanded="false" aria-controls="drop-modes"><span data-en="Modes">Режимы</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
+        <div class="drop__panel glass" id="drop-modes">
+          <a data-mode="free" href="/room-305/index.html#solo" data-en="Free Play">Свободная игра</a>
+          <a data-mode="hunt" href="/index.html?play-mode=hunt#play" data-en="Hall Monitor Hunt">Охота Дежурного</a>
+          <a data-mode="chaos" href="/index.html?play-mode=chaos#play" data-en="School Chaos">Школьный хаос</a>
+          <a data-mode="seek" href="/index.html?play-mode=seek#play" data-en="Hide &amp; Seek">Прятки</a>
+          <a data-mode="operators" href="/index.html?play-mode=operators#play" data-en="Operators">Операторы</a>
+        </div>
+      </div>
+      <a id="open-room305" data-room305 href="/room-305/index.html#solo" data-en="Room 305">Кабинет 305</a>
+      <div class="drop">
+        <button type="button" aria-expanded="false" aria-controls="drop-rooms"><span data-en="Friends">С друзьями</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
+        <div class="drop__panel glass" id="drop-rooms">
+          <a data-rooms="create" href="/index.html?entry=create" data-en="Create a room">Создать комнату</a>
+          <a data-rooms="join" href="/index.html?entry=join" data-en="Join with a code">Войти по коду</a>
+        </div>
+      </div>
+      <a href="/look.html" data-en="Look around">Осмотреться</a>
+      <a href="/index.html?entry=about" data-en="About">Об игре</a>
+      <a href="/index.html?entry=help" data-en="Help the project">Помочь проекту</a>
+    </nav>
+    <div class="tools">
+      <button class="icon" id="sound" type="button" aria-pressed="false" aria-label="Звук" data-en-label="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+      <button class="icon" id="open-menu" type="button" aria-haspopup="dialog" aria-label="Меню и настройки" data-en-label="Menu and settings"><svg class="lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="sliders" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2"/><circle cx="15" cy="16" r="2.2"/></svg></button>
+      <a class="pill" data-play href="/room-305/index.html#solo" data-en="Play">Играть</a>
+    </div>
+  </header>
+
+  <section class="hero" id="hero">
+    <h1><span data-en="School">Школа</span> <span data-en="after">после</span> <span data-en="hours.">уроков.</span></h1>
+    <div class="hero__go">
+      <a class="pill pill--big" id="enter-game" data-play href="/room-305/index.html#solo" aria-keyshortcuts="Enter"><span data-en="Play">Играть</span><i id="chosen" hidden></i><kbd aria-hidden="true">Enter</kbd></a>
+      <button class="pill pill--line pill--big" type="button" data-fly="modes" data-en="Choose a mode">Выбрать режим</button>
+      <a class="code" id="open-rooms" data-rooms="join" href="/index.html?entry=join" data-en="I have a room code">Есть код комнаты</a>
+    </div>
+  </section>
+
+  <section class="over" id="over" aria-label="Школа сверху" data-en-label="The school from above">
+    <div class="slide" id="slide-1">
+      <h2><span data-en="Nobody here.">В школе никого.</span> <span data-en="Almost.">Почти.</span></h2>
+      <a class="pill pill--line" data-play href="/room-305/index.html#solo" data-en="Go inside">Зайти внутрь</a>
+    </div>
+    <div class="slide" id="slide-2">
+      <p data-en="Up to 12 players in one room">До 12 игроков в одной комнате</p>
+      <h2 data-en="Bring your friends.">Зови своих.</h2>
+      <div class="slide__go"><a class="pill" data-rooms="create" href="/index.html?entry=create" data-en="Create a room">Создать комнату</a>
+      <a class="pill pill--line" data-rooms="join" href="/index.html?entry=join" data-en="Join with a code">Войти по коду</a></div>
+    </div>
+  </section>
+  <div class="arrows" id="arrows">
+    <button type="button" data-slide="0" aria-label="Назад" data-en-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button>
+    <button type="button" data-slide="1" aria-label="Дальше" data-en-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg></button>
+  </div>
+  <div class="dots" id="dots" aria-hidden="true"><i></i><i></i></div>
+  <button class="next" id="next" type="button" aria-label="Дальше по школе" data-en-label="Further into the school"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+</div>
+
+<div id="track" aria-hidden="true"></div>
+
+<dialog class="sheet glass" id="sheet" aria-labelledby="sheet-title">
+  <header><h2 id="sheet-title"><span class="with-links" data-en="Menu">Меню</span><span class="only-settings" data-en="Settings">Настройки</span></h2>
+    <form method="dialog"><button class="icon" aria-label="Закрыть" data-en-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form></header>
+  <nav class="sheet__links" aria-label="Игра" data-en-label="Game">
+    <a data-mode="free" href="/room-305/index.html#solo" data-en="Free Play">Свободная игра</a>
+    <a data-mode="hunt" href="/index.html?play-mode=hunt#play" data-en="Hall Monitor Hunt">Охота Дежурного</a>
+    <a data-mode="chaos" href="/index.html?play-mode=chaos#play" data-en="School Chaos">Школьный хаос</a>
+    <a data-mode="seek" href="/index.html?play-mode=seek#play" data-en="Hide &amp; Seek">Прятки</a>
+    <a data-mode="operators" href="/index.html?play-mode=operators#play" data-en="Operators">Операторы</a>
+    <a data-room305 href="/room-305/index.html#solo" data-en="Room 305">Кабинет 305</a>
+    <a data-rooms="create" href="/index.html?entry=create" data-en="Create a room">Создать комнату</a>
+    <a data-rooms="join" href="/index.html?entry=join" data-en="Join with a code">Войти по коду</a>
+    <a href="/look.html" data-en="Look around">Осмотреться</a>
+    <a href="/index.html?entry=about" data-en="About">Об игре</a>
+    <a href="/index.html?entry=help" data-en="Help the project">Помочь проекту</a>
+  </nav>
+  <div class="sheet__set">
+    <button type="button" id="language"><span data-en="Language">Язык</span><b>Русский</b></button>
+    <button type="button" id="sound-setting" aria-pressed="false"><span data-en="Sound">Звук</span><b></b></button>
+    <button type="button" id="anomalies" aria-pressed="true"><span data-en="Light anomalies">Сбои освещения</span><b></b></button>
+    <button type="button" id="motion" aria-pressed="false"><span data-en="Reduce motion">Меньше движения</span><b></b></button>
+    <button type="button" id="fullscreen" aria-pressed="false" hidden><span data-en="Fullscreen">На весь экран</span><b></b></button>
+  </div>
+  <p class="sheet__note" data-en="Graphics and controls are set inside the game.">Графика и управление настраиваются в самой игре.</p>
+</dialog>
+
+<script type="module" src="_build/landing.js"></script>
+</body>
+</html>

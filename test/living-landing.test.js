@@ -40,7 +40,7 @@ test('soft light only changes RGB in the five embedded scenes', () => {
   }
 });
 
-test('bare root opens the Three.js landing while room invitations bypass the homepage redirect', async () => {
+test('bare root opens the title screen while room invitations bypass the homepage redirect', async () => {
   const redirects = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8')).redirects;
   assert.deepEqual(redirects.find(r => r.source === '/'), {
     source: '/', missing: [{type: 'query', key: 'room'}], destination: '/welcome.html', permanent: false,
@@ -62,6 +62,7 @@ test('legacy welcome shell passes invite and game parameters to the legacy clien
 });
 
 test('3D landing retains the original scene and both game entries work without JS', () => {
+  assert.match(landing, /id="open-title" href="\/welcome\.html"/);
   assert.match(landing, /id="enter-game" href="\/room-305\/index.html#solo"/);
   assert.match(landing, /id="open-room305" href="\/room-305\/index.html#solo"/);
   assert.match(landing, /id="launch"/);
