@@ -6,6 +6,8 @@ import {canUnzip, download, unzip} from './rc07-transfer.js';
 
 export const [building, furniture, decor, whole, authoredImages] = plan.files.keys();
 export const transferBytes = index => plan.files[index].transfer;
+// Pictures outside the distance-based texture stream; they arrive last.
+export const authored = plan.authored;
 export const canStartFast = hash => hash === plan.geometry && canUnzip && Boolean(globalThis.crypto?.subtle);
 
 async function matches(bytes, sha256) {
@@ -94,11 +96,29 @@ export function packLook(pack) {
   };
 }
 
+// Material textures of the pictures that arrive last, by image index. The loader
+// forgets the origin of a texture it cloned for a second UV set; the shared
+// source still tells.
+export async function authoredTextures({scene, parser}) {
+  const origin = new Map(), found = new Map();
+  await Promise.all(authored.map(async index => {
+    const texture = await parser.getDependency('texture', parser.json.textures.findIndex(item => item.source === index));
+    origin.set(texture.source, index);
+    found.set(index, new Set());
+  }));
+  scene.traverse(({material}) => {
+    for (const value of Object.values(material ?? {})) {
+      if (value?.isTexture) found.get(origin.get(value.source))?.add(value);
+    }
+  });
+  return found;
+}
+
 // Same texture object, sharper picture. Every material and shader that already
 // holds it follows, and the GPU storage is made anew for the new size.
 export function sharpen(texture, image, renderer) {
   texture.dispose();
-  texture.source = new Source(image);
+  texture.source = image instanceof Source ? image : new Source(image);
   texture.needsUpdate = true;
   renderer?.initTexture(texture);
 }

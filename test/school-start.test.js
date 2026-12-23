@@ -3,7 +3,7 @@ import {gzipSync} from 'node:zlib';
 import {readFile, access} from 'node:fs/promises';
 import test from 'node:test';
 import {halveField, writePack} from '../tools/build-v101-start.mjs';
-import {canStartFast, joinSchool, openPack, packLook, packModel, readPack, sharpen} from '../school-start.js';
+import {authoredTextures, canStartFast, joinSchool, openPack, packLook, packModel, readPack, sharpen} from '../school-start.js';
 import {Texture} from 'three';
 import plan from '../school-start.json' with {type:'json'};
 
@@ -45,4 +45,14 @@ test('a sharper picture keeps the texture object and releases the old storage fi
   texture.addEventListener('dispose', () => calls.push(texture.source === old ? 'released old' : 'released new'));
   sharpen(texture, {width:64, height:64}, {initTexture:item => calls.push(item === texture && item.image.width)});
   assert.deepEqual(calls, ['released old', 64]);
+});
+
+test('late pictures find their textures even after the loader cloned them for a second UV set', async () => {
+  const material = {}, images = plan.authored.map(() => new Texture({width:4, height:4}));
+  images.forEach((texture, i) => { material['map' + i] = i % 2 ? texture.clone() : texture; });
+  const found = await authoredTextures({
+    scene:{traverse:visit => visit({material})},
+    parser:{json:{textures:plan.authored.map(source => ({source}))}, getDependency:async (_, index) => images[index]},
+  });
+  plan.authored.forEach((index, i) => assert.deepEqual([...found.get(index)], [material['map' + i]]));
 });

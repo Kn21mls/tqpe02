@@ -66,11 +66,18 @@ export async function splitStart(core, previews) {
       const weight = accessors.reduce((sum, id) => sum + gzipSync(encode(compressed[gltf.accessors[id].bufferView], range(gltf.accessors[id])), {level:6}).length, 0);
       const position = gltf.accessors[primitive.attributes.POSITION], still = !instances[index] && !node.matrix && !node.translation;
       const pack = packOf(gltf.materials[primitive.material].name, weight, still && position.min, still && position.max);
-      for (const id of accessors) claim(id, pack);
-      for (const id of Object.values(instances[index] ?? {})) claim(id, pack);
-      chosen.push({node:index, slot, pack});
+      chosen.push({node:index, slot, pack, uses:[...accessors, ...Object.values(instances[index] ?? {})]});
     });
   });
+  // Parts that share a stream travel together, so a pack only needs itself.
+  for (let settled = false; !settled;) {
+    settled = true;
+    for (const part of chosen) {
+      for (const id of part.uses) claim(id, part.pack);
+      const pack = Math.min(...part.uses.map(id => home[id]));
+      if (pack < part.pack) { part.pack = pack; settled = false; }
+    }
+  }
 
   // One stream per pack and source view.
   const views = [], accessors = gltf.accessors.map(accessor => ({...accessor}));
@@ -265,6 +272,7 @@ export async function buildV101Start(root, {check = false} = {}) {
     return {url:folder + names[index] + '-' + digest.slice(0, 24) + '.bin', sha256:digest, bytes:data.length, transfer:packed.length, packed};
   });
   const plan = {geometry:manifest.geometry.sha256, core:stream.core.sha256, complete:{bytes:complete.length, sha256:sha(complete)},
+    authored:authored.flatMap((_, index) => streamed.has(index) ? [] : [index]),
     files:files.map(({packed, ...file}) => file)};
   // The browser bundle pins this table. gzip sizes only drive the progress bar.
   const pinned = at('school-start.json'), current = await readFile(pinned, 'utf8').then(JSON.parse, () => null);

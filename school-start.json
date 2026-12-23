@@ -3,20 +3,47 @@
   "core": "652933b6956b05105d4a85994f9818316afeef3837f971be3698c711f6f3102c",
   "complete": {
     "bytes": 14893136,
-    "sha256": "a2edea96ad5f5fbfa10bf4ebe45f781f9fa5f152fece30ed95a1e4584afc6986"
+    "sha256": "94a7aea3d8c56db39e71d6099b1033f91243512ee4e580da3a61eb0974f64063"
   },
+  "authored": [
+    1,
+    2,
+    17,
+    32,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    58,
+    61,
+    64,
+    67,
+    83,
+    85,
+    87
+  ],
   "files": [
     {
-      "url": "maps/start-6f2e6200d259b2a0/pack0-e3986988d799aff1d33fde44.bin",
-      "sha256": "e3986988d799aff1d33fde44d780455ada9332a90b037f3694162042216e444b",
-      "bytes": 3644292,
-      "transfer": 1367548
+      "url": "maps/start-6f2e6200d259b2a0/pack0-c460f1b4b8ce0a48bc9eb4ee.bin",
+      "sha256": "c460f1b4b8ce0a48bc9eb4ee76f5b901097ad5b7e794450762b097889e9caf3c",
+      "bytes": 3645620,
+      "transfer": 1368043
     },
     {
-      "url": "maps/start-6f2e6200d259b2a0/pack1-12a3a1a3ef33143aedcf23cc.bin",
-      "sha256": "12a3a1a3ef33143aedcf23ccc43e5a5f1eb6315aad88911376140e12fa9b2ecd",
-      "bytes": 7011578,
-      "transfer": 2456166
+      "url": "maps/start-6f2e6200d259b2a0/pack1-100fa910cb5658d3528e6475.bin",
+      "sha256": "100fa910cb5658d3528e64758ea8fe45d07c2a583b6ec380935c8aebdc05f4cc",
+      "bytes": 7008980,
+      "transfer": 2456016
     },
     {
       "url": "maps/start-6f2e6200d259b2a0/pack2-949b5870de89514e56a7a740.bin",
@@ -25,10 +52,10 @@
       "transfer": 2781484
     },
     {
-      "url": "maps/start-6f2e6200d259b2a0/whole-bcc03d656d5aed5cea0e4bca.bin",
-      "sha256": "bcc03d656d5aed5cea0e4bca422a83c01d202b4a3e8407ef275d604d8add5b87",
-      "bytes": 1182002,
-      "transfer": 209485
+      "url": "maps/start-6f2e6200d259b2a0/whole-423283019d979a2bc7db348f.bin",
+      "sha256": "423283019d979a2bc7db348ff657096ee492d8296d31fc6219ad943a3077c154",
+      "bytes": 1182020,
+      "transfer": 209462
     },
     {
       "url": "maps/start-6f2e6200d259b2a0/images-039f74c10f33c669a289557f.bin",

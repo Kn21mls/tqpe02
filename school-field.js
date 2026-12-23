@@ -32,6 +32,8 @@ export function installSchoolField(raw, width, height, depth) {
   return texture;
 }
 
+export const currentSchoolField = () => field.value;
+
 export function lightSchoolMaterial(material, position = 'actorWorld') {
   if (!field.value || !material.isMeshStandardMaterial) return;
   const actor = position === 'actorWorld';
