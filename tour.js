@@ -1389,7 +1389,7 @@ export async function openFoyer(options) {
       share = [...received.values()].reduce((sum, value) => sum + value, 0) / total;
       const percent = Math.min(99, Math.floor(100 * share));
       if (!active) loading('geometry', percent / 100);
-      next.label.textContent = say('Загружаем раунд', 'Loading the round') + ' · ' + percent + '%';
+      next.label.textContent = (options.networkMode === 'free' ? say('Загружаем комнату', 'Loading the room') : say('Загружаем раунд', 'Loading the round')) + ' · ' + percent + '%';
     };
     const since = performance.now();
     next.received = (async () => {

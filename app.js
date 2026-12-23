@@ -999,10 +999,15 @@ async function waitInFoyer(options, current) {
     $('pause-view').close();
     document.activeElement?.blur(); // Space must jump, not press «Exit».
     resume.disabled = false;
+    resume.hidden = true; // Until a pause: the touch controls hide behind it.
     resume.onclick = tour.resume;
   }
-  try { await foyer.received; }
-  finally {
+  try {
+    await foyer.received;
+    // A solo round never starts behind the pause sheet. A room keeps its clock.
+    const sheet = $('pause-view');
+    if (foyer.walking && options.mode === 'hunt' && sheet.open) await new Promise(resolve => sheet.addEventListener('close', resolve, {once:true}));
+  } finally {
     if (current === session && foyer.walking) {
       tour.closeFoyer();
       $('tour').toggleAttribute('data-foyer', false);
