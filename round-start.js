@@ -22,6 +22,9 @@ export function receiveRound(report = () => {}) {
   return arriving.finally(() => watchers.delete(report));
 }
 
+// Ten megabytes nobody needs once the school stands.
+export const releaseRound = () => { arriving = undefined; };
+
 // A copy of the model, so the parser may keep or detach its buffer.
 export const openRound = pack => ({core:pack.get('school').slice().buffer, field:fieldOf(pack.get('field'))});
 export const readPictures = () => readVerified(pictures);

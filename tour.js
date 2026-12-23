@@ -1454,6 +1454,7 @@ async function openRound(spawnId, network) {
   try {
     await load(state, network);
     roundPictures = {start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
+    round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
     state.stream?.session.dispose();

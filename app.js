@@ -1003,7 +1003,7 @@ async function waitInFoyer(options, current) {
     resume.onclick = tour.resume;
   }
   try {
-    await foyer.received;
+    await foyer.received.catch(error => console.warn('Entering with the complete map', error));
     // A solo round never starts behind the pause sheet. A room keeps its clock.
     const sheet = $('pause-view');
     if (foyer.walking && options.mode === 'hunt' && sheet.open) await new Promise(resolve => sheet.addEventListener('close', resolve, {once:true}));
