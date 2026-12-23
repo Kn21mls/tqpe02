@@ -128,6 +128,13 @@ export async function buildLivingLanding({check = false} = {}) {
       if (!(await readFile(output)).equals(bytes)) throw Error('Living School output is stale: ' + path);
     } else await writeFile(output, bytes);
   }
+  // Both pages are generated, so this belongs here: unit tests run before the build.
+  for (const page of ['look.html', 'room-305/online.html']) {
+    const built = await readFile(new URL(page, dist), 'utf8');
+    if (!built.includes(turnPhone) || !built.includes('<link rel="stylesheet" href="/turn-phone.css">')) {
+      throw Error(page + ' does not ask an upright phone to turn');
+    }
+  }
   console.log('Verified the Look Around page and its original preview source.');
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

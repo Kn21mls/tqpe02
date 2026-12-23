@@ -49,7 +49,7 @@
 На телефоне игра и все страницы работают только в горизонтальном положении.
 
 - `dist/turn-phone.css` и блок `<aside id="turn-phone">` подключены на `welcome.html`, `index.html`, `room-305/index.html`, `room-305/online.html`, `look.html`. В вертикальном положении (`pointer: coarse`, `orientation: portrait`, ширина до 600 px) они прячут всё остальное, включая открытые диалоги, и показывают «Поверни телефон». Кнопки «остаться» нет. Планшетов правило не касается.
-- `gameplay-orientation.js` по тому же условию ставит игру на паузу. Условие в CSS и JS должно совпадать, это проверяет `test/gameplay-orientation.test.js`.
+- `gameplay-orientation.js` по тому же условию ставит игру на паузу. Условие в CSS и JS должно совпадать, это проверяет `test/gameplay-orientation.test.js`; собранные `look.html` и `online.html` проверяет сборка.
 - Вертикальные макеты для телефона не делаем. Низкий горизонтальный экран (`max-height: 520px`) — отдельный макет в `dist/menu.css` и `dist/room-console.css`: заголовок стоит в верхней строке, экран режимов помещается без прокрутки.
 
 ## Игровой экран `#tour`
