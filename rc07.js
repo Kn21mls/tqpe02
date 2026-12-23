@@ -75,6 +75,16 @@ export async function readGeometry(loader, geometry, report, {soloV101 = false} 
   return parseGeometry(loader, data.buffer, {soloV101});
 }
 
+// One walnut board of v101 was exported with a texture but no UV set, so its
+// shader never linked and the board stayed invisible. It samples one point.
+export function giveMissingUV(scene) {
+  scene.traverse(({isMesh, geometry, material}) => {
+    if (!isMesh || !material.map || material.map.channel <= 3) return;
+    material.map.channel = 0;
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(2 * geometry.attributes.position.count), 2));
+  });
+}
+
 export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
   // Both the full asset and the verified streaming core are self-contained.
   // Use img for object URLs: the isolated CSP forbids fetch(blob:).
@@ -93,6 +103,8 @@ export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
   if (!soloV101) {
     repairRC07Fixtures(gltf.scene);
     restoreOralHall(gltf.scene);
+  } else {
+    giveMissingUV(gltf.scene);
   }
   return gltf;
 }
