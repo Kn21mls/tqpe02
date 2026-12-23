@@ -959,6 +959,29 @@ for (const button of document.querySelectorAll('#pause-view [aria-haspopup="dial
 }
 $('panel').addEventListener('close', () => bindingsView?.stop());
 
+// Players wait for each other in the lobby. Meanwhile everything a round needs
+// comes in quietly, one file at a time, so the start button opens it at once.
+async function warmRound() {
+  if (!newRoomClient || navigator.connection?.saveData) return;
+  const query = new URLSearchParams(location.search);
+  if (query.get('fastStart') === '0' || query.has('mapStream')) return;
+  try {
+    const [round, map] = await Promise.all([import('./round-start.js'), loadSchoolMap()]);
+    if (!round.canStartRound(map.geometry.sha256)) return;
+    for (const url of await (await fetch('early.json')).json()) {
+      if (gameActive) return; // The game orders its own files from here on.
+      await (await fetch(url, {priority:'low'})).arrayBuffer();
+    }
+    for (const step of [() => round.receiveRound(), () => import('./school-physics.js').then(physics => physics.preparePhysics()),
+      () => import('./hall-monitor.js').then(monitor => monitor.prepareHallMonitor())]) {
+      if (gameActive) return;
+      await step();
+    }
+    performance.mark('nis-round:warm');
+  } catch (error) { console.warn('The round will load on entry', error); }
+}
+addEventListener('load', () => setTimeout(warmRound, 1200));
+
 // On slow school internet the player walks in the empty building until the
 // round has arrived, then the ordinary entry goes on behind the loading screen.
 async function waitInFoyer(options, current) {
