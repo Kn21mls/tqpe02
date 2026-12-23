@@ -856,7 +856,7 @@ async function coldLoad(spawnId, network, soloMode) {
   if (mode !== 'full' && soloV101 && await startsFast()) {
     try { return await openBuilding(); }
     catch (error) {
-      if (renderer?.getContext().isContextLost()) throw error;
+      if (error?.name === 'AbortError' || renderer?.getContext().isContextLost()) throw error;
       console.warn('Fast start unavailable, loading the complete school', error);
       performance.mark('nis-start:fallback');
     }
@@ -1121,13 +1121,17 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   const report = (key, bytes) => {
     received.set(key, bytes);
     const percent = Math.min(99, Math.floor(100 * [...received.values()].reduce((sum, value) => sum + value, 0) / total));
+    if (!active) loading('geometry', percent / 100);
     label.textContent = say('Догружаем мебель и предметы', 'Loading furniture and items') + ' · ' + percent + '%';
   };
   // School Wi-Fi comes and goes. The game is already playable, so keep asking.
-  async function persist(task) {
+  async function persist(task, tries = Infinity) {
     for (let delay = 2000; ; delay = Math.min(30_000, delay * 2)) {
       try { return await task(); }
-      catch (error) { console.warn('Waiting for the connection', error); }
+      catch (error) {
+        if (!--tries || error.status) throw error;
+        console.warn('Waiting for the connection', error);
+      }
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
@@ -1155,16 +1159,15 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     performance.mark('nis-start:furniture');
     const core = await start.joinSchool([building, chairs, await decor], await scenery);
     await rest();
-    const {loadRoomStream} = await import('./room-stream.js');
+    const {loadRoomStream} = await persist(() => import('./room-stream.js'));
     let signs;
-    const stream = await loadRoomStream({core, deferDetail:true, map, spawn:map.defaultSpawnId, report() {}, renderer, camera,
+    const stream = await persist(async () => await loadRoomStream({core, deferDetail:true, map, spawn:map.defaultSpawnId, report() {}, renderer, camera,
       signal:new AbortController().signal, invalidate:() => { dirty = true; },
       parse:async bytes => {
         const gltf = await parse(bytes);
         signs = await start.authoredTextures(gltf);
         return gltf;
-      }});
-    if (!stream) throw Error('School texture index unavailable');
+      }}) ?? Promise.reject(Error('School texture index unavailable')), 6);
     await rest();
     look.bake.albedo = {...look.albedo};
     const whole = await raiseSchool(stream.gltf, look, adapter, {rest});
@@ -1292,6 +1295,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
       if (begun) return;
       begun = true;
       entered = performance.now();
+      report('building', 0);
       label.hidden = false;
       complete().then(signs => refine(signs).then(() => performance.mark('nis-start:refined'))
         .catch(error => console.warn('Keeping the small pictures', error)), error => {
