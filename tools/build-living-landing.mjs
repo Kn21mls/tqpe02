@@ -14,7 +14,12 @@ const gamePaths = String.raw`<script>
 })();
 </script>`;
 const controls = await readFile(new URL('./living-controls.css', import.meta.url), 'utf8');
-const style = `<style id="living-controls">${controls}</style>`;
+// The same fonts and «turn your phone» screen as every other page.
+const title = await readFile(new URL('welcome.html', dist), 'utf8');
+const shared = pattern => title.match(pattern)?.[0] ?? (() => { throw Error('welcome.html lost ' + pattern); })();
+const fonts = shared(/<link rel="stylesheet" href="https:\/\/fonts[^\n]+/) + shared(/<link rel="stylesheet" href="\/turn-phone\.css">/);
+const turnPhone = shared(/<aside id="turn-phone">[\s\S]*?<\/aside>/);
+const style = `${fonts}<style id="living-controls">${controls}</style>`;
 const playLink = `<a id="enter-game" href="/room-305/index.html#solo" aria-keyshortcuts="Enter">
   <span lang="ru">Играть</span><span lang="en">Play</span>
   <kbd aria-hidden="true">Enter <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 1v7H2m4-4L2 8l4 3.5"/></svg></kbd>
@@ -89,7 +94,7 @@ export function renderLivingLanding(preview) {
   const rail = insert(header, '<div class="action">', playLink, false);
   const actions = insert(rail, '<span>Осмотр от первого лица</span>', previewLabel)
     .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
-  return insert(actions, '</body>', bind + shortcuts + languageBridge + early);
+  return insert(actions, '</body>', turnPhone + bind + shortcuts + languageBridge + early);
 }
 export function splitLivingGeometry(landing) {
   const assets = new Map();
