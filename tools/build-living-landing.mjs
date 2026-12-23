@@ -20,6 +20,7 @@ const playLink = `<a id="enter-game" href="/room-305/index.html#solo" aria-keysh
   <kbd aria-hidden="true">Enter <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 1v7H2m4-4L2 8l4 3.5"/></svg></kbd>
 </a>`;
 const roomLinks = `<div class="room-links">
+  <a id="open-title" href="/welcome.html"><span lang="ru">← Меню</span><span lang="en">← Menu</span></a>
   <a id="open-room305" href="/room-305/index.html#solo"><span lang="ru">Каб. 305</span><span lang="en">Room 305</span></a>
   <a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>
 </div>`;
@@ -116,13 +117,13 @@ export async function buildLivingLanding({check = false} = {}) {
   const preview = await readFile(new URL('living-school.html', dist), 'utf8');
   const {html, assets} = splitLivingGeometry(renderLivingLanding(preview));
   if (!check) await mkdir(new URL('living-geometry/', dist), {recursive:true});
-  for (const [path, bytes] of [['welcome.html', Buffer.from(html)], ...assets]) {
+  for (const [path, bytes] of [['look.html', Buffer.from(html)], ...assets]) {
     const output = new URL(path, dist);
     if (check) {
       if (!(await readFile(output)).equals(bytes)) throw Error('Living School output is stale: ' + path);
     } else await writeFile(output, bytes);
   }
-  console.log('Verified Living School entry and its original preview source.');
+  console.log('Verified the Look Around page and its original preview source.');
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   await buildLivingLanding({check: process.argv.includes('--check')});

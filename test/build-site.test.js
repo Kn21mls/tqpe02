@@ -4,8 +4,9 @@ import {checkFiles, checkReferences} from '../tools/build-site.mjs';
 
 const html = {'index.html': '<script type="module" src="_build/app.js"></script>',
   'mod.html': '<script type="module" src="_build/mod.js"></script>',
-  'ui-kit.html': '<script type="module" src="_build/ui-kit.js"></script>'};
-const names = ['app.js', 'mod.js', 'ui-kit.js', 'room-qr.js', 'chunks/abc.js'];
+  'ui-kit.html': '<script type="module" src="_build/ui-kit.js"></script>',
+  'welcome.html': '<script type="module" src="_build/landing.js"></script>'};
+const names = ['app.js', 'mod.js', 'ui-kit.js', 'landing.js', 'room-qr.js', 'chunks/abc.js'];
 const bundles = new Map(names.map(name => [name, Buffer.from('source:' + name)]));
 const imports = [['app.js', 'room-qr.js'], ['app.js', 'chunks/abc.js']];
 
