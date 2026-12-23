@@ -6,10 +6,11 @@ let language = 'ru';
 const screen = $('kit-screen');
 
 const swatches = [
-  ['night', '#0b0c0a', 'фон'], ['surface', '#151612', 'панели'], ['surface-2', '#1c1d18', 'панели выше'], ['line-2', '#3f4036', 'линии'],
-  ['paper', '#e8e2cd', 'текст'], ['paper-2', '#aaa48f', 'вторичный текст'], ['lamp', '#f4f6ea', 'свет, главное действие'],
-  ['exit', '#ff4b3a', 'REC, выход, ошибки'], ['ok', '#72d394', 'принято'], ['amber', '#e2b04a', 'на проверке, скоро'],
-  ['locker', '#2c536f', 'шкафчики, синие'], ['locker-red', '#8e2f27', 'шкафчики, красные'], ['wall', '#8fb1c9', 'стена, рация'], ['sign', '#23784a', 'указатели'],
+  ['night', '#0a0b08', 'фон'], ['surface', '#15150e', 'панели'], ['surface-2', '#1d1c13', 'панели выше'],
+  ['paper', '#f6f1e2', 'текст'], ['paper-2', '#cfc8b4', 'вторичный текст'], ['ink', '#17140b', 'текст на светлой кнопке'],
+  ['lamp', '#ecd39a', 'свет, главное действие'], ['lamp-hot', '#f7e6bd', 'наведение и фокус'],
+  ['exit', '#ff5a45', 'выход, ошибки'], ['ok', '#8fd49a', 'доступно, принято'], ['amber', '#e6b455', 'на проверке, скоро'],
+  ['wall', '#d6cc9d', 'стена'], ['olive', '#6f6c3c', 'шкафчики'],
 ];
 $('swatches').replaceChildren(...swatches.map(([name, hex, use]) => {
   const card = document.createElement('div');
@@ -138,7 +139,7 @@ tabs.replaceChildren(...Object.keys(scenes).map(name => {
 }));
 
 const actions = [
-  ['Сбой OSD (anomalyCue)', () => emit('anomalyCue', {kind: 'tape'})],
+  ['Сбой HUD (anomalyCue)', () => emit('anomalyCue', {kind: 'tape'})],
   ['Выдать роль', () => emit('role', {role: 'seeker', name: demo[language].player})],
   ['Объявление', () => emit('toast', {text: demo[language].event})],
   ['Итоги раунда', () => emit('results', {winner: demo[language].blue, rows: demo[language].rows.map(([name, score]) => ({name, score}))})],
