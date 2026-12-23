@@ -133,6 +133,9 @@ await buildSchoolStream(fileURLToPath(root), {...v101, check, previewRoot:'previ
 // The same core by importance: the building first, then furniture and decor.
 const {buildV101Start} = await import('./build-v101-start.mjs');
 await buildV101Start(fileURLToPath(root), {check});
+// Hunt and rooms keep the pinned network map; its light copy opens a round sooner.
+const {buildRoundStart} = await import('./build-round-start.mjs');
+const round = await buildRoundStart(fileURLToPath(root), {check});
 
 // What a first visit to Free Play needs before control, in order. The welcome
 // page asks for it quietly while the visitor is still reading.
