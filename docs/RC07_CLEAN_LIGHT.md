@@ -7,7 +7,8 @@ the same current map as Free Play.
 - Ambient bounce and moderate exposure lift the corridor between sources; baked
   gradients, opaque materials, and local fixture cues remain. No camera-distance
   fog, scanlines, simulated signal loss, bloom, or screen-space contact pass.
-- Adaptive, Low, Medium and Potato render directly with AgX. High retains its
+- Adaptive, Low and Potato render directly with AgX. Since 23 December 2026 Medium
+  resolves edges with the optional film finish and stays direct without it. High retains its
   MSAA resolve for edges, with no optional screen-space effects.
 - On the digest-verified RC07 map, five existing transmissive meshes use simple
   tinted transparency below High in Free Play. The complete material set must

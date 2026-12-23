@@ -296,3 +296,18 @@ test('a closing door can interrupt and release a stride without clipping or dele
   assert.equal(root.visible, false);
   actor.dispose();
 });
+
+test('a fast start plays without the watcher, who joins once his model has arrived', () => {
+  const scene = new Scene();
+  const play = createSoloSession({scene, hit:hall, opening:120, awaitWitness:true, directorRandom:() => .15});
+  const camera = new PerspectiveCamera();
+  assert.equal(play.observer, undefined);
+  assert.equal(play.ambientBusy, false);
+  assert.doesNotThrow(() => { play.update(1/60, camera, 1.62); play.noteActivity(); play.resetCorridor(); });
+  play.meetWitness(null, 30);
+  const watcher = play.observer;
+  assert.ok(watcher);
+  play.meetWitness(null, 30);
+  assert.equal(play.observer, watcher, 'only one watcher');
+  play.dispose();
+});

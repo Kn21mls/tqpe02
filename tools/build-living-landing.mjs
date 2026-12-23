@@ -67,6 +67,17 @@ const bind = String.raw`<script>
   sync();
 })();
 </script>`;
+// Free Play's first files, one at a time and after everything this page needs.
+const early = String.raw`<script id="living-early">
+addEventListener('load', () => setTimeout(async () => {
+  if (navigator.connection?.saveData) return;
+  try {
+    for (const url of await (await fetch('/room-305/early.json')).json()) {
+      await (await fetch(url, {priority: 'low'})).arrayBuffer();
+    }
+  } catch {}
+}, 1200));
+</script>`;
 function insert(source, marker, fragment, before = true) {
   if (source.split(marker).length !== 2) throw new Error('Ambiguous Living School entry marker: ' + marker);
   return source.replace(marker, before ? fragment + marker : marker + fragment);
@@ -77,7 +88,7 @@ export function renderLivingLanding(preview) {
   const rail = insert(header, '<div class="action">', playLink, false);
   const actions = insert(rail, '<span>Осмотр от первого лица</span>', previewLabel)
     .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
-  return insert(actions, '</body>', bind + shortcuts + languageBridge);
+  return insert(actions, '</body>', bind + shortcuts + languageBridge + early);
 }
 export function splitLivingGeometry(landing) {
   const assets = new Map();

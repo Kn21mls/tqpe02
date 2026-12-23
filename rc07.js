@@ -9,11 +9,11 @@ import {repairRC07Fixtures} from './rc07-fixtures.js';
 export {lightOralHall} from './oral-hall.js';
 import {restoreOralHall} from './oral-hall.js';
 
-export async function loadFinishes() {
+export async function loadFinishes(open) {
   const loader = new TextureLoader();
   const finishes = new Map();
   await Promise.all([...new Set(Object.values(bindings).map(b => b.texture))].map(async file => {
-    const map = await loader.loadAsync('v91/' + file);
+    const map = await (open ? open('v91-' + file) : loader.loadAsync('v91/' + file));
     map.colorSpace = SRGBColorSpace;
     map.wrapS = map.wrapT = RepeatWrapping;
     finishes.set(file, map);
@@ -66,13 +66,23 @@ export function restore(gltf, finishes, bake, {soloV101 = false} = {}) {
 
 export async function readGeometry(loader, geometry, report, {soloV101 = false} = {}) {
   if (!soloV101 && geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
-  const data = await readParts(geometry.url, geometry.bytes, report);
+  const data = await readParts(geometry.url, geometry.bytes, report, {gzip:true});
   if (globalThis.crypto?.subtle) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
     if (hex !== geometry.sha256) throw Error('Room 305 geometry hash mismatch');
   }
   return parseGeometry(loader, data.buffer, {soloV101});
+}
+
+// One walnut board of v101 was exported with a texture but no UV set, so its
+// shader never linked and the board stayed invisible. It samples one point.
+export function giveMissingUV(scene) {
+  scene.traverse(({isMesh, geometry, material}) => {
+    if (!isMesh || !material.map || material.map.channel <= 3) return;
+    material.map.channel = 0;
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(2 * geometry.attributes.position.count), 2));
+  });
 }
 
 export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
@@ -93,6 +103,8 @@ export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
   if (!soloV101) {
     repairRC07Fixtures(gltf.scene);
     restoreOralHall(gltf.scene);
+  } else {
+    giveMissingUV(gltf.scene);
   }
   return gltf;
 }

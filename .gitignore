@@ -28,6 +28,11 @@ internet/assets/*.bin.gz
 /dist/room-305/maps/stream-v1-*.json
 /dist/room-305/maps/geometry-v2-*.json
 /dist/room-305/maps/stream-*/
+/dist/room-305/maps/start-*/
+
+# Generated gzip copies of the character models.
+/dist/characters/*.glb.gz
+/dist/room-305/characters/*.glb.gz
 
 # Generated v101 GLB and transport pieces.
 /dist/room-305/maps/school-6f2e6200d259b2a0.glb
@@ -35,3 +40,4 @@ internet/assets/*.bin.gz
 
 # Hashed menu preview geometry extracted at build time.
 /dist/living-geometry/
+/dist/room-305/early.json

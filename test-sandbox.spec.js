@@ -403,7 +403,8 @@ test('the loading plane runs while the school download is pending', async ({page
   test.setTimeout(120000);
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  await page.route('**/maps/*.glb', async route => {
+  // The whole school, its transport parts, or the first pack of a fast start.
+  await page.route(/\/maps\/(.*\.glb|start-.*\/pack0)/, async route => {
     await pending;
     await route.continue();
   });

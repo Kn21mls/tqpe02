@@ -11,7 +11,7 @@ export const directorMode = ({mode, lan, networkMode, schoolLobby}) =>
   mode === 'solo' && !lan && !networkMode && !schoolLobby;
 
 export function createSoloSession({scene, hit, onStatus, observer = true, studentModel = null, unknownStudentModel = null, onObserverStep, onRecognized, directed = true, directorRandom = Math.random, corridorCue,
-  roomTone, hearBuilding, intensity = () => 1, opening = 0, confirmDraw = false, available = () => true}) {
+  roomTone, hearBuilding, intensity = () => 1, opening = 0, confirmDraw = false, available = () => true, awaitWitness = false}) {
   const lights = directed ? corridorCue : null;
   const actors = new Group();
   const models = createStudentModels();
@@ -20,24 +20,29 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
   dancer.root.scale.setScalar(1.06);
   dancer.root.visible = false;
   actors.add(dancer.root);
-  const witnessModel = unknownStudentModel ?? studentModel;
-  const witness = observer && witnessModel ? createStudentActor(witnessModel, {authored: !!unknownStudentModel}) : null;
-  // One still pose. The watcher never runs a permanent animation loop.
-  witness?.update(.47,{speed:0});
-  const presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit,
-    {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed, random: directorRandom, confirmDraw, authored: !!unknownStudentModel}) : null;
+  // A fast start plays before the watcher's model has arrived: `meetWitness` adds him.
+  let witness = null, presence = null, memory = null, director = null;
+  function raiseWitness(unknownStudentModel, opening) {
+    const witnessModel = unknownStudentModel ?? studentModel;
+    witness = observer && witnessModel ? createStudentActor(witnessModel, {authored: !!unknownStudentModel}) : null;
+    // One still pose. The watcher never runs a permanent animation loop.
+    witness?.update(.47,{speed:0});
+    presence = observer ? createUnknownStudent(actors, witness ?? models.create(), hit,
+      {onStep: onObserverStep, onRecognized: directed ? onRecognized : undefined, directed, random: directorRandom, confirmDraw, authored: !!unknownStudentModel}) : null;
+    memory = presence && directed && roomTone ? createRoomMemory(hit, roomTone, directorRandom, hearBuilding) : null;
+    director = presence && directed ? createHorrorDirector({
+      random: directorRandom, opening,
+      tryCue: () => {
+        if (!available()) return false;
+        lighting = !!(lights && directorRandom() < .24 && lights.tryCue(observerCamera));
+        return lighting || presence.requestAppearance(observerCamera, observerEye, walkingNow ? false : undefined);
+      },
+      trySound: () => available() && memory?.trySound(observerCamera, observerEye, current),
+    }) : null;
+  }
   // Camera and eligibility are provided by the existing Free Play update, never a timer.
   let observerCamera, observerEye, walkingNow, disposed = false, ready = false, current = 0, lighting = false;
-  const memory = presence && directed && roomTone ? createRoomMemory(hit, roomTone, directorRandom, hearBuilding) : null;
-  const director = presence && directed ? createHorrorDirector({
-    random: directorRandom, opening,
-    tryCue: () => {
-      if (!available()) return false;
-      lighting = !!(lights && directorRandom() < .24 && lights.tryCue(observerCamera));
-      return lighting || presence.requestAppearance(observerCamera, observerEye, walkingNow ? false : undefined);
-    },
-    trySound: () => available() && memory?.trySound(observerCamera, observerEye, current),
-  }) : null;
+  if (!awaitWitness) raiseWitness(unknownStudentModel, opening);
 
   function resetAmbient() {
     ready = lighting = false;
@@ -101,6 +106,9 @@ export function createSoloSession({scene, hit, onStatus, observer = true, studen
     return Boolean(collision || flight.time >= 5);
   }
   return {
+    meetWitness(model, elapsed = 0) {
+      if (!disposed && !presence && awaitWitness) raiseWitness(model, Math.max(0, opening - elapsed));
+    },
     resetCorridor: resetAmbient,
     // Local QA calls the same spatial gates and real mixer, not a second
     // scripted version. The host alone admits the explicit loopback hook.

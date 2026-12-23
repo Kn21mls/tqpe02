@@ -302,7 +302,7 @@ export async function loadSurfaceTextures(renderer, lighting) {
   const metadata = lighting ? lighting.metadata('floor-irradiance.json')
     : new T.FileLoader().setResponseType('json').loadAsync('floor-irradiance.json');
   const tiles = metadata.then(meta => Promise.all(Object.entries(meta.albedo).map(async ([name, tile]) => {
-    const map = await loader.loadAsync(`albedo-${name}.jpg`);
+    const map = await (lighting?.albedo?.(name) ?? loader.loadAsync(`albedo-${name}.jpg`));
     map.colorSpace = T.SRGBColorSpace;
     map.wrapS = map.wrapT = T.MirroredRepeatWrapping;
     map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());

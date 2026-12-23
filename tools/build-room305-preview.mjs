@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFile, readdir, writeFile} from 'node:fs/promises';
+import {gzipSync} from 'node:zlib';
 
 import {partBytes} from '../rc07-transfer.js';
 
@@ -54,10 +55,18 @@ async function emit(path, bytes) {
   }
 }
 async function emitParts(path, bytes) {
-  await Promise.all(Array.from({length:Math.ceil(bytes.length/partBytes)}, (_,i) =>
-    emit(at(mapDir + path + '.part' + i),bytes.subarray(i*partBytes,(i+1)*partBytes))));
+  // Hosts compress text only. Each piece also ships a gzip copy.
+  await Promise.all(Array.from({length:Math.ceil(bytes.length/partBytes)}, async (_,i) => {
+    const part = bytes.subarray(i*partBytes,(i+1)*partBytes);
+    await emit(at(mapDir + path + '.part' + i),part);
+    await emit(at(mapDir + path + '.part' + i + '.gz'),gzipSync(part, {level:9}));
+  }));
 }
 await emitParts(asset,glb);
+for (const folder of ['dist/characters/', mapDir + 'characters/']) {
+  for (const name of await readdir(at(folder))) if (name.endsWith('.glb'))
+    await emit(at(folder + name + '.gz'), gzipSync(await readFile(at(folder + name)), {level:9}));
+}
 
 // Keep Rapier's JS and the identical WASM in small separate resources.
 // Guard the pinned upstream initializer so a package upgrade cannot silently alter it.
@@ -73,7 +82,7 @@ const rapierPlugin = {
   setup(bundle) {
     bundle.onLoad({filter:/[/\\]rapier3d-compat[/\\]dist[/\\]rapier[.]mjs$/}, () => ({
       contents:"import {readParts} from './rc07-transfer.js';\n" +
-        rapier.replace(inline, '(yield readParts(' + JSON.stringify(wasmUrl) + ',' + wasm.length + ')).buffer'),
+        rapier.replace(inline, '(yield readParts(' + JSON.stringify(wasmUrl) + ',' + wasm.length + ', undefined, {gzip:true})).buffer'),
       resolveDir:fileURLToPath(root),
       loader:'js',
     }));
@@ -82,7 +91,7 @@ const rapierPlugin = {
 const result = await build({
   plugins:[rapierPlugin],
   absWorkingDir:fileURLToPath(root), entryPoints:['app.js'], outdir:mapDir+'_solo',
-  bundle:true, splitting:true, format:'esm', minify:true, write:false,
+  bundle:true, splitting:true, format:'esm', minify:true, write:false, metafile:true,
   chunkNames:'chunks/[name]-[hash]', define:{NIS_RC07:'true', NIS_BUILD_IDENTITY:'null'}
 });
 for (const file of result.outputFiles) {
@@ -121,3 +130,24 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
 const {buildV101Map} = await import('./build-v101-map.mjs');
 const v101 = await buildV101Map({check});
 await buildSchoolStream(fileURLToPath(root), {...v101, check, previewRoot:'preview-assets/v101-stream/'});
+// The same core by importance: the building first, then furniture and decor.
+const {buildV101Start} = await import('./build-v101-start.mjs');
+await buildV101Start(fileURLToPath(root), {check});
+
+// What a first visit to Free Play needs before control, in order. The welcome
+// page asks for it quietly while the visitor is still reading.
+const start = JSON.parse(await readFile(at('school-start.json'), 'utf8'));
+const {outputs} = result.metafile, early = new Set();
+const follow = path => {
+  if (early.has(path)) return;
+  early.add(path);
+  for (const {path:next, kind} of outputs[path].imports) if (kind === 'import-statement') follow(next);
+};
+for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js']) {
+  follow(Object.keys(outputs).find(path => outputs[path].entryPoint === entry));
+}
+await emit(at(mapDir + 'early.json'), Buffer.from(JSON.stringify([
+  ...[...early].map(path => '/' + path.replace('dist/', '')),
+  '/' + mapDir.replace('dist/', '') + 'characters/student-v3.glb.gz',
+  '/' + mapDir.replace('dist/', '') + start.files[0].url,
+])));

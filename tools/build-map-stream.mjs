@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {Box3, Matrix4, Texture} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -221,6 +222,7 @@ export async function buildSchoolStream(root, {check, map, source, previewRoot})
   for (let start=0,i=0;start<core.length;start+=partBytes,i++){
     const data=core.subarray(start,start+partBytes),url=coreURL+'.part'+i;
     await emit(dist(url),data,check);
+    await emit(dist(url+'.gz'),gzipSync(data,{level:9}),check);
     parts.push({url,bytes:data.length,sha256:sha(data)});
   }
   await emit(dist(coreURL),core,check);

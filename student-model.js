@@ -6,6 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {createGripArmIK} from './grip-arm-ik.js';
+import {loadModel} from './rc07-transfer.js';
 import {crouchRate, isGroundedCrouch, withGroundedCrouch} from './student-crouch.js';
 
 // The skinned NIS student (tools/student) shares locomotion, emotes and grounded poses.
@@ -24,7 +25,7 @@ export function prepareUnknownStudentModel() {
       parser.textureLoader = new TextureLoader(manager);
       return {name:'UnknownStudentEmbeddedImages'};
     });
-    unknownPending = loader.loadAsync('characters/unknown-student-noir-v1.glb').then(gltf => {
+    unknownPending = loadModel(loader, 'characters/unknown-student-noir-v1.glb').then(gltf => {
       let hasTie = false, hasCrest = false, missingMap = false;
       gltf.scene.traverse(part => {
         if (!part.isMesh) return;
@@ -39,7 +40,7 @@ export function prepareUnknownStudentModel() {
   return unknownPending;
 }
 export function prepareStudentModel() {
-  pending ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(studentModelURL)
+  pending ??= loadModel(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), studentModelURL)
     .then(gltf => gltf)
     .catch(error => { pending = null; throw error; });
   return pending;

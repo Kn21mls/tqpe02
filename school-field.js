@@ -18,14 +18,21 @@ export async function loadSchoolField(hash, request = fetch, {soloV101 = false} 
     const stream = response.body.pipeThrough(new DecompressionStream('deflate'));
     const raw = new Uint8Array(await new Response(stream).arrayBuffer());
     if (raw.length !== 256*192*24*4) return null;
-    const texture = new Data3DTexture(raw,256,192,24);
-    texture.format = RGBAFormat;
-    texture.minFilter = texture.magFilter = LinearFilter;
-    texture.needsUpdate = true;
-    field.value = texture;
-    return texture;
+    return installSchoolField(raw,256,192,24);
   } catch { return null; }
 }
+// Every lit material shares this slot, so a sharper field can replace a small one in play.
+export function installSchoolField(raw, width, height, depth) {
+  const texture = new Data3DTexture(raw,width,height,depth);
+  texture.format = RGBAFormat;
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  field.value?.dispose();
+  field.value = texture;
+  return texture;
+}
+
+export const currentSchoolField = () => field.value;
 
 export function lightSchoolMaterial(material, position = 'actorWorld') {
   if (!field.value || !material.isMeshStandardMaterial) return;
