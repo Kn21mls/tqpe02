@@ -28,7 +28,7 @@ test('a pack lists its files, and the pinned start stays small enough for school
   const size = pack.readUInt32LE(0);
   assert.deepEqual(JSON.parse(pack.toString('utf8', 4, 4 + size)), [['a', 3], ['b', 5]]);
   assert.equal(pack.toString('utf8', 4 + size), 'onethree');
-  assert.equal(start.files.length, 4);
+  assert.equal(start.files.length, 5);
   assert.ok(start.files[0].transfer < 1_500_000);
   assert.ok(start.files.reduce((sum, file) => sum + file.transfer, 0) < 9_500_000);
 });

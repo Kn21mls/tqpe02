@@ -111,22 +111,23 @@ export async function splitStart(core, previews) {
   packStart.push(offset);
 
   const bytesOf = image => { const view = gltf.bufferViews[image.bufferView]; return bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength); };
-  // The complete scene: every pack in order, then the authored images.
+  // The complete scene: every pack in order, then small previews. Authored
+  // images replace them in play, so signs never hold back furniture and items.
   const images = [], full = structuredClone({...gltf, accessors, bufferViews:views.map(item => item.view)});
   let at = offset;
-  full.images = gltf.images.map(image => {
-    const data = bytesOf(image);
+  full.images = gltf.images.map((image, index) => {
+    const data = previews.get(index);
     full.bufferViews.push({buffer:0, byteOffset:at, byteLength:data.length});
     images.push(data, new Uint8Array(align(data.length) - data.length));
     at += align(data.length);
-    return {...image, bufferView:full.bufferViews.length - 1};
+    return {...image, mimeType:'image/webp', bufferView:full.bufferViews.length - 1};
   });
   full.buffers = [{byteLength:at}, {byteLength:virtual, extensions:{EXT_meshopt_compression:{fallback:true}}}];
   const geometry = streams.map(list => Buffer.concat(list));
   const complete = writeGlb(full, Buffer.concat([...geometry, ...images]));
 
   const scenes = geometry.map((data, pack) => packScene(gltf, accessors, views, chosen, data, pack, packStart[pack], previews));
-  return {geometry, scenes, images:Buffer.concat(images), full, complete, chosen};
+  return {geometry, scenes, images:Buffer.concat(images), authored:gltf.images.map(bytesOf), full, complete, chosen};
 }
 
 // The joined packs must be the same school, vertex for vertex. The triangle codec
@@ -149,17 +150,13 @@ export function sameSchool(original, joined) {
         indices.set(a <= b && a <= c ? [a, b, c] : b <= c ? [b, c, a] : [c, a, b], i);
       }
       return data;
-    }, image(index) {
-      const view = gltf.bufferViews[gltf.images[index].bufferView];
-      return bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
     }};
   };
   const a = read(original), b = read(joined);
   for (const key of ['nodes', 'meshes', 'materials', 'textures', 'samplers', 'scenes'])
     if (JSON.stringify(a.gltf[key]) !== JSON.stringify(b.gltf[key])) return false;
   return a.gltf.accessors.length === b.gltf.accessors.length &&
-    a.gltf.accessors.every((_, i) => Buffer.compare(a.values(i), b.values(i)) === 0) &&
-    a.gltf.images.every((_, i) => Buffer.compare(a.image(i), b.image(i)) === 0);
+    a.gltf.images.length === b.gltf.images.length && a.gltf.accessors.every((_, i) => Buffer.compare(a.values(i), b.values(i)) === 0);
 }
 
 // A stand-alone view of one pack: only what it draws, with small image previews.
@@ -250,18 +247,22 @@ export async function buildV101Start(root, {check = false} = {}) {
     const view = gltf.bufferViews[image.bufferView], source = bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
     return [index, await readFile(at(small + 'image-' + sha(source).slice(0, 24) + '.webp'))];
   })));
-  const {geometry, scenes, images, full, complete} = await splitStart(core, previews);
+  const {geometry, scenes, images, authored, full, complete} = await splitStart(core, previews);
   if (!sameSchool(core, complete)) throw Error('Start packs do not add up to the verified school');
   const field = await readFile(at('dist/room-305/school-field-' + pin + '-r2.bin'));
-  const extras = [['field', halveField(inflateSync(field))]];
+  const extras = [['field', halveField(inflateSync(field))], ['floor-irradiance.json', await readFile(at('dist/room-305/floor-irradiance.json'))]];
   for (const name of (await readdir(at(small))).sort()) if (!name.startsWith('image-')) extras.push([name, await readFile(at(small + name))]);
   const contents = scenes.map((scene, pack) => writePack([
     ['scene', Buffer.from(JSON.stringify(scene.gltf))], ['geometry', geometry[pack]], ['images', scene.extra],
     ...(pack ? [] : extras)]));
   contents.push(writePack([['scene', Buffer.from(JSON.stringify(full))], ['images', images]]));
+  // Images the texture stream does not already sharpen by distance.
+  const streamed = new Set(stream.chunks.flatMap(chunk => chunk.images));
+  contents.push(writePack(authored.flatMap((data, index) => streamed.has(index) ? [] : [[index + ' ' + gltf.images[index].mimeType, data]])));
+  const names = ['pack0', 'pack1', 'pack2', 'whole', 'images'];
   const files = contents.map((data, index) => {
     const digest = sha(data), packed = gzipSync(data, {level:9});
-    return {url:folder + (index < packs ? 'pack' + index : 'whole') + '-' + digest.slice(0, 24) + '.bin', sha256:digest, bytes:data.length, transfer:packed.length, packed};
+    return {url:folder + names[index] + '-' + digest.slice(0, 24) + '.bin', sha256:digest, bytes:data.length, transfer:packed.length, packed};
   });
   const plan = {geometry:manifest.geometry.sha256, core:stream.core.sha256, complete:{bytes:complete.length, sha256:sha(complete)},
     files:files.map(({packed, ...file}) => file)};
