@@ -59,6 +59,7 @@ test('the menu is complete without JavaScript', () => {
 test('every visible Russian line has an English one', () => {
   const text = page.slice(page.indexOf('<body'))
     .replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/<span lang="ru">[^<]*<\/span>(?=<span lang="en">)/g, '')
     .replace(/<(\w+)[^>]*\bdata-en="[^"]+"[^>]*>[^<]*<\/\1>/g, '')
     .replace(/<b>Русский<\/b>/, '');
   assert.doesNotMatch(text.replace(/<[^>]*>/g, ''), /[а-яё]/i);

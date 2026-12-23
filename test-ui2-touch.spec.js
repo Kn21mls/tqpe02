@@ -22,7 +22,7 @@ test('interface settings are localized, accessible at mobile widths and retain o
   const prefs = panel.locator('#game-hud-settings');
   await expect(prefs.locator('legend')).toHaveText('In-game interface');
   await expect(prefs.locator('#touch-look')).toHaveValue('swipe');
-  for (const [width, height] of [[320,568],[375,667],[390,844],[768,1024],[1024,768],[667,375],[844,390]]) {
+  for (const [width, height] of [[768,1024],[1024,768],[568,320],[667,375],[844,390]]) {
     await page.setViewportSize({width, height});
     await expect(prefs.locator('select').first()).toBeVisible();
     const size = await panel.evaluate(node => ({scroll: node.scrollWidth, client: node.clientWidth}));
@@ -52,7 +52,7 @@ test('interface settings are localized, accessible at mobile widths and retain o
 test('mobile uses three independent fingers for actual movement, view and throw, then safely cancels', async ({page}, info) => {
   test.skip(info.project.name !== 'mobile-chrome' || !['localhost','127.0.0.1'].includes(entry.hostname));
   test.setTimeout(190000);
-  await page.setViewportSize({width: 390, height: 844});
+  await page.setViewportSize({width: 844, height: 390});
   const issues = [];
   page.on('pageerror', error => issues.push(error.message));
   await page.addInitScript(() => localStorage.setItem('tapeSettings', JSON.stringify({quality:'potato',effects:false})));
@@ -72,7 +72,7 @@ test('mobile uses three independent fingers for actual movement, view and throw,
   await cdp.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
   const t = (type,touchPoints=[]) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
   const p = {id:1,x:m.x+m.width*.5,y:m.y+m.height*.18};
-  const swipe = {id:2,x:240,y:355};
+  const swipe = {id:2,x:430,y:190};
   const action = {id:3,x:a.x+a.width*.5,y:a.y+a.height*.5};
   const camera = () => page.evaluate(() => {
     const {camera} = window.nisScene();
@@ -85,7 +85,7 @@ test('mobile uses three independent fingers for actual movement, view and throw,
     await t('touchStart',[p, swipe]);
     await t('touchStart',[p, swipe, action]);
     await expect(page.locator('#throw-meter')).toBeVisible();
-    await t('touchMove',[p,{...swipe,x:302,y:322},action]);
+    await t('touchMove',[p,{...swipe,x:492,y:157},action]);
     await expect.poll(async () => delta((await camera()).direction,baseline.direction), {timeout:15000}).toBeGreaterThan(.03);
     await expect.poll(async () => delta((await camera()).xyz,baseline.xyz), {timeout:15000}).toBeGreaterThan(.10);
     await expect(page.locator('#throw-meter')).toBeVisible();
@@ -95,13 +95,17 @@ test('mobile uses three independent fingers for actual movement, view and throw,
   }
   await expect(page.locator('#throw-meter')).toBeHidden();
   expect(await move.locator('span').evaluate(node=>node.style.transform)).toBe('');
-  const landscape = async () => {
-    await t('touchStart',[p]);
+  // Turning the phone upright pauses the game and lets go of the stick.
+  await t('touchStart',[p]);
+  try {
     await expect.poll(() => move.locator('span').evaluate(node=>node.style.transform)).not.toBe('');
-    await page.setViewportSize({width: 844, height: 390});
+    await page.setViewportSize({width: 390, height: 844});
+    await expect(page.locator('#turn-phone')).toBeVisible();
     await expect.poll(() => move.locator('span').evaluate(node=>node.style.transform)).toBe('');
-  };
-  try { await landscape(); } finally { await t('touchCancel'); }
+  } finally { await t('touchCancel'); }
+  await page.setViewportSize({width: 667, height: 375});
+  await page.locator('#resume').tap();
+  await expect(move).toBeVisible();
   const jump = page.locator('#pad [data-key="Space"]');
   const [moveBox,useBox,jumpBox] = await Promise.all([move.boundingBox(),use.boundingBox(),jump.boundingBox()]);
   for (const rect of [moveBox,useBox,jumpBox]) {
@@ -109,8 +113,8 @@ test('mobile uses three independent fingers for actual movement, view and throw,
     expect(rect.height).toBeGreaterThanOrEqual(44);
     expect(rect.x).toBeGreaterThanOrEqual(0);
     expect(rect.y).toBeGreaterThanOrEqual(0);
-    expect(rect.x + rect.width).toBeLessThanOrEqual(844);
-    expect(rect.y + rect.height).toBeLessThanOrEqual(390);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(667);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(375);
   }
   await expect(page.locator('#held-prop')).toBeVisible();
   expect(issues).toEqual([]);

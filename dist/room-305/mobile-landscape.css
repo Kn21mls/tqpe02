@@ -1,21 +1,3 @@
-/* Rotation is a suggestion in the loading/pause sheet, never a live overlay. */
-#tour #touch-orientation:not([hidden]) {
-  display:grid;gap:5px;min-width:0;width:min(100%,27rem);max-width:100%;
-  margin:4px 0 6px;padding:12px 14px 14px;text-align:start;grid-column:1/-1;
-  color:var(--film-ink,#f6f1e2);background:rgba(246,241,226,.07);
-  border:0;border-radius:14px
-}
-#touch-orientation strong{font:650 16px/1.25 var(--f-text);color:var(--film-accent,#ecd39a)}
-#touch-orientation p{margin:0;font:400 14px/1.3 var(--f-text);overflow-wrap:anywhere}
-#tour #pause-view #touch-orientation button{
-  justify-self:start;min-width:44px;min-height:44px;
-  width:auto;padding:8px 18px;font-size:16px;border-radius:99em;line-height:1.15;white-space:normal;
-  color:inherit;background:none;border:0;box-shadow:inset 0 0 0 1.5px rgba(246,241,226,.46)
-}
-#tour #pause-view #touch-orientation button:focus-visible{
-  outline:2px solid var(--film-accent,#ecd39a);outline-offset:2px
-}
-
 /* Keep the physical finder at mid-screen and the controls in the top lane.
    If localized actions still do not fit, only that ribbon catches a pan. */
 @media (pointer:coarse) and (orientation:landscape) and (max-height:470px){
@@ -41,3 +23,8 @@
     min-height:44px;line-height:1.18;
   }
 }
+
+/* Without a held emote button Flight joins the thumb column instead of floating over the view. */
+#tour:has(#touch-emote[hidden]) #pad #padFly{grid-area:1 / 3}
+/* A phone has no keys or mouse: its help is the touch paragraph alone. */
+@media (hover:none) and (pointer:coarse){#instructions>p:not(.touch-help){display:none}}

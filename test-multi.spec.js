@@ -77,7 +77,7 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
   const roomOrigin = process.env.NIS_TEST_ROOM_ORIGIN;
   test.skip(!roomOrigin, 'requires the local LAN room server');
   test.setTimeout(120000);
-  const context = await browser.newContext({viewport: {width: 390, height: 760}, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write']});
+  const context = await browser.newContext({viewport: {width: 760, height: 390}, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write']});
   try {
     await context.addInitScript(() => localStorage.setItem('tapeSettings',
       JSON.stringify({quality: 'low', effects: false, 'school-audio': false})));

@@ -117,9 +117,11 @@ export function localizeControls(language, solo, multiplayer, hunt) {
   ] : [
     shortcut(label('fly'), text.flight), shortcut(label('jump') + ' / ' + label('crouch'), text.up + ' / ' + text.descend),
   ];
+  const touchHelp = paragraph(multiplayer || hunt ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour));
+  touchHelp.className = 'touch-help';
   byId('instructions').replaceChildren(
     shortcut(['forward', 'left', 'back', 'right'].map(label).join(' '), text.walk), shortcut(label('sprint'), text.sprint), shortcut(label('jump'), text.jump),
     ...(multiplayer ? [] : [shortcut(label('use'), solo && !hunt ? text.pickup : hunt ? text.huntAction : text.door)]), ...special, paragraph(text.mouse), shortcut('Esc', text.escape),
-    paragraph(multiplayer || hunt ? text.touch : text.touch + ' ' + (solo ? text.touchSolo : text.touchTour)),
+    touchHelp,
   );
 }

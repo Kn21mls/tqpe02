@@ -1,69 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountGameplayOrientation} from '../gameplay-orientation.js';
+import {readFile} from 'node:fs/promises';
+import {phoneUpright, watchPhoneUpright} from '../gameplay-orientation.js';
 
-function fixture({dismissed = false, storageBlocked = false} = {}) {
-  const title = {}, note = {}, button = new EventTarget();
-  const media = new EventTarget();
-  media.matches = true;
-  let saved = dismissed ? '1' : null, focused = 0;
-  const view = new EventTarget();
-  view.matchMedia = query => {
-    assert.match(query, /pointer: coarse/);
-    assert.match(query, /orientation: portrait/);
-    return media;
-  };
-  Object.defineProperty(view, 'sessionStorage', {get() {
-    if (storageBlocked) throw Error('blocked');
-    return {getItem: () => saved, setItem: (_key, value) => saved = value};
-  }});
-  const root = {
-    hidden: true,
-    ownerDocument: {activeElement: null},
-    querySelector: selector => ({strong:title, p:note, button})[selector],
-  };
-  const orientation = mountGameplayOrientation(root, {view, onHide: () => ++focused});
-  return {orientation, media, view, root, title, note, button, saved: () => saved, focused: () => focused};
-}
+const read = path => readFile(new URL('../dist/' + path, import.meta.url), 'utf8');
+const block = html => html.match(/<aside id="turn-phone">[\s\S]*?<\/aside>/)?.[0];
 
-test('only a touch portrait game gets a localized suggestion; landscape hides it without blocking entry', () => {
-  const {orientation, media, root, title, button, focused} = fixture();
-  orientation.localize('en');
-  assert.equal(title.textContent, 'Turn your phone');
-  assert.equal(root.hidden, true, 'does not surface on main menu');
-  orientation.setPlaying(true);
-  assert.equal(root.hidden, false);
-  root.ownerDocument.activeElement = button;
-  media.matches = false;
-  media.dispatchEvent(new Event('change'));
-  assert.equal(root.hidden, true);
-  assert.equal(focused(), 1);
-  orientation.localize('ru');
-  assert.equal(title.textContent, 'Поверни телефон');
-  media.matches = true;
-  media.dispatchEvent(new Event('change'));
-  assert.equal(root.hidden, false);
-  orientation.setPlaying(false);
-  assert.equal(root.hidden, true);
+test('a game pauses whenever the phone is upright and never in landscape', () => {
+  const query = new EventTarget(), view = new EventTarget();
+  view.matchMedia = text => { assert.equal(text, phoneUpright); return query; };
+  let paused = 0;
+  const check = watchPhoneUpright(() => ++paused, view);
+  query.matches = false;
+  check();
+  query.dispatchEvent(new Event('change'));
+  view.dispatchEvent(new Event('resize'));
+  assert.equal(paused, 0);
+  query.matches = true;
+  query.dispatchEvent(new Event('change'));
+  assert.equal(paused, 1);
+  view.dispatchEvent(new Event('resize'));
+  assert.equal(paused, 2, 'engines without orientation events still pause');
+  check();
+  assert.equal(paused, 3, 'a match that finishes loading upright starts paused');
 });
 
-test('portrait can be kept for the tab, including if session storage is unavailable', () => {
-  for (const storageBlocked of [false, true]) {
-    const {orientation, root, media, view, button, saved} = fixture({storageBlocked});
-    orientation.setPlaying(true);
-    assert.equal(root.hidden, false);
-    button.dispatchEvent(new Event('click'));
-    assert.equal(root.hidden, true);
-    assert.equal(saved(), storageBlocked ? null : '1');
-    media.matches = false;
-    view.dispatchEvent(new Event('resize'));
-    media.matches = true;
-    view.dispatchEvent(new Event('resize'));
-    orientation.setPlaying(false);
-    orientation.setPlaying(true);
-    assert.equal(root.hidden, true);
+test('every page shows the same «turn your phone» screen in both languages', async () => {
+  const css = await read('turn-phone.css');
+  assert.ok(css.includes(`@media ${phoneUpright}{`), 'the screen and the pause use one query');
+  assert.match(css, /body \*\{visibility:hidden!important\}/);
+  const expected = block(await read('welcome.html'));
+  assert.match(expected, /lang="ru">Поверни телефон</);
+  assert.match(expected, /lang="en">Turn your phone</);
+  assert.doesNotMatch(expected, /<button|<a /, 'there is no way to stay in portrait');
+  for (const page of ['index.html', 'look.html', 'room-305/index.html', 'room-305/online.html']) {
+    const html = await read(page);
+    assert.equal(block(html), expected, page);
+    assert.ok(html.includes('<link rel="stylesheet" href="/turn-phone.css">'), page);
   }
-  const prior = fixture({dismissed:true});
-  prior.orientation.setPlaying(true);
-  assert.equal(prior.root.hidden, true);
 });
