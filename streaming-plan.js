@@ -1,4 +1,4 @@
-import {partBytes} from './rc07-transfer.js';
+import {canUnzip, download, partBytes, unzip} from './rc07-transfer.js';
 
 // The core is the entire gameplay mesh, with small native-source previews.
 // These are texture receivers in world metres, not collision/visibility cells.
@@ -126,7 +126,22 @@ async function verify(bytes, sha256) {
 
 // Resume only a validated byte range. A server may ignore Range; then
 // replace rather than append. Never fetch the legacy GLB after starting.
-async function readAsset(asset, signal, priority, progress = () => {}) {
+async function readAsset(asset, signal, priority, progress = () => {}, gzip = false) {
+  if (gzip) {
+    try {
+      const packed = await download(asset.url + '.gz', {signal, priority, report(received, total) {
+        if (total) progress(Math.floor(asset.bytes * Math.min(1, received / total)));
+      }});
+      const data = await unzip(packed);
+      if (data.length !== asset.bytes) throw Error('Unexpected school asset size');
+      await verify(data, asset.sha256);
+      progress(asset.bytes);
+      return data;
+    } catch {
+      cancelled(signal);
+      progress(0); // The plain copy below remains the source of truth.
+    }
+  }
   const data = new Uint8Array(asset.bytes);
   let offset = 0;
   for (let attempt=0; ;attempt++) {
@@ -161,7 +176,7 @@ async function readAsset(asset, signal, priority, progress = () => {}) {
   return data;
 }
 
-async function readCore(core, signal, report, concurrency = 3) {
+async function readCore(core, signal, report, concurrency = 3, gzip = false) {
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener('abort',stop,{once:true});
@@ -175,7 +190,7 @@ async function readCore(core, signal, report, concurrency = 3) {
         loaded += offset - seen;
         seen = offset;
         report(loaded/core.bytes);
-      });
+      }, gzip);
       bytes.set(data,i*partBytes);
     }
   }
@@ -216,7 +231,7 @@ export async function createStreamingPlan(map, spawn, {signal,report = () => {},
       console.warn('Visual split unavailable; using the original school core', error);
     }
   }
-  core ??= await readCore(manifest.core,signal,report,concurrency);
+  core ??= await readCore(manifest.core,signal,report,concurrency,canUnzip && Boolean(schoolStreamIndex(map.geometry.sha256)));
   const pending = new Set(manifest.chunks), unavailable = new Set();
   let controller, disposed = false;
   function stop() {

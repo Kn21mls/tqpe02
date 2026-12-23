@@ -3,10 +3,11 @@ import {createCaptureFraming} from './capture-framing.js';
 import {Group, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {loadModel} from './rc07-transfer.js';
 
 let pendingModel;
 export function prepareHallMonitor() {
-  pendingModel ??= new GLTFLoader().loadAsync('characters/hall-monitor-v1.glb')
+  pendingModel ??= loadModel(new GLTFLoader(), 'characters/hall-monitor-v1.glb')
     .then(({scene}) => scene)
     .catch(error => { pendingModel = null; throw error; });
   return pendingModel;

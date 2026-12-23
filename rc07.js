@@ -66,7 +66,7 @@ export function restore(gltf, finishes, bake, {soloV101 = false} = {}) {
 
 export async function readGeometry(loader, geometry, report, {soloV101 = false} = {}) {
   if (!soloV101 && geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
-  const data = await readParts(geometry.url, geometry.bytes, report);
+  const data = await readParts(geometry.url, geometry.bytes, report, {gzip:true});
   if (globalThis.crypto?.subtle) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
