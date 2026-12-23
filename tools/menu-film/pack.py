@@ -14,7 +14,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from flight_times import film_times
+from flight_times import arrival, film_times
 
 frames, cards = map(pathlib.Path, sys.argv[1:3])
 quality = sys.argv[3] if len(sys.argv) > 3 else '58'
@@ -36,7 +36,8 @@ with ThreadPoolExecutor(4) as pool:
     images = list(pool.map(lambda i: webp(frames / f'{i:04d}.png', quality), range(len(times))))
 width, height = struct.unpack('>II', (frames / '0000.png').read_bytes()[16:24])
 film = b'NISF' + struct.pack('<III', len(times), width, height)
-film += b''.join(struct.pack('<fI', t, len(image)) for t, image in zip(times, images)) + b''.join(images)
+order = arrival(times)
+film += b''.join(struct.pack('<fI', times[i], len(images[i])) for i in order) + b''.join(images[i] for i in order)
 name = f'flight-{hashlib.sha256(film).hexdigest()[:16]}.bin'
 for old in out.glob('flight-*.bin'):
     old.unlink()

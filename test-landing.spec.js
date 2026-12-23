@@ -22,25 +22,27 @@ test.beforeEach(async ({page}) => {
   await page.route('**/room-305/early.json', route => route.fulfill({json: []}));
 });
 
+// How far the film's picture is from another one, in brightness steps.
+const picture = page => page.evaluate(() => {
+  const small = document.createElement('canvas');
+  small.width = 32; small.height = 18;
+  const pen = small.getContext('2d');
+  pen.drawImage(document.getElementById('film'), 0, 0, 32, 18);
+  return [...pen.getImageData(0, 0, 32, 18).data].filter((_, i) => i % 4 === 0);
+});
+const apart = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+
 test('scrolling plays the film and brings each part of the menu within reach', async ({page}) => {
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
   await page.goto(home);
   await inView(page, page.locator('#enter-game'));
   await expect(page.locator('#film')).toHaveClass(/is-on/, {timeout: 15000});
-  const picture = () => page.evaluate(() => {
-    const small = document.createElement('canvas');
-    small.width = 32; small.height = 18;
-    const pen = small.getContext('2d');
-    pen.drawImage(document.getElementById('film'), 0, 0, 32, 18);
-    return [...pen.getImageData(0, 0, 32, 18).data].filter((_, i) => i % 4 === 0);
-  });
-  const corridor = await picture();
+  const corridor = await picture(page);
   await flyTo(page, 5.3);
   await expect(page.locator('#hero')).toBeHidden();
   await inView(page, page.locator('#zone [data-room305]'));
-  const room = await picture();
-  expect(room.reduce((sum, v, i) => sum + Math.abs(v - corridor[i]), 0) / room.length).toBeGreaterThan(8);
+  await expect.poll(async () => apart(await picture(page), corridor)).toBeGreaterThan(8);
   await flyTo(page, 6.98);
   await expect(page.locator('#zone')).toBeHidden();
   for (const mode of ['free', 'hunt', 'chaos', 'seek', 'operators']) await inView(page, page.locator(`#plans [data-mode=${mode}]`));
@@ -51,6 +53,22 @@ test('scrolling plays the film and brings each part of the menu within reach', a
   await flyTo(page, 0);
   await inView(page, page.locator('#enter-game'));
   expect(problems).toEqual([]);
+});
+
+test('the first 150 KB of the film already show every scene', async ({page}) => {
+  // A connection that stalls: the film stops after its first pictures.
+  await page.route('**/landing/flight-*.bin', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body: (await response.body()).subarray(0, 150e3)});
+  });
+  await page.goto(home);
+  await expect(page.locator('#film')).toHaveClass(/is-on/, {timeout: 15000});
+  const scenes = [await picture(page)];
+  for (const t of [5.3, 8.5]) {
+    await flyTo(page, t);
+    for (const other of scenes) await expect.poll(async () => apart(await picture(page), other)).toBeGreaterThan(8);
+    scenes.push(await picture(page));
+  }
 });
 
 test('a number key picks a mode and Enter plays it', async ({page}) => {

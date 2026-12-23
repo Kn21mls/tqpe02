@@ -18,7 +18,10 @@ export function nextBeat(t, direction = 1) {
 }
 
 // Film file: "NISF", frame count, width, height (uint32), then per frame its
-// T (float32) and byte length (uint32), then the images back to back.
+// T (float32) and byte length (uint32), then the images back to back. Frames lie
+// in the order they should arrive (flight_times.py): the resting places, then a
+// sparse pass over the whole flight, then the rest. `frames` is in play order,
+// `arrival` says which of them comes next.
 const HEAD = 16;
 export function readFlightHeader(bytes) {
   if (bytes.byteLength < HEAD) return null;
@@ -34,11 +37,13 @@ export function readFlightHeader(bytes) {
     frames.push({t: view.getFloat32(HEAD + i * 8, true), offset, length});
     offset += length;
   }
-  return {width: view.getUint32(8, true), height: view.getUint32(12, true), frames, size: offset};
+  const filed = [...frames];
+  frames.sort((a, b) => a.t - b.t);
+  return {width: view.getUint32(8, true), height: view.getUint32(12, true), frames, arrival: filed.map(frame => frames.indexOf(frame)), size: offset};
 }
 
-// Hands over each frame as soon as its last byte arrives, so the first beats
-// can move while the rest of the film is still on its way.
+// Hands over each frame as soon as its last byte arrives, so every scene has its
+// picture while the rest of the film is still on its way.
 export async function streamFlight(body, onHeader, onFrame) {
   const reader = body.getReader();
   let held = new Uint8Array(0), header, filled = 0, next = 0;
@@ -62,8 +67,8 @@ export async function streamFlight(body, onHeader, onFrame) {
       held.set(part, filled);
       filled += part.length;
     }
-    for (let frame; (frame = header.frames[next]) && frame.offset + frame.length <= filled; next++) {
-      onFrame(next, held.slice(frame.offset, frame.offset + frame.length));
+    for (let frame; (frame = header.frames[header.arrival[next]]) && frame.offset + frame.length <= filled; next++) {
+      onFrame(header.arrival[next], held.slice(frame.offset, frame.offset + frame.length));
     }
   }
   if (!header || next < header.frames.length) throw new Error('Menu film ended early');
