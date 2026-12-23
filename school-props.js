@@ -49,6 +49,14 @@ function instanceBase(geometry) {
   return base;
 }
 
+// Splitting a mesh into pieces is the slow half of the scan and is kept per
+// geometry, so a school arriving during play can do it a mesh at a time.
+export function splitSchoolProp(mesh) {
+  const name = mesh.material?.name ?? '';
+  if (!mesh.geometry.index || mesh.isInstancedMesh) return;
+  if (hardwareMaterials.test(name) || propProfiles.some(item => item.test.test(name))) partsOf(mesh);
+}
+
 export function scanSchoolProps(meshes) {
   const entryFromSource = new Map();
   const entries = [], hiddenInstances = new Map(), transform = new Matrix4();
