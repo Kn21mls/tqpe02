@@ -395,3 +395,5 @@
 /* The rest of the school arriving after a fast start. */
 #school-arrival{position:absolute;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);margin:0;padding:6px 12px;background:rgb(5 10 10 / .72);color:#dfe6df;font-size:13px;line-height:1.35;white-space:nowrap;pointer-events:none;z-index:6}
 #school-arrival[hidden]{display:none}
+#tour[data-foyer] :is(.scene-loading-background,#load-meter,#loading-plane){display:none}
+@media (max-width:900px),(pointer:coarse){#tour[data-foyer] #place-name{display:none}}

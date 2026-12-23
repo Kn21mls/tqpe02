@@ -27,8 +27,8 @@ export function openPack(data) {
   return files;
 }
 
-export async function readPack(index, {signal, report = () => {}, priority = 'low'} = {}) {
-  const {url, sha256, transfer} = plan.files[index];
+export const readPack = (index, options) => readVerified(plan.files[index], options);
+export async function readVerified({url, sha256, transfer}, {signal, report = () => {}, priority = 'low'} = {}) {
   for (const cache of ['default', 'reload']) {
     const data = await unzip(await download(url, {signal, priority, cache, report:received => report(Math.min(received, transfer))}));
     if (await matches(data, sha256)) return openPack(data);
@@ -84,24 +84,27 @@ export function packLook(pack) {
       albedo:name => texture('albedo-' + name + '.webp'),
       metadata:async url => JSON.parse(new TextDecoder().decode(pack.get(url))),
     },
-    field() {
-      const coded = pack.get('field'), size = coded.length / 4, raw = new Uint8Array(coded.length);
-      let value = 0;
-      for (let i = 0; i < coded.length; i++) {
-        value = value + coded[i] & 255;
-        raw[(i % size) * 4 + Math.floor(i / size)] = value;
-      }
-      return [raw, 128, 96, 24];
-    },
+    field:() => fieldOf(pack.get('field')),
   };
+}
+
+// Undo halveField() of the pack builder.
+export function fieldOf(coded) {
+  const size = coded.length / 4, raw = new Uint8Array(coded.length);
+  let value = 0;
+  for (let i = 0; i < coded.length; i++) {
+    value = value + coded[i] & 255;
+    raw[(i % size) * 4 + Math.floor(i / size)] = value;
+  }
+  return [raw, 128, 96, 24];
 }
 
 // Material textures of the pictures that arrive last, by image index. The loader
 // forgets the origin of a texture it cloned for a second UV set; the shared
 // source still tells.
-export async function authoredTextures({scene, parser}) {
+export async function authoredTextures({scene, parser}, indices = authored) {
   const origin = new Map(), found = new Map();
-  await Promise.all(authored.map(async index => {
+  await Promise.all(indices.map(async index => {
     const texture = await parser.getDependency('texture', parser.json.textures.findIndex(item => item.source === index));
     origin.set(texture.source, index);
     found.set(index, new Set());

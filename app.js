@@ -959,6 +959,70 @@ for (const button of document.querySelectorAll('#pause-view [aria-haspopup="dial
 }
 $('panel').addEventListener('close', () => bindingsView?.stop());
 
+// Players wait for each other in the lobby. Meanwhile everything a round needs
+// comes in quietly, one file at a time, so the start button opens it at once.
+async function warmRound() {
+  if (!newRoomClient || navigator.connection?.saveData) return;
+  const query = new URLSearchParams(location.search);
+  if (query.get('fastStart') === '0' || query.has('mapStream')) return;
+  try {
+    const [round, map] = await Promise.all([import('./round-start.js'), loadSchoolMap()]);
+    if (!round.canStartRound(map.geometry.sha256)) return;
+    for (const url of await (await fetch('early.json')).json()) {
+      if (gameActive) return; // The game orders its own files from here on.
+      await (await fetch(url, {priority:'low'})).arrayBuffer();
+    }
+    for (const step of [() => round.receiveRound(), () => import('./school-physics.js').then(physics => physics.preparePhysics()),
+      () => import('./hall-monitor.js').then(monitor => monitor.prepareHallMonitor())]) {
+      if (gameActive) return;
+      await step();
+    }
+    performance.mark('nis-round:warm');
+  } catch (error) { console.warn('The round will load on entry', error); }
+}
+addEventListener('load', () => setTimeout(warmRound, 1200));
+
+// On slow school internet the player walks in the empty building until the
+// round has arrived, then the ordinary entry goes on behind the loading screen.
+async function waitInFoyer(options, current) {
+  const foyer = await tour.openFoyer(options);
+  if (current !== session) return false;
+  if (!foyer) return true;
+  const resume = $('resume'), meter = $('load-meter'), text = resume.textContent;
+  if (foyer.walking) {
+    tour.enter(undefined, {mode:'foyer', language:gameLanguage});
+    await tour.firstSoloFrame();
+    if (current !== session) return false;
+    performance.mark('solo:foyer');
+    $('tour').toggleAttribute('data-foyer', true);
+    closeLoadingPlane?.();
+    $('pause-view').close();
+    document.activeElement?.blur(); // Space must jump, not press «Exit».
+    resume.disabled = false;
+    resume.hidden = true; // Until a pause: the touch controls hide behind it.
+    resume.onclick = tour.resume;
+  }
+  try {
+    await foyer.received.catch(error => console.warn('Entering with the complete map', error));
+    // A solo round never starts behind the pause sheet. A room keeps its clock.
+    const sheet = $('pause-view');
+    if (foyer.walking && options.mode === 'hunt' && sheet.open) await new Promise(resolve => sheet.addEventListener('close', resolve, {once:true}));
+  } finally {
+    if (current === session && foyer.walking) {
+      tour.closeFoyer();
+      $('tour').toggleAttribute('data-foyer', false);
+      if ($('panel').open) $('panel').close();
+      $('pause-view').close();
+      $('pause-view').show();
+      resume.hidden = false;
+      resume.disabled = true;
+      resume.textContent = text;
+      meter.removeAttribute('value');
+    }
+  }
+  return current === session;
+}
+
 let closeLoadingPlane;
 async function openTour(button, mode) {
   closeLoadingPlane?.();
@@ -985,6 +1049,7 @@ async function openTour(button, mode) {
   const spawnId = gameActive ? undefined : button.dataset.spawn;
   const resume = $('resume');
   $('tour').classList.remove('live-view');
+  $('tour').toggleAttribute('data-foyer', false);
   $('tour').toggleAttribute('data-room-entry', Boolean(networkRound));
   const meter = $('load-meter');
   meter.removeAttribute('value');
@@ -1025,6 +1090,7 @@ async function openTour(button, mode) {
       resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
     }
     preparedScene = multiplayer ? 'network' : 'local';
+    if (rc07 && (hunt || multiplayer) && !await waitInFoyer({...options, onLoading}, current)) return;
     await tour.prepare({...options, spawnId, onLoading});
     schoolPrepared = true;
     if (current !== session) return;
