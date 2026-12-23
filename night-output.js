@@ -184,7 +184,8 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const material = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: {image: {value: target.texture}, exposure: {value: 1}},
+    uniforms: {image: {value: target.texture}, exposure: {value: 1}, film: {value: 0},
+      frame: {value: new T.Vector3()}},
     vertexShader: `
       varying vec2 screenUv;
       void main() {
@@ -194,23 +195,39 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     fragmentShader: `
       varying vec2 screenUv;
       uniform sampler2D image;
-      uniform float exposure;
+      uniform float exposure, film;
+      uniform vec3 frame;
+      float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - .5; }
       void main() {
-        gl_FragColor = vec4(texture2D(image, screenUv).rgb * exposure, 1.);
+        vec2 centre = screenUv - .5;
+        float edge = dot(centre, centre);
+        vec3 colour = texture2D(image, screenUv).rgb;
+        if (film > 0.) {
+          // A cheap lens: colours part slightly towards the corners, which also darken.
+          vec2 split = vec2(film * edge * 3.2 / frame.x, 0.);
+          colour.r = texture2D(image, screenUv + split).r;
+          colour.b = texture2D(image, screenUv - split).b;
+          colour *= 1. - film * edge * .72;
+        }
+        gl_FragColor = vec4(colour * exposure, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        gl_FragColor.rgb += film * .032 * grain(floor(screenUv * frame.xy) + frame.z);
       }`,
   });
   const screen = new T.Scene();
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   const camera = new T.Camera();
-  let direct = false;
+  let direct = false, filmed = false, tick = 0;
   return {
     get direct() { return direct; },
     get sceneColor() { return direct ? null : target.texture; },
-    configure(quality, potatoOutput) {
+    configure(quality, potatoOutput, film = true) {
       const profile = renderQuality(quality);
-      const nextDirect = quality !== 'high' && (rc07 || potatoOutput !== 'offscreen');
+      filmed = film;
+      // Without the film finish Medium keeps its cheapest route; High always resolves edges.
+      const buffered = quality === 'high' || (film && profile.composite);
+      const nextDirect = !buffered && (rc07 || potatoOutput !== 'offscreen');
       const releaseTarget = !direct && nextDirect;
       direct = nextDirect;
       const samples = Math.min(profile.samples, renderer.capabilities.maxSamples);
@@ -229,7 +246,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         renderer.setRenderTarget(previous);
       }
     },
-    render(scene, view, exposure = 1) {
+    render(scene, view, exposure = 1, night = true) {
       const started = onPassTiming ? performance.now() : 0;
       if (direct) {
         // Draw with the regular AgX and color space, without a composite.
@@ -251,6 +268,8 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
       renderer.getDrawingBufferSize(size);
       if (size.x !== target.width || size.y !== target.height) target.setSize(size.x, size.y);
       material.uniforms.exposure.value = exposure;
+      material.uniforms.film.value = filmed && night ? 1 : 0;
+      material.uniforms.frame.value.set(size.x, size.y, (tick = (tick + 17.3) % 997));
       renderer.setRenderTarget(target);
       const sceneStarted = onPassTiming ? performance.now() : 0;
       renderer.render(scene, view);

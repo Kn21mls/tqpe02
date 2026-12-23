@@ -4,7 +4,7 @@ const labels = {
   low: ['Низкое', 'Low'], medium: ['Среднее', 'Medium'], high: ['Высокое', 'High'],
   potatoOutput: ['Рендер в Potato', 'Potato renderer'], direct: ['Прямой (по умолчанию)', 'Direct (default)'],
   offscreen: ['Через буфер (эксперимент)', 'Offscreen (experimental)'],
-  fov: ['Угол обзора', 'Field of view'], counter: ['Показывать FPS', 'Show FPS'],
+  fov: ['Угол обзора', 'Field of view'], film: ['Плёнка: зерно и тёмные края', 'Film: grain and dark edges'], counter: ['Показывать FPS', 'Show FPS'],
   control: ['Управление', 'Controls'], mouse: ['Чувствительность мыши', 'Mouse sensitivity'],
   touch: ['Чувствительность касаний', 'Touch sensitivity'],
   sensitivityReset: ['Сбросить чувствительность', 'Reset sensitivity'],

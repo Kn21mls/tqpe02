@@ -1,8 +1,9 @@
 // Preset values are CSS-pixel scales, independent of devicePixelRatio.
+// `composite` draws through an antialiased buffer with the film finish; the rest go straight to the canvas.
 const potato = Object.freeze({scale: .45, direct: true, bloom: false, samples: 0});
 const low = Object.freeze({scale: .65, direct: false, bloom: false, samples: 0});
-const medium = Object.freeze({scale: 1, direct: false, bloom: true, samples: 0});
-const high = Object.freeze({scale: 1.5, direct: false, bloom: true, samples: 2});
+const medium = Object.freeze({scale: 1, direct: false, bloom: true, samples: 2, composite: true});
+const high = Object.freeze({scale: 1.5, direct: false, bloom: true, samples: 2, composite: true});
 
 const adaptive = Object.freeze({...low, adaptive: true});
 

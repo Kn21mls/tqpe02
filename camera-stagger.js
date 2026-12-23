@@ -57,115 +57,52 @@ export function createStrideCamera() {
   };
 }
 
-// A flexible mount, not a mouse filter. Fast strap tension trails a turn;
-// the smaller, slower torso response carries through the stop once. Integrate
-// both exactly at constant angular speed, even on a 50 ms frame. Saturate the
-// image offset, not the integrators, so the release doesn't depend on FPS.
-function mountAxis(fastRate, slowRate, strap, torso, limit) {
-  let tension=0, carry=0;
+// The lens follows the player's gaze exactly: no lag, lean or turn bank. Only
+// the walk itself is felt, a short drop onto each sole and a slight shoulder
+// roll, plus the soft landing and stair cushioning of the stride camera.
+const stepDip=.028, stepRoll=.003;
+export function createSteadyCamera() {
+  let action=null, offset=0, phase=0, weight=0, land=0, step=0;
   return {
-    reset(){ tension=carry=0; },
-    update(delta,dt) {
-      const speed=delta/dt;
-      const coupling=.45+.55*speed*speed/(speed*speed+.9);
-      const drive=Math.max(-8.5,Math.min(8.5,speed))*coupling;
-      tension+=(strap/fastRate*drive-tension)*(1-Math.exp(-fastRate*dt));
-      carry+=(torso/slowRate*drive-carry)*(1-Math.exp(-slowRate*dt));
-      return limit*Math.tanh((carry-tension)/limit);
-    },
-    get energy(){ return Math.abs(tension)+Math.abs(carry); }
-  };
-}
-
-export function createBodyCamera() {
-  let strideAction=null, phaseOffset=0;
-  let phase=0, weight=0, lean=0, turn=0, land=0, step=0, descent=0;
-  let lastYaw=null, lastPitch=null, hips=0, chest=0;
-  const pan=mountAxis(29,13,.7,.096,.043);
-  const tilt=mountAxis(32,14,.5,.062,.028);
-  const signed = value => Math.max(-1, Math.min(1, value));
-  return {
-    y:0, roll:0, yaw:0, pitch:0,
+    y:0, roll:0,
     reset(){
-      const moved=this.y!==0 || this.roll!==0 || this.yaw!==0 || this.pitch!==0;
-      phase=weight=hips=chest=lean=turn=land=step=descent=0;
-      pan.reset(); tilt.reset();
-      this.y=this.roll=this.yaw=this.pitch=0;
-      lastYaw=lastPitch=null;
-      strideAction=null; phaseOffset=0;
+      const moved=this.y!==0 || this.roll!==0;
+      phase=offset=weight=land=step=this.y=this.roll=0;
+      action=null;
       return moved;
     },
-    update(dt, distance, right, rise, grounded, landed, running, crouched, yaw=0, action=null, pitch=0, dropAhead=0, forward=distance) {
-      if (!(dt>=1e-6) || dt>.1 || !Number.isFinite(distance+right+rise+yaw+pitch+dropAhead+forward) ||
+    update(dt, distance, rise, grounded, landed, running, crouched, gait=null) {
+      if (!(dt>=1e-6) || dt>.1 || !Number.isFinite(distance+rise) ||
           distance<0 || distance>dt*8+.08) return this.reset();
-      const ease=1-Math.exp(-dt*15);
-      const pace=grounded ? Math.min(1,distance/dt/2.4) : 0;
-      const drive=(crouched ? .43 : running ? 1.3 : 1)*pace;
-      weight+=(drive-weight)*ease;
-      // The belt responds before the chest. Their difference gives a signed
-      // shift on acceleration and the opposite nod on braking, even in reverse.
-      const travel=grounded ? signed(forward/dt/4.3) : 0;
-      hips+=(travel-hips)*(1-Math.exp(-dt*25));
-      chest+=(travel-chest)*(1-Math.exp(-dt*9));
-      lean+=((grounded ? signed(right/dt/3) : 0)-lean)*(1-Math.exp(-dt*10));
-      const delta=lastYaw===null ? 0 : yaw-lastYaw;
-      const climb=lastPitch===null ? 0 : pitch-lastPitch;
-      lastYaw=yaw;
-      lastPitch=pitch;
-      const arc=Math.atan2(Math.sin(delta),Math.cos(delta));
-      // Respawn, scripted turns and rebases are cuts, not physical impulses.
-      let lagYaw=0, lagPitch=0;
-      if (Math.abs(arc)>1.25 || Math.abs(climb)>1.25) {
-        pan.reset(); tilt.reset(); turn=0;
-      } else {
-        lagYaw=pan.update(arc,dt);
-        lagPitch=tilt.update(climb,dt);
-        const rate=arc/dt;
-        const bank=grounded ? rate*Math.abs(rate)/(rate*rate+2.4*2.4) : 0;
-        turn+=(bank-turn)*(1-Math.exp(-dt*11));
-      }
-      // Both the full site and standalone view use the same local sole
-      // contacts as audio. Do not retime the actual animation when blending.
-      const clip=grounded && distance>.0001 ? action?.getClip() : null;
+      const pace=grounded ? Math.min(1,distance/dt/1.2)*(crouched ? .5 : 1) : 0;
+      weight+=(pace-weight)*(1-Math.exp(-dt*12));
+      // Drop on the same sole contacts as the audible steps. A clip change
+      // eases into the new phase instead of retiming the animation.
+      const clip=grounded && distance>.0001 ? gait?.getClip() : null;
       const markers=clip && pupilStepMarkers(clip.name);
-      if(markers && clip.duration>0 && action.time>=0 && action.time<clip.duration &&
-          action.getEffectiveWeight()>=.5){
-        const target=2*Math.PI*(action.time/clip.duration-markers[0])+Math.PI/2;
-        if(strideAction!==action) {
-          phaseOffset=Math.atan2(Math.sin(phase-target),Math.cos(phase-target));
-          strideAction=action;
+      if(markers && clip.duration>0 && gait.time>=0 && gait.time<clip.duration && gait.getEffectiveWeight()>=.5){
+        const target=2*Math.PI*(gait.time/clip.duration-markers[0])+Math.PI/2;
+        if(action!==gait){
+          offset=Math.atan2(Math.sin(phase-target),Math.cos(phase-target));
+          action=gait;
         }
-        phaseOffset*=Math.exp(-dt*16);
-        phase=target+phaseOffset;
+        offset*=Math.exp(-dt*16);
+        phase=target+offset;
       } else {
-        strideAction=null;
+        action=null;
         if(grounded) phase=(phase+Math.PI*distance/(running ? .88 : crouched ? .42 : .68))%(Math.PI*2);
       }
-      land=landed ? .046 : land*Math.exp(-dt*13);
+      land=landed ? .036 : land*Math.exp(-dt*12);
       step*=Math.exp(-dt*17);
       if(grounded && !landed && rise>.035 && rise<.25) step=Math.min(.048,step+.34*rise);
-      // On descent take some weight on the leading leg before crossing
-      // the edge. Release that downward preload when the capsule drops.
-      const lower=grounded && dropAhead>.035 && dropAhead<.25 ? Math.min(.045,dropAhead*.36) : 0;
-      if (rise<-.035 || !grounded) descent=0;
-      else descent+=(lower-descent)*(1-Math.exp(-dt*(lower ? 31 : 14)));
-      const previous=this.y!==0 || this.roll!==0 || this.yaw!==0 || this.pitch!==0;
-      if(weight+Math.abs(hips)+Math.abs(chest)+Math.abs(lean)+Math.abs(turn)+land+step+descent+pan.energy+tilt.energy<.0005){
-        this.y=this.roll=this.yaw=this.pitch=0;
-        pan.reset(); tilt.reset();
+      const previous=this.y!==0 || this.roll!==0;
+      if(weight+land+step<.0005){
+        this.y=this.roll=0;
         return previous;
       }
-      // Alternate the shoulder drop with a trailing nod as the heel loads.
-      // Never translate sideways or upward: no peeking beyond the capsule.
-      const sway=Math.sin(phase);
-      const heel=sway*sway;
-      const dip=.032*weight*heel*(.55+.45*heel)*(1+.12*sway);
-      const load=hips-chest;
-      this.y=-Math.min(.052,land+step+descent+dip+.026*Math.abs(load));
-      this.roll=.045*signed((.0155*weight*sway*(.84+.16*heel)+.014*lean+.024*turn)/.045);
-      this.yaw=lagYaw+.0038*weight*Math.cos(phase);
-      const nod=.0075*weight*(Math.cos(phase*2-.65)-.18*Math.sin(phase*4-.4));
-      this.pitch=.056*signed((lagPitch+nod+.043*load-.24*land-.11*step)/.056);
+      // Never above or beside the collision eye: no peeking over cover.
+      this.y=-Math.min(.052,land+step+stepDip*weight*(1-Math.abs(Math.cos(phase))));
+      this.roll=stepRoll*weight*Math.cos(phase);
       return true;
     }
   };

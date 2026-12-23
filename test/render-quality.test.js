@@ -39,7 +39,7 @@ test('Potato renders the same scene and camera directly, preserving cover exposu
   assert.equal(renderer.toneMappingExposure, .8);
 });
 
-test('switching presets releases the unused target and keeps only High MSAA', () => {
+test('switching presets releases the unused target; weak presets and Medium without film stay direct', () => {
   const {scene, view, calls, output} = fixture();
   output.configure('high');
   output.render(scene, view);
@@ -53,7 +53,7 @@ test('switching presets releases the unused target and keeps only High MSAA', ()
   assert.equal(disposals, 1);
   calls.length = 0;
   for (const quality of ['low','adaptive','medium']) {
-    output.configure(quality);
+    output.configure(quality, undefined, false);
     output.render(scene, view, .77);
     assert.equal(calls.at(-1).target,null);
   }
@@ -103,15 +103,16 @@ test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alter
   assert.deepEqual([calls[3].target.width, calls[3].target.height], [576, 324]);
 });
 
-test('RC07 weak and Medium presets draw directly; High only resolves MSAA', () => {
+test('RC07 weak presets draw directly; Medium and High resolve edges with the film finish', () => {
   const {scene, view, calls, output} = fixture(undefined, true);
   for (const quality of ['low','adaptive','medium','high','potato']) {
     calls.length = 0;
+    const buffered = quality === 'medium' || quality === 'high';
     output.configure(quality, 'offscreen');
     output.render(scene, view);
-    assert.equal(output.direct, quality !== 'high');
-    assert.equal(calls.length, quality === 'high' ? 2 : 1);
-    if (quality !== 'high') {
+    assert.equal(output.direct, !buffered);
+    assert.equal(calls.length, buffered ? 2 : 1);
+    if (!buffered) {
       assert.equal(calls[0].target,null);
       continue;
     }
@@ -120,7 +121,12 @@ test('RC07 weak and Medium presets draw directly; High only resolves MSAA', () =
     assert.deepEqual([target.width,target.height], [576,324]);
     assert.equal(target.samples,2);
     assert.equal(target.depthTexture,null);
-    assert.doesNotMatch(post.fragmentShader, /grain|tapeOptical|wobble|halo/);
+    assert.equal(post.uniforms.film.value, 1);
+    output.render(scene, view, 1, false);
+    assert.equal(post.uniforms.film.value, 0, 'the daytime Chaos mode has a clean picture');
+    output.configure(quality, null, false);
+    assert.equal(output.direct, quality === 'medium');
+    assert.doesNotMatch(post.fragmentShader, /tapeOptical|wobble|halo/);
     assert.doesNotMatch(JSON.stringify(post.defines),/CONTACT|BLOOM|EDGE_AA/);
   }
 });

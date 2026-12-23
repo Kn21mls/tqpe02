@@ -65,7 +65,7 @@ import {createPlayerLegs} from './player-legs.js';
 import {createFootstepClock} from './footstep-phase.js';
 import {createStudentBody} from './student-body.js';
 import {withFirstPersonRecoveryAnchor} from './first-person-student.js';
-import {cameraStagger, createBodyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
+import {cameraStagger, createSteadyCamera, keepRecoveryCameraClear, prepareRecoveryCameraOffset} from './camera-stagger.js';
 import {bindPointerHold, createStick, lookDelta} from './touch-stick.js';
 import {createBodyGraph} from './body-graph.js';
 import {createHeadroomProbe} from './stance-headroom.js';
@@ -618,7 +618,7 @@ let language = 'ru';
 const doorSwings = new DoorSwings({independentAtrium: () => !multiplayer});
 let roomHinges;
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
-const strideCamera = createBodyCamera();
+const strideCamera = createSteadyCamera();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && eveningScene) { eveningScene.reset(); dirty = true; }
   if (document.hidden && strideCamera.reset()) dirty = true;
@@ -701,7 +701,7 @@ function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.qualit
     scale, Number(prefs?.fov ?? camera.fov));
 }
 export function configure(settings){
-  if (prefs && ['quality', 'potato-output', 'effects', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
+  if (prefs && ['quality', 'potato-output', 'film', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
     perfDiagnostics?.graphicsChanged();
     stopPerfRoute('interrupted');
     adaptiveResolution?.clear();
@@ -714,7 +714,7 @@ export function configure(settings){
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
-  nightOutput?.configure(prefs.quality, potatoOutput());
+  nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false);
   updateAudio();
   if(renderer){
     const profile = renderQuality(prefs.quality);
@@ -2251,7 +2251,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   try {
     ranges?.begin(view);
     glass?.begin();
-    nightOutput.render(scene, view, exposure);
+    nightOutput.render(scene, view, exposure, multiplayer?.mode !== 'chaos');
   } finally {
     glass?.end();
     ranges?.end();
@@ -2354,11 +2354,9 @@ function renderFrame() {
       motionReduced() || flying || cover || coverMotion || ragdollActive());
     camera.position.y += visualOffset;
     camera.position.add(riseOffset);
-    // Keep yaw, pitch and the world ray used for interactions authoritative.
-    // The mount follows turns only during rendering, including the nameplates.
-    const {x:basePitch, y:baseYaw, z:baseRoll} = camera.rotation;
-    camera.rotation.set(basePitch + (stride ? strideCamera.pitch : 0),
-      baseYaw + (stride ? strideCamera.yaw : 0), baseRoll + roll, 'YXZ');
+    // The rendered gaze is the real one; only the walk adds a small roll.
+    const baseRoll = camera.rotation.z;
+    camera.rotation.z = baseRoll + roll;
     try {
       if (nameplates && prefs['player-nameplates'] === true && !paused && !easing
           && !cover && !coverMotion && !multiplayer.caught && !multiplayer.spectating
@@ -2375,7 +2373,7 @@ function renderFrame() {
         });
       }
     } finally {
-      camera.rotation.set(basePitch, baseYaw, baseRoll, 'YXZ');
+      camera.rotation.z = baseRoll;
       camera.position.sub(riseOffset);
       camera.position.y -= visualOffset;
       camera.updateMatrixWorld();
@@ -2400,7 +2398,7 @@ function renderFrame() {
   emoteCamera.lookAt(emoteFocus);
   renderSchoolView(emoteCamera);
 }
-const bodyRadius=0.30;
+const bodyRadius=0.30, paceEase=12;
 // Jumping: vertical speed, ground contact and time in the air (respawn if we fall out of the model).
 const gravity=9.8,jumpSpeed=3.85,up=new T.Vector3(0,1,0);
 let vy=0,grounded=true,airTime=0;
@@ -3334,7 +3332,9 @@ $('viewport').onpointermove = event => {
     return;
   }
   if (!drag || drag.id !== event.pointerId || paused || document.pointerLockElement) return;
-  rotate(event.clientX - drag.x, event.clientY - drag.y, (event.pointerType === 'mouse' ? prefs.sensitivity : prefs.touchSensitivity ?? 100) / 100);
+  // A finger has much less room than a mouse, so a swipe turns further.
+  rotate(event.clientX - drag.x, event.clientY - drag.y, event.pointerType === 'mouse'
+    ? 1.7 * prefs.sensitivity / 100 : 2.7 * (prefs.touchSensitivity ?? 100) / 100);
   drag.x = event.clientX;
   drag.y = event.clientY;
 };
@@ -3817,10 +3817,9 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     : gripping ? furnitureGripWalkSpeed(gripping.mass, sandbox.gripContact()) : crouched ? 1.35 : carrySpeed ?? (sprint ? 4.3 : 2.4);
   const size = speed / Math.max(1, Math.hypot(forward, strafe));
   desired.set(strafe * Math.cos(yaw) - forward * Math.sin(yaw), -strafe * Math.sin(yaw) - forward * Math.cos(yaw)).multiplyScalar(size);
-  const difference = desired.sub(velocity);
-  const acceleration = moving ? 2.4 / .16 : 4.3 / .12;
-  difference.clampLength(0, dt * acceleration * (grounded || flying ? 1 : .28));
-  velocity.add(difference);
+  // Ease into and out of a pace: quick at first, soft at the end, no hard stop.
+  velocity.lerp(desired, 1 - Math.exp(-dt * paceEase * (grounded || flying ? 1 : .28)));
+  if (!moving && velocity.lengthSq() < .0009) velocity.set(0, 0);
   const beforeX = camera.position.x, beforeZ = camera.position.z;
   const wasGrounded = grounded;
   if (gripping || holdingPeer) velocity.clampLength(0, speed);
@@ -3963,13 +3962,9 @@ function frame(time) {
     updateMovement(dt, source, gripFurniture());
     if (strideAllowed()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
-      const travel=Math.hypot(dx,dz), feet=camera.position.y-eye;
-      const ahead=grounded && travel>.0001 ? .17/travel : 0;
-      const dropAhead=ahead ? feet-footHeight(camera.position.x+dx*ahead,feet,camera.position.z+dz*ahead) : 0;
-      if (strideCamera.update(dt, travel, dx*Math.cos(yaw)-dz*Math.sin(yaw),
-        feet-oldFootY, grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
-        eye<standingEye-.08, yaw, player.footstepAction, pitch, dropAhead,
-        -dx*Math.sin(yaw)-dz*Math.cos(yaw))) dirty=true;
+      if (strideCamera.update(dt, Math.hypot(dx,dz), camera.position.y-eye-oldFootY,
+        grounded, grounded && !onFloor, velocity.lengthSq()>9.61,
+        eye<standingEye-.08, player.footstepAction)) dirty=true;
     } else strideCamera.reset();
     if (!grounded) endFurnitureGrip();
     // A blocked avatar must not continue driving a desk through a wall.
