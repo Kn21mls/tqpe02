@@ -1,0 +1,34 @@
+{
+  "geometry": "6f2e6200d259b2a0ab66578a4fec0366f5442cb7d9318d8da339b6b1739c14e6",
+  "core": "652933b6956b05105d4a85994f9818316afeef3837f971be3698c711f6f3102c",
+  "complete": {
+    "bytes": 17064668,
+    "sha256": "51be1b13f9960eec9f7bdfa9c05195e38c67ed8a35d99b5ddb4a170f23fc35a7"
+  },
+  "files": [
+    {
+      "url": "maps/start-6f2e6200d259b2a0/pack0-83c61d28a5de5f8c68b0d2d4.bin",
+      "sha256": "83c61d28a5de5f8c68b0d2d49aeb7f7f34e54265554c6f00d02d95721149bc12",
+      "bytes": 3644088,
+      "transfer": 1367388
+    },
+    {
+      "url": "maps/start-6f2e6200d259b2a0/pack1-12a3a1a3ef33143aedcf23cc.bin",
+      "sha256": "12a3a1a3ef33143aedcf23ccc43e5a5f1eb6315aad88911376140e12fa9b2ecd",
+      "bytes": 7011578,
+      "transfer": 2456166
+    },
+    {
+      "url": "maps/start-6f2e6200d259b2a0/pack2-949b5870de89514e56a7a740.bin",
+      "sha256": "949b5870de89514e56a7a740cefc30be3884640131aa6a25545aafca9c80dbf6",
+      "bytes": 5491590,
+      "transfer": 2781484
+    },
+    {
+      "url": "maps/start-6f2e6200d259b2a0/whole-bab45ab4d35d0bde5f2b3dbf.bin",
+      "sha256": "bab45ab4d35d0bde5f2b3dbf4be9663388d9a53fd71e726ddc758eb247be3eeb",
+      "bytes": 3353538,
+      "transfer": 2308509
+    }
+  ]
+}
