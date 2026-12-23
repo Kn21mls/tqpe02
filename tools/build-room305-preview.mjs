@@ -121,3 +121,6 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
 const {buildV101Map} = await import('./build-v101-map.mjs');
 const v101 = await buildV101Map({check});
 await buildSchoolStream(fileURLToPath(root), {...v101, check, previewRoot:'preview-assets/v101-stream/'});
+// Spatial zones + baked evening field for Solo Free (derived from the same core).
+const {buildV101Spatial} = await import('./build-v101-spatial.mjs');
+await buildV101Spatial(fileURLToPath(root), {check});

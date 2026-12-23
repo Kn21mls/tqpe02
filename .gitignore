@@ -28,6 +28,8 @@ internet/assets/*.bin.gz
 /dist/room-305/maps/stream-v1-*.json
 /dist/room-305/maps/geometry-v2-*.json
 /dist/room-305/maps/stream-*/
+/dist/room-305/maps/zones-v1-*.json
+/dist/room-305/maps/zones-*/
 
 # Generated v101 GLB and transport pieces.
 /dist/room-305/maps/school-6f2e6200d259b2a0.glb
