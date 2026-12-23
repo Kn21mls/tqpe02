@@ -1,37 +1,31 @@
-/* This is the functional game-side panel, not a second title screen. */
-.stage.room-console {
-  min-height: 0;
-  background: #101412;
-  --menu-w: 0px;
-  --edge: clamp(12px, 3vw, 38px);
+/* The game-side panels stand in the same corridor as the title screen. */
+.stage.room-console{
+  --side:max(clamp(16px,3.4vw,46px),env(safe-area-inset-left),env(safe-area-inset-right));
+  --gap:max(var(--side),50% - 600px);
+  --bar:calc(max(64px,min(90px,10vh)) + env(safe-area-inset-top));
+  background:
+    linear-gradient(180deg,rgba(8,8,5,.6),rgba(8,8,5,.36) 24%,rgba(8,8,5,.5)),
+    radial-gradient(120% 95% at 50% 44%,rgba(8,8,5,.05) 20%,rgba(6,7,5,.62)),
+    var(--night) url(/landing/corridor.webp) 50% 44%/cover;
 }
-.stage.room-console .screen {
-  inset-inline: 0;
-  max-width: 70rem;
-  margin-inline: auto;
-  padding: 4.25rem var(--edge) max(1rem, env(safe-area-inset-bottom));
-  background: none;
-  border: none;
+.stage.room-console .screen{padding:calc(var(--bar) + 4px) var(--gap) max(24px,env(safe-area-inset-bottom))}
+.stage.room-console .sheet{width:min(100%,640px)}
+.room-console__bar{position:absolute;inset:0 0 auto;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;height:var(--bar);padding:env(safe-area-inset-top) var(--gap) 0;
+  background:linear-gradient(180deg,rgba(8,8,5,.94),rgba(8,8,5,.74) 70%,transparent);pointer-events:none}
+.room-console__bar>*{pointer-events:auto}
+.room-console__home{display:grid;align-content:center;min-height:44px;color:var(--paper);font:800 clamp(20px,2vw,28px)/.88 var(--f-sign);letter-spacing:-.03em;text-transform:uppercase;text-decoration:none}
+.room-console__home span+span{color:var(--lamp)}
+.room-console__tools{display:flex;align-items:center;gap:clamp(2px,1vw,14px)}
+.room-console__tools .lang select{min-height:44px;margin:0;padding:0 26px 0 10px;border-color:transparent;background-color:transparent;background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;color:var(--paper);font:600 16px/1 var(--f-text)}
+.hum{display:inline-flex;align-items:center;gap:.6em;min-width:44px;min-height:44px;padding:0 10px;border:0;border-radius:99em;background:none;color:var(--paper);font:550 16px/1 var(--f-text);transition:color .2s}
+.hum svg{flex:none;width:24px;height:24px}
+.hum b{font-weight:500;color:var(--quiet)}
+.hum[aria-pressed=true] b{color:var(--lamp)}
+.hum[aria-pressed=true] .off,.hum:not([aria-pressed=true]) .on{display:none}
+@media (hover:hover){.hum:hover,.room-console__tools select:hover{color:var(--lamp)}}
+@media (max-width:640px){
+  .stage.room-console{--bar:calc(60px + env(safe-area-inset-top))}
+  .room-console__tools .hum{padding:0;justify-content:center}
+  .room-console__tools .hum>:not(svg){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-.room-console__bar {
-  position: absolute;
-  inset: max(.4rem, env(safe-area-inset-top)) var(--edge) auto;
-  z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem .7rem;
-  align-items: center;
-  justify-content: space-between;
-  font-family: var(--f-mono, monospace);
-}
-.room-console__home {
-  color: var(--paper, #e4d1a9);
-  text-decoration: none;
-  padding: .5rem 0;
-}
-.room-console__tools {display: flex; align-items: center; flex-wrap: wrap; gap: .3rem;}
-.room-console__tools :is(select,button) {min-height: 37px; margin: 0; font-size: .72rem;}
-.room-console__bar :focus-visible {outline: 2px solid #edce90; outline-offset: 3px;}
-@media (max-width: 430px) {
-  .stage.room-console .screen {padding-top: 6.25rem;}
-}
+@media (max-height:520px) and (min-aspect-ratio:1/1){.stage.room-console{--bar:calc(52px + env(safe-area-inset-top))}}

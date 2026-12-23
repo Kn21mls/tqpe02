@@ -155,7 +155,8 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
   } else {
     const target = document.querySelector(`#screen-${next}`);
     const focus = next === 'room' ? (roomTab === 'join' ? $('room-code') : $('create-room').disabled ? $('room-tab-create') : $('create-room'))
-      : next === 'play' ? document.querySelector('.cam.is-active') : target.querySelector('.back');
+      : next === 'play' ? (previous === 'entry' && $('mode-' + new URLSearchParams(location.search).get('play-mode'))) || document.querySelector('.cam.is-active')
+      : target.querySelector('.back');
     (focus && !focus.disabled && !focus.closest('[hidden]') ? focus : target.querySelector('.back'))
       ?.focus({preventScroll: next !== 'play'});
   }

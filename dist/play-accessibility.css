@@ -31,20 +31,20 @@ html.game-reduced-motion :is(#tour, #panel, #repair-panel) *::after {
   min-height: 44px;
   padding: 3px 2px;
   line-height: 1.15;
-  border-radius: 2px;
-  color: var(--film-ink, #f5f2e5);
-  background: #151a15eb;
-  border-color: #babc9d87;
+  border-radius: 14px;
+  color: var(--film-ink, #f6f1e2);
+  background: #1a1812eb;
+  border-color: #bdb9ad87;
   font-weight: 650;
   letter-spacing: normal;
   overflow-wrap: anywhere;
   text-transform: none;
 }
-#tour #pad button:active { background: #3f4637; }
+#tour #pad button:active { background: #474432; }
 #tour #pad .touch-actions [data-key="Space"] {
   grid-area: 3 / 3;
-  background: var(--film-accent, #e2e8b4);
-  color: #192117;
+  background: var(--film-accent, #ecd39a);
+  color: #201e16;
   box-shadow: none;
 }
 #tour #pad #item-select { grid-area: 3 / 2; }
@@ -56,9 +56,9 @@ html.game-reduced-motion :is(#tour, #panel, #repair-panel) *::after {
 #tour #pad :is(#throw-plane, #padFly) { grid-area: 1 / 1; }
 #tour #pad #padDown { grid-area: 2 / 1; }
 #tour #pad :is(#joystick, #look-stick) > span { box-shadow: none; }
-#tour #pad #joystick > span { background: radial-gradient(circle at 40% 35%, #e2e8b4, #939c71); }
+#tour #pad #joystick > span { background: radial-gradient(circle at 40% 35%, #ecd39a, #a4926b); }
 #tour #pad button:focus-visible {
-  outline: 2px solid var(--film-accent, #e2e8b4);
+  outline: 2px solid var(--film-accent, #ecd39a);
   outline-offset: 2px;
 }
 @media (max-width: 640px) and (orientation: portrait) {

@@ -6,14 +6,11 @@
   inset-inline-start:max(22px,env(safe-area-inset-left));
   inset-block-end:max(56px,calc(env(safe-area-inset-bottom) + 24px));
   display:grid; gap:5px; width:max-content; max-inline-size:min(258px, calc(100vw - 44px));
-  padding:9px 12px 10px; border-inline-start:2px solid var(--film-accent,#e2e8b4);
-  background:var(--film-paper,rgba(15,19,15,.94)); color:var(--film-ink,#f5f2e5);
+  padding:10px 14px 12px; border:1px solid var(--line-2); border-radius:14px;
+  background:var(--plate); color:var(--film-ink,#f6f1e2);
   font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);
 }
-.context-guide strong {
-  font:600 .65rem/1.3 var(--film-mono,monospace);
-  color:var(--film-accent,#e2e8b4); text-transform:uppercase; letter-spacing:.11em;
-}
+.context-guide strong { font:600 .875rem/1.3 var(--f-text); color:var(--lamp); }
 .context-guide[data-lesson="camera"] {inset-block-end:auto; inset-block-start:max(66px,calc(env(safe-area-inset-top) + 36px));}
 .context-guide-settings .setting-note {margin:.32rem 0 .65rem;}
 .context-guide-settings div {display:flex; flex-wrap:wrap; gap:.5rem;}
@@ -35,11 +32,11 @@
   inset-inline-start:max(14px,env(safe-area-inset-left));
   inset-block-start:max(58px,calc(env(safe-area-inset-top) + 48px));
   max-inline-size:min(320px,calc(100vw - 28px));
-  border-inline-start:2px solid var(--film-accent,#e2e8b4); border-radius:0;
-  color:var(--film-ink,#f5f2e5); background:var(--film-paper,rgba(15,19,15,.94));
+  border:1px solid var(--line-2); border-radius:12px;
+  color:var(--film-ink,#f6f1e2); background:var(--plate);
   padding:8px 11px; white-space:normal;
   font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);
 }
 #tour.live-view #room-game-status:is([data-state="room-lan-lost"],[data-state="reconnecting"],[data-state="start-failed"],[data-state="start-unavailable"]) {
-  border-inline-start-color:var(--film-red,#ff7e6c);
+  border-color:var(--exit-2);
 }
