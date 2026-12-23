@@ -83,26 +83,30 @@ export async function loadModel(loader, url) {
 export async function readParts(url, bytes, report = () => {}, {gzip = false} = {}) {
   const buffer = new Uint8Array(bytes);
   const parts = Math.ceil(bytes / partBytes);
-  let next = 0, loaded = 0;
+  let next = 0;
+  // Pieces arrive side by side, so each keeps its own count.
+  const arrived = new Array(parts).fill(0);
+  const note = (index, count) => {
+    arrived[index] = count;
+    report(arrived.reduce((sum, value) => sum + value, 0) / bytes);
+  };
   async function worker() {
     while (next < parts) {
       const index = next++;
       const offset = index * partBytes;
       const length = Math.min(partBytes, bytes - offset);
       if (gzip && canUnzip) {
-        const before = loaded;
         try {
           const packed = await download(url + '.part' + index + '.gz', {report(received, total) {
-            if (total) report((loaded = before + length * Math.min(1, received / total)) / bytes);
+            if (total) note(index, length * Math.min(1, received / total));
           }});
           const data = await unzip(packed);
           if (data.length !== length) throw Error('Unexpected asset size');
           buffer.set(data, offset);
-          loaded = before + length;
-          report(loaded / bytes);
+          note(index, length);
           continue;
         } catch {
-          loaded = before; // The plain pieces remain the source of truth.
+          note(index, 0); // The plain pieces remain the source of truth.
         }
       }
       let received = 0, failures = 0, attempts = 0;
@@ -118,7 +122,6 @@ export async function readParts(url, bytes, report = () => {}, {gzip = false} = 
           const response = await fetch(url + '.part' + index, {signal:controller.signal,headers});
           if (response.status === 200 && received) {
             // A host without range support sends the whole piece again.
-            loaded -= received;
             received = 0;
           } else if (response.status === 206) {
             const expected = 'bytes ' + received + '-' + (length-1) + '/' + length;
@@ -133,8 +136,7 @@ export async function readParts(url, bytes, report = () => {}, {gzip = false} = 
             if (received + value.length > length) throw Error('Oversized asset piece');
             buffer.set(value, offset + received);
             received += value.length;
-            loaded += value.length;
-            report(loaded / bytes);
+            note(index, received);
           }
           if (received !== length) throw Error('Incomplete asset piece');
         } catch (error) {

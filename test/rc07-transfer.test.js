@@ -86,3 +86,22 @@ test('stopping a download ends its wait at once', async t => {
   setTimeout(() => stop.abort(), 5);
   await assert.rejects(job, {name:'AbortError'});
 });
+
+test('progress adds up while three compressed pieces arrive side by side', async t => {
+  const bytes = 768000 * 4 + 500, whole = new Uint8Array(bytes).map((_, i) => i * 7 % 251), steps = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const index = Number(/part(\d+)\.gz$/.exec(url)[1]);
+    const packed = gzipSync(whole.subarray(index * 768000, (index + 1) * 768000)), half = packed.length >> 1;
+    return new Response(new ReadableStream({async start(controller) {
+      for (const piece of [packed.subarray(0, half), packed.subarray(half)]) {
+        await new Promise(resolve => setTimeout(resolve, 2 + index % 3));
+        controller.enqueue(new Uint8Array(piece));
+      }
+      controller.close();
+    }}), {headers:{'Content-Length':String(packed.length)}});
+  });
+  const result = await readParts('maps/a.glb', bytes, value => steps.push(value), {gzip:true});
+  assert.deepEqual(result, whole);
+  assert.ok(steps.every((value, i) => !i || value >= steps[i - 1]), 'never runs backwards');
+  assert.equal(steps.at(-1), 1);
+});
