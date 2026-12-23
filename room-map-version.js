@@ -9,15 +9,18 @@ export async function roomUsesCurrentMap(service, code, request = fetch) {
   const url = new URL(service.listingURL);
   url.searchParams.set('capabilities', '1');
   if (code) url.searchParams.set('room', code);
-  try {
-    const response = await request(url, {
-      signal: AbortSignal.timeout(2500), credentials: 'omit', cache: 'no-store',
-    });
-    if (!response.ok) return false;
-    const data = await response.json();
-    return code ? data?.roomMapVersion === currentRoomMap
-      : data?.mapVersion === currentRoomMap || (Array.isArray(data?.mapVersions) && data.mapVersions.includes(currentRoomMap));
-  } catch {
-    return false;
+  // A slow school line can take seconds just to connect. Giving up early would
+  // open the original client on another map, so ask patiently and once more.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await request(url, {
+        signal: AbortSignal.timeout(8000), credentials: 'omit', cache: 'no-store',
+      });
+      if (!response.ok) return false;
+      const data = await response.json();
+      return code ? data?.roomMapVersion === currentRoomMap
+        : data?.mapVersion === currentRoomMap || (Array.isArray(data?.mapVersions) && data.mapVersions.includes(currentRoomMap));
+    } catch {}
   }
+  return false;
 }
