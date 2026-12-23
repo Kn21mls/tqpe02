@@ -237,6 +237,8 @@ function paint() {
   dots.forEach((dot, i) => dot.classList.toggle('is-on', i === Math.round(slideMix)));
   $('next').style.opacity = T > 8.7 ? 0 : 1;
   $('next').style.visibility = T > 8.7 ? 'hidden' : 'visible';
+  $('next').classList.toggle('is-named', T < .3);
+  $('stage').classList.toggle('is-open-way', T < END - .12);
   return slideMix !== goal;
 }
 
@@ -408,11 +410,29 @@ for (const drop of drops) {
   });
   drop.addEventListener('focusout', event => { if (!drop.contains(event.relatedTarget)) set(false); });
 }
-document.addEventListener('pointerdown', event => { if (!event.target.closest('.drop')) closeDrops(); });
+let closing = false;
+document.addEventListener('pointerdown', event => {
+  closing = false;
+  if (event.target.closest('.drop')) return;
+  closing = drops.some(drop => drop.classList.contains('is-open'));
+  closeDrops();
+});
 
 for (const button of all('[data-fly]')) button.onclick = () => fly(beats[button.dataset.fly]);
 for (const button of all('[data-slide]')) button.onclick = () => { slideManual = Number(button.dataset.slide); wake(true); };
-$('next').onclick = () => fly(nextBeat(T));
+const onward = (direction = 1) => fly(nextBeat(trip ? trip.to * END : T, direction));
+$('next').onclick = () => onward();
+// Until somebody has moved, the arrow stirs now and then: the way on is there.
+const stir = setInterval(() => {
+  if (T > .3) return clearInterval(stir);
+  if (!calm() && !document.hidden) $('next').querySelector('svg').animate({transform: ['none', 'translateY(4px)', 'none']}, {duration: 900, iterations: 2, easing: 'ease-in-out'});
+}, 9000);
+// A press anywhere on the picture walks on. Not beside a button, where it is a
+// miss, and not when it only closes an open list.
+$('stage').addEventListener('click', event => {
+  if (closing || event.target.closest('a, button, .nav, .zone, .plans, .hero__go, .slide__go')) return;
+  onward();
+});
 
 // Enter plays the chosen mode, 1-5 choose one, arrows walk between the beats.
 document.addEventListener('keydown', event => {
@@ -434,7 +454,7 @@ document.addEventListener('keydown', event => {
     fly(beats.modes);
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (onPage && event.key === ' ')) {
     event.preventDefault();
-    if (!trip || !event.repeat) fly(nextBeat(trip ? trip.to * END : T, event.key === 'ArrowUp' || event.shiftKey ? -1 : 1));
+    if (!trip || !event.repeat) onward(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);
   } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && T > 8.75) {
     slideManual = event.key === 'ArrowRight' ? 1 : 0;
     wake(true);

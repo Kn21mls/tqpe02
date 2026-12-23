@@ -71,6 +71,43 @@ test('the first 150 KB of the film already show every scene', async ({page}) => 
   }
 });
 
+test('pressing the picture walks from scene to scene, and only the picture does', async ({page, isMobile}) => {
+  const at = () => page.evaluate(() => scrollY / (document.documentElement.scrollHeight - innerHeight) * 9.8);
+  const press = (x, y) => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+  const {width, height} = page.viewportSize();
+  await page.goto(home);
+  const hint = page.locator('#next span');
+  await expect(hint).toHaveCSS('opacity', '1');
+  await inView(page, hint);
+  const code = await page.locator('#open-rooms').boundingBox(), named = await hint.boundingBox();
+  expect(code.x + code.width <= named.x || code.y + code.height <= named.y).toBe(true);
+  if (!isMobile) { // A press that closes an open list does just that.
+    await page.locator('.drop > button').first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.drop.is-open')).toHaveCount(1);
+    await press(width / 2, height * .45);
+    await expect(page.locator('.drop.is-open')).toHaveCount(0);
+    await page.waitForTimeout(400);
+    expect(await at()).toBeLessThan(.05);
+  }
+  for (const stop of [5.3, 6.98, 8.5, 9.8]) {
+    await press(width / 2, 90);
+    await expect.poll(at, {timeout: 8000}).toBeGreaterThan(stop - .05);
+    await page.waitForTimeout(700);
+    expect(await at()).toBeLessThan(stop + .05);
+    if (stop === 5.3) await expect(hint).toHaveCSS('opacity', '0');
+    if (stop === 6.98) { // Between two cards is a miss, not a wish to leave. (A phone would pull a real tap onto a card.)
+      await page.locator('#plans ul').dispatchEvent('click');
+      await page.waitForTimeout(400);
+      expect(await at()).toBeLessThan(7.03);
+    }
+  }
+  await press(width / 2, 90);
+  await page.waitForTimeout(400);
+  expect(await at()).toBeGreaterThan(9.75);
+  await expect(page).toHaveURL(home);
+});
+
 test('a number key picks a mode and Enter plays it', async ({page}) => {
   await page.goto(home);
   await page.keyboard.press('3');

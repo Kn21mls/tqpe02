@@ -33,7 +33,10 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
 #track { height: 900vh }
 
 /* ---------------------------------------------------------------- the film */
-.stage { position: fixed; inset: 0; overflow: hidden; background: var(--night) }
+.stage { position: fixed; inset: 0; overflow: hidden; background: var(--night); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent }
+.stage.is-open-way { cursor: pointer }
+.stage :is(.nav, .zone, .plans, .hero__go, .slide__go) { cursor: default }
+.stage :is(a, button) { cursor: pointer }
 .cine { position: absolute; inset: 0 0 auto; height: 100vh; height: 100lvh; overflow: hidden }
 .film { position: absolute; left: 50%; top: 50%; width: calc(1600 * var(--s)); height: calc(900 * var(--s)); margin: calc(-450 * var(--s)) 0 0 calc(-800 * var(--s)); transform: scale(1.006); animation: weave 2.8s steps(1) infinite }
 .film > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
@@ -101,6 +104,9 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
 @media (hover: none) { .pill kbd { display: none } }
 .next { position: absolute; z-index: 4; right: max(30 * var(--u), env(safe-area-inset-right)); bottom: max(30 * var(--u), env(safe-area-inset-bottom)); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--lamp); color: var(--ink); transition: opacity .3s, visibility .3s, background .25s }
 .next svg { width: 22px; animation: nudge .9s 2s ease-in-out 3 }
+.next span { position: absolute; z-index: -2; right: 0; top: 0; height: 100%; display: flex; align-items: center; padding: 0 64px 0 20px; border-radius: 24px; background: rgba(12, 13, 9, .78); box-shadow: inset 0 0 0 1.5px rgba(236, 211, 154, .55); color: var(--paper); font-size: max(16px, 18 * var(--u)); font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(14px); transition: opacity .35s, transform .45s var(--ease); pointer-events: none }
+.next.is-named span { opacity: 1; transform: none; pointer-events: auto }
+.next::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: inherit }
 @keyframes nudge { 50% { transform: translateY(4px) } }
 
 /* ---------------------------------------------------- words in the corridor */
@@ -193,6 +199,8 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
   .arrows button { top: auto; bottom: max(26px, env(safe-area-inset-bottom)) }
   .dots { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 22px) }
 }
+@media (max-width: 429px) { .code { padding: 0 } .next span { padding: 0 56px 0 14px; font-size: 15px } }
+@media (max-width: 349px) { .next span { display: none } }
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   .hero { bottom: max(18px, env(safe-area-inset-bottom)) }
   .hero h1 { font-size: calc(54 * var(--u)) }
