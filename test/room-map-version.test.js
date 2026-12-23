@@ -27,6 +27,19 @@ test('new rooms opt into RC07 only after the configured service advertises it', 
   assert.equal(await roomUsesCurrentMap(service,null, async () => {throw Error('offline');}),false);
 });
 
+test('one dropped answer on a slow line does not send players to the original map', async () => {
+  let asked = 0;
+  const flaky = async () => {
+    if (++asked === 1) throw new DOMException('timed out', 'TimeoutError');
+    return new Response(JSON.stringify({mapVersions:[legacy,currentRoomMap], roomMapVersion:currentRoomMap}));
+  };
+  assert.equal(await roomUsesCurrentMap(service,code,flaky),true);
+  assert.equal(asked,2);
+  asked = 0;
+  assert.equal(await roomUsesCurrentMap(service,null, async () => {asked++; throw Error('offline');}),false);
+  assert.equal(asked,2);
+});
+
 test('invites retain the room pin even after new rooms start on RC07', async () => {
   const data = {mapVersions:[legacy,currentRoomMap], roomMapVersion:legacy};
   assert.equal(await roomUsesCurrentMap(service,code,request(data, url=>assert.equal(url.searchParams.get('room'),code))),false);
