@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070a0b">
+<meta name="theme-color" content="#0a0b08">
 <meta name="robots" content="noindex">
 <title>NIS Files — Кабинет 305 · Solo</title>
 <meta name="robots" content="noindex">
@@ -16,23 +16,31 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600..800&family=Sofia+Sans:wght@400..700&display=swap" media="print" onload="this.media='all'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=uiux-20261213">
-<link rel="stylesheet" href="hud.css?v=uiux-20261213">
-<link rel="stylesheet" href="menu.css?v=uiux2-20261213">
-<link rel="stylesheet" href="settings.css?v=1">
-<link rel="stylesheet" href="immersive.css?v=1">
-<link rel="stylesheet" href="onboarding.css?v=1">
-<link rel="stylesheet" href="interaction.css?v=1">
-<link rel="stylesheet" href="play-accessibility.css?v=1">
-<link rel="stylesheet" href="mobile-landscape.css?v=1">
+<link rel="stylesheet" href="style.css?v=lamp-1">
+<link rel="stylesheet" href="hud.css?v=lamp-1">
+<link rel="stylesheet" href="menu.css?v=lamp-1">
+<link rel="stylesheet" href="settings.css?v=lamp-1">
+<link rel="stylesheet" href="immersive.css?v=lamp-1">
+<link rel="stylesheet" href="onboarding.css?v=lamp-1">
+<link rel="stylesheet" href="interaction.css?v=lamp-1">
+<link rel="stylesheet" href="play-accessibility.css?v=lamp-1">
+<link rel="stylesheet" href="mobile-landscape.css?v=lamp-1">
+<link rel="stylesheet" href="/turn-phone.css">
 <style>
 #menu-create,#menu-join,#start-room{display:none!important}
 .rc07-info{margin:.3rem 0 1rem;font-size:.78rem;line-height:1.45;color:#d5ded8}
 .rc07-info a{text-decoration:underline;color:inherit}
 </style>
-<style>#game-lobby{display:none!important}</style>
+<style>
+#game-lobby{display:none!important}
+#boot{position:fixed;inset:0;z-index:9999;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center;font-weight:600;text-shadow:0 1px 3px #000;
+  background:linear-gradient(180deg,rgba(8,8,5,.5),rgba(8,8,5,.3) 40%,rgba(8,8,5,.86)),var(--night) url(/landing/corridor.webp) 50% 44%/cover}
+#boot b{font:800 clamp(34px,6vw,60px)/.9 var(--f-sign);letter-spacing:-.03em;text-transform:uppercase}
+#boot i{display:block;color:var(--lamp);font-style:normal}
+#boot a{text-decoration:none;text-shadow:none}
+</style>
 <script>
 (() => {
   if (!['#solo', '#hunt'].includes(location.hash)) history.replaceState(null, '', '#solo');
@@ -243,6 +251,7 @@
     <button class="item-wheel-close" type="button" aria-label="Закрыть">×</button>
   </div>
   <dialog id="pause-view" class="tour-center" aria-labelledby="veil-title">
+    <div class="pause-sheet">
     <header class="veil-osd">
       <h2 id="veil-title"><span class="veil-play">PLAY</span><span class="veil-pause" id="pause-title">Пауза</span></h2>
       <span class="pause-tape"><span id="tourDate">--.--.----</span><time id="tourTime">00:00:00</time></span>
@@ -254,16 +263,12 @@
         <progress id="load-meter" aria-label="Загрузка модели"></progress>
         <button id="loading-plane" type="button" hidden><canvas width="240" height="88" aria-hidden="true"></canvas><span></span></button>
         <p class="veil-tip" id="loading-tip"></p>
-        <aside id="touch-orientation" aria-labelledby="touch-orientation-title" hidden>
-          <strong id="touch-orientation-title">Поверни телефон</strong>
-          <p>В горизонтальном положении лучше видно школу и кнопки управления.</p>
-          <button type="button">Остаться в вертикальном</button>
-        </aside>
         <button id="pause-actions" class="ghost" type="button" aria-haspopup="dialog">Действия</button>
         <button class="ghost" type="button" data-pause="settings" aria-haspopup="dialog">Настройки</button>
         <button class="ghost" type="button" data-pause="help" data-copy="pauseHelp" aria-haspopup="dialog">Управление</button>
         <button id="leave" class="ghost ghost-exit" type="button" data-pause="leave" data-copy="pauseExit">Выйти в лобби</button>
       </div>
+    </div>
     </div>
   </dialog>
   <div id="pad" hidden>
@@ -349,11 +354,18 @@
     <p>На телефоне — стрелки для ходьбы, ⤒ — прыжок, ✈ — полёт, проведи пальцем по сцене для обзора.</p>
   </div>
 </dialog>
-<div id="boot" style="position:fixed;inset:45% 0 auto;text-align:center;z-index:9999">
+<div id="boot">
+  <b>NIS<i>Files</i></b>
   <span>Загрузка игры… / Loading…</span>
-  <button hidden onclick="location.reload()">Повторить / Retry</button>
-  <a href="/welcome.html">Выход / Exit</a>
+  <button class="btn" hidden onclick="location.reload()">Повторить / Retry</button>
+  <a class="ghost" href="/welcome.html">Выход / Exit</a>
 </div>
+<aside id="turn-phone">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><g class="phone"><rect x="8" y="4.5" width="8" height="15" rx="1.8"/><path d="M11.2 17h1.6"/></g><path d="M21.5 7.6a10.5 10.5 0 0 0-5.9-5.5M18.2 1.6l-2.6.5 1.7 2"/></svg>
+  <b><span lang="ru">Поверни телефон</span><span lang="en">Turn your phone</span></b>
+  <p><span lang="ru">NIS Files работает только в горизонтальном положении.</span><span lang="en">NIS Files works in landscape only.</span></p>
+  <small><span lang="ru">Экран не поворачивается? Выключи блокировку поворота в настройках телефона.</span><span lang="en">Screen not turning? Switch off rotation lock on your phone.</span></small>
+</aside>
 <script type="module">
   const boot = document.getElementById('boot');
   import('./_solo/app.js').then(() => boot.remove()).catch(error => {

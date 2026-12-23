@@ -1,130 +1,165 @@
-/* Living School entry only. The standalone 3D preview keeps its own controls. */
+/* Look Around in the title screen's style: corridor colours, Montserrat signs, Sofia Sans, pills.
+   The standalone 3D preview keeps its own controls. */
 :root {
-  --lamp-ink: #131813;
-  --lamp-paper: #f4deb1;
-  --lamp-edge: #ebbf7a;
-  --plate: #101614de;
-  --quiet-type: 600 clamp(12px, 1.06vw, 16px)/1.1 var(--night-type);
+  --lamp-ink: #17140b;
+  --lamp-paper: #ecd39a;
+  --lamp-hot: #f7e6bd;
+  --lamp-edge: #ecd39a;
+  --plate: rgba(15,15,10,.84);
+  --hair: rgba(236,211,154,.26);
+  --glass: linear-gradient(160deg, #2b291b, #13140d);
+  --sign: Montserrat, system-ui, sans-serif;
+  --px: "Sofia Sans", system-ui, sans-serif;
+  --terminal: var(--px);
+  --night-type: var(--px);
+  --night-white: #f6f1e2;
+  --night-idle: #f6f1e2;
+  --night-marker: #ecd39a;
+  --night-frame: rgba(236,211,154,.26);
+  --night-surface: var(--plate);
+  --paper: #f6f1e2;
+  --ink: #17140b;
+  --lamp: #ecd39a;
+  --ember: #ecd39a;
+  --label-shadow: 0 1px 6px rgba(0,0,0,.7);
+  --quiet-type: 600 16px/1.1 var(--px);
   --safe-top: max(8px, env(safe-area-inset-top));
   --safe-bottom: max(8px, env(safe-area-inset-bottom));
 }
 :is(.room-links, #enter-game, #launch) [lang=en],
 html[lang=en] :is(.room-links, #enter-game, #launch) [lang=ru] { display: none }
 html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline }
+body[data-view=menu] .shade {
+  background: linear-gradient(180deg, rgba(8,8,5,.86), rgba(8,8,5,0) 24%),
+    linear-gradient(90deg, rgba(8,8,5,.9), rgba(8,8,5,.6) 30%, rgba(8,8,5,.08) 62%, rgba(8,8,5,.28));
+}
 .topbar, .room-links, #enter-game, .room-links a { display: flex; align-items: center }
 .room-links a, #enter-game {
-  min-height: 44px; text-decoration: none; text-transform: uppercase;
-  white-space: nowrap; text-shadow: none; touch-action: manipulation;
+  min-height: 44px; text-decoration: none; white-space: nowrap; text-shadow: none; touch-action: manipulation;
 }
 
-/* One horizon: shortcuts, a gap, then the monitor's own control strip. */
-.topbar { gap: clamp(10px, 1.4vw, 28px) }
-.room-links, .topbar .controls {
-  background: var(--plate);
-  box-shadow: inset 0 -1px #e5daac47;
-  gap: 0;
-}
+/* Plain links and icons, as in the title screen's bar. */
+.topbar { gap: clamp(6px, 1.4vw, 22px) }
+.room-links, .topbar .controls { background: none; box-shadow: none; gap: 0 }
 .room-links a {
-  color: #efe9d9; padding: 0 1em; min-width: 44px; justify-content: center;
-  font: var(--quiet-type); letter-spacing: .025em;
-}
-.room-links a + a { position: relative }
-.room-links a + a::before {
-  content: ""; position: absolute; left: 0;
-  background: #cdb99877; width: 1px; height: 1em;
+  color: #f6f1e2; padding: 0 .85em; min-width: 44px; justify-content: center;
+  border-radius: 99em; font: var(--quiet-type); text-shadow: var(--label-shadow); transition: color .2s;
 }
 .topbar .controls button {
-  margin: 0; background: none; box-shadow: none; text-shadow: none;
-  font: var(--quiet-type); color: #ddd8cb;
+  margin: 0; background: none; box-shadow: none; text-shadow: var(--label-shadow); border-radius: 99em;
+  font: var(--quiet-type); color: #f6f1e2; text-transform: none;
 }
-.topbar #sound[aria-pressed=true] { color: var(--lamp-edge) }
-.topbar :is(a, button):is(:hover, :focus-visible), #back:is(:focus-visible, :hover),
-#settings .setting:enabled:is(:hover, :focus-visible) {
-  color: #fff8e5; background: #4e4637; box-shadow: none;
-}
-#settings .setting { min-height: 44px; font: var(--quiet-type) }
-#settings .setting span + span { color: var(--lamp-edge) }
-#settings .settings-heading { background: #262a22 }
-#back { min-height: 44px; background: var(--plate); color: #eee8d6 }
-#back span::before { background: var(--lamp-edge) }
+.topbar .controls button svg, #close-settings svg { shape-rendering: auto; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.topbar .controls #ps1-wave { display: none }
+.topbar #sound[aria-pressed=true], .topbar :is(a, button):hover { color: var(--lamp-edge); background: none; box-shadow: none }
 
-/* The illuminated index follows the selected mode, never the hover. */
+/* The wordmark of the title screen. */
+.rail .title { display: grid; aspect-ratio: auto; font: 800 clamp(40px, 5.2vw, 72px)/.88 var(--sign); letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 .04em .5em rgba(0,0,0,.55) }
+.title svg { display: none !important }
+.title::before, .title::after {
+  position: static; inset: auto; background: none; -webkit-mask: none; mask: none; transform: none; opacity: 1;
+}
+.title::before { content: "NIS"; color: #f6f1e2 }
+.title::after { content: "Files"; color: var(--lamp-edge) }
+
+/* The selected mode is lit like a card in the lobby. */
 .rail {
-  --row: clamp(44px, 6.45dvh, 80px);
-  --mode-size: clamp(17px, min(2.05vw, 3.15dvh), 34px);
-  gap: clamp(10px, 2.7dvh, 36px);
-  width: clamp(298px, 28.4vw, 524px);
+  --row: clamp(46px, 6.6dvh, 62px);
+  --mode-size: clamp(16px, min(1.5vw, 2.5dvh), 21px);
+  gap: clamp(12px, 2.7dvh, 30px);
+  width: clamp(308px, 27vw, 420px);
 }
-.rail .title { width: 96% }
 .rail #modes, .rail .action { width: 100% }
-#modes::before { display: none }
+#modes::before, #modes .mode::before { display: none }
 #modes .mode {
-  padding-inline: .72em; gap: .7em; text-shadow: 0 1px 4px #000;
-  color: #d4d2c8; font-size: calc(.86 * var(--mode-size));
+  padding-inline: 1em; text-shadow: var(--label-shadow); color: #f6f1e2;
+  font: 800 var(--mode-size)/1.1 var(--sign); letter-spacing: -.01em; text-transform: uppercase;
 }
-#modes .mode::before { color: #c2bcab; font-size: max(12px, .61em) }
-#modes .mode::after {
-  inset: 3px 0;
-  background: linear-gradient(90deg, #d5c69626, #171d1ac9 80%, transparent);
+#modes .mode::after, #modes .mode[aria-pressed=true]::after {
+  inset: 2px 0; border-radius: 13px; animation: none;
+  background: linear-gradient(160deg, #4a4326, #26230f); box-shadow: inset 0 0 0 1px var(--lamp-edge);
 }
-#modes .mode[aria-pressed=true] { color: #fff7df }
-#modes .mode[aria-pressed=true]::before { color: var(--lamp-edge) }
-#modes .mode[aria-pressed=true]::after {
-  background: linear-gradient(90deg, #302c22ed, #20251fe0 74%, #20251f82);
-  box-shadow: inset 3px 0 var(--lamp-edge);
-}
-#modes .mode[aria-pressed=true] span { transform: none }
+#modes .mode:not([aria-pressed=true]):hover::after { opacity: .5; background: #2b291b; box-shadow: none }
+#modes .mode[aria-pressed=true] { color: var(--lamp-hot) }
+#modes .mode span, #modes .mode[aria-pressed=true] span { transform: none }
 
-/* The paper Play ticket is the only solid light control. */
+/* One solid light button; the other two are outlined. */
 .rail .action {
-  position: relative; display: grid; grid-template-columns: 1fr max-content;
-  gap: 5px 0; align-items: center;
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center;
 }
 #enter-game {
-  grid-column: 1 / -1; gap: .7em; padding: 0 .85em;
-  min-height: clamp(48px, 6.6dvh, 74px);
-  font: 700 clamp(18px, calc(.83 * var(--mode-size)), 29px)/1 var(--night-type);
-  letter-spacing: .04em; color: var(--lamp-ink); background: var(--lamp-paper);
-  box-shadow: inset 0 1px #fff7d8, inset 0 -2px #a58450, 0 3px 10px #0006;
+  grid-column: 1 / -1; justify-content: center; gap: .7em; padding: 0 1.4em; min-height: clamp(48px, 6.6dvh, 58px);
+  border-radius: 99em; font: 650 clamp(17px, 1.3vw, 19px)/1 var(--px); color: var(--lamp-ink); background: var(--lamp-paper);
+  transition: background-color .25s, transform .35s cubic-bezier(.22,1,.36,1);
 }
 [data-view=menu]:not([data-transition=enter]) #enter-game { pointer-events: auto }
-#enter-game::before {
-  content: ""; background: currentColor; width: .64em; height: .78em;
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
-}
 #enter-game kbd {
-  display: flex; align-items: center; gap: .6em; margin-inline-start: auto;
-  padding: .42em 0 .42em 1em; border-left: 1px dashed #63553c91;
-  font: var(--quiet-type); color: #50452f; letter-spacing: .04em;
+  display: flex; align-items: center; gap: .5em; padding: .42em .6em; border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px rgba(23,20,11,.42); font: 600 .68em/1 var(--px);
 }
 #enter-game svg { width: 1.1em; height: .9em }
-#enter-game:is(:hover, :focus-visible) { background: #fff0ca }
-#enter-game:active { background: #e1c38b; box-shadow: inset 0 2px #a58450 }
-.rail .ps1-expand { position: static; width: fit-content }
+#enter-game:hover { background: var(--lamp-hot) }
+#enter-game:active { transform: scale(.97) }
+.rail .ps1-expand { position: static; width: 100% }
 .rail #ps1-expand-label, .rail #launch {
-  width: auto; min-width: 44px; min-height: 44px; height: auto; margin: 0;
-  padding: 0 .45em; gap: .55em; justify-content: flex-start; white-space: nowrap;
-  font: var(--quiet-type); letter-spacing: .025em; color: #dfdace;
-  background: none; box-shadow: none; text-shadow: 0 1px 3px #000;
+  box-sizing: border-box; width: 100%; min-width: 44px; min-height: 46px; height: auto; margin: 0; padding: 0 1em; gap: .5em;
+  justify-content: center; white-space: nowrap; border-radius: 99em; text-transform: none; letter-spacing: 0; text-shadow: none;
+  font: 600 16px/1.1 var(--px); color: #f6f1e2; background: rgba(10,11,8,.42); box-shadow: inset 0 0 0 1.5px rgba(246,241,226,.5);
 }
-.rail #ps1-expand-label::before { border: 1px solid; background: none; color: var(--lamp-edge) }
-.rail #launch :is(span, svg:not(.preview-eye)), .rail #launch::before { display: none }
-.rail #launch .preview-eye { display: block; width: 1.35em; height: 1.35em; color: var(--lamp-edge); transform: none }
-.rail #ps1-expand-label:is(:hover, :focus-visible), .rail #launch:is(:hover, :focus-visible) {
-  color: #fff6db; background: var(--plate);
+.rail #ps1-expand-label::before, .rail #launch :is(span, svg:not(.preview-eye)), .rail #launch::before { display: none }
+.rail #launch strong { font-weight: 600 }
+.rail #launch .preview-eye { display: block; width: 1.4em; height: 1.4em; stroke-linecap: round; stroke-linejoin: round; shape-rendering: auto; color: var(--lamp-edge); transform: none }
+.rail #ps1-expand-label:hover, .rail #launch:hover, .rail .ps1-expand[open] #ps1-expand-label {
+  color: #f6f1e2; background: rgba(60,56,34,.8); box-shadow: inset 0 0 0 1.5px var(--lamp-edge);
 }
+.rail #launch:active { transform: scale(.97) }
 .rail .ps1-expand #description {
-  position: absolute; inset: auto auto 0 calc(100% + 14px); width: min(320px, 39vw);
-  max-width: none; border-color: var(--lamp-edge); background: #101614f7;
+  position: absolute; inset: auto auto 0 calc(100% + 14px); width: min(320px, 39vw); max-width: none;
+  padding: 14px 16px; border: 1px solid var(--hair); border-radius: 14px; background: var(--glass); font: 500 16px/1.4 var(--px); animation: none;
 }
+
+/* First-person view, settings and the command ring share the game's plates. */
+.meta { padding: 0; border: 0; background: none }
+#location { font: 600 16px/1.2 var(--px); letter-spacing: 0; text-transform: none }
+#clock { display: none }
+#back {
+  min-height: 46px; padding: 0 1.25em; border-radius: 99em; background: var(--plate); color: #f6f1e2;
+  box-shadow: inset 0 0 0 1px var(--hair); font: var(--quiet-type); text-transform: none;
+}
+#back span::before { width: .62em; height: .62em; clip-path: none; background: none; border: solid var(--lamp-edge); border-width: 0 0 2px 2px; transform: rotate(45deg); transition: none }
+#back:hover { color: var(--lamp-hot); background: #2b291b }
+.look-hint, #status { padding: .55em 1.1em; border-radius: 99em; background: var(--plate); font: 500 16px/1.2 var(--px); text-shadow: none }
+#status:empty { display: none }
+#settings { padding: 0 20px 14px; border: 1px solid var(--hair); border-radius: 18px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
+#settings .settings-heading { padding: 14px 0 8px; border: 0; background: none }
+.settings-heading h2 { font: 800 22px/1 var(--sign); letter-spacing: -.01em; text-transform: uppercase }
+#settings #close-settings { border-radius: 99em }
+#settings .setting { min-height: 50px; padding: 0 2px; border-top: 1px solid rgba(236,211,154,.15); font: 500 16.5px/1.2 var(--px); text-transform: none }
+#settings .settings-heading + .setting { border-top: 0 }
+#settings .setting span + span { color: var(--lamp-edge); font-weight: 600 }
+#settings .setting:enabled:hover { color: var(--lamp-hot); background: none; box-shadow: none }
+#ps1-command-trigger { gap: 10px; padding: 0 1.2em; border: 0; border-radius: 99em; background: var(--plate); box-shadow: inset 0 0 0 1px var(--hair); font: var(--quiet-type) }
+#ps1-command-trigger kbd { padding: 3px 6px; border: 1px solid var(--hair); border-radius: 6px; font: 600 13px/1 var(--px) }
+#ps1-command-ring { padding: 12px; border: 1px solid var(--hair); border-radius: 20px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
+#ps1-command-ring .ps1-command-wheel::before, #ps1-command-ring .ps1-command-wheel::after { display: none }
+#ps1-command-ring .ps1-command-hub h2 { font: 800 18px/1 var(--sign); letter-spacing: -.01em; color: #f6f1e2 }
+#ps1-command-ring .ps1-command-item { padding: 8px 12px; border: 1px solid var(--hair); border-radius: 13px; background: rgba(246,241,226,.05) }
+#ps1-command-ring .ps1-command-item:is(:focus, :hover) { border-color: var(--lamp-edge); background: rgba(236,211,154,.16) }
+#ps1-command-ring .ps1-command-label { font: 600 15px/1.1 var(--px) }
+#ps1-command-ring .ps1-command-value { font: 500 14px/1.1 var(--px); color: var(--lamp-edge) }
+#ps1-command-ring .ps1-command-close { border-radius: 99em; background: none; font: 600 14px/1 var(--px) }
+#ps1-command-ring .ps1-command-close:is(:focus, :hover) { background: rgba(246,241,226,.1); border-color: transparent }
+#loader { background: linear-gradient(180deg, rgba(8,8,5,.6), rgba(8,8,5,.4) 40%, rgba(8,8,5,.88)), #0a0b08 url(/landing/corridor.webp) 50% 44%/cover }
+#loader .door-mark { display: none }
+#loader .load-inner { font: 600 18px/1.2 var(--px); letter-spacing: 0; text-transform: none; color: #f6f1e2 }
+#progress { height: 5px; outline: 0; border-radius: 99em; overflow: hidden; accent-color: var(--lamp-edge) }
 .topbar :is(a, button):focus-visible, #settings button:focus-visible, #back:focus-visible,
-.rail :is(button, summary, a):focus-visible {
-  outline: 2px solid #fff4d0; outline-offset: 2px;
+.rail :is(button, summary, a):focus-visible, #ps1-command-trigger:focus-visible, #ps1-command-ring button:focus-visible {
+  outline: 2px solid var(--lamp-hot); outline-offset: 2px;
 }
-.rail #modes .mode:focus-visible { outline-offset: -2px }
+.rail #modes .mode:focus-visible { outline-offset: -1px; border-radius: 13px }
 @media (pointer:coarse) {
-  #enter-game kbd { display: none }
-  #enter-game { justify-content: center }
+  #enter-game kbd, #ps1-command-trigger kbd { display: none }
 }
 @media (max-width:980px), (max-height:600px) {
   .topbar { inset: var(--safe-top) max(14px, env(safe-area-inset-right)) auto auto }
@@ -132,12 +167,12 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
 }
 @media (max-width:680px), (max-height:480px) {
   .topbar { gap: 6px; inset-inline-end: max(6px, env(safe-area-inset-right)) }
-  .topbar .room-links a { font-size: 12px; padding: 0 .7em }
+  .topbar .room-links a { font-size: 15px; padding: 0 .7em }
   .topbar .controls button { min-width: 44px; padding-inline: 0 }
   .topbar :is(#sound-label, #ps1-wave) { display: none }
 }
 @media (max-width:390px), (max-height:350px) {
-  .topbar .room-links a { font-size: 11px; padding: 0 .54em }
+  .topbar .room-links a { font-size: 14px; padding: 0 .54em }
 }
 @media (max-width:340px) {
   .topbar .room-links a { letter-spacing: 0; padding-inline: 4px }
@@ -150,15 +185,13 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
     width: min(360px, calc(100% - var(--edge-x) * 2)); max-width: none;
     --mode-size: clamp(18px, 5.2vw, 23px);
   }
-  .rail .title { width: 85% }
   .meta { top: calc(var(--safe-top) + 56px); bottom: auto; right: var(--edge-x) }
   .rail .ps1-expand #description {
-    inset: auto 0 calc(100% + 4px); width: 100%; font-size: 14px;
+    inset: auto 0 calc(100% + 8px); width: 100%; font-size: 15px;
   }
   .rail:has(.ps1-expand[open]) #modes { margin-bottom: 78px }
-  #enter-game { justify-content: center }
   body[data-view=menu] .shade {
-    background: linear-gradient(0deg, #050908f7, #050908b8 30%, transparent 77%, #05090880);
+    background: linear-gradient(0deg, rgba(8,8,5,.96), rgba(8,8,5,.72) 30%, transparent 77%, rgba(8,8,5,.6));
   }
 }
 @media (max-height:670px) and (orientation:portrait), (max-height:600px) and (min-height:500px) and (max-width:719px) {
@@ -182,18 +215,17 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
     width: min(650px, calc(100% - 2 * var(--edge-x))); max-width: none;
     display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr;
     gap: clamp(12px, 3vw, 34px); align-items: center; transform: none;
-    --row: clamp(44px, 13dvh, 52px); --mode-size: clamp(15px, 2.5vw, 20px);
+    --row: clamp(44px, 13dvh, 52px); --mode-size: clamp(14px, 2vw, 17px);
     overflow: auto; pointer-events: auto;
   }
   .rail #modes { grid-area: 1 / 1; align-self: center }
   .rail:has(.ps1-expand[open]) .title { visibility: hidden }
-  .rail .title { grid-area: 1 / 2; width: min(85%, 230px); align-self: center; margin: 0 0 142px }
-  .rail .action { grid-area: 1 / 2; margin-top: 70px; align-self: center; grid-template-columns: 1fr 1fr }
-  .rail #launch, .rail #ps1-expand-label { padding-inline: .2em; font-size: 11px; justify-content: center }
-  .rail #launch { justify-self: end }
-  .rail .ps1-expand #description { inset: auto auto calc(100% + 5px) 0; width: 100%; font-size: 13px }
+  .rail .title { grid-area: 1 / 2; align-self: center; margin: 0 0 150px; font-size: clamp(34px, 6vw, 46px) }
+  .rail .action { grid-area: 1 / 2; margin-top: 84px; align-self: center }
+  .rail #launch, .rail #ps1-expand-label { padding-inline: .6em; font-size: 15px }
+  .rail .ps1-expand #description { inset: auto auto calc(100% + 10px) 0; width: 100%; font-size: 15px }
   .meta { bottom: var(--safe-bottom); right: max(12px, var(--edge-x)) }
-  body[data-view=menu] .shade { background: linear-gradient(90deg, #050908ed, #05090894 55%, #05090845) }
+  body[data-view=menu] .shade { background: linear-gradient(90deg, rgba(8,8,5,.92), rgba(8,8,5,.6) 55%, rgba(8,8,5,.3)) }
 }
 @media (orientation:landscape) and (max-height:350px) {
   .meta { display: none }
@@ -201,11 +233,8 @@ html[lang=en] :is(.room-links, #enter-game, #launch) [lang=en] { display: inline
 @media (orientation:landscape) and (max-height:499px) and (max-width:519px) {
   .rail { inset-inline-start: 8px; width: calc(100% - 16px); gap: 6px }
   .rail #modes .mode { padding: 0 .3em; gap: 4px; font-size: 12px }
-  .rail #modes .mode::before { font-size: 10px }
-  .rail .title { margin-bottom: 158px }
-  .rail .action { grid-template-columns: 1fr; gap: 0; margin-top: 44px }
-  .rail #launch, .rail #ps1-expand-label { justify-content: start; justify-self: start }
-  #enter-game kbd { display: none }
+  .rail .title { margin-bottom: 190px }
+  .rail .action { grid-template-columns: 1fr; gap: 6px; margin-top: 60px }
 }
 
 @media (orientation:landscape) and (max-height:285px) {
@@ -225,10 +254,8 @@ body[data-loading=true] .rail .action { display: block; margin: 0 }
 body[data-loading=true] #loader { padding-block: 56px 72px; overflow-y: auto }
 body[data-loading=true] #reload-scene { min-height: 44px; background: var(--plate); color: var(--lamp-paper) }
 @media (max-height:480px) {
-  body[data-loading=true] .door-mark { display: none }
   body[data-loading=true] .load-inner { font-size: 12px; gap: .45em }
 }
 @media (forced-colors:active) {
   #enter-game, .topbar :is(a, button) { border: 1px solid ButtonText }
-  #enter-game::before { background: ButtonText }
 }

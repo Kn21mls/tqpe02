@@ -25,30 +25,30 @@ export function bindStationDialog(panel, press, replay) {
   });
   const css = document.createElement('style');
   css.textContent = `
-    #repair-panel{padding:14px;width:min(25rem,94vw);max-height:calc(100dvh - 12px);background:#122025;
-      border:1px solid #798887;box-shadow:0 6px 24px #0006;color:#f5f2e4;font:15px/1.3 var(--f-mono)}
-    #repair-panel::backdrop{background:#07121c42}
-    #repair-panel h2{font:700 19px/1.2 var(--f-mono);text-transform:uppercase;letter-spacing:.08em}
-    #repair-panel p,#repair-panel h2{margin:0 0 7px}
-    #repair-hint{min-height:2.6em}
-    #repair-code{display:block;background:#071317;padding:8px;white-space:pre;
-      text-align:center;font:600 23px/1.2 system-ui,sans-serif;color:#f2dc99}
-    #repair-progress{font-size:13px}
-    #repair-panel[data-miss] #repair-progress{color:#ffb082}
-    #repair-panel>div,#repair-panel form{display:flex;gap:6px}
-    #repair-panel form{margin-top:6px}
-    #repair-panel button{flex:1;min-width:0;min-height:44px;cursor:pointer;touch-action:manipulation;
-      padding:5px;border:1px solid #7b8a88;background:#1b3036;color:inherit;box-shadow:none;
-      font:600 13px/1.1 var(--f-mono);letter-spacing:0;text-transform:none}
+    #repair-panel{padding:18px;width:min(26rem,94vw);max-height:calc(100dvh - 12px);font:500 16px/1.35 var(--f-text)}
+    #repair-panel::backdrop{background:#0a0b0842}
+    #repair-panel h2{font:800 21px/1.1 var(--f-sign);text-transform:uppercase;letter-spacing:-.01em}
+    #repair-panel p,#repair-panel h2{margin:0 0 9px}
+    #repair-hint{min-height:2.7em;color:var(--paper-2)}
+    #repair-code{display:block;border-radius:12px;background:#0b0c08;padding:11px;white-space:pre;
+      text-align:center;font:600 24px/1.2 system-ui,sans-serif;color:var(--lamp-hot)}
+    #repair-progress{font-size:14.5px}
+    #repair-panel[data-miss] #repair-progress{color:var(--exit-2)}
+    #repair-panel>div,#repair-panel form{display:flex;gap:8px}
+    #repair-panel form{margin-top:8px}
+    #repair-panel button{flex:1;min-width:0;min-height:46px;cursor:pointer;touch-action:manipulation;
+      padding:6px 10px;border:0;border-radius:99em;background:none;color:inherit;box-shadow:inset 0 0 0 1.5px rgba(246,241,226,.42);
+      font:600 15px/1.15 var(--f-text);letter-spacing:0;text-transform:none}
     #repair-panel button[hidden]{display:none}
-    #repair-panel [data-switch]{font:600 18px/1.1 system-ui,sans-serif;gap:6px;flex-wrap:wrap}
-    #repair-panel kbd{font:700 14px/1 var(--f-mono);background:#f2dc99;color:#15252b}
-    #repair-panel button:hover,#repair-panel button:focus-visible{background:#30464b;outline:1px solid #f2dc99}
+    #repair-panel [data-switch]{border-radius:12px;background:rgba(236,211,154,.14);box-shadow:inset 0 0 0 1px var(--line-2);font:600 19px/1.1 system-ui,sans-serif;gap:6px;flex-wrap:wrap}
+    #repair-panel kbd{font:650 14px/1 var(--f-text);background:var(--lamp);color:var(--ink)}
+    #repair-panel button:hover{background:rgba(236,211,154,.24)}
+    #repair-panel button:focus-visible{outline:2px solid var(--lamp-hot);outline-offset:2px}
     #repair-panel [aria-disabled=true]{opacity:.67;cursor:default}
     @media(max-height:420px){
-      #repair-panel{padding:9px;font-size:14px;margin-inline:auto max(10px,env(safe-area-inset-right));width:min(23rem,74vw)}
-      #repair-panel h2{font-size:16px}#repair-panel p,#repair-panel h2{margin-bottom:4px}
-      #repair-code{padding:4px;font-size:20px}
+      #repair-panel{padding:12px;font-size:15px;margin-inline:auto max(10px,env(safe-area-inset-right));width:min(23rem,74vw)}
+      #repair-panel h2{font-size:17px}#repair-panel p,#repair-panel h2{margin-bottom:5px}
+      #repair-code{padding:6px;font-size:20px}
     }
   `;
   document.head.append(css);

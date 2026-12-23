@@ -11,7 +11,7 @@ const rooms = [];
 const errors = [];
 async function client(mobile = false) {
   const context = await browser.newContext({
-    ...(mobile ? devices['Pixel 7'] : {viewport: {width: 1100, height: 750}}),
+    ...(mobile ? devices['Pixel 7 landscape'] : {viewport: {width: 1100, height: 750}}),
     deviceScaleFactor: 1, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'],
   });
   const page = await context.newPage();

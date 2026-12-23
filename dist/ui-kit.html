@@ -4,46 +4,45 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0b0c0a">
+<meta name="theme-color" content="#0a0b08">
 <title>NIS Files · витрина интерфейса</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sofia+Sans+Extra+Condensed:wght@600..900&family=Sofia+Sans:wght@400..700&family=VT323&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600..800&family=Sofia+Sans:wght@400..700&display=swap">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=texture">
+<link rel="stylesheet" href="style.css?v=lamp-1">
 <link rel="stylesheet" href="hud.css">
 <style>
   .kit{max-width:1320px;margin:auto;padding:0 clamp(16px,3vw,40px) 80px}
   .kit-intro{padding:clamp(36px,6vw,72px) 0 8px}
-  .kit-intro h1{margin:12px 0 10px;font:850 clamp(56px,8vw,110px)/.85 var(--f-sign);text-transform:uppercase;color:var(--lamp);letter-spacing:.01em}
+  .kit-intro h1{margin:12px 0 10px;font:800 clamp(44px,6.4vw,88px)/.95 var(--f-sign);text-transform:uppercase;color:var(--paper);letter-spacing:-.02em}
   .kit-intro p{max-width:62ch;color:var(--paper-2);margin:0}
-  .kit-tag{font:500 12px/1 var(--f-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink);background:var(--amber);padding:5px 8px 4px;border-radius:2px;margin-left:6px}
+  .kit-tag{font:600 13px/1 var(--f-text);color:var(--ink);background:var(--lamp);padding:5px 10px;border-radius:99em;margin-left:6px}
   .kit h2{margin-bottom:6px}
   .kit-note{color:var(--paper-2);margin:0 0 20px;max-width:70ch}
   .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-  .swatch{border:1px solid var(--line-2);border-radius:2px;overflow:hidden;background:var(--surface)}
+  .swatch{border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden;background:var(--surface)}
   .swatch i{display:block;height:70px}
-  .swatch p{margin:0;padding:9px 10px 10px;font:500 11.5px/1.5 var(--f-mono);letter-spacing:.04em;color:var(--paper-2)}
+  .swatch p{margin:0;padding:9px 10px 10px;font:500 13.5px/1.5 var(--f-text);color:var(--paper-2)}
   .swatch b{display:block;color:var(--paper);font-weight:500}
   .type-row{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}
-  .type-row small{font:500 11.5px/1.5 var(--f-mono);letter-spacing:.06em;color:var(--paper-2);text-transform:uppercase}
-  .demo-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px;border:1px dashed var(--line-2);border-radius:2px;margin-bottom:12px}
+  .type-row small{font:500 14px/1.5 var(--f-text);color:var(--paper-2)}
+  .demo-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px;border:1px solid var(--line-2);border-radius:var(--r);margin-bottom:12px}
   .demo-row>.label{flex-basis:100%;margin-bottom:2px}
   .demo-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}
   .demo-fields label{margin:0}
   .kit dialog.inline{position:static;display:block;margin:0;max-width:460px}
   .kit .lockers-demo{max-width:660px}
-  .kit-screen{position:relative;aspect-ratio:16/9;max-height:78vh;width:100%;overflow:hidden;border-radius:4px;background:#050605;box-shadow:0 0 0 1px var(--line-2),0 40px 80px -40px #000;isolation:isolate}
+  .kit-screen{position:relative;aspect-ratio:16/9;max-height:78vh;width:100%;overflow:hidden;border-radius:var(--r);background:#050605;box-shadow:0 0 0 1px var(--line-2),0 40px 80px -40px #000;isolation:isolate}
   .kit-screen>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .kit-screen::after{content:"";position:absolute;top:50%;left:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);z-index:3}
-  .kit-screen .tour-osd .osd-rec{top:22px}
   .kit-hud{position:absolute;inset:0;z-index:4}
   .kit-exit{position:absolute;top:18px;left:18px;z-index:5;display:flex;align-items:center;gap:8px}
   .scene-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
   .scene-tabs button[aria-pressed="true"]{border-color:var(--lamp);color:var(--ink);background:var(--lamp)}
   .scene-actions{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
   .room-lobby{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.9fr);gap:18px;align-items:start}
-  .room-code-big{font:44px/1 var(--f-osd);letter-spacing:.24em;color:var(--lamp)}
+  .room-code-big{font:650 34px/1 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.18em;color:var(--lamp)}
   @media (max-width:900px){.room-lobby,.type-row,.demo-fields{grid-template-columns:1fr}}
 </style>
 </head>
@@ -55,7 +54,7 @@
 
 <main class="kit">
   <section class="kit-intro">
-    <p class="eyebrow">Дежурный свет · система интерфейса</p>
+    <p class="eyebrow">Свет в коридоре · система интерфейса</p>
     <h1>Витрина</h1>
     <p>Все компоненты и состояния HUD на тестовых данных. Ссылок на эту страницу на сайте нет. Правила и API — в <code>docs/DESIGN.md</code>.</p>
   </section>
@@ -67,10 +66,8 @@
 
   <section class="block">
     <div class="block-head"><h2><span>02</span>Шрифты</h2><p class="osd-small">кириллица и казахские буквы</p></div>
-    <div class="type-row"><small>Sofia Sans Extra Condensed · таблички</small><span style="font:850 54px/1 var(--f-sign);text-transform:uppercase;color:var(--lamp)">Кабинет 305 · Шығу</span></div>
-    <div class="type-row"><small>Sofia Sans · текст</small><span style="font:18px/1.5 var(--f-text)">Коридоры пустые, горит только часть ламп. Ғ Қ Ң Ө Ұ Ү Һ І</span></div>
-    <div class="type-row"><small>IBM Plex Mono · подписи</small><span style="font:500 14px/1.5 var(--f-mono);letter-spacing:.12em;text-transform:uppercase">режим 01 · 1 игрок · боты</span></div>
-    <div class="type-row"><small>VT323 · только цифры и латиница</small><span style="font:40px/1 var(--f-osd);color:var(--lamp)">● REC 00:12:47 SP ▶ PLAY</span></div>
+    <div class="type-row"><small>Montserrat 800 · заголовки, прописными</small><span style="font:800 44px/1 var(--f-sign);letter-spacing:-.02em;text-transform:uppercase">Кабинет 305 · Шығу</span></div>
+    <div class="type-row"><small>Sofia Sans 400–700 · всё остальное</small><span style="font:18px/1.5 var(--f-text)">Коридоры пустые, горит только часть ламп. Ғ Қ Ң Ө Ұ Ү Һ І</span></div>
   </section>
 
   <section class="block">
@@ -96,13 +93,13 @@
       <div class="demo-fields">
         <label>Ник<input placeholder="например: night_owl"></label>
         <label>Этаж<select><option>2 этаж</option><option>3 этаж</option></select></label>
-        <label>Код комнаты<input id="kit-code" maxlength="10" placeholder="··········" style="font:28px/1 var(--f-osd);letter-spacing:.3em"></label>
+        <label>Код комнаты<input id="kit-code" maxlength="10" placeholder="··········"></label>
       </div>
     </div>
     <dialog class="inline" open>
-      <div class="dialog-head"><p class="menu-osd">MENU</p><h2>Графика</h2><button type="button" aria-label="Закрыть">×</button></div>
+      <div class="dialog-head"><h2>Графика</h2><button type="button" aria-label="Закрыть">×</button></div>
       <div id="kit-options" style="padding:10px 18px 18px">
-        <label style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 16px;margin:0;padding:13px 10px;font:500 13.5px/1.3 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--lamp)">Качество изображения<select style="margin:0;width:auto"><option>Низкое</option><option selected>Среднее</option><option>Высокое</option><option>Ультра</option></select></label>
+        <label style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 16px;margin:0;padding:13px 10px;font:500 16px/1.3 var(--f-text);color:var(--paper)">Качество изображения<select style="margin:0;width:auto"><option>Низкое</option><option selected>Среднее</option><option>Высокое</option><option>Ультра</option></select></label>
       </div>
     </dialog>
   </section>
@@ -125,10 +122,6 @@
     <div class="scene-tabs" id="scene-tabs"></div>
     <div class="kit-screen" id="kit-screen">
       <img src="night-gallery.webp" alt="" onerror="this.onerror=null;this.src='gallery.webp'">
-      <div class="tour-osd" aria-hidden="true">
-        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-        <p class="osd-rec"><span class="rec"><b></b>REC</span><span class="timecode">00:12:47</span></p>
-      </div>
       <div class="kit-exit"><span class="exit-sign">Выход</span></div>
       <div class="kit-hud"></div>
     </div>

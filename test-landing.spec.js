@@ -75,6 +75,8 @@ test('pressing the picture walks from scene to scene, and only the picture does'
   const at = () => page.evaluate(() => scrollY / (document.documentElement.scrollHeight - innerHeight) * 9.8);
   const press = (x, y) => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
   const {width, height} = page.viewportSize();
+  // Bare picture at every stop but the cards on a low phone: they fill it, and the arrow leads on.
+  const bare = height < 300 ? [width * .81, height * .63] : [width / 2, 90];
   await page.goto(home);
   const hint = page.locator('#next span');
   await expect(hint).toHaveCSS('opacity', '1');
@@ -91,7 +93,8 @@ test('pressing the picture walks from scene to scene, and only the picture does'
     expect(await at()).toBeLessThan(.05);
   }
   for (const stop of [5.3, 6.98, 8.5, 9.8]) {
-    await press(width / 2, 90);
+    if (height < 300 && stop === 8.5) await page.locator('#next').tap();
+    else await press(...bare);
     await expect.poll(at, {timeout: 8000}).toBeGreaterThan(stop - .05);
     await page.waitForTimeout(700);
     expect(await at()).toBeLessThan(stop + .05);
@@ -102,7 +105,7 @@ test('pressing the picture walks from scene to scene, and only the picture does'
       expect(await at()).toBeLessThan(7.03);
     }
   }
-  await press(width / 2, 90);
+  await press(...bare);
   await page.waitForTimeout(400);
   expect(await at()).toBeGreaterThan(9.75);
   await expect(page).toHaveURL(home);

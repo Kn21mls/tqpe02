@@ -1,0 +1,23 @@
+/* Phones run in landscape only. Held upright, a phone shows this one screen on every page.
+   Everything else is hidden, open dialogs included, so nothing behind it can be tapped or focused.
+   gameplay-orientation.js uses the same query to pause a running game. */
+#turn-phone{display:none}
+@media (pointer:coarse) and (orientation:portrait) and (max-width:600px){
+  html,body{overflow:hidden!important}
+  body *{visibility:hidden!important}
+  dialog::backdrop{display:none!important}
+  #turn-phone,#turn-phone *{visibility:visible!important}
+  #turn-phone{position:fixed;inset:0;z-index:2147483647;display:grid;align-content:center;justify-items:center;gap:14px;box-sizing:border-box;padding:24px max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
+    background:linear-gradient(180deg,rgba(8,8,5,.62),rgba(8,8,5,.5) 40%,rgba(8,8,5,.92)),#0a0b08 url(/landing/corridor.webp) 50% 44%/cover;
+    color:#f6f1e2;font:500 17px/1.45 "Sofia Sans",system-ui,sans-serif;text-align:center;letter-spacing:0;text-transform:none}
+  #turn-phone svg{width:104px;height:104px;margin-bottom:6px;fill:none;stroke:#ecd39a;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+  #turn-phone b{max-width:9em;font:800 clamp(28px,9vw,38px)/1 Montserrat,system-ui,sans-serif;letter-spacing:-.02em;text-transform:uppercase}
+  #turn-phone p{max-width:21em;margin:0}
+  #turn-phone small{max-width:24em;margin-top:10px;color:rgba(246,241,226,.78);font-size:15px;line-height:1.4}
+  #turn-phone [lang=en],html[lang=en] #turn-phone [lang=ru]{display:none}
+  html[lang=en] #turn-phone [lang=en]{display:inline}
+}
+@media (pointer:coarse) and (orientation:portrait) and (max-width:600px) and (prefers-reduced-motion:no-preference){
+  #turn-phone .phone{transform-origin:12px 12px;animation:turn-phone 1.5s cubic-bezier(.22,1,.36,1) .5s 3 both}
+}
+@keyframes turn-phone{0%,15%{transform:none}70%,100%{transform:rotate(-90deg)}}

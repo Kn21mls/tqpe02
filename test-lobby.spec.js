@@ -1,7 +1,9 @@
 import {test, expect} from '@playwright/test';
 import {openMenu} from './menu-helpers.js';
+
+const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
 test('loads lobby', async ({page}) => {
-  await page.goto('http://127.0.0.1:8080/');
+  await page.goto(origin + '/');
   await openMenu(page, 'menu-play');
   await expect(page.locator('#mode-free')).toBeVisible();
   await expect(page.locator('#mode-hunt')).toBeVisible();
@@ -13,12 +15,12 @@ test('loads lobby', async ({page}) => {
 test('exiting a room panel or invite returns to the only title screen', async ({page}) => {
   for (const width of [390, 1280]) {
     await page.setViewportSize({width, height: 844});
-    await page.goto('http://127.0.0.1:8080/index.html?entry=create');
+    await page.goto(origin + '/index.html?entry=create');
     await expect(page.locator('#create-room')).toBeVisible();
     await expect(page.locator('.menu-head')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('#enter-game')).toBeVisible();
-    await page.goto('http://127.0.0.1:8080/?room=ABCDEF0123');
+    await page.goto(origin + '/?room=ABCDEF0123');
     await expect(page.locator('#room-code')).toBeFocused();
     await page.locator('.room-console__home').click();
     await expect(page.locator('#enter-game')).toBeVisible();
@@ -35,8 +37,9 @@ test('Operators rechecks availability after an upgrade and rollback', async ({pa
     requests++;
     await route.fulfill({json: requests === 2 ? {operators: 1, rooms: []} : {rooms: []}});
   });
-  await page.goto('http://127.0.0.1:8080/');
-  await openMenu(page, 'menu-play');
+  // Straight to the lobby: the title screen asks for the room list too.
+  await page.goto(origin + '/index.html#play');
+  await page.locator('#game-lobby[data-ready]').waitFor({state: 'attached'});
   await expect.poll(() => requests).toBe(1);
   const operators = page.locator('#mode-operators');
   await operators.click();

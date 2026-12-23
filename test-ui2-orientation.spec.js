@@ -1,37 +1,54 @@
 import {test, expect} from '@playwright/test';
 
 const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+const upright = {width: 390, height: 844}, sideways = {width: 844, height: 390};
 test.use({deviceScaleFactor: 1});
-
-test('portrait menu is usable, landscape removes the in-game loading cue, and portrait can be kept', async ({page}, info) => {
+test.beforeEach(({}, info) => {
   test.skip(!['mobile-chrome', 'mobile-safari'].includes(info.project.name), 'touch profile only');
-  await page.setViewportSize({width:375,height:667});
-  await page.addInitScript(() => localStorage.setItem('nisLanguage', 'en'));
-  let release;
-  const delayGeometry = new Promise(resolve => { release = resolve; });
-  await page.route('**/maps/*.glb', async route => {
-    // Keep the ordinary loading screen visible across orientation changes.
-    // Nothing about the orientation feature or DOM is mocked.
-    await delayGeometry;
-    await route.abort().catch(() => {});
+});
+
+for (const [page_, inside] of [['/welcome.html', '#enter-game'], ['/index.html#play', '#start-solo'], ['/look.html', '#enter-game']]) {
+  test(`${page_} works in landscape only`, async ({page}) => {
+    await page.setViewportSize(upright);
+    await page.goto(new URL(page_, origin).href, {waitUntil: 'domcontentloaded'});
+    const turn = page.locator('#turn-phone');
+    await expect(turn).toBeVisible();
+    await expect(turn).toContainText('Поверни телефон');
+    await expect(page.locator(inside)).toBeHidden();
+    await page.setViewportSize(sideways);
+    await expect(turn).toBeHidden();
+    await expect(page.locator(inside)).toBeVisible();
+    await page.setViewportSize(upright);
+    await expect(turn).toBeVisible();
+    await expect(page.locator(inside)).toBeHidden();
   });
-  try {
-    await page.goto(new URL('/#play', origin).href);
-    const cue = page.locator('#touch-orientation');
-    await expect(cue).toBeHidden();
-    await page.locator('#game-lobby[data-ready]').waitFor({state:'attached'});
-    await page.locator('#start-solo').tap();
-    await expect(cue.getByText('Turn your phone')).toBeVisible();
-    const keepPortrait = cue.getByRole('button',{name:'Keep portrait'});
-    expect((await keepPortrait.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    await page.setViewportSize({width:667,height:375});
-    await expect(cue).toBeHidden();
-    await page.setViewportSize({width:375,height:667});
-    await expect(keepPortrait).toBeVisible();
-    await keepPortrait.tap();
-    await expect(cue).toBeHidden();
-    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('nis-touch-orientation-dismissed'))).toBe('1');
-    await expect(page.locator('#loading-leave')).toBeVisible();
-    await expect(page.locator('#loading-leave')).toBeFocused();
-  } finally { release(); }
+}
+
+test('an open dialog never covers the turn screen, and English is honoured', async ({page}) => {
+  await page.setViewportSize(sideways);
+  await page.addInitScript(() => localStorage.setItem('nisLanguage', 'en'));
+  await page.goto(new URL('/index.html#play', origin).href);
+  await page.locator('#game-lobby[data-ready]').waitFor({state: 'attached'});
+  await page.locator('#menu-settings').tap();
+  await expect(page.locator('#panel')).toBeVisible();
+  await page.setViewportSize(upright);
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.getByText('Turn your phone')).toBeVisible();
+  await page.setViewportSize(sideways);
+  await expect(page.locator('#panel')).toBeVisible();
+});
+
+test('turning a phone upright pauses the game', async ({page}) => {
+  test.setTimeout(90000);
+  await page.setViewportSize(sideways);
+  await page.goto(new URL('/room-305/index.html#solo', origin).href);
+  await page.locator('#tour.live-view').waitFor({timeout: 60000});
+  await expect(page.locator('#pause-view')).toBeHidden();
+  await page.setViewportSize(upright);
+  await expect(page.locator('#turn-phone')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getElementById('pause-view').open)).toBe(true);
+  await page.setViewportSize(sideways);
+  await expect(page.locator('#resume')).toBeVisible();
+  await page.locator('#resume').tap();
+  await expect(page.locator('#pause-view')).toBeHidden();
 });

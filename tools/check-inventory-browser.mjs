@@ -23,7 +23,7 @@ try {
     });
     window.addEventListener('keyup', e => { if (e.code === 'KeyZ') picker.close(true); });
   `}});
-  const page = await browser.newPage({hasTouch:true, viewport:{width:390,height:844}});
+  const page = await browser.newPage({hasTouch:true, viewport:{width:844,height:390}});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const html = await readFile('dist/index.html','utf8');
@@ -62,7 +62,7 @@ try {
   await page.keyboard.press('ArrowRight');
   await page.keyboard.up('KeyZ');
   assert.deepEqual(await page.evaluate(() => picks), ['bottle','tennis','plane']);
-  for (const [width,height] of [[320,568],[568,320],[375,667],[390,844],[768,1024],[1024,768],[1280,720]]) {
+  for (const [width,height] of [[568,320],[667,375],[750,340],[844,390],[768,1024],[1024,768],[1280,720]]) {
     await page.setViewportSize({width,height});
     await open();
     await page.keyboard.press('Tab');
