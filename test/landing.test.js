@@ -112,8 +112,21 @@ test('the film covers the whole flight and stays light', () => {
   }
 });
 
+test('every scene has its picture early, then the whole flight a sparse pass', () => {
+  const {frames, arrival} = readFlightHeader(bytes), times = frames.map(f => f.t);
+  assert.deepEqual([...arrival].sort((a, b) => a - b), frames.map((_, i) => i));
+  const within = limit => frames.filter(f => f.offset + f.length <= limit).map(f => f.t);
+  for (const [name, t] of Object.entries(beats)) {
+    const nearest = times.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a);
+    assert.ok(within(150e3).includes(nearest), name);
+  }
+  const sparse = within(bytes.length / 4);
+  for (let i = 1; i < sparse.length; i++) assert.ok(sparse[i] - sparse[i - 1] < .4, 'gap at ' + sparse[i]);
+  assert.ok(END - sparse.at(-1) < 1e-4);
+});
+
 test('frames are handed over as they arrive, whatever the network chunks', async () => {
-  const {frames} = readFlightHeader(bytes);
+  const {frames, arrival} = readFlightHeader(bytes);
   for (const chunk of [7000, 65536, bytes.length]) {
     const got = [], body = new ReadableStream({
       start(out) {
@@ -122,10 +135,11 @@ test('frames are handed over as they arrive, whatever the network chunks', async
       },
     });
     let header;
-    await streamFlight(body, h => { header = h; }, (i, part) => { assert.ok(header); assert.equal(i, got.length); got.push(part); });
+    await streamFlight(body, h => { header = h; }, (i, part) => { assert.ok(header); assert.equal(i, arrival[got.length]); got.push(part); });
     assert.equal(got.length, frames.length);
-    for (const i of [0, 1, frames.length - 1]) {
-      assert.ok(Buffer.from(got[i]).equals(bytes.subarray(frames[i].offset, frames[i].offset + frames[i].length)));
+    for (const n of [0, 1, frames.length - 1]) {
+      const i = arrival[n];
+      assert.ok(Buffer.from(got[n]).equals(bytes.subarray(frames[i].offset, frames[i].offset + frames[i].length)));
     }
   }
   const cut = new ReadableStream({start(out) { out.enqueue(new Uint8Array(bytes.subarray(0, 40000))); out.close(); }});

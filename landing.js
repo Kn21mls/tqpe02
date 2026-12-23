@@ -3,7 +3,7 @@ import {END, beats, clamp, easeIO, easeIn, easeOut, frameAt, lin, links, mix, mo
 import {createMenuOutput} from './menu-hum.js';
 import {readSoundMix, soundFader} from './sound-mix.js';
 
-const FILM = '/landing/flight-9d6fe9e4ebbbf846.bin';
+const FILM = '/landing/flight-dfed148984a0f718.bin';
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
@@ -58,9 +58,12 @@ function chooseMode(next) {
 }
 
 // ------------------------------------------------------------------- film
-const times = [], blobs = [], pictures = new Map(), decoding = new Set();
+// `ready` lists the frames that have arrived, in play order; the film plays over
+// those alone, so it covers the whole flight early and only gets smoother.
+const times = [], blobs = [], ready = [], pictures = new Map(), decoding = new Set();
 const HELD = 16;
-let pen = canvas.getContext('2d', {alpha: false}), drawn = '', heading = 1;
+let pen = canvas.getContext('2d', {alpha: false}), drawn = '', shown = -1, heading = 1;
+const inReady = () => frameAt(ready.map(i => times[i]), T);
 async function loadFilm() {
   if (navigator.connection?.saveData) return;
   const response = await fetch(FILM);
@@ -71,7 +74,9 @@ async function loadFilm() {
     for (const {t} of header.frames) times.push(t);
   }, (i, bytes) => {
     blobs[i] = new Blob([bytes], {type: 'image/webp'});
-    if (Math.abs(i - frameAt(times, T).i) < 3) wake(true);
+    const after = ready.findIndex(j => j > i), place = after < 0 ? ready.length : after;
+    ready.splice(place, 0, i);
+    if (Math.abs(place - inReady().i) < 3) wake(true);
   });
 }
 function decode(i) {
@@ -81,34 +86,32 @@ function decode(i) {
     pictures.set(i, picture);
     // Only the frames around the camera stay decoded; a full set would be a gigabyte.
     while (pictures.size > HELD) {
-      const here = frameAt(times, T).i;
-      const far = [...pictures.keys()].reduce((a, b) => Math.abs(a - here) >= Math.abs(b - here) ? a : b);
+      const here = inReady().i, away = j => Math.abs(ready.indexOf(j) - here);
+      const far = [...pictures.keys()].reduce((a, b) => away(a) >= away(b) ? a : b);
       pictures.get(far).close();
       pictures.delete(far);
     }
-  }).catch(() => { blobs[i] = null; }).finally(() => { decoding.delete(i); wake(true); });
+  }).catch(() => { blobs[i] = null; ready.splice(ready.indexOf(i), 1); }).finally(() => { decoding.delete(i); wake(true); });
 }
 function drawFilm() {
-  if (!times.length) return;
-  const {i, k} = frameAt(times, T);
-  for (const step of [0, 1, 2, 3, 4, 5, -1, -2]) {
-    const j = i + step * heading;
-    if (j >= 0 && j < times.length) decode(j);
-  }
+  if (!ready.length) return;
+  const {i: at, k} = inReady(), i = ready[at], next = ready[at + 1];
+  for (const step of [0, 1, 2, 3, 4, 5, -1, -2]) decode(ready[at + step * heading]);
   let a = i;
   if (!pictures.has(a)) { // Outrunning the decoder: show the closest frame there is.
     a = [...pictures.keys()].reduce((x, y) => x < 0 || Math.abs(y - i) < Math.abs(x - i) ? y : x, -1);
     if (a < 0) return;
   }
-  const blend = a === i && pictures.has(i + 1) ? Math.round(k * 24) / 24 : 0;
-  const key = a + ':' + blend;
+  const blend = a === i && pictures.has(next) ? Math.round(k * 24) / 24 : 0;
+  const key = a + ':' + next + ':' + blend;
   if (key === drawn) return;
   drawn = key;
+  shown = times[a];
   pen.globalAlpha = 1;
   pen.drawImage(pictures.get(a), 0, 0);
   if (blend) {
     pen.globalAlpha = blend;
-    pen.drawImage(pictures.get(i + 1), 0, 0);
+    pen.drawImage(pictures.get(next), 0, 0);
   }
   canvas.classList.add('is-on');
 }
@@ -131,7 +134,8 @@ function drawHiss() {
   hissTimer = setTimeout(drawHiss, 84);
 }
 function placeHiss() {
-  const on = tv.length && canvas.classList.contains('is-on') && !calm() ? lin(T, 5.2, 5.3) * (1 - lin(T, 6.95, 7.1)) : 0;
+  // Never over a picture of some other place while the room is still loading.
+  const on = shown > 4.9 && shown < 7.3 && !calm() ? lin(T, 5.2, 5.3) * (1 - lin(T, 6.95, 7.1)) : 0;
   show($('tv'), on, on ? `matrix3d(${quadMatrix(160, 90, quadAt(tv, T)).map(v => +v.toFixed(7))})` : '');
   if (on && !hissTimer) drawHiss();
 }
@@ -233,6 +237,8 @@ function paint() {
   dots.forEach((dot, i) => dot.classList.toggle('is-on', i === Math.round(slideMix)));
   $('next').style.opacity = T > 8.7 ? 0 : 1;
   $('next').style.visibility = T > 8.7 ? 'hidden' : 'visible';
+  $('next').classList.toggle('is-named', T < .3);
+  $('stage').classList.toggle('is-open-way', T < END - .12);
   return slideMix !== goal;
 }
 
@@ -404,11 +410,29 @@ for (const drop of drops) {
   });
   drop.addEventListener('focusout', event => { if (!drop.contains(event.relatedTarget)) set(false); });
 }
-document.addEventListener('pointerdown', event => { if (!event.target.closest('.drop')) closeDrops(); });
+let closing = false;
+document.addEventListener('pointerdown', event => {
+  closing = false;
+  if (event.target.closest('.drop')) return;
+  closing = drops.some(drop => drop.classList.contains('is-open'));
+  closeDrops();
+});
 
 for (const button of all('[data-fly]')) button.onclick = () => fly(beats[button.dataset.fly]);
 for (const button of all('[data-slide]')) button.onclick = () => { slideManual = Number(button.dataset.slide); wake(true); };
-$('next').onclick = () => fly(nextBeat(T));
+const onward = (direction = 1) => fly(nextBeat(trip ? trip.to * END : T, direction));
+$('next').onclick = () => onward();
+// Until somebody has moved, the arrow stirs now and then: the way on is there.
+const stir = setInterval(() => {
+  if (T > .3) return clearInterval(stir);
+  if (!calm() && !document.hidden) $('next').querySelector('svg').animate({transform: ['none', 'translateY(4px)', 'none']}, {duration: 900, iterations: 2, easing: 'ease-in-out'});
+}, 9000);
+// A press anywhere on the picture walks on. Not beside a button, where it is a
+// miss, and not when it only closes an open list.
+$('stage').addEventListener('click', event => {
+  if (closing || event.target.closest('a, button, .nav, .zone, .plans, .hero__go, .slide__go')) return;
+  onward();
+});
 
 // Enter plays the chosen mode, 1-5 choose one, arrows walk between the beats.
 document.addEventListener('keydown', event => {
@@ -430,7 +454,7 @@ document.addEventListener('keydown', event => {
     fly(beats.modes);
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (onPage && event.key === ' ')) {
     event.preventDefault();
-    if (!trip || !event.repeat) fly(nextBeat(trip ? trip.to * END : T, event.key === 'ArrowUp' || event.shiftKey ? -1 : 1));
+    if (!trip || !event.repeat) onward(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);
   } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && T > 8.75) {
     slideManual = event.key === 'ArrowRight' ? 1 : 0;
     wake(true);
