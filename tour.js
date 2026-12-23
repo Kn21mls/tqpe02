@@ -8,7 +8,8 @@ import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming
 import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
-import {loadSchoolField} from './school-field.js';
+import {currentSchoolField, installSchoolField, loadSchoolField} from './school-field.js';
+import {download} from './rc07-transfer.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {observeTennisCatch} from './tennis-catch-audio.js';
@@ -23,7 +24,7 @@ import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
 import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
 import {createPerfRoute} from './perf-route.js';
-import {scanSchoolProps} from './school-props.js';
+import {scanSchoolProps, splitSchoolProp} from './school-props.js';
 import {loadArenaNavigation, loadZoneNavigation} from './arena-navigation.js';
 import * as T from 'three';
 import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
@@ -852,6 +853,14 @@ async function coldLoad(spawnId, network, soloMode) {
   const mode = soloV101 && streamingCapability && streamQuery.get('mapStream') !== '0'
     ? 'automatic' : soloV101 ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
+  if (mode !== 'full' && soloV101 && await startsFast()) {
+    try { return await openBuilding(); }
+    catch (error) {
+      if (renderer?.getContext().isContextLost()) throw error;
+      console.warn('Fast start unavailable, loading the complete school', error);
+      performance.mark('nis-start:fallback');
+    }
+  }
   if (mode === 'full' || network) return load(undefined, network, {soloV101});
   const controller = new AbortController();
   streamLoad = controller;
@@ -879,6 +888,16 @@ async function coldLoad(spawnId, network, soloMode) {
   }
 }
 
+function loadPhysics() {
+  return import('./school-physics.js').then(async physics => {
+    await physics.preparePhysics();
+    schoolPhysics = physics;
+  });
+}
+function loadWatcher() {
+  return prepareUnknownStudentModel().then(gltf => { unknownStudentModel = gltf; }).catch(() => {});
+}
+
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
@@ -888,17 +907,20 @@ export async function prepare(options = {}) {
     const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer', options.mode === 'solo');
     work.catch(() => { if (pending === work) pending = null; });
   }
+  const quick = options.mode === 'solo' && document.body.dataset.rc07Solo === 'true' && (quickStart || !reenter) && await startsFast();
   const assets = [pending];
-  if (directorMode(options)) {
-    assets.push(prepareUnknownStudentModel().then(gltf => { unknownStudentModel = gltf; }).catch(() => {}));
+  if (quick) {
+    // Items and the watcher join when the complete school does.
+    assets.push(pending.then(() => quickStart ? null : Promise.all([loadPhysics(), loadWatcher()])));
+  } else if (quickStart) {
+    quickStart.begin();
+    assets.push(quickStart.done);
+  }
+  if (directorMode(options) && !quick) {
+    assets.push(loadWatcher());
   }
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
-  if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
-    assets.push(import('./school-physics.js').then(async physics => {
-      await physics.preparePhysics();
-      schoolPhysics = physics;
-    }));
-  }
+  if ((options.mode === 'solo' && !quick) || options.mode === 'hunt' || networkPhysics) assets.push(loadPhysics());
   if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
     assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   }
@@ -915,7 +937,7 @@ export async function prepare(options = {}) {
   const navigation = !zone && !huntArena && (options.mode === 'hunt' || arenaMode)
     ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast, {currentRoom: rc07 && arenaMode})).catch(() => null)
     : null;
-  if (rc07) pending.then(() => { if (!schoolPhysics) loading('physics'); }, () => {});
+  if (rc07) pending.then(() => { if (!schoolPhysics && !quickStart) loading('physics'); }, () => {});
   await Promise.all(assets);
   if (reenter && roomStream && !roomStream.deferredDetail) await roomStream.preload(options.spawnId ?? map.defaultSpawnId);
   if (navigation) {
@@ -961,7 +983,7 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
-async function load(state, network, {soloV101 = false} = {}){
+function prepareRenderer() {
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
     renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});$('viewport').append(renderer.domElement);
@@ -980,6 +1002,339 @@ async function load(state, network, {soloV101 = false} = {}){
     lightInterior(renderer, scene);
     scene.add(camera, player.root);configure(prefs);
   }
+}
+
+function wearStudentBody() {
+  if (studentModel && !player.skinned) {
+    // The skinned student replaces the procedural body; a failed build keeps the old one.
+    try {
+      const body = createStudentBody(studentModel);
+      scene.remove(player.root);
+      player = body;
+      player.skinned = true;
+      scene.add(player.root);
+    } catch {}
+  }
+}
+
+// ---- Fast start: walk in the bare building, then receive the whole school.
+let quickStart = null, equipSession = null;
+let fastStart;
+function startsFast() {
+  if (!streamingCapability || streamQuery.get('fastStart') === '0') return Promise.resolve(false);
+  return fastStart ??= Promise.all([import('./school-start.js'), loadSchoolMap({soloV101:true})])
+    .then(([start, school]) => start.canStartFast(school.geometry.sha256)).catch(() => false);
+}
+
+// The passes every part of the v101 school goes through, in the order of load().
+async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {}} = {}) {
+  const model = gltf.scene, {bake, finishes} = look;
+  if (complete) repairStairEntry(model, map.geometry.sha256);
+  adapter.restore(gltf, finishes, bake, {soloV101:true});
+  await rest();
+  const eveningField = complete ? buildEveningField(model) : null;
+  if (eveningField) installEveningField(eveningField);
+  await rest();
+  finishSurfaces(model, renderer, bake);
+  adapter.lightOralHall(model);
+  const filterTextures = adapter.sharpenFinishes.bind(null, renderer, finishes, model);
+  filterTextures(prefs.quality);
+  const light = complete ? adapter.createRoom305Light(model, map) : null;
+  const finish = createSurfaceFinish(model, {rc07:true});
+  finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  await rest();
+  const hinges = complete ? installDoors(model, {extended:true, room305:true}) : new Map();
+  model.updateMatrixWorld(true);
+  await rest();
+  const parts = [];
+  model.traverse(mesh => {
+    mesh.matrixAutoUpdate = false;
+    if (mesh.isMesh) parts.push(mesh);
+  });
+  await buildMapBoundsTrees(parts, computeBoundsTree, {budget:complete && !active ? 24 : 5});
+  return {model, parts, eveningField, light, finish, hinges, filterTextures};
+}
+
+function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures}) {
+  doors = hinges;
+  eveningScene?.dispose();
+  eveningScene = createEveningScene({field:eveningField, map, scene, doors, cast:nearestMeshHit, random:roomRandom()});
+  classroomLight = light;
+  roomHinges = new Set(hinges.values());
+  surfaceFinish = finish;
+  refreshTextureFiltering = filterTextures;
+  meshes.push(...parts);
+  scene.add(model);
+}
+
+async function openBuilding() {
+  prepareRenderer();
+  const controller = new AbortController(), {signal} = controller;
+  streamLoad = controller;
+  try {
+    const [school, adapter, start] = await Promise.all([loadSchoolMap({soloV101:true}), import('./rc07.js'), import('./school-start.js')]);
+    map = school;
+    loading('geometry', 0);
+    const size = start.transferBytes(start.building);
+    let last = -1;
+    const [pack] = await Promise.all([
+      start.readPack(start.building, {signal, priority:'high', report:received => {
+        const percent = Math.floor(100 * received / size);
+        if (percent !== last) loading('geometry', (last = percent) / 100);
+      }}),
+      prepareStudentModel().then(gltf => { studentModel = gltf; }).catch(() => {}),
+    ]);
+    loading('decode');
+    const parse = bytes => adapter.parseGeometry(new GLTFLoader(new T.LoadingManager()).setMeshoptDecoder(MeshoptDecoder), bytes, {soloV101:true});
+    const source = start.packLook(pack);
+    const [gltf, bake, finishes] = await Promise.all([parse(start.packModel(pack)),
+      loadSurfaceTextures(renderer, source.lighting), adapter.loadFinishes(source.finish)]);
+    installSchoolField(...source.field());
+    signal.throwIfAborted();
+    loading('scene');
+    await afterPaint();
+    wearStudentBody();
+    const look = {bake, finishes, albedo:{...bake.albedo}};
+    const raised = await raiseSchool(gltf, look, adapter);
+    signal.throwIfAborted();
+    publishSchool(raised);
+    quickStart = completeInPlay({start, adapter, look, parse, building:pack, raised});
+    performance.mark('nis-start:building');
+  } finally {
+    if (streamLoad === controller) streamLoad = null;
+  }
+}
+
+// Everything after control: furniture to see and walk around, then the exact
+// school the slower route loads, exchanged in one step, then the fine pictures.
+function completeInPlay({start, adapter, look, parse, building, raised}) {
+  const received = new Map(), physicsBytes = 1_300_000;
+  const sizes = [start.furniture, start.decor, start.whole].map(start.transferBytes);
+  const total = sizes.reduce((sum, bytes) => sum + bytes, physicsBytes);
+  const standIns = [raised.model];
+  const label = document.createElement('p');
+  label.id = 'school-arrival';
+  label.hidden = true;
+  $('tour').append(label);
+  let settle, begun = false, entered = 0;
+  const done = new Promise(resolve => { settle = resolve; });
+  const report = (key, bytes) => {
+    received.set(key, bytes);
+    const percent = Math.min(99, Math.floor(100 * [...received.values()].reduce((sum, value) => sum + value, 0) / total));
+    label.textContent = say('Догружаем мебель и предметы', 'Loading furniture and items') + ' · ' + percent + '%';
+  };
+  // School Wi-Fi comes and goes. The game is already playable, so keep asking.
+  async function persist(task) {
+    for (let delay = 2000; ; delay = Math.min(30_000, delay * 2)) {
+      try { return await task(); }
+      catch (error) { console.warn('Waiting for the connection', error); }
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  const fetchPack = index => persist(() => start.readPack(index, {report:bytes => report(index, bytes)}));
+  // Take turns with the game: one step of work, then a rendered frame.
+  const rest = () => new Promise(resolve => {
+    if (document.hidden || !active) setTimeout(resolve, 0);
+    else requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+  // One after another, without waiting for the game to unpack each of them.
+  const furniture = fetchPack(start.furniture);
+  const physics = furniture.then(() => persist(loadPhysics)).then(() => report('physics', physicsBytes));
+  const decor = physics.then(() => fetchPack(start.decor));
+  const scenery = decor.then(() => fetchPack(start.whole));
+
+  async function complete() {
+    const chairs = await furniture;
+    const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest});
+    await warm(decorated.model);
+    meshes.push(...decorated.parts);
+    scene.add(decorated.model);
+    standIns.push(decorated.model);
+    clearPlayer();
+    dirty = true;
+    performance.mark('nis-start:furniture');
+    const core = await start.joinSchool([building, chairs, await decor], await scenery);
+    await rest();
+    const {loadRoomStream} = await import('./room-stream.js');
+    let signs;
+    const stream = await loadRoomStream({core, deferDetail:true, map, spawn:map.defaultSpawnId, report() {}, renderer, camera,
+      signal:new AbortController().signal, invalidate:() => { dirty = true; },
+      parse:async bytes => {
+        const gltf = await parse(bytes);
+        signs = await start.authoredTextures(gltf);
+        return gltf;
+      }});
+    if (!stream) throw Error('School texture index unavailable');
+    await rest();
+    look.bake.albedo = {...look.albedo};
+    const whole = await raiseSchool(stream.gltf, look, adapter, {rest});
+    await stream.finish(look.bake, currentSchoolField());
+    await warm(whole.model);
+    let deadline = 0;
+    for (const mesh of whole.parts) {
+      if (performance.now() >= deadline) { await rest(); deadline = performance.now() + 4; }
+      splitSchoolProp(mesh);
+    }
+    const equip = exchange(whole, stream);
+    await outfit(equip);
+    performance.mark('nis-start:complete');
+    label.remove();
+    settle();
+    return signs;
+  }
+
+  // One synchronous step: no frame ever sees half a school.
+  function exchange(whole, stream) {
+    const place = hinge => hinge.getWorldPosition(new T.Vector3()).toArray().map(n => n.toFixed(3)).join();
+    const before = new Map([...new Set(doors.values())].map(hinge => [place(hinge), hinge]));
+    const swings = new Map(), angles = new Map();
+    for (const hinge of new Set(whole.hinges.values())) {
+      const old = before.get(place(hinge));
+      if (!old) continue;
+      hinge.rotation.y = old.rotation.y;
+      hinge.updateMatrix();
+      hinge.updateMatrixWorld(true);
+      if (doorSwings.moving.has(old)) swings.set(hinge, doorSwings.moving.get(old));
+      if (savedDoors?.angles.has(old)) angles.set(hinge, savedDoors.angles.get(old));
+    }
+    doorSwings.moving = swings;
+    if (savedDoors) savedDoors = {angles, swings:new Map()};
+    meshes.length = 0;
+    classroomLight?.reset();
+    publishSchool(whole);
+    roomStream = stream.session;
+    quickStart = null;
+    const equip = equipSession;
+    equipSession = null;
+    clearPlayer();
+    if (active && !paused) roomStream.start();
+    dirty = true;
+    // The small materials keep their compiled shaders alive for the same
+    // surfaces of the new school; geometry and pictures go.
+    const shared = new Set([look.bake.light1, look.bake.light2, look.bake.light3, look.bake.panelAtlas, look.bake.panelPool,
+      ...look.finishes.values(), ...Object.values(look.albedo).map(tile => tile.map)]);
+    for (const model of standIns) {
+      scene.remove(model);
+      model.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        for (const value of Object.values(mesh.material)) if (value?.isTexture && !shared.has(value)) value.dispose();
+      });
+    }
+    return equip;
+  }
+
+  // Items, covers and challenges join the session that is still being played.
+  async function outfit(equip) {
+    const session = solo;
+    for (const steps = equip?.(); steps; ) {
+      await rest();
+      if (solo !== session || steps.next().done) break;
+    }
+    if (equip && solo === session) $('item-select').hidden = !sandbox;
+    dirty = true;
+  }
+
+  // Link every surface a few at a time, for the exact target the game draws to.
+  async function warm(model) {
+    const seen = new Set(), queue = [], batch = new T.Group();
+    model.traverse(mesh => {
+      const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      queue.push(mesh);
+    });
+    const spread = async task => {
+      let deadline = performance.now() + 4;
+      for (let i = 0; i < queue.length && active; i += 3) {
+        task(queue.slice(i, i + 3));
+        if (performance.now() < deadline) continue;
+        await rest();
+        deadline = performance.now() + 4;
+      }
+    };
+    await spread(some => {
+      batch.children = some; // Borrowed for traversal, never reparented.
+      nightOutput.warmScene(batch, camera, scene);
+      batch.children = [];
+    });
+    // The driver links on its own threads; drawing sooner would wait for it.
+    for (const limit = performance.now() + 4000; active && performance.now() < limit; await rest()) {
+      if (renderer.info.programs.every(program => program.isReady?.() ?? true)) break;
+    }
+    await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
+  }
+
+  // The last megabytes are only sharper pictures, one short upload at a time.
+  async function refine(signs) {
+    await loadWatcher();
+    solo?.meetWitness(unknownStudentModel, (performance.now() - entered) / 1000);
+    const swap = async (texture, image) => { await rest(); start.sharpen(texture, image, renderer); dirty = true; };
+    const plain = async url => start.decodeImage(await download(url, {priority:'low'}), url.endsWith('.webp') ? 'image/webp' : url.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+    const field = await loadSchoolField(map.geometry.sha256, url => fetch(url, {priority:'low'}), {soloV101:true});
+    if (field) dirty = true;
+    for (const [file, texture] of look.finishes) await swap(texture, await plain('v91/' + file));
+    const {bake} = look;
+    for (const [name, {map:texture}] of Object.entries(bake.albedo)) await swap(texture, await plain('albedo-' + name + '.jpg'));
+    for (const level of [1, 2, 3]) await swap(bake['light' + level], await plain('floor-light-f' + level + '.png'));
+    const panels = await plain('night-panels.png');
+    await swap(bake.panelAtlas, panels);
+    await swap(bake.panelPool, panels);
+    for (const [key, data] of await start.readPack(start.authoredImages)) {
+      const [index, type] = key.split(' '), source = new T.Source(await start.decodeImage(data, type));
+      for (const texture of signs.get(Number(index))) await swap(texture, source);
+    }
+  }
+
+  return {
+    done,
+    begin() {
+      if (begun) return;
+      begun = true;
+      entered = performance.now();
+      label.hidden = false;
+      complete().then(signs => refine(signs).then(() => performance.mark('nis-start:refined'))
+        .catch(error => console.warn('Keeping the small pictures', error)), error => {
+        console.error('The complete school could not be raised', error);
+        performance.mark('nis-start:failed');
+        label.textContent = say('Предметы не загрузились. Обнови страницу', 'Items did not load. Reload the page');
+      });
+    },
+  };
+}
+
+// Furniture may arrive where the player already stands. Step to the nearest
+// free floor in open sight; walls were there before, so never cross one.
+const standing = new T.Vector3(), around = new T.Vector3();
+function standsFree(x, feet, z) {
+  const floor = floorAt(x, feet, z, .3);
+  if (!floor) return null;
+  const y = floor.point.y;
+  if (hit(standing.set(x, y + eye, z), down, eye - maxStep - .05)) return null;
+  for (const height of [maxStep + .05, eye * .5, eye - .1]) for (let i = 0; i < 8; i++) {
+    if (hit(standing.set(x, y + height, z), around.set(Math.cos(i * Math.PI / 4), 0, Math.sin(i * Math.PI / 4)), bodyRadius - .02)) return null;
+  }
+  return floor.point.y;
+}
+function clearPlayer() {
+  if (!active || flying || !grounded) return;
+  const {x, y, z} = camera.position, feet = y - eye;
+  if (standsFree(x, feet, z) !== null) return;
+  for (let radius = .3; radius <= 3; radius += .3) for (let i = 0; i < 16; i++) {
+    const angle = i * Math.PI / 8, dx = Math.cos(angle), dz = Math.sin(angle);
+    if (hit(standing.set(x, y + .15, z), around.set(dx, 0, dz), radius)) continue;
+    const floor = standsFree(x + dx * radius, feet, z + dz * radius);
+    if (floor === null) continue;
+    camera.position.set(x + dx * radius, floor + eye, z + dz * radius);
+    velocity.set(0, 0);
+    syncPlayer();
+    dirty = true;
+    return;
+  }
+}
+
+async function load(state, network, {soloV101 = false} = {}){
+  prepareRenderer();
   const [school,adapter,runtime] = await Promise.all([
     loadSchoolMap({soloV101}),
     rc07 ? import('./rc07.js') : null,
@@ -1027,16 +1382,7 @@ async function load(state, network, {soloV101 = false} = {}){
   loading('scene');
   await afterPaint();
   state?.signal.throwIfAborted();
-  if (studentModel && !player.skinned) {
-    // The skinned student replaces the procedural body; a failed build keeps the old one.
-    try {
-      const body = createStudentBody(studentModel);
-      scene.remove(player.root);
-      player = body;
-      player.skinned = true;
-      scene.add(player.root);
-    } catch {}
-  }
+  wearStudentBody();
   // The online worker uses the original collision export, not local patches.
   if (!network) repairStairEntry(g.scene, map.geometry.sha256);
   if (!network && adapter && !soloV101) {
@@ -2753,6 +3099,7 @@ function showHoopChallenge() {
 }
 
 function stopLocalMode(keepPhysics = false) {
+  equipSession = null;
   eveningScene?.reset();
   acousticZone.clear();
   acousticHint = undefined;
@@ -2849,6 +3196,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
     const random = roomRandom();
     solo = createSoloSession({
       scene, hit, studentModel, unknownStudentModel, observer: directed, directed, corridorCue,
+      awaitWitness: Boolean(quickStart),
       directorRandom: random, opening: directed ? 90 + 90 * random() : 0,
       roomTone: directed ? createRoomToneBeat({random}) : null,
       hearBuilding: () => Boolean(schoolAudioOutput('ambience')),
@@ -2926,97 +3274,106 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   showScore();
   // Network rounds share the same Rapier sandbox; ownership and remote poses come from the room.
   const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
-  if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) {
-    prepareSchoolCovers(rc07 && (options.mode === 'solo' || options.mode === 'hunt'));
+  equipSession = null;
+  // Each yield is a point where a session already in play may draw a frame.
+  function* equip() {
+    if (options.mode === 'solo' || options.mode === 'hunt' || options.schoolLobby || networkPhysics) {
+      prepareSchoolCovers(rc07 && (options.mode === 'solo' || options.mode === 'hunt'));
+      yield;
+    }
+    if (options.mode === 'solo') {
+      tennisVolley = createTennisVolley({
+        playing: false,
+        onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
+      });
+      document.addEventListener('visibilitychange', syncActivityClocks);
+      showTennisVolley();
+    }
+    if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
+      sandbox = schoolPhysics.createSchoolPhysics({
+        scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
+        bottleBest: ballRecords?.bottle.best ?? 0,
+        onBottleFlip: score => {
+          bottleScore = score;
+          if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
+          if (bottleChallenge?.observe(score.outcome)) showBottleChallenge(score.outcome);
+          showScore();
+        },
+        onBasket: score => {
+          baskets = score;
+          basketRecord?.note(score);
+          if (!document.hidden && hoopChallenge?.score()) showHoopChallenge();
+          showScore();
+        },
+        onBin: score => {
+          binShots = score;
+          try {
+            if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
+          } catch {}
+          showScore();
+        },
+        onBinPrecision: binPrecision ? meters => {
+          if (!active || paused || document.hidden || perfRouteRun || !binPrecision.note(meters)) return;
+          noteLocalAchievement('binPrecision', meters);
+          showScore();
+        } : undefined,
+        onTennisVolley: tennisVolley ? event => {
+          if (observeTennisCatch(tennisVolley, event, playTennisCatch)) showTennisVolley();
+        } : undefined,
+        onTennis: ({streak, phase}) => {
+          tennisStreak = streak;
+          tennisPhase = phase;
+          if (phase === 'returned') ballRecords?.tennis.note(streak);
+          showScore();
+        },
+        onImpact: (strength, pan, profile, point, sound, thrown) => {
+          if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
+          const source = schoolSoundAt(point);
+          if (source) playImpact(strength, pan, profile, source, sound);
+          if (hunt) {
+            impactPoint.copy(point);
+            if (thrown) hunt.thrownImpact(impactPoint, strength);
+            else hunt.noise(impactPoint, 2 + strength * 7);
+          }
+        },
+        onRagdollContact: strength => {
+          if (active && !paused && !document.hidden && !captureView && !hunt?.capturing && !perfRouteRun)
+            playImpact(.38 * strength, 0, [105, 960], undefined, 'body');
+        },
+        onThrow: ({pan}) => {
+          if (hoopChallenge?.state().phase === 'ready' && sandbox.heldInfo()?.name === 'ball') {
+            hoopChallenge.start();
+            showHoopChallenge();
+          }
+          solo?.noteActivity();
+          playThrow(pan);
+        },
+        onHit: strength => stagger(strength),
+        onPlane: (distance, completed) => {
+          solo?.recordPhysicalPlane(distance);
+          if (completed && noteLocalAchievement('plane', distance)) showScore();
+        },
+      });
+      yield;
+    }
+    if (binPrecision && sandbox?.hasBin) showScore();
+    if (options.mode === 'solo' && sandbox) {
+      bottleChallenge = createBottleChallenge();
+      showBottleChallenge();
+    }
+    if (options.mode === 'solo' && sandbox?.hasHoop) {
+      hoopChallenge = createHoopChallenge();
+      document.addEventListener('visibilitychange', syncActivityClocks);
+      showHoopChallenge();
+    }
+    if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
+      // Gated diagnostic for the Playwright smoke test, never a player-facing control.
+      window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorsProjectedFrames: multiplayer?.operatorsReplay?.projectedFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
+    }
   }
-  if (options.mode === 'solo') {
-    tennisVolley = createTennisVolley({
-      playing: false,
-      onFinish: evidence => { if (noteLocalAchievement('tennisVolley', evidence)) showScore(); },
-    });
-    document.addEventListener('visibilitychange', syncActivityClocks);
-    showTennisVolley();
-  }
-  if (options.mode === 'solo' || options.mode === 'hunt' || networkPhysics) {
-    sandbox = schoolPhysics.createSchoolPhysics({
-      scene, meshes, doors: physicsDoors, camera, hit, activities: options.mode === 'solo', mapVersion: map.version,
-      bottleBest: ballRecords?.bottle.best ?? 0,
-      onBottleFlip: score => {
-        bottleScore = score;
-        if (score.outcome === 'landed') ballRecords?.bottle.note(score.streak);
-        if (bottleChallenge?.observe(score.outcome)) showBottleChallenge(score.outcome);
-        showScore();
-      },
-      onBasket: score => {
-        baskets = score;
-        basketRecord?.note(score);
-        if (!document.hidden && hoopChallenge?.score()) showHoopChallenge();
-        showScore();
-      },
-      onBin: score => {
-        binShots = score;
-        try {
-          if (score > binRecord) { binRecord = score; localStorage.setItem('nis-bin-record', String(score)); }
-        } catch {}
-        showScore();
-      },
-      onBinPrecision: binPrecision ? meters => {
-        if (!active || paused || document.hidden || perfRouteRun || !binPrecision.note(meters)) return;
-        noteLocalAchievement('binPrecision', meters);
-        showScore();
-      } : undefined,
-      onTennisVolley: tennisVolley ? event => {
-        if (observeTennisCatch(tennisVolley, event, playTennisCatch)) showTennisVolley();
-      } : undefined,
-      onTennis: ({streak, phase}) => {
-        tennisStreak = streak;
-        tennisPhase = phase;
-        if (phase === 'returned') ballRecords?.tennis.note(streak);
-        showScore();
-      },
-      onImpact: (strength, pan, profile, point, sound, thrown) => {
-        if (camera.position.distanceToSquared(point) < 15 ** 2) solo?.noteActivity();
-        const source = schoolSoundAt(point);
-        if (source) playImpact(strength, pan, profile, source, sound);
-        if (hunt) {
-          impactPoint.copy(point);
-          if (thrown) hunt.thrownImpact(impactPoint, strength);
-          else hunt.noise(impactPoint, 2 + strength * 7);
-        }
-      },
-      onRagdollContact: strength => {
-        if (active && !paused && !document.hidden && !captureView && !hunt?.capturing && !perfRouteRun)
-          playImpact(.38 * strength, 0, [105, 960], undefined, 'body');
-      },
-      onThrow: ({pan}) => {
-        if (hoopChallenge?.state().phase === 'ready' && sandbox.heldInfo()?.name === 'ball') {
-          hoopChallenge.start();
-          showHoopChallenge();
-        }
-        solo?.noteActivity();
-        playThrow(pan);
-      },
-      onHit: strength => stagger(strength),
-      onPlane: (distance, completed) => {
-        solo?.recordPhysicalPlane(distance);
-        if (completed && noteLocalAchievement('plane', distance)) showScore();
-      },
-    });
-  }
-  if (binPrecision && sandbox?.hasBin) showScore();
-  if (options.mode === 'solo' && sandbox) {
-    bottleChallenge = createBottleChallenge();
-    showBottleChallenge();
-  }
-  if (options.mode === 'solo' && sandbox?.hasHoop) {
-    hoopChallenge = createHoopChallenge();
-    document.addEventListener('visibilitychange', syncActivityClocks);
-    showHoopChallenge();
-  }
-  if ((sandbox || options.schoolLobby) && new URLSearchParams(location.search).has('debug')) {
-    // Gated diagnostic for the Playwright smoke test, never a player-facing control.
-    window.__nisDebug = () => ({cover: coverIndex?.candidates ?? 0, activeCovers: activeCovers.size, coverId: cover?.id, ...sandbox?.stats(), hidden: Boolean(cover && !coverMotion), staggered: staggerTime > 0, bodyClip: player.clip, bodyVisible: player.root.visible, canStand: sandbox?.ragdollReady() ?? false, operatorsPlaybackFrames: multiplayer?.operatorsPlaybackFrames ?? 0, operatorsProjectedFrames: multiplayer?.operatorsReplay?.projectedFrames ?? 0, operatorPhone: multiplayer?.phone?.debug()});
-  }
+  // A fast start walks first; furniture, items and covers come with the complete school.
+  if (quickStart) equipSession = equip;
+  else [...equip()];
   $('item-select').hidden = !sandbox || networkPhysics;
   $('item-use').hidden = true;
   $('item-select').textContent = say('Предметы', 'Items');
@@ -3117,6 +3474,7 @@ export async function firstSoloFrame() {
   if (active) {
     renderer.setAnimationLoop(frame);
     roomStream?.start();
+    quickStart?.begin();
   }
 }
 export function leave() {
