@@ -121,7 +121,7 @@ let huntStationSeed = null;
 // Hunt actions held on E: opening a panel lid (students) or «Прислушаться» (the Hall Monitor).
 let useHeld = false, keyboardUseHeld = false, lid = null, listenHold = 0, rushUntil = 0, markers;
 const usesStamina = () => Boolean(solo || hunt || multiplayer?.arena);
-const canFly = () => !multiplayer && (!usesStamina() || (rc07 && solo && !hunt));
+const canFly = () => !multiplayer && !foyer && (!usesStamina() || (rc07 && solo && !hunt));
 const inSchoolLobby = () => Boolean(multiplayer?.game?.lobbySpawn && multiplayer.game.phase === 'wait');
 const networkSchool = () => multiplayer?.game?.schoolRevision !== undefined;
 const seekOnly = () => multiplayer?.game?.seekSearch && multiplayer.game.role === 'seeker';
@@ -861,6 +861,15 @@ async function coldLoad(spawnId, network, soloMode) {
       performance.mark('nis-start:fallback');
     }
   }
+  if (foyer?.pack && !soloV101) {
+    try { return await openRound(spawnId, network); }
+    catch (error) {
+      if (error?.name === 'AbortError' || renderer?.getContext().isContextLost() || !foyer) throw error;
+      console.warn('The light network map is unavailable, loading the complete one', error);
+      performance.mark('nis-round:fallback');
+    }
+  }
+  retireFoyer();
   if (mode === 'full' || network) return load(undefined, network, {soloV101});
   const controller = new AbortController();
   streamLoad = controller;
@@ -898,6 +907,11 @@ function loadWatcher() {
   return prepareUnknownStudentModel().then(gltf => { unknownStudentModel = gltf; }).catch(() => {});
 }
 
+const roundNeeds = ({mode, networkMode}) => ({
+  physics:mode === 'hunt' || mode === 'multiplayer' && Boolean(networkMode) && networkMode !== 'free',
+  monitor:mode === 'hunt' || ['hunt', 'seek'].includes(networkMode),
+});
+
 export async function prepare(options = {}) {
   language = options.language || prefs?.language || 'ru';
   loadingObserver = options.onLoading;
@@ -919,11 +933,9 @@ export async function prepare(options = {}) {
   if (directorMode(options) && !quick) {
     assets.push(loadWatcher());
   }
-  const networkPhysics = options.mode === 'multiplayer' && Boolean(options.networkMode) && options.networkMode !== 'free';
-  if ((options.mode === 'solo' && !quick) || options.mode === 'hunt' || networkPhysics) assets.push(loadPhysics());
-  if (options.mode === 'hunt' || ['hunt', 'seek'].includes(options.networkMode)) {
-    assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
-  }
+  const needs = roundNeeds(options);
+  if ((options.mode === 'solo' && !quick) || needs.physics) assets.push(loadPhysics());
+  if (needs.monitor) assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
   const zone = arenaMode && options.zoneRevision;
   if (zone && zonedArena?.revision !== zone) {
@@ -1067,39 +1079,123 @@ function publishSchool({model, parts, eveningField, light, finish, hinges, filte
   scene.add(model);
 }
 
+// School Wi-Fi comes and goes. The game is already playable, so keep asking.
+async function persist(task, tries = Infinity) {
+  for (let delay = 2000; ; delay = Math.min(30_000, delay * 2)) {
+    try { return await task(); }
+    catch (error) {
+      if (!--tries || error.status) throw error;
+      console.warn('Waiting for the connection', error);
+    }
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+// Take turns with the game: a slice of work, then a rendered frame. A slow
+// computer gets longer slices, otherwise waiting for frames would never end.
+function takeTurns() {
+  let slice = 4, deadline = 0;
+  const rest = async () => {
+    const from = performance.now();
+    await new Promise(resolve => {
+      if (document.hidden || !active) setTimeout(resolve, 0);
+      else requestAnimationFrame(() => setTimeout(resolve, 0));
+    });
+    const now = performance.now();
+    slice = Math.min(150, Math.max(4, (now - from) * .3));
+    deadline = now + slice;
+  };
+  return {rest, share:() => performance.now() < deadline ? undefined : rest(), budget:() => slice};
+}
+
+function arrivalLabel() {
+  const label = document.createElement('p');
+  label.id = 'school-arrival';
+  label.hidden = true;
+  $('tour').append(label);
+  return label;
+}
+
+// The last megabytes are only sharper pictures, one short upload at a time.
+async function sharpenSchool({start, look, signs, pictures, soloV101}, rest) {
+  const swap = async (texture, image) => { await rest(); start.sharpen(texture, image, renderer); dirty = true; };
+  const plain = async url => start.decodeImage(await download(url, {priority:'low'}), url.endsWith('.webp') ? 'image/webp' : url.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+  const field = await loadSchoolField(map.geometry.sha256, url => fetch(url, {priority:'low'}), {soloV101});
+  if (field) dirty = true;
+  for (const [file, texture] of look.finishes) await swap(texture, await plain('v91/' + file));
+  const {bake} = look;
+  for (const [name, {map:texture}] of Object.entries(bake.albedo)) await swap(texture, await plain('albedo-' + name + '.jpg'));
+  for (const level of [1, 2, 3]) await swap(bake['light' + level], await plain('floor-light-f' + level + '.png'));
+  const panels = await plain('night-panels.png');
+  await swap(bake.panelAtlas, panels);
+  await swap(bake.panelPool, panels);
+  for (const [key, data] of await pictures()) {
+    const [index, type] = key.split(' '), source = new T.Source(await start.decodeImage(data, type));
+    for (const texture of signs.get(Number(index))) await swap(texture, source);
+  }
+}
+
+// Geometry and pictures go; the lighting shared with the next school stays.
+function disposeStandIn(model, {bake, finishes, albedo}) {
+  const shared = new Set([bake.light1, bake.light2, bake.light3, bake.panelAtlas, bake.panelPool,
+    ...finishes.values(), ...Object.values(albedo).map(tile => tile.map)]);
+  scene.remove(model);
+  model.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    for (const value of Object.values(mesh.material)) if (value?.isTexture && !shared.has(value)) value.dispose();
+  });
+}
+
 async function openBuilding() {
+  const stage = await readBuilding();
+  quickStart = completeInPlay({...stage, raised:await raiseBuilding(stage)});
+  performance.mark('nis-start:building');
+}
+
+// The first pack and the lighting made from it. `share` is its part of the meter.
+async function readBuilding(share = 1) {
   prepareRenderer();
   const controller = new AbortController(), {signal} = controller;
   streamLoad = controller;
   try {
-    const [school, adapter, start] = await Promise.all([loadSchoolMap({soloV101:true}), import('./rc07.js'), import('./school-start.js')]);
-    map = school;
+    const [adapter, start] = await Promise.all([import('./rc07.js'), import('./school-start.js')]);
     loading('geometry', 0);
     const size = start.transferBytes(start.building);
     let last = -1;
     const [pack] = await Promise.all([
       start.readPack(start.building, {signal, priority:'high', report:received => {
         const percent = Math.floor(100 * received / size);
-        if (percent !== last) loading('geometry', (last = percent) / 100);
+        if (percent !== last) loading('geometry', share * (last = percent) / 100);
       }}),
       prepareStudentModel().then(gltf => { studentModel = gltf; }).catch(() => {}),
     ]);
-    loading('decode');
     const parse = bytes => adapter.parseGeometry(new GLTFLoader(new T.LoadingManager()).setMeshoptDecoder(MeshoptDecoder), bytes, {soloV101:true});
     const source = start.packLook(pack);
-    const [gltf, bake, finishes] = await Promise.all([parse(start.packModel(pack)),
-      loadSurfaceTextures(renderer, source.lighting), adapter.loadFinishes(source.finish)]);
-    installSchoolField(...source.field());
+    const [bake, finishes] = await Promise.all([loadSurfaceTextures(renderer, source.lighting), adapter.loadFinishes(source.finish)]);
+    signal.throwIfAborted();
+    return {start, adapter, parse, building:pack, field:source.field, look:{bake, finishes, albedo:{...bake.albedo}}};
+  } finally {
+    if (streamLoad === controller) streamLoad = null;
+  }
+}
+
+async function raiseBuilding({start, adapter, parse, building, field, look}) {
+  const controller = new AbortController(), {signal} = controller;
+  streamLoad = controller;
+  try {
+    map = await loadSchoolMap({soloV101:true});
+    loading('decode');
+    const gltf = await parse(start.packModel(building));
+    installSchoolField(...field());
     signal.throwIfAborted();
     loading('scene');
     await afterPaint();
     wearStudentBody();
-    const look = {bake, finishes, albedo:{...bake.albedo}};
     const raised = await raiseSchool(gltf, look, adapter);
     signal.throwIfAborted();
     publishSchool(raised);
-    quickStart = completeInPlay({start, adapter, look, parse, building:pack, raised});
-    performance.mark('nis-start:building');
+    return raised;
   } finally {
     if (streamLoad === controller) streamLoad = null;
   }
@@ -1112,10 +1208,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   const sizes = [start.furniture, start.decor, start.whole].map(start.transferBytes);
   const total = sizes.reduce((sum, bytes) => sum + bytes, physicsBytes);
   const standIns = [raised.model];
-  const label = document.createElement('p');
-  label.id = 'school-arrival';
-  label.hidden = true;
-  $('tour').append(label);
+  const label = arrivalLabel();
   let settle, begun = false, entered = 0;
   const done = new Promise(resolve => { settle = resolve; });
   const report = (key, bytes) => {
@@ -1124,32 +1217,8 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     if (!active) loading('geometry', percent / 100);
     label.textContent = say('Догружаем мебель и предметы', 'Loading furniture and items') + ' · ' + percent + '%';
   };
-  // School Wi-Fi comes and goes. The game is already playable, so keep asking.
-  async function persist(task, tries = Infinity) {
-    for (let delay = 2000; ; delay = Math.min(30_000, delay * 2)) {
-      try { return await task(); }
-      catch (error) {
-        if (!--tries || error.status) throw error;
-        console.warn('Waiting for the connection', error);
-      }
-      await new Promise(resolve => setTimeout(resolve, delay));
-    }
-  }
   const fetchPack = index => persist(() => start.readPack(index, {report:bytes => report(index, bytes)}));
-  // Take turns with the game: a slice of work, then a rendered frame. A slow
-  // computer gets longer slices, otherwise waiting for frames would never end.
-  let slice = 4, deadline = 0;
-  const rest = async () => {
-    const from = performance.now();
-    await new Promise(resolve => {
-      if (document.hidden || !active) setTimeout(resolve, 0);
-      else requestAnimationFrame(() => setTimeout(resolve, 0));
-    });
-    const now = performance.now();
-    slice = Math.min(150, Math.max(4, (now - from) * .3));
-    deadline = now + slice;
-  };
-  const share = () => performance.now() < deadline ? undefined : rest();
+  const {rest, share, budget} = takeTurns();
   // One after another, without waiting for the game to unpack each of them.
   const furniture = fetchPack(start.furniture);
   const physics = furniture.then(() => persist(loadPhysics)).then(() => report('physics', physicsBytes));
@@ -1158,7 +1227,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 
   async function complete() {
     const chairs = await furniture;
-    const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget:() => slice});
+    const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget});
     await warm(decorated.model);
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
@@ -1179,7 +1248,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
       }}) ?? Promise.reject(Error('School texture index unavailable')), 6);
     await rest();
     look.bake.albedo = {...look.albedo};
-    const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget:() => slice});
+    const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget});
     await stream.finish(look.bake, currentSchoolField());
     await warm(whole.model);
     for (const mesh of whole.parts) {
@@ -1221,17 +1290,8 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     if (active && !paused) roomStream.start();
     dirty = true;
     // The small materials keep their compiled shaders alive for the same
-    // surfaces of the new school; geometry and pictures go.
-    const shared = new Set([look.bake.light1, look.bake.light2, look.bake.light3, look.bake.panelAtlas, look.bake.panelPool,
-      ...look.finishes.values(), ...Object.values(look.albedo).map(tile => tile.map)]);
-    for (const model of standIns) {
-      scene.remove(model);
-      model.traverse(mesh => {
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        for (const value of Object.values(mesh.material)) if (value?.isTexture && !shared.has(value)) value.dispose();
-      });
-    }
+    // surfaces of the new school.
+    for (const model of standIns) disposeStandIn(model, look);
     return equip;
   }
 
@@ -1273,25 +1333,10 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
   }
 
-  // The last megabytes are only sharper pictures, one short upload at a time.
   async function refine(signs) {
     await loadWatcher();
     solo?.meetWitness(unknownStudentModel, (performance.now() - entered) / 1000);
-    const swap = async (texture, image) => { await rest(); start.sharpen(texture, image, renderer); dirty = true; };
-    const plain = async url => start.decodeImage(await download(url, {priority:'low'}), url.endsWith('.webp') ? 'image/webp' : url.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
-    const field = await loadSchoolField(map.geometry.sha256, url => fetch(url, {priority:'low'}), {soloV101:true});
-    if (field) dirty = true;
-    for (const [file, texture] of look.finishes) await swap(texture, await plain('v91/' + file));
-    const {bake} = look;
-    for (const [name, {map:texture}] of Object.entries(bake.albedo)) await swap(texture, await plain('albedo-' + name + '.jpg'));
-    for (const level of [1, 2, 3]) await swap(bake['light' + level], await plain('floor-light-f' + level + '.png'));
-    const panels = await plain('night-panels.png');
-    await swap(bake.panelAtlas, panels);
-    await swap(bake.panelPool, panels);
-    for (const [key, data] of await start.readPack(start.authoredImages)) {
-      const [index, type] = key.split(' '), source = new T.Source(await start.decodeImage(data, type));
-      for (const texture of signs.get(Number(index))) await swap(texture, source);
-    }
+    await sharpenSchool({start, look, signs, pictures:() => start.readPack(start.authoredImages), soloV101:true}, rest);
   }
 
   return {
@@ -1310,6 +1355,112 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
       });
     },
   };
+}
+
+// ---- Fast start of a round. Hunt and rooms play on the complete network map, so
+// nobody meets furniture the server knows and they do not see. Until its light
+// copy arrives the player walks in the same bare building as Free Play.
+let foyer = null, roundStart, roundPictures = null;
+function roundStartsFast() {
+  if (!rc07 || streamQuery.get('mapStream') !== null) return Promise.resolve(null);
+  return roundStart ??= Promise.all([import('./round-start.js'), loadSchoolMap(), startsFast()])
+    .then(([round, school, building]) => building && round.canStartRound(school.geometry.sha256) ? round : null)
+    .catch(() => { roundStart = undefined; return null; });
+}
+
+// Resolves to null when the ordinary entry should simply go on. `walking` tells
+// whether there is a building to enter() with mode 'foyer' until `received`.
+export async function openFoyer(options) {
+  language = options.language || prefs?.language || 'ru';
+  loadingObserver = options.onLoading;
+  if (foyer) return foyer;
+  if (pending) return null;
+  const round = await roundStartsFast();
+  if (!round) return null;
+  try {
+    const start = await import('./school-start.js'), needs = roundNeeds(options);
+    const physicsBytes = needs.physics && !schoolPhysics ? 1_300_000 : 0, monitorBytes = needs.monitor && !monitorTemplate ? 620_000 : 0;
+    const first = start.transferBytes(start.building), total = first + round.roundBytes + physicsBytes + monitorBytes;
+    const stage = await readBuilding(first / total);
+    const next = {...stage, round, walking:false, pack:null, label:arrivalLabel()}, received = new Map([['building', first]]);
+    let share = 0;
+    const report = (key, bytes) => {
+      received.set(key, bytes);
+      share = [...received.values()].reduce((sum, value) => sum + value, 0) / total;
+      const percent = Math.min(99, Math.floor(100 * share));
+      if (!active) loading('geometry', percent / 100);
+      next.label.textContent = say('Загружаем раунд', 'Loading the round') + ' · ' + percent + '%';
+    };
+    const since = performance.now();
+    next.received = (async () => {
+      const pack = await persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes))));
+      report('map', round.roundBytes);
+      if (needs.physics) await persist(loadPhysics).then(() => report('physics', physicsBytes));
+      if (needs.monitor) await persist(prepareHallMonitor).then(() => report('monitor', monitorBytes));
+      await persist(() => import('./room-stream.js'));
+      next.pack = pack;
+      performance.mark('nis-round:received');
+    })();
+    next.received.catch(() => {}); // Reported by whoever waits for it.
+    // A quick line brings the round before a walk would be worth it.
+    await Promise.race([next.received.catch(() => {}), new Promise(resolve => setTimeout(resolve, 700))]);
+    const before = first / total, left = (performance.now() - since) * (1 - share) / Math.max(1e-6, share - before);
+    if (left > 4000) {
+      next.raised = await raiseBuilding(stage);
+      next.walking = true;
+    }
+    return foyer = next;
+  } catch (error) {
+    if (error?.name === 'AbortError' || renderer?.getContext().isContextLost()) throw error;
+    console.warn('Opening the round without a walk', error);
+    performance.mark('nis-round:fallback');
+    return null;
+  }
+}
+
+// Stop playing in the foyer, keep its picture and the captured mouse.
+export function closeFoyer() {
+  active = false;
+  keys.clear();
+  velocity.set(0, 0);
+  resetTouch();
+  emitPrompt(null);
+  syncMouseCapture();
+  $('pad').hidden = true;
+  foyer.label.hidden = true;
+  renderer.setAnimationLoop(null);
+}
+
+function retireFoyer() {
+  if (!foyer) return;
+  const {label, raised, look} = foyer;
+  foyer = null;
+  label.remove();
+  if (!raised) return;
+  classroomLight?.reset();
+  doorSwings.moving.clear();
+  savedDoors = null;
+  meshes.length = 0;
+  cachedArenaHit = undefined;
+  disposeStandIn(raised.model, look);
+}
+
+async function openRound(spawnId, network) {
+  const {round, start, look, pack} = foyer, controller = new AbortController();
+  streamLoad = controller;
+  look.bake.albedo = {...look.albedo};
+  const arrived = {...round.openRound(pack), look, async signs(gltf) { arrived.pictures = await start.authoredTextures(gltf, round.authored); }};
+  const state = {signal:controller.signal, spawnId, arrived};
+  try {
+    await load(state, network);
+    roundPictures = {start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
+    performance.mark('nis-round:raised');
+  } catch (error) {
+    state.stream?.session.dispose();
+    throw error;
+  } finally {
+    if (streamLoad === controller) streamLoad = null;
+  }
 }
 
 // Furniture may arrive where the player already stands. Step to the nearest
@@ -1351,7 +1502,7 @@ async function load(state, network, {soloV101 = false} = {}){
   ]);
   state?.signal.throwIfAborted();
   map = school;
-  const lighting = runtime?.createStreamLighting(state.signal);
+  const arrived = state?.arrived, lighting = arrived ? undefined : runtime?.createStreamLighting(state.signal);
   const loader = new GLTFLoader(rc07 ? new T.LoadingManager() : undefined).setMeshoptDecoder(MeshoptDecoder);
   let lastProgress = -1;
   function updateProgress(fraction) {
@@ -1363,12 +1514,17 @@ async function load(state, network, {soloV101 = false} = {}){
   async function loadGeometry() {
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
-        geometryPilot:state.geometryPilot, deferDetail:soloV101,
+        geometryPilot:state.geometryPilot, deferDetail:soloV101 || Boolean(arrived), core:arrived?.core,
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer, camera,
-        parse:bytes => adapter.parseGeometry(loader, bytes, {soloV101}),
+        parse:async bytes => {
+          const gltf = await adapter.parseGeometry(loader, bytes, {soloV101});
+          await arrived?.signs(gltf);
+          return gltf;
+        },
         signal:state.signal, invalidate:() => { dirty = true; },
       });
       if (state.stream) return state.stream.gltf;
+      if (arrived) throw Error('Network map texture index unavailable');
     }
     if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress, {soloV101});
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
@@ -1377,17 +1533,17 @@ async function load(state, network, {soloV101 = false} = {}){
       if (event.total) updateProgress(Math.min(1, event.loaded / event.total));
     });
   }
-  loading('geometry');
+  loading(arrived ? 'decode' : 'geometry');
   const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
-    loadSurfaceTextures(renderer, lighting),
-    loadSchoolField(map.geometry.sha256, lighting?.request, {soloV101}),
+    arrived?.look.bake ?? loadSurfaceTextures(renderer, lighting),
+    arrived ? installSchoolField(...arrived.field) : loadSchoolField(map.geometry.sha256, lighting?.request, {soloV101}),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
-    adapter?.loadFinishes(),
+    arrived?.look.finishes ?? adapter?.loadFinishes(),
   ]);
   state?.signal.throwIfAborted();
-  if (state?.stream) lighting.validate(state.stream.lighting);
+  if (state?.stream) lighting?.validate(state.stream.lighting);
   loading('scene');
   await afterPaint();
   state?.signal.throwIfAborted();
@@ -1440,6 +1596,7 @@ async function load(state, network, {soloV101 = false} = {}){
   // Publish only after the core, full collision BVHs, lighting and local
   // high-resolution textures are complete. A failed load owns no live meshes.
   if (state) state.published = true;
+  retireFoyer();
   doors = hinges;
   eveningScene?.dispose();
   eveningScene = createEveningScene({field:eveningField,map,scene,doors,cast:nearestMeshHit,random:roomRandom()});
@@ -3484,6 +3641,13 @@ export async function firstSoloFrame() {
     renderer.setAnimationLoop(frame);
     roomStream?.start();
     quickStart?.begin();
+    if (foyer?.walking) foyer.label.hidden = false;
+    if (roundPictures) {
+      const late = roundPictures;
+      roundPictures = null;
+      sharpenSchool(late, takeTurns().rest).then(() => performance.mark('nis-round:refined'))
+        .catch(error => console.warn('Keeping the small pictures', error));
+    }
   }
 }
 export function leave() {

@@ -959,6 +959,42 @@ for (const button of document.querySelectorAll('#pause-view [aria-haspopup="dial
 }
 $('panel').addEventListener('close', () => bindingsView?.stop());
 
+// On slow school internet the player walks in the empty building until the
+// round has arrived, then the ordinary entry goes on behind the loading screen.
+async function waitInFoyer(options, current) {
+  const foyer = await tour.openFoyer(options);
+  if (current !== session) return false;
+  if (!foyer) return true;
+  const resume = $('resume'), meter = $('load-meter'), text = resume.textContent;
+  if (foyer.walking) {
+    tour.enter(undefined, {mode:'foyer', language:gameLanguage});
+    await tour.firstSoloFrame();
+    if (current !== session) return false;
+    performance.mark('solo:foyer');
+    $('tour').toggleAttribute('data-foyer', true);
+    closeLoadingPlane?.();
+    $('pause-view').close();
+    document.activeElement?.blur(); // Space must jump, not press «Exit».
+    resume.disabled = false;
+    resume.onclick = tour.resume;
+  }
+  try { await foyer.received; }
+  finally {
+    if (current === session && foyer.walking) {
+      tour.closeFoyer();
+      $('tour').toggleAttribute('data-foyer', false);
+      if ($('panel').open) $('panel').close();
+      $('pause-view').close();
+      $('pause-view').show();
+      resume.hidden = false;
+      resume.disabled = true;
+      resume.textContent = text;
+      meter.removeAttribute('value');
+    }
+  }
+  return current === session;
+}
+
 let closeLoadingPlane;
 async function openTour(button, mode) {
   closeLoadingPlane?.();
@@ -985,6 +1021,7 @@ async function openTour(button, mode) {
   const spawnId = gameActive ? undefined : button.dataset.spawn;
   const resume = $('resume');
   $('tour').classList.remove('live-view');
+  $('tour').toggleAttribute('data-foyer', false);
   $('tour').toggleAttribute('data-room-entry', Boolean(networkRound));
   const meter = $('load-meter');
   meter.removeAttribute('value');
@@ -1025,6 +1062,7 @@ async function openTour(button, mode) {
       resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
     }
     preparedScene = multiplayer ? 'network' : 'local';
+    if (rc07 && (hunt || multiplayer) && !await waitInFoyer({...options, onLoading}, current)) return;
     await tour.prepare({...options, spawnId, onLoading});
     schoolPrepared = true;
     if (current !== session) return;
