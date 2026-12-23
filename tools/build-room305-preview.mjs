@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFile, readdir, writeFile} from 'node:fs/promises';
+import {gzipSync} from 'node:zlib';
 
 import {partBytes} from '../rc07-transfer.js';
 
@@ -54,10 +55,18 @@ async function emit(path, bytes) {
   }
 }
 async function emitParts(path, bytes) {
-  await Promise.all(Array.from({length:Math.ceil(bytes.length/partBytes)}, (_,i) =>
-    emit(at(mapDir + path + '.part' + i),bytes.subarray(i*partBytes,(i+1)*partBytes))));
+  // Hosts compress text only. Each piece also ships a gzip copy.
+  await Promise.all(Array.from({length:Math.ceil(bytes.length/partBytes)}, async (_,i) => {
+    const part = bytes.subarray(i*partBytes,(i+1)*partBytes);
+    await emit(at(mapDir + path + '.part' + i),part);
+    await emit(at(mapDir + path + '.part' + i + '.gz'),gzipSync(part, {level:9}));
+  }));
 }
 await emitParts(asset,glb);
+for (const folder of ['dist/characters/', mapDir + 'characters/']) {
+  for (const name of await readdir(at(folder))) if (name.endsWith('.glb'))
+    await emit(at(folder + name + '.gz'), gzipSync(await readFile(at(folder + name)), {level:9}));
+}
 
 // Keep Rapier's JS and the identical WASM in small separate resources.
 // Guard the pinned upstream initializer so a package upgrade cannot silently alter it.
@@ -73,7 +82,7 @@ const rapierPlugin = {
   setup(bundle) {
     bundle.onLoad({filter:/[/\\]rapier3d-compat[/\\]dist[/\\]rapier[.]mjs$/}, () => ({
       contents:"import {readParts} from './rc07-transfer.js';\n" +
-        rapier.replace(inline, '(yield readParts(' + JSON.stringify(wasmUrl) + ',' + wasm.length + ')).buffer'),
+        rapier.replace(inline, '(yield readParts(' + JSON.stringify(wasmUrl) + ',' + wasm.length + ', undefined, {gzip:true})).buffer'),
       resolveDir:fileURLToPath(root),
       loader:'js',
     }));
