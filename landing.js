@@ -1,6 +1,6 @@
 // Title screen: scroll flies the camera through the school, the menu rides on it.
 import {END, beats, clamp, easeIO, easeIn, easeOut, frameAt, lin, links, mix, modes, nextBeat, quadAt, quadMatrix, streamFlight, tv} from './landing-flight.js';
-import {receiveEarlyFiles} from './early-files.js';
+import {readyToLeave, receiveEarlyFiles} from './early-files.js';
 import {createMenuOutput} from './menu-hum.js';
 import {readSoundMix, soundFader} from './sound-mix.js';
 
@@ -502,5 +502,16 @@ function headStart() {
   hunting = true;
   receiveEarlyFiles(() => mode !== 'hunt', 'hunt').catch(() => {}).finally(() => { hunting = false; });
 }
+// Start pressed in the middle of a large file: let it finish first, if that is quicker.
+addEventListener('click', event => {
+  const link = event.target.closest?.('a[href^="/room-305/"]');
+  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (link.getAttribute('aria-busy') === 'true') return event.preventDefault();
+  const last = readyToLeave();
+  if (!last) return;
+  event.preventDefault();
+  link.setAttribute('aria-busy', 'true');
+  last.then(() => { link.removeAttribute('aria-busy'); location.assign(link.href); });
+});
 // Free Play's first files, one at a time and after everything this page needs.
 addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles().then(() => { quiet = true; headStart(); }).catch(() => {}), 1200)));

@@ -86,6 +86,7 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
 .icon .off, #open-menu .lines { display: none }
 #sound:not([aria-pressed=true]) .on { display: none }
 #sound:not([aria-pressed=true]) .off { display: block }
+a[aria-busy=true] { opacity: .72; cursor: progress }
 .nav .pill { min-height: max(44px, 46 * var(--u)); font-size: max(15px, 17 * var(--u)) }
 @media (hover: hover) {
   .links > a:hover, .drop > button:hover, .icon:hover, .code:hover { color: var(--lamp) }

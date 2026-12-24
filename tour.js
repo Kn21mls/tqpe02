@@ -4163,19 +4163,30 @@ function footHeight(x,y,z) {
 function clearsRiser(contact, feet, heading, footOrigin) {
   if (!grounded) return false;
   if (shortRiser(contact)) return true;
+  // Coming down a slanted flight, one side of the body is still over the step
+  // above: its foot probe starts inside that step and meets the riser from within.
+  if (level(floorAt(footOrigin.x, feet, footOrigin.z, 0)) > contact.point.y) {
+    stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
+    return !hit(stepProbe, heading, contact.distance + .035);
+  }
   // The capsule reaches a riser before its centre reaches the tread. Check
   // for a surface just beyond the contact, then keep the actual feet on the
   // tread under the centre until they cross the edge.
   stepProbe.copy(contact.point).addScaledVector(heading, .035);
   const tread = floorAt(stepProbe.x, feet, stepProbe.z, .02);
-  if (!tread?.face || tread.point.y <= contact.point.y) return false;
+  if (level(tread) <= contact.point.y) return false;
+  stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
+  return !hit(stepProbe, heading, contact.distance + .035);
+}
+
+// The height of a surface one can stand on, or minus infinity.
+function level(tread) {
+  if (!tread?.face) return -Infinity;
   contactNormal.copy(tread.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(tread.object.matrixWorld));
   // Some double-sided treads in the diagonal flight are wound downwards.
   // The support ray comes from above. Test the slope of the side it reached.
   if (tread.object.material?.side === T.DoubleSide && contactNormal.y < 0) contactNormal.negate();
-  if (contactNormal.y < .7) return false;
-  stepProbe.copy(footOrigin).y = feet + maxStep + contactSkin;
-  return !hit(stepProbe, heading, contact.distance + .035);
+  return contactNormal.y < .7 ? -Infinity : tread.point.y;
 }
 
 function sweepBody(position, feet, rise, distance) {
@@ -4260,22 +4271,34 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dirty = true;
   }
 
-  if (allowSlide && solidTravel < (block?.travel ?? distance)) {
+  if (!allowSlide || travelled >= distance) return;
+  const remain = 1 - travelled / distance;
+  if (useTorso) {
+    // Along what the body itself touches. A single ray meets one facet of a round
+    // handrail, which may face anywhere: a runner beside a slanted flight stood still.
+    const reach = Math.min(distance - travelled, .04);
+    torsoProbe.copy(position).y += travelled ? 0 : rise;
+    const away = flightMeshSweep.wallNormal(torsoProbe, eye, dir.x * reach, dir.z * reach, .42);
+    const into = away ? dx * away.x + dz * away.z : 0;
+    if (into < 0) {
+      move((dx - into * away.x) * remain, (dz - into * away.z) * remain, false, gripping);
+      return;
+    }
+  }
+  if (solidTravel < (block?.travel ?? distance)) {
     // Preserve tangential motion when the capsule, not a single ray, hits.
-    const remain = 1 - travelled / distance;
     if (Math.abs(dx) > .001 && Math.abs(dz) > .001) {
       move(dx * remain, 0, false, gripping);
       move(0, dz * remain, false, gripping);
     }
-  } else if (allowSlide && block?.contact.face) {
+  } else if (block?.contact.face) {
     const {contact} = block;
     contactNormal.copy(contact.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(contact.object.matrixWorld));
     const length = Math.hypot(contactNormal.x, contactNormal.z);
     if (length > .1) {
       const nx = contactNormal.x / length, nz = contactNormal.z / length;
       const into = dx * nx + dz * nz;
-      const remainder = 1 - travelled / distance;
-      move((dx - into * nx) * remainder, (dz - into * nz) * remainder, false, gripping);
+      move((dx - into * nx) * remain, (dz - into * nz) * remain, false, gripping);
     }
   }
 }
