@@ -5,7 +5,8 @@ import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
 import {mountSoundMix, readSoundMix} from './sound-mix.js';
-import {initMenu, setMenuSoundMix} from './menu.js';
+import {receiveEarlyFiles} from './early-files.js';
+import {initMenu, setMenuSoundMix, titleLobby} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
 import {probeOperatorsCapability, readRoomCode} from './room-service.js';
@@ -172,6 +173,7 @@ function renderRoom() {
   const online = roomService?.kind === 'online';
   $('room-title').textContent = online ? (roomService.localPreview ? copy.localRoomTitle : copy.onlineRoomTitle)
     : roomService ? copy.lanTitle : copy.roomTitle;
+  if (area === 'play') titleLobby();
   $('room-note').textContent = online ? (roomService.localPreview ? copy.localRoomNote : copy.onlineRoomNote)
     : roomService ? copy.lanNote : copy.roomNote;
   $('create-room').textContent = roomService ? copy.lanCreate : copy.roomCreate;
@@ -793,6 +795,7 @@ function applyLanguage() {
   document.documentElement.lang = language;
   guide.localize(language);
   document.title = 'NIS Files — ' + (gameArea ? copy.title : 'Неточности карты');
+  if (area === 'play') titleLobby();
   updateModeCard();
   $('hunt-use').textContent = copy.huntUseShort;
   $('start-solo').textContent = roomService ? copy.startSolo : copy.start;
@@ -980,6 +983,10 @@ async function warmRound() {
   } catch (error) { console.warn('The round will load on entry', error); }
 }
 addEventListener('load', () => setTimeout(warmRound, 1200));
+// Someone reading about Free Play in the lobby gets the same quiet head start.
+if (!rc07) addEventListener('load', () => setTimeout(() => {
+  if (area === 'play' && selectedMode === 'free') receiveEarlyFiles(() => gameActive || selectedMode !== 'free').catch(() => {});
+}, 1200));
 
 // On slow school internet the player walks in the empty building until the
 // round has arrived, then the ordinary entry goes on behind the loading screen.
