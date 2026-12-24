@@ -105,7 +105,7 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 @keyframes strike { 0% { opacity: .1 } 18% { opacity: .9 } 30% { opacity: .15 } 62% { opacity: .7 } 74% { opacity: .3 } 90% { opacity: 1 } }
 .next { position: absolute; z-index: 4; right: max(34 * var(--u), env(safe-area-inset-right)); bottom: max(34 * var(--u), env(safe-area-inset-bottom)); display: grid; place-items: center; width: 48px; height: 48px; color: var(--quiet); transition: opacity .3s, visibility .3s, color .25s }
 .next svg { width: 22px; animation: nudge .9s 2s ease-in-out 3 }
-.next span { position: absolute; right: 0; top: 0; height: 100%; display: flex; align-items: center; padding: 0 50px 0 16px; font-size: max(15px, 20 * var(--u)); white-space: nowrap; text-shadow: 0 0 .6em rgba(0, 0, 0, .9); opacity: 0; transition: opacity .6s; pointer-events: none }
+.next span { position: absolute; right: 0; top: 0; height: 100%; display: flex; align-items: center; padding: 0 50px 0 4px; font-size: max(15px, 20 * var(--u)); white-space: nowrap; text-shadow: 0 0 .6em rgba(0, 0, 0, .9); opacity: 0; transition: opacity .6s; pointer-events: none }
 .next.is-named span { opacity: 1; pointer-events: auto }
 @keyframes nudge { 50% { transform: translateY(4px) } }
 
