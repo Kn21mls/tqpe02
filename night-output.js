@@ -1,4 +1,4 @@
-import {disturbance} from './after-hours-field.js';
+import {addEveningLookup, disturbance} from './after-hours-field.js';
 import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
@@ -48,6 +48,11 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
     const panelFade = `
       uniform vec4 corridorFade[3];
       uniform vec4 panelDisturbance;
+      // A lamp that is out tonight leaves no streak on the floor or in a pane.
+      float panelBurns(vec2 hit, float layer) {
+        // The floor reads a wide blur of several lamps, a pane one sharp footprint.
+        return eveningReady > 0. ? ${glass ? 'lampBurns' : 'lampPool'}(hit, layer < 1. ? 0. : layer < 4. ? 1. : 2.) : 1.;
+      }
       float panelLayer(float y) {
         return y <= 4.8 ? 0. : y <= 6.7 ? 1. : y <= 7.35 ? 2.
           : y <= 8.625 ? 3. : y <= 10.175 ? 4. : 5.;
@@ -102,7 +107,8 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
           float energy = textureLod(panelPool, (clamp(uv, .002, .998) + tile) / vec2(3., 2.), lod).g * inside;
           sum += energy * panelLit(footprint, tile.x + tile.y * 3., spread, energy) * (1. - .4 * abs(t));
         }
-        return sum / (taps == 2 ? 1.536 : 2.93) * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
+        if (sum <= 0.) return 0.;
+        return panelBurns(hit, tile.x + tile.y * 3.) * sum / (taps == 2 ? 1.536 : 2.93) * (1. - smoothstep(${((floor.reach ?? 22) * .55).toFixed(1)}, ${floor.reach ?? 22}., travel));
       }
     `;
     const glassPanel = `
@@ -118,7 +124,8 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         // Both footprints are in the same atlas fetch. Frost the reflection
         // only on a transom; leave clear windows and door inserts sharp.
         float footprint = ${upperGlass ? 'mix(fixture.r,fixture.g,.54*topPane)' : 'fixture.r'};
-        return footprint * panelLit(hit, tile.x + tile.y * 3., 0., footprint) * (1. - smoothstep(9., 19., travel));
+        if (footprint <= 0.) return 0.;
+        return footprint * panelBurns(hit, tile.x + tile.y * 3.) * panelLit(hit, tile.x + tile.y * 3., 0., footprint) * (1. - smoothstep(9., 19., travel));
       }
     `;
     shader.fragmentShader = transom + `
@@ -170,6 +177,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
         float fresnel = .092 + .908 * pow(1. - cosView, 5.);
         outgoingLight += vec3(1., .98, .95) * min(panel * fresnel * floorGloss * ${(floor.strength ?? .5).toFixed(2)}, ${(floor.peak ?? .08).toFixed(3)});`}
       #include <opaque_fragment>`);
+    addEveningLookup(shader);
     if (rc07Lighting) addClassroomEvening(shader);
   };
 }
