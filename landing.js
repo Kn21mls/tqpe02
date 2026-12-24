@@ -10,7 +10,7 @@ const all = selector => [...document.querySelectorAll(selector)];
 const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const root = document.documentElement, body = document.body;
-const cine = $('cine'), scene = $('scene'), canvas = $('film'), plate = $('plate'), fault = $('fault');
+const hero = $('hero'), title = $('title'), menu = $('menu'), cine = $('cine'), scene = $('scene'), canvas = $('film'), plate = $('plate'), fault = $('fault'), dusk = $('dusk');
 const zone = $('zone'), plans = $('plans'), slogan = $('slogan'), sheet = $('sheet');
 const cards = [...plans.querySelectorAll('li')], slides = [$('slide-1'), $('slide-2')], dots = [...$('dots').children];
 const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -193,7 +193,10 @@ function paint() {
   drawFilm();
   placeHiss();
   const leaving = lin(T, .22, .8);
-  show($('hero'), 1 - leaving, `translateY(${(leaving * -26).toFixed(1)}px)`);
+  show(hero, 1 - leaving, `translateX(${(leaving * -22).toFixed(1)}px)`);
+  show(title, 1 - leaving, `scale(${(1 + easeIn(leaving) * .5).toFixed(4)})`); // It passes overhead.
+  document.querySelector('.logo').style.visibility = leaving > .9 ? 'inherit' : 'hidden';
+  show(dusk, watched ? 1 - lin(T, .02, .4) : 0); // Walk on, and the lamps come back for you.
   placeSign($('sign-a'), easeIn(lin(T, 0, 1.65)) * .93, -40, 34, lin(T, .25, .6));
   placeSign($('sign-b'), mix(-1.4, .93, easeIn(lin(T, 1.5, 3.4))), -34, 30, lin(T, 1.5, 1.9));
 
@@ -285,32 +288,49 @@ addEventListener('wheel', stay, {passive: true});
 addEventListener('touchstart', stay, {passive: true});
 addEventListener('resize', layout);
 
-// ------------------------------------------------- the lamps, now and then
-// At rest on the first frame a few lamps fail and somebody is standing under
-// them. No sound, no jump: it is over before you are sure.
-let faultTimer = 0, faulty = null;
+// ------------------------------------------------- the lamps, one by one
+// Stay on the first frame and the corridor dies towards you from its far end.
+// Each time a few lamps stutter somebody stands under the last lit ones, nearer
+// than before; when the light settles there is nobody, only less corridor.
+// After the last loss the lamps return and it starts over. Nothing leaps out.
+const losses = [['corridor-fault', 'watch-1'], ['watch-2', 'watch-3'], ['watch-4', 'watch-5'], ['watch-1', '']];
+const stutter = [[0, 0], [.02, .85], [.05, .15], [.09, 1], [.16, .5], [.18, 1], [.78, 1], [.82, .3], [.86, .9], [.9, 0], [1, 0]];
+let faultTimer = 0, faulty = null, dimmed = [], watched = 0; // `watched`: how many losses are behind us.
 function quietLamps() {
-  if (faulty) { faulty.cancel(); faulty = null; syncSound(); }
+  if (faulty) { faulty.cancel(); for (const words of dimmed) words.cancel(); faulty = null; dimmed = []; syncSound(); }
 }
-function planFault(wait = 9000 + Math.random() * 15000) {
+function planFault(wait = (watched ? 14000 : 7000) + Math.random() * 9000) {
   clearTimeout(faultTimer);
-  if (!anomalies || calm()) return quietLamps();
+  if (!anomalies || calm()) { watched = 0; wake(true); return quietLamps(); }
   faultTimer = setTimeout(runFault, wait);
 }
 async function runFault() {
   if (T < .03 && !document.hidden && !sheet.open) {
     try {
-      if (!fault.src) fault.src = '/landing/corridor-fault.webp';
-      await fault.decode();
-      if (T < .03) {
-        const steps = [[0, 0], [.02, .85], [.05, .15], [.09, 1], [.16, .5], [.18, 1], [.78, 1], [.82, .3], [.86, .9], [.9, 0], [1, 0]];
-        faulty = fault.animate(steps.map(([offset, opacity]) => ({offset, opacity, easing: 'steps(1)'})), {duration: 2300});
+      const [seen, left] = losses[watched], rest = new Image();
+      fault.src = '/landing/' + seen + '.webp';
+      if (left) rest.src = '/landing/' + left + '.webp';
+      await Promise.all([fault.decode(), left && rest.decode()]);
+      if (T < .03 && anomalies && !calm() && !document.hidden) {
+        const timing = {duration: left ? 2300 : 900}, run = steps => steps.map(([offset, opacity]) => ({offset, opacity, easing: 'steps(1)'}));
+        faulty = fault.animate(run(stutter), timing);
+        // The words are lit by the same lamps.
+        dimmed = [hero, title].map(words => words.animate(run(stutter.map(([at, k]) => [at, 1 - k * .5])), timing));
         syncSound();
+        output?.click(.5);
+        const mine = faulty;
+        // Behind the flickering picture the resting one is already darker.
+        setTimeout(() => {
+          if (faulty !== mine) return;
+          watched = (watched + 1) % losses.length;
+          if (left) dusk.src = rest.src;
+          wake(true);
+        }, timing.duration * .4);
         await faulty.finished;
-        faulty = null;
+        faulty = null; dimmed = [];
         syncSound();
       }
-    } catch { faulty = null; }
+    } catch { faulty = null; dimmed = []; }
   }
   planFault();
 }
@@ -386,41 +406,11 @@ $('motion').onclick = () => { calmWanted = !calmWanted; save('nis-living-reduced
 $('fullscreen').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 document.addEventListener('fullscreenchange', showSettings);
 systemCalm.addEventListener('change', () => { showSettings(); planFault(); wake(true); });
-$('open-menu').onclick = () => { closeDrops(); sheet.showModal(); };
+$('open-menu').onclick = () => { sheet.showModal(); sheet.scrollTop = 0; };
+$('open-settings').onclick = () => { sheet.showModal(); $('language').focus(); sheet.scrollTop = sheet.scrollHeight; };
 sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); });
 
 // ------------------------------------------------------------- navigation
-const drops = all('.drop');
-function closeDrops(except) {
-  for (const drop of drops) if (drop !== except) {
-    drop.classList.remove('is-open');
-    drop.firstElementChild.setAttribute('aria-expanded', 'false');
-  }
-}
-for (const drop of drops) {
-  const button = drop.firstElementChild;
-  const set = open => {
-    if (open) closeDrops(drop);
-    drop.classList.toggle('is-open', open);
-    button.setAttribute('aria-expanded', String(open));
-  };
-  // A mouse opens it by hovering, so its click must not close it again.
-  drop.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') set(true); });
-  drop.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') set(false); });
-  button.addEventListener('click', event => {
-    if (event.detail && matchMedia('(hover: hover)').matches) set(true);
-    else set(!drop.classList.contains('is-open'));
-  });
-  drop.addEventListener('focusout', event => { if (!drop.contains(event.relatedTarget)) set(false); });
-}
-let closing = false;
-document.addEventListener('pointerdown', event => {
-  closing = false;
-  if (event.target.closest('.drop')) return;
-  closing = drops.some(drop => drop.classList.contains('is-open'));
-  closeDrops();
-});
-
 for (const button of all('[data-fly]')) button.onclick = () => fly(beats[button.dataset.fly]);
 for (const button of all('[data-slide]')) button.onclick = () => { slideManual = Number(button.dataset.slide); wake(true); };
 const onward = (direction = 1) => fly(nextBeat(trip ? trip.to * END : T, direction));
@@ -430,31 +420,30 @@ const stir = setInterval(() => {
   if (T > .3) return clearInterval(stir);
   if (!calm() && !document.hidden) $('next').querySelector('svg').animate({transform: ['none', 'translateY(4px)', 'none']}, {duration: 900, iterations: 2, easing: 'ease-in-out'});
 }, 9000);
-// A press anywhere on the picture walks on. Not beside a button, where it is a
-// miss, and not when it only closes an open list.
+// A press anywhere on the picture walks on. Not beside a button, where it is a miss.
 $('stage').addEventListener('click', event => {
-  if (closing || event.target.closest('a, button, .nav, .zone, .plans, .hero__go, .slide__go')) return;
+  if (event.target.closest('a, button, .nav, .zone, .plans, .menu, .slide__go')) return;
   onward();
 });
 
-// Enter plays the chosen mode, 1-5 choose one, arrows walk between the beats.
+// Enter plays the chosen mode, 1-3 choose one. Arrows move along the menu, and
+// once it is behind, between the beats.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || sheet.open) return;
-  if (event.key === 'Escape') {
-    const open = document.querySelector('.drop.is-open > button');
-    closeDrops();
-    if (open?.parentElement.contains(document.activeElement)) open.focus();
-    return;
-  }
   const onPage = event.target === body || event.target === root;
   if (event.key === 'Enter') {
     if (!onPage || event.shiftKey || event.repeat) return;
     event.preventDefault();
     $('enter-game').click();
-  } else if (/^[1-5]$/.test(event.key) && !event.repeat) {
+  } else if (/^[1-3]$/.test(event.key) && !event.repeat) {
     chooseMode(modes[event.key - 1]);
     output?.click(1);
     fly(beats.modes);
+  } else if (T < .2 && !trip && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    event.preventDefault();
+    const lines = [...menu.children].filter(line => line.offsetParent), at = lines.indexOf(document.activeElement);
+    lines[(Math.max(0, at) + (event.key === 'ArrowDown' ? 1 : -1) + lines.length) % lines.length].focus();
+    output?.click(1.6);
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (onPage && event.key === ' ')) {
     event.preventDefault();
     if (!trip || !event.repeat) onward(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);

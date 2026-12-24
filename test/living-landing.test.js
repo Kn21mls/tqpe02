@@ -94,12 +94,10 @@ test('Play launches RC07 directly for Free Play and retains every other modes ro
   for (const [mode, expected, search = '', stream = ''] of [
     [0, '/room-305/index.html#solo'],
     [1, '/index.html?play-mode=hunt#play'],
-    [2, '/index.html?play-mode=chaos#play'],
     [3, '/index.html?play-mode=seek#play'],
-    [4, '/index.html?play-mode=operators#play'],
     [0, '/room-305/index.html?mapStream=1#solo', '?mapStream=1&other=omitted', '?mapStream=1'],
     [0, '/room-305/index.html#solo', '?mapStream=0'],
-    [2, '/index.html?play-mode=chaos#play', '?mapStream=1', '?mapStream=1'],
+    [3, '/index.html?play-mode=seek#play', '?mapStream=1', '?mapStream=1'],
   ]) {
     const links = {'enter-game': {}, 'open-rooms': {}, 'open-room305': {}};
     vm.runInNewContext(bind, {

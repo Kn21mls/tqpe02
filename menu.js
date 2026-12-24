@@ -70,8 +70,11 @@ function renderModes() {
     }
   }
   const mode = document.querySelector('.cam.is-active')?.dataset.mode;
+  // A shelved mode shows up only for somebody who came with its link.
+  for (const button of document.querySelectorAll('.cam')) button.parentElement.hidden = Boolean(gameModes[button.dataset.mode].shelved) && button.dataset.mode !== mode;
   for (const chip of document.querySelectorAll('.chip-mode')) {
     const card = $('mode-' + chip.dataset.proxy);
+    chip.hidden = Boolean(gameModes[chip.dataset.proxy].shelved) && chip.dataset.proxy !== mode;
     chip.setAttribute('aria-pressed', String(chip.dataset.proxy === mode));
     chip.dataset.availability = card.dataset.availability;
     // Selecting an unavailable mode is useful: it shows the reason and
@@ -230,7 +233,7 @@ function wireNavigation() {
     if (event.key === 'Escape' && screen !== 'entry') { event.preventDefault(); back(); return; }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const active = document.activeElement;
-    const group = active?.closest('.cams') ? [...document.querySelectorAll('.cam')] : null;
+    const group = active?.closest('.cams') ? [...document.querySelectorAll('.cams li:not([hidden]) .cam')] : null;
     if (!group) return;
     event.preventDefault();
     // The channel bank may wrap to several rows. Use the
@@ -244,7 +247,7 @@ function wireNavigation() {
   // Cams: left/right too.
   document.addEventListener('keydown', event => {
     if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || !document.activeElement?.closest?.('.cams')) return;
-    const group = [...document.querySelectorAll('.cam')];
+    const group = [...document.querySelectorAll('.cams li:not([hidden]) .cam')];
     const index = group.indexOf(document.activeElement);
     group[(index + (event.key === 'ArrowRight' ? 1 : -1) + group.length) % group.length].focus();
     event.preventDefault();

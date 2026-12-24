@@ -1,6 +1,6 @@
 """Night fly-through of the third floor for the main menu.
 
-blender -b -Y BLOCK.blend -P film.py -- OUT_DIR MONITOR.blend [--t 0,1.2,4.5 | --range A B | --cards] [--res 1280x720] [--samples N] [--fault] [--resume]
+blender -b -Y BLOCK.blend -P film.py -- OUT_DIR MONITOR.blend [--t 0,1.2,4.5 | --range A B | --cards] [--res 1280x720] [--samples N] [--fault] [--watch] [--resume]
 
 BLOCK.blend comes from trim.py. Frame i shows menu second TIMES[i]: 24 a second while the camera moves, 6 while it holds.
 """
@@ -15,6 +15,16 @@ from flight_times import END, film_times
 opt = lambda name, fallback: args[args.index(name) + 1] if name in args else fallback
 RES = [int(v) for v in opt('--res', '1280x720').split('x')]
 FAULT = '--fault' in args
+# The first screen while nobody touches it: lamps lost from the far end, and between two
+# losses somebody nearer than before. Lamp levels (missing: 1), floor bounce, where he stands.
+WATCH = {
+    'watch-1': ({7: 0, 8: 0, 9: 0}, .8, None),
+    'watch-2': ({2: .7, 3: 0, 4: 0, 7: 0, 8: 0, 9: 0}, .5, 38.4),
+    'watch-3': ({5: 0, 6: 0, 7: 0, 8: 0, 9: 0}, .55, None),
+    'watch-4': ({2: .3, 3: 0, 4: 1.7, 5: 1.5, 6: .5, 7: 0, 8: 0, 9: 0}, .4, 34.0),
+    'watch-5': ({2: .75, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0}, .25, None),
+}
+watching = None
 CUT = 10.36                      # the cutaway plane, below ceilings and above doors
 RISE = 7.55                      # the ceiling is lifted off once the camera has passed it
 
@@ -69,6 +79,7 @@ def flicker(t, a, b, seed):
     k = math.sin((t * 61 + seed) * 1.7) * math.sin((t * 37 + seed) * 2.3)
     return .12 if k > .05 else .85
 def lamp_level(i, t):
+    if watching: return watching[0].get(i, 1.)
     if FAULT: return 0. if i in (3, 4, 5, 6) else .7 if i == 2 else 1.
     if i >= 6:                                      # the far end goes dark towards you, then comes back
         off = 1.98 + (9 - i) * .085; back = 2.62 + (i - 5) * .05
@@ -312,9 +323,17 @@ def card(name):
     sky.energy *= bright
     if FAULT: root.location = figure
     for o in new: o.hide_render = figure is None
+def watch(name):
+    global watching
+    watching = WATCH[name]; pose(0); fill.energy *= watching[1]
+    if watching[2]:
+        root.location = at(watching[2], -.12, 7.66); root.rotation_euler = (0, 0, math.radians(225)); root.scale = (1,) * 3
+    for o in new: o.hide_render = not watching[2]
 if '--times' in args: print('TIMES', TIMES)
 if '--cards' in args:
     jobs = [(name, name + '.png') for name in CARDS]
+elif '--watch' in args:
+    jobs = [(name, name + '.png') for name in WATCH]
 elif '--range' in args:
     a, b = int(args[args.index('--range') + 1]), int(args[args.index('--range') + 2]); jobs = [(TIMES[i], f'{i:04d}.png') for i in range(a, min(b, len(TIMES)))]
 else:
@@ -322,5 +341,5 @@ else:
 for t, name in jobs:
     path = os.path.join(OUT, name)
     if '--resume' in args and os.path.exists(path): continue
-    started = time.time(); (card if t in CARDS else pose)(t); sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+    started = time.time(); (card if t in CARDS else watch if t in WATCH else pose)(t); sc.render.filepath = path; bpy.ops.render.render(write_still=True)
     print('FRAME', name, round(time.time() - started, 2), flush=True)

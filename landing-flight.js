@@ -115,7 +115,7 @@ export function quadMatrix(w, h, [x0, y0, x1, y1, x2, y2, x3, y3]) {
 }
 
 // Where each mode's link goes. Free Play lives in its own build.
-export const modes = Object.freeze(['free', 'hunt', 'chaos', 'seek', 'operators']);
+export const modes = Object.freeze(['free', 'hunt', 'seek']);
 export function links(mode, search = '') {
   const stream = new URLSearchParams(search).get('mapStream') === '1' ? '?mapStream=1' : '';
   const solo = '/room-305/index.html' + stream + '#solo';

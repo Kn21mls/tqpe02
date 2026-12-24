@@ -3,7 +3,7 @@
   python3 tools/menu-film/pack.py FRAMES_DIR CARDS_DIR [QUALITY]
 
 Writes dist/landing/: flight-<sha>.bin (see landing-flight.js for the layout),
-corridor.webp, corridor-fault.webp and one picture per mode, then points
+corridor.webp, corridor-fault.webp, watch-1..5.webp and one picture per mode, then points
 landing.js at the new film. Needs cwebp.
 """
 import hashlib
@@ -44,6 +44,8 @@ for old in out.glob('flight-*.bin'):
 (out / name).write_bytes(film)
 (out / 'corridor.webp').write_bytes(webp(frames / '0000.png', 80))
 (out / 'corridor-fault.webp').write_bytes(webp(frames / 'fault0.00.png', 74))
+for still in frames.glob('watch-?.png'):
+    (out / f'{still.stem}.webp').write_bytes(webp(still, 74))
 # Card pictures are small: two of them come closer to what matters.
 closer = {'mode-hunt': (174, 150, 600, 425), 'mode-chaos': (100, 0, 820, 580)}
 for card in cards.glob('mode-*.png'):

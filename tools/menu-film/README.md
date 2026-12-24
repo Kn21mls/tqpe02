@@ -10,9 +10,10 @@ B=/Applications/Blender.app/Contents/MacOS/Blender
 # 1. Вырезать блок третьего этажа и отдельно персонажа (оригиналы не меняются)
 $B -b -Y NIS_v102.blend          -P tools/menu-film/trim.py    -- /tmp/block.blend
 $B -b -Y Object02_Dezhurny.blend -P tools/menu-film/monitor.py -- /tmp/figure.blend
-# 2. Кадры пролёта, кадр со сбоем ламп, картинки режимов (около получаса на M-чипе, можно прерывать)
+# 2. Кадры пролёта, кадр со сбоем ламп, пять кадров гаснущего коридора, картинки режимов (около получаса на M-чипе, можно прерывать)
 $B -b -Y /tmp/block.blend -P tools/menu-film/film.py -- /tmp/frames /tmp/figure.blend --range 0 400 --res 1600x900 --samples 32 --resume
 $B -b -Y /tmp/block.blend -P tools/menu-film/film.py -- /tmp/frames /tmp/figure.blend --fault --t 0 --res 1600x900 --samples 32
+$B -b -Y /tmp/block.blend -P tools/menu-film/film.py -- /tmp/frames /tmp/figure.blend --watch --res 1600x900 --samples 32
 $B -b -Y /tmp/block.blend -P tools/menu-film/film.py -- /tmp/cards  /tmp/figure.blend --cards --res 960x680 --samples 32
 # 3. Собрать в dist/landing и прописать новое имя плёнки в landing.js
 python3 tools/menu-film/pack.py /tmp/frames /tmp/cards

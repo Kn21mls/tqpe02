@@ -10,13 +10,8 @@ test('Landing Free Play launches RC07 directly and keeps the Room 305 shortcut',
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
   }
   await expect(play).toHaveAttribute('href', '/room-305/index.html?mapStream=1#solo');
-  // On a phone the same link sits in the menu sheet.
-  const phone = page.viewportSize().width < 1000;
-  if (phone) await page.locator('#open-menu').click();
-  const room305 = page.locator(phone ? '#sheet [data-room305]' : '#open-room305');
-  await expect(room305).toBeVisible();
-  await expect(room305).toHaveAttribute('href', '/room-305/index.html?mapStream=1#solo');
-  if (phone) await page.keyboard.press('Escape');
+  // Room 305 is a stop of the flight.
+  await expect(page.locator('#zone [data-room305]')).toHaveAttribute('href', '/room-305/index.html?mapStream=1#solo');
   const manifest = page.waitForResponse(response => new URL(response.url()).pathname === '/room-305/school-map.json');
   await play.click();
   await expect(page).toHaveURL(/\/room-305\/index\.html\?mapStream=1#solo$/);

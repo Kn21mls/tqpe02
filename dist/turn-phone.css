@@ -11,7 +11,7 @@
     background:linear-gradient(180deg,rgba(8,8,5,.62),rgba(8,8,5,.5) 40%,rgba(8,8,5,.92)),#0a0b08 url(/landing/corridor.webp) 50% 44%/cover;
     color:#f6f1e2;font:500 17px/1.45 "Sofia Sans",system-ui,sans-serif;text-align:center;letter-spacing:0;text-transform:none}
   #turn-phone svg{width:104px;height:104px;margin-bottom:6px;fill:none;stroke:#ecd39a;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-  #turn-phone b{max-width:9em;font:800 clamp(28px,9vw,38px)/1 Montserrat,system-ui,sans-serif;letter-spacing:-.02em;text-transform:uppercase}
+  #turn-phone b{max-width:9em;font:800 clamp(28px,9vw,38px)/1 Montserrat,"Sofia Sans",system-ui,sans-serif;letter-spacing:-.02em;text-transform:uppercase}
   #turn-phone p{max-width:21em;margin:0}
   #turn-phone small{max-width:24em;margin-top:10px;color:rgba(246,241,226,.78);font-size:15px;line-height:1.4}
   #turn-phone [lang=en],html[lang=en] #turn-phone [lang=ru]{display:none}

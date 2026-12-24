@@ -17,7 +17,8 @@ const controls = await readFile(new URL('./living-controls.css', import.meta.url
 // The same fonts and «turn your phone» screen as every other page.
 const title = await readFile(new URL('welcome.html', dist), 'utf8');
 const shared = pattern => title.match(pattern)?.[0] ?? (() => { throw Error('welcome.html lost ' + pattern); })();
-const fonts = shared(/<link rel="stylesheet" href="https:\/\/fonts[^\n]+/) + shared(/<link rel="stylesheet" href="\/turn-phone\.css">/);
+// This page still wears the heavy signs the title has given up.
+const fonts = shared(/<link rel="stylesheet" href="https:\/\/fonts[^\n]+/).replace('?family=', '?family=Montserrat:wght@600..800&family=') + shared(/<link rel="stylesheet" href="\/turn-phone\.css">/);
 const turnPhone = shared(/<aside id="turn-phone">[\s\S]*?<\/aside>/);
 const style = `${fonts}<style id="living-controls">${controls}</style>`;
 const playLink = `<a id="enter-game" href="/room-305/index.html#solo" aria-keyshortcuts="Enter">
@@ -62,8 +63,18 @@ const bind = String.raw`<script>
   const link = document.getElementById('enter-game');
   const stream = new URLSearchParams(location.search).get('mapStream') === '1' ? '?mapStream=1' : '';
   const modes = ['free', 'hunt', 'chaos', 'seek', 'operators'];
+  let was = 0;
   const sync = () => {
-    const mode = modes[Number(document.body.dataset.mode)] || 'free';
+    const at = Number(document.body.dataset.mode) || 0, turn = (at - was + 5) % 5;
+    // Shelved modes are hidden: keys that land on one go on to the next.
+    if (at === 2 || at === 4) {
+      const next = document.querySelector('#modes [data-mode="' + (at + (turn > 2 ? 4 : 1)) % 5 + '"]');
+      next.click();
+      if (document.activeElement.closest('#modes')) next.focus();
+      return;
+    }
+    was = at;
+    const mode = modes[at] || 'free';
     link.href = mode === 'free' ? '/room-305/index.html' + stream + '#solo' : '/index.html?play-mode=' + mode + '#play';
     document.getElementById('open-room305').href = '/room-305/index.html' + stream + '#solo';
     const rooms = document.getElementById('open-rooms');

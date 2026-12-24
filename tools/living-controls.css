@@ -259,3 +259,5 @@ body[data-loading=true] #reload-scene { min-height: 44px; background: var(--plat
 @media (forced-colors:active) {
   #enter-game, .topbar :is(a, button) { border: 1px solid ButtonText }
 }
+/* School Chaos and Operators are shelved, see game-modes.js. */
+#modes .mode:is([data-mode="2"], [data-mode="4"]) { display: none }
