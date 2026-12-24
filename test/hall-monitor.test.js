@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {Vector3} from 'three';
+import {Matrix4, Vector3} from 'three';
 import {createHallMonitor} from '../hall-monitor.js';
 import {createMonitorGait, lensHeight} from '../monitor-gait.js';
 
@@ -77,4 +77,23 @@ test('from his own eyes he goes on his hands: palms on the floor, shoulders unde
   }
   assert.ok(contacts > 200 && worst < .06, 'wrist stays over its spot: ' + worst);
   actor.dispose();
+});
+
+test('soft shadows lie on the floor under his palms and soles and fade on stairs', async () => {
+  const bytes = await readFile(new URL('../dist/characters/hall-monitor-v1.glb', import.meta.url));
+  const {scene} = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  const actor = createHallMonitor(scene);
+  const shadow = actor.root.getObjectByName('contact shadow'), spot = new Matrix4();
+  const read = i => { shadow.getMatrixAt(i, spot); return spot.elements; };
+  assert.equal(shadow.count, 5);
+  const xs = [1, 2, 3, 4].map(i => read(i)[12]);
+  assert.ok(xs[0] * xs[1] < 0 && xs[2] * xs[3] < 0, 'left and right');
+  for (let i = 0; i < 5; i++) { assert.ok(Math.abs(read(i)[13]) < .05); assert.ok(read(i)[5] > .4); }
+  for (let i = 0; i < 40; i++) { actor.root.position.z -= .06; actor.walk(1 / 60, .06, 0); }
+  assert.ok(shadow.visible && read(0)[5] > .4);
+  for (let i = 0; i < 40; i++) { actor.root.position.y += .035; actor.walk(1 / 60, .06, 0); }
+  assert.equal(shadow.visible, false);
+  actor.dispose();
+  assert.equal(actor.root.getObjectByName('contact shadow'), undefined);
+  assert.equal(createHallMonitor(scene, {firstPerson: true}).root.getObjectByName('contact shadow').count, 2);
 });

@@ -67,9 +67,14 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         vec3 radiance = energy.x * ${evening ? 'vec3(1.,.988,.962)' : 'vec3(1.12,1.0,.80)'} + energy.y * vec3(1.45,1.,.58);
         ${evening ? 'radiance *= 1. - .44 * eveningPhysicsRoom(' + position + ');' : ''}
         ${actor ? `// People stand in the same dark stretches as the walls around them.
+        float roomLight = 1.;
         if (eveningReady > 0.) {
           float storey = actorWorld.y < 3.35 ? 0. : actorWorld.y < 7.5 ? 1. : 2.;
-          radiance *= mix(.40, 1., lampPool(actorWorld.xz, storey)) * (.55+.45*huntLit(actorWorld.xz, storey));
+          radiance *= mix(.40, 1., lampPool(actorWorld.xz, storey));
+          // The hall's hanging bulbs are not on that circuit and still reach him.
+          vec2 hall = actorWorld.xz-vec2(70.86,44.76);
+          float bulbs = max(0.,1.-dot(hall,hall)*.009)*(1.-smoothstep(7.15,7.6,actorWorld.y));
+          roomLight = mix(.29+.50*bulbs, 1., huntLit(actorWorld.xz, storey));
         }` : ''}
         // A broad source, a much weaker floor return and a grazing reflection.
         vec3 flux = radiance / (vec3(.39)+radiance);
@@ -83,6 +88,9 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         reflectedLight.indirectDiffuse *= ${evening ? 'vec3(1.08,1.09,1.10)' : 'vec3(.90,.96,1.02)'};
         reflectedLight.indirectDiffuse += material.diffuseColor * flux * (returnLight + key*.44);
         reflectedLight.indirectSpecular += flux * (material.specularColor * (.23 + lobe*(.48+gloss)) + rim*.075*gloss);
+        ${actor ? `// Dead lamps take everything with them: the bounce, the sheen, the sky.
+        reflectedLight.indirectDiffuse *= roomLight;
+        reflectedLight.indirectSpecular *= roomLight;` : ''}
       }
       #include <aomap_fragment>`);
     if (actor) addEveningLookup(shader);

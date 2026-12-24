@@ -1,4 +1,5 @@
 import {lightSchoolMaterial} from './school-field.js';
+import {createContactShadow} from './contact-shadow.js';
 import {createCaptureFraming} from './capture-framing.js';
 import {Group, Matrix4, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -45,14 +46,15 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
             painted = colors.getX(i)+colors.getY(i)+colors.getZ(i)>0;
           if (!painted) material.vertexColors = false;
         }
-        // Broad ceiling and side return for the deep unlit stairwells.
+        // Broad ceiling and side return for the deep unlit stairwells, in the
+        // school's own warm light. The field pass sinks it with the lamps.
         // Keep the actual skin mottling, cloth grain and occluded recesses.
-        material.customProgramCacheKey = () => 'monitor-bounce-v1';
+        material.customProgramCacheKey = () => 'monitor-bounce-v2';
         material.onBeforeCompile = shader => {
           shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
             vec3 monitorN = inverseTransformDirection(normal,viewMatrix);
-            float lift = .073 + .24 * max(dot(monitorN,vec3(.47,.82,-.32)),0.);
-            reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.85,.96,1.) * lift;
+            float lift = .045 + .15 * max(dot(monitorN,vec3(.47,.82,-.32)),0.);
+            reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.,.92,.76) * lift;
             #include <aomap_fragment>`);
         };
         lightSchoolMaterial(material);
@@ -131,8 +133,25 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       wanted.setFromRotationMatrix(basis.makeBasis(thumb, fingers, back));
       wrist.quaternion.copy(lower.getWorldQuaternion(parent).invert().multiply(wanted));
     }
-    root.updateMatrixWorld(true);
+    const step = Math.max(...gait.hands.map(hand => Math.abs((hand.down ? hand.at : hand.goal).y - root.position.y)));
+    shadow?.settle(Math.max(0, 1 - step * 9));
   }
+  // Where the palms and soles touch, in the authored pose.
+  root.updateMatrixWorld(true);
+  const touch = (name, x, y, z) => {
+    const bone = bones.get(name)?.bone;
+    return bone && {bone, at: bone.worldToLocal(model.localToWorld(new Vector3(x, y, z)))};
+  };
+  const spots = [
+    {...touch('hips', 0, .03, .1), wide: .78, long: .98, weight: .62, always: true},
+    {...touch('hand.L', .69, .03, .74), wide: .36, long: .43},
+    {...touch('hand.R', -.69, .03, .74), wide: .36, long: .43},
+    {...touch('shin.L', .29, .03, -.52), wide: .24, long: .31},
+    {...touch('shin.R', -.29, .03, -.52), wide: .24, long: .31},
+  ].filter((spot, i) => spot.bone && (!firstPerson || i === 1 || i === 2));
+  const shadow = spots.length ? createContactShadow(root, spots) : null;
+  let level = null, slope = 0;
+  shadow?.settle();
   return {
     root,
     walk(dt, distance, angle, running = false) {
@@ -164,6 +183,9 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
         bend('thigh.' + side, -sign * swing * .86);
         bend('shin.' + side, Math.max(0, sign * swing) * .61);
       }
+      if (moving) slope += (Math.min(1, Math.abs(root.position.y - (level ?? root.position.y)) / distance * 4) - slope) * (1 - Math.exp(-dt * 9));
+      level = root.position.y;
+      shadow?.settle(1 - slope);
     },
     crawl,
     capture(target, reach, locker = false) {
@@ -181,6 +203,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
         bend('shin.' + side, .43 * reach);
       }
       root.updateMatrixWorld(true);
+      shadow?.settle(1 - slope);
     },
     withCaptureFraming(eye, draw) {
       frameCapture ??= createCaptureFraming(root, bones);
@@ -192,6 +215,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       return point.copy(root.position).add(new Vector3(0, 1.65, 0));
     },
     dispose() {
+      shadow?.dispose();
       for (const material of surfaces.values()) material.dispose();
       for (const skeleton of skeletons) skeleton.dispose();
     }
