@@ -59,7 +59,7 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
 
 /* ------------------------------------------------------------- surfaces */
 .glass { background: linear-gradient(160deg, rgba(48, 45, 28, .6), rgba(13, 14, 9, .72)); border: 1px solid var(--edge); box-shadow: 0 30px 60px rgba(0, 0, 0, .4); -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15) }
-.pill { display: inline-flex; align-items: center; justify-content: center; gap: .7em; min-height: 44px; padding: 0 1.4em; border-radius: 99em; background: var(--lamp); color: var(--ink); font-weight: 650; white-space: nowrap; transition: background .25s, color .25s, border-color .25s, transform .35s var(--ease) }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: .7em; min-height: 44px; padding: 0 1.4em; border-radius: 2px; background: var(--lamp); color: var(--ink); font-weight: 650; white-space: nowrap; transition: background .25s, color .25s, border-color .25s, transform .35s var(--ease) }
 .pill--line { background: rgba(10, 11, 8, .28); color: var(--paper); box-shadow: inset 0 0 0 1.5px rgba(246, 241, 226, .5) }
 .pill:active { transform: scale(.97) }
 @media (hover: hover) {
@@ -76,12 +76,12 @@ h1, h2, .sign, .slogan, .logo, .card strong { font-family: var(--head); font-wei
 .links > a, .drop > button { display: inline-flex; align-items: center; gap: .5em; min-height: 44px; font-size: max(14px, 17 * var(--u)); font-weight: 550; white-space: nowrap; transition: color .2s }
 .drop svg { width: .62em; transition: transform .3s var(--ease) }
 .drop { position: relative }
-.drop__panel { position: absolute; left: -18px; top: calc(100% - 4px); min-width: 232px; padding: 8px; border-radius: 14px; opacity: 0; visibility: hidden; transform: translateY(-6px); transition: opacity .2s, transform .35s var(--ease), visibility 0s .2s }
-.drop__panel a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; font-weight: 550 }
+.drop__panel { position: absolute; left: -18px; top: calc(100% - 4px); min-width: 232px; padding: 8px; border-radius: 2px; opacity: 0; visibility: hidden; transform: translateY(-6px); transition: opacity .2s, transform .35s var(--ease), visibility 0s .2s }
+.drop__panel a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 2px; font-weight: 550 }
 .drop.is-open .drop__panel { opacity: 1; visibility: visible; transform: none; transition-delay: 0s }
 .drop.is-open svg { transform: rotate(180deg) }
 .tools { display: flex; align-items: center; gap: calc(12 * var(--u)); margin-left: auto }
-.icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; transition: color .2s, background .2s }
+.icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 2px; transition: color .2s, background .2s }
 .icon svg { width: 24px; height: 24px }
 .icon .off, #open-menu .lines { display: none }
 #sound:not([aria-pressed=true]) .on { display: none }
@@ -100,14 +100,14 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 .hero__go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: calc(34 * var(--u)) }
 .code { display: inline-flex; align-items: center; min-height: 48px; padding: 0 10px; font-size: max(15px, 18 * var(--u)); font-weight: 600; text-decoration: underline; text-decoration-color: rgba(236, 211, 154, .6); text-decoration-thickness: 1.5px; text-underline-offset: .32em; transition: color .2s }
 .pill--big { min-height: max(48px, 54 * var(--u)); font-size: max(16px, 19 * var(--u)) }
-.pill kbd { font: 600 .68em/1 var(--body); padding: .42em .6em; border-radius: 5px; box-shadow: inset 0 0 0 1.5px rgba(23, 20, 11, .42) }
+.pill kbd { font: 600 .68em/1 var(--body); padding: .42em .6em; border-radius: 2px; box-shadow: inset 0 0 0 1.5px rgba(23, 20, 11, .42) }
 .pill i { font-style: normal; font-weight: 500 }
 @media (hover: none) { .pill kbd { display: none } }
-.next { position: absolute; z-index: 4; right: max(30 * var(--u), env(safe-area-inset-right)); bottom: max(30 * var(--u), env(safe-area-inset-bottom)); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--lamp); color: var(--ink); transition: opacity .3s, visibility .3s, background .25s }
+.next { position: absolute; z-index: 4; right: max(30 * var(--u), env(safe-area-inset-right)); bottom: max(30 * var(--u), env(safe-area-inset-bottom)); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 2px; background: var(--lamp); color: var(--ink); transition: opacity .3s, visibility .3s, background .25s }
 .next svg { width: 22px; animation: nudge .9s 2s ease-in-out 3 }
-.next span { position: absolute; z-index: -2; right: 0; top: 0; height: 100%; display: flex; align-items: center; padding: 0 64px 0 20px; border-radius: 24px; background: rgba(12, 13, 9, .78); box-shadow: inset 0 0 0 1.5px rgba(236, 211, 154, .55); color: var(--paper); font-size: max(16px, 18 * var(--u)); font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(14px); transition: opacity .35s, transform .45s var(--ease); pointer-events: none }
+.next span { position: absolute; z-index: -2; right: 0; top: 0; height: 100%; display: flex; align-items: center; padding: 0 64px 0 20px; border-radius: 2px; background: rgba(12, 13, 9, .78); box-shadow: inset 0 0 0 1.5px rgba(236, 211, 154, .55); color: var(--paper); font-size: max(16px, 18 * var(--u)); font-weight: 600; white-space: nowrap; opacity: 0; transform: translateX(14px); transition: opacity .35s, transform .45s var(--ease); pointer-events: none }
 .next.is-named span { opacity: 1; transform: none; pointer-events: auto }
-.next::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: inherit }
+.next::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 2px; background: inherit }
 @keyframes nudge { 50% { transform: translateY(4px) } }
 
 /* ---------------------------------------------------- words in the corridor */
@@ -116,7 +116,7 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 .sign span, .slogan span, .slide h2 span { display: block }
 .slogan { font-size: 60px; line-height: .94; white-space: nowrap; text-shadow: 0 .04em .5em rgba(0, 0, 0, .6) }
 
-.zone { width: 330px; padding: 26px 26px 24px; border-radius: 16px }
+.zone { width: 330px; padding: 26px 26px 24px; border-radius: 2px}
 .zone h2 { font-size: 30px; line-height: 1 }
 .zone p { margin: 14px 0 18px; font-size: 15.5px; line-height: 1.45; color: var(--quiet) }
 .zone .pill { width: 100%; font-size: 16px }
@@ -129,8 +129,8 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 /* ------------------------------------------------------------ the modes */
 .plans ul { list-style: none; padding: 0; display: flex; align-items: flex-end }
 .plans li { flex: none; width: 240px; margin-right: -12px; transform-origin: 50% 100% }
-.card { display: flex; flex-direction: column; padding: 14px 14px 16px; border-radius: 16px; transform-origin: 40% 100%; transition: transform .5s var(--ease), border-color .3s }
-.card img { width: 100%; height: 150px; object-fit: cover; border-radius: 10px }
+.card { display: flex; flex-direction: column; padding: 14px 14px 16px; border-radius: 2px; transform-origin: 40% 100%; transition: transform .5s var(--ease), border-color .3s }
+.card img { width: 100%; height: 150px; object-fit: cover; border-radius: 2px}
 .card__text { display: block; min-height: 124px; margin: 14px 2px 12px; font-size: 14px; line-height: 1.38; color: var(--quiet) }
 .card strong { display: block; font-size: 19px; line-height: 1; color: var(--paper) }
 .card em { display: block; margin: 7px 0 8px; font-style: normal; font-size: 13px; color: var(--lamp) }
@@ -141,8 +141,8 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 /* Rows: phones get a plain readable list instead of a fan. */
 .plans--rows ul { display: grid; grid-template-columns: repeat(var(--columns, 1), 1fr); gap: 8px; align-items: stretch }
 .plans--rows li { width: auto; margin: 0; transform-origin: 50% 50% }
-.plans--rows .card { height: 100%; flex-direction: row; align-items: center; gap: 14px; padding: 8px 14px 8px 8px; border-radius: 14px }
-.plans--rows .card img { width: 78px; height: 74px; border-radius: 9px }
+.plans--rows .card { height: 100%; flex-direction: row; align-items: center; gap: 14px; padding: 8px 14px 8px 8px; border-radius: 2px}
+.plans--rows .card img { width: 78px; height: 74px; border-radius: 2px}
 .plans--rows .card__text { min-height: 0; margin: 0; font-size: 13.5px; line-height: 1.28 }
 .plans--rows .card strong { font-size: 15.5px }
 .plans--rows .card em { margin: 3px 0 3px }
@@ -156,13 +156,13 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 .slide p { font-size: max(18px, 28 * var(--u)); font-weight: 550; color: var(--lamp-hot); margin-bottom: .5em; text-shadow: 0 0 .8em rgba(0, 0, 0, .9) }
 .slide .pill { margin-top: max(20px, 30 * var(--u)); min-height: max(46px, 50 * var(--u)); font-size: max(16px, 18 * var(--u)) }
 .slide__go { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 12px }
-.arrows button { position: absolute; z-index: 4; top: 50%; width: 48px; height: 48px; margin-top: -24px; display: grid; place-items: center; border-radius: 50%; background: rgba(10, 11, 8, .4); box-shadow: inset 0 0 0 1.5px rgba(246, 241, 226, .4); transition: box-shadow .2s, color .2s }
+.arrows button { position: absolute; z-index: 4; top: 50%; width: 48px; height: 48px; margin-top: -24px; display: grid; place-items: center; border-radius: 2px; background: rgba(10, 11, 8, .4); box-shadow: inset 0 0 0 1.5px rgba(246, 241, 226, .4); transition: box-shadow .2s, color .2s }
 .arrows button:hover { box-shadow: inset 0 0 0 1.5px var(--lamp); color: var(--lamp) }
 .arrows button:first-child { left: max(30 * var(--u), env(safe-area-inset-left)) }
 .arrows button:last-child { right: max(30 * var(--u), env(safe-area-inset-right)) }
 .arrows svg { width: 22px }
 .dots { position: absolute; z-index: 4; left: 50%; bottom: max(44 * var(--u), env(safe-area-inset-bottom)); display: flex; gap: 8px; transform: translateX(-50%) }
-.dots i { width: 10px; height: 3px; border-radius: 3px; background: rgba(246, 241, 226, .45); transition: width .4s var(--ease), background .3s }
+.dots i { width: 10px; height: 3px; border-radius: 2px; background: rgba(246, 241, 226, .45); transition: width .4s var(--ease), background .3s }
 .dots i.is-on { width: 30px; background: var(--lamp) }
 
 /* ----------------------------------------------------- menu and settings */

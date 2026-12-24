@@ -17,7 +17,7 @@
 .room-console__home span+span{color:var(--lamp)}
 .room-console__tools{display:flex;align-items:center;gap:clamp(2px,1vw,14px)}
 .room-console__tools .lang select{min-height:44px;margin:0;padding:0 26px 0 10px;border-color:transparent;background-color:transparent;background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;color:var(--paper);font:600 16px/1 var(--f-text)}
-.hum{display:inline-flex;align-items:center;gap:.6em;min-width:44px;min-height:44px;padding:0 10px;border:0;border-radius:99em;background:none;color:var(--paper);font:550 16px/1 var(--f-text);transition:color .2s}
+.hum{display:inline-flex;align-items:center;gap:.6em;min-width:44px;min-height:44px;padding:0 10px;border:0;border-radius:2px;background:none;color:var(--paper);font:550 16px/1 var(--f-text);transition:color .2s}
 .hum svg{flex:none;width:24px;height:24px}
 .hum b{font-weight:500;color:var(--quiet)}
 .hum[aria-pressed=true] b{color:var(--lamp)}

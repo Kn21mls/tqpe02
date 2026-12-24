@@ -12,17 +12,17 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .screen-head{display:grid;justify-items:start;gap:8px}
 .screen-title{display:block;font-size:clamp(30px,min(4.2vw,6.4vh),54px);line-height:1;text-wrap:balance;text-shadow:0 .04em .5em rgba(0,0,0,.55)}
 .screen-note{margin:0;max-width:56ch;color:var(--quiet);font-size:17px;line-height:1.4}
-.back{display:inline-flex;align-items:center;gap:.55em;min-height:44px;margin-left:-8px;padding:0 16px 0 8px;border-radius:99em;border:0;background:none;color:var(--paper);font:600 16px/1 var(--f-text);transition:color .2s}
+.back{display:inline-flex;align-items:center;gap:.55em;min-height:44px;margin-left:-8px;padding:0 16px 0 8px;border-radius:2px;border:0;background:none;color:var(--paper);font:600 16px/1 var(--f-text);transition:color .2s}
 .back svg{width:18px;height:18px}
 .prose{display:grid;gap:12px;color:var(--paper);font-size:17px;line-height:1.5}
 .prose p{margin:0}
 .spec{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0}
-.spec li{padding:7px 12px;border-radius:99em;background:rgba(246,241,226,.09);color:var(--paper);font:500 14px/1.15 var(--f-text)}
+.spec li{padding:7px 12px;border-radius:2px;background:rgba(246,241,226,.09);color:var(--paper);font:500 14px/1.15 var(--f-text)}
 .sound-credit{max-width:56ch;color:var(--quiet);font:400 14px/1.45 var(--f-text)}
 .sheet{display:grid;gap:18px;padding:clamp(18px,2.2vw,26px)}
 
 /* the light-coloured action of a screen */
-.go{display:inline-flex;align-items:center;justify-content:center;gap:.6em;min-height:50px;padding:8px 1.5em;border:0;border-radius:99em;
+.go{display:inline-flex;align-items:center;justify-content:center;gap:.6em;min-height:50px;padding:8px 1.5em;border:0;border-radius:2px;
   background:var(--lamp);color:var(--ink);font:650 17px/1.15 var(--f-text);text-align:center;transition:background-color .25s,transform .35s var(--ease-out)}
 .go:active{transform:scale(.97)}
 .go:disabled,.go[data-locked]{background:rgba(246,241,226,.1);color:var(--paper-2);cursor:not-allowed}
@@ -33,8 +33,8 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 #screen-play .screen-head{grid-column:1/-1}
 .cams{list-style:none;display:grid;gap:8px;align-content:start;margin:0;padding:0}
 .cam{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;gap:5px 16px;width:100%;min-height:clamp(60px,10.4vh,88px);padding:8px 16px 8px 8px;
-  border:1px solid var(--edge);border-radius:14px;background:var(--glass);color:var(--paper);text-align:left;transition:border-color .25s,background-color .25s}
-.cam img{grid-row:1/3;align-self:center;width:clamp(74px,8vw,104px);height:clamp(46px,8.4vh,70px);object-fit:cover;border-radius:9px}
+  border:1px solid var(--edge);border-radius:2px;background:var(--glass);color:var(--paper);text-align:left;transition:border-color .25s,background-color .25s}
+.cam img{grid-row:1/3;align-self:center;width:clamp(74px,8vw,104px);height:clamp(46px,8.4vh,70px);object-fit:cover;border-radius:2px}
 .cam-name{align-self:end;font:800 clamp(14.5px,1.36vw,18px)/1.05 var(--f-sign);letter-spacing:-.01em;text-transform:uppercase;overflow-wrap:anywhere}
 .cam-state{align-self:start;color:var(--lamp);font:500 14px/1.2 var(--f-text)}
 .cam-state[data-kind=off]{color:var(--paper-2)}
@@ -63,9 +63,9 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 
 /* ---------------------------------------------------------------- rooms */
 .mode-chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip-mode{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:4px 18px 4px 5px;border:1px solid var(--edge);border-radius:99em;background:var(--glass);color:var(--paper);
+.chip-mode{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:4px 18px 4px 5px;border:1px solid var(--edge);border-radius:2px;background:var(--glass);color:var(--paper);
   font:600 15.5px/1.15 var(--f-text);text-align:left;transition:border-color .2s,background-color .2s}
-.chip-mode::before{content:"";flex:none;width:54px;height:38px;border-radius:99em;background:var(--pic) 50% 45%/cover}
+.chip-mode::before{content:"";flex:none;width:54px;height:38px;border-radius:2px;background:var(--pic) 50% 45%/cover}
 .chip-mode[data-proxy=hunt]{--pic:url(/landing/mode-hunt.webp)}
 .chip-mode[data-proxy=chaos]{--pic:url(/landing/mode-chaos.webp)}
 .chip-mode[data-proxy=seek]{--pic:url(/landing/mode-seek.webp)}
@@ -73,8 +73,8 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .chip-mode[aria-pressed=true]{border-color:var(--lamp);background:linear-gradient(160deg,#4a4326,#26230f)}
 .chip-mode:is(:disabled,[data-availability=legacy],[data-availability=missing],[data-availability=unreachable]){color:var(--paper-2);border-style:dashed}
 .chip-mode:is(:disabled,[data-availability=legacy],[data-availability=missing],[data-availability=unreachable])::before{opacity:.5}
-.tabs{display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:99em;background:rgba(8,9,6,.55)}
-.tab{min-height:44px;padding:6px 12px;border:0;border-radius:99em;background:none;color:var(--quiet);font:600 16px/1.15 var(--f-text);transition:color .2s,background-color .2s}
+.tabs{display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:2px;background:rgba(8,9,6,.55)}
+.tab{min-height:44px;padding:6px 12px;border:0;border-radius:2px;background:none;color:var(--quiet);font:600 16px/1.15 var(--f-text);transition:color .2s,background-color .2s}
 .tab[aria-selected=true]{background:rgba(236,211,154,.18);color:var(--lamp-hot)}
 .pane{display:grid;gap:16px}
 .room-options{display:grid}
@@ -89,7 +89,7 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 .code-lock label{margin:0 0 8px;color:var(--paper);font:600 16px/1.3 var(--f-text)}
 .code-row{display:flex;flex-wrap:wrap;gap:10px}
 .code-row .go{flex:1 1 150px}
-#room-code{flex:1 1 250px;min-width:0;min-height:50px;margin:0;padding:8px 16px;border-radius:12px;background:rgba(8,9,6,.72);color:var(--lamp-hot);font:650 clamp(19px,5.6vw,23px)/1.2 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.2em;text-transform:uppercase}
+#room-code{flex:1 1 250px;min-width:0;min-height:50px;margin:0;padding:8px 16px;border-radius:2px;background:rgba(8,9,6,.72);color:var(--lamp-hot);font:650 clamp(19px,5.6vw,23px)/1.2 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.2em;text-transform:uppercase}
 #room-code::placeholder{color:var(--paper-3);letter-spacing:.2em}
 #room-code[aria-invalid=true]{border-color:var(--exit-2)}
 .room-discovery{display:grid;gap:12px}
@@ -98,13 +98,13 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 #room-list-status{margin:0;color:var(--quiet);font:500 15px/1.35 var(--f-text)}
 .room-status{margin:0;color:var(--quiet);font:500 15px/1.45 var(--f-text)}
 .room-invite{margin:0;padding-top:18px;border-top:1px solid var(--line)}
-.room-invite code{padding:10px 16px;border:1px solid var(--edge);border-radius:12px;background:rgba(8,9,6,.72);color:var(--lamp-hot);font:650 24px/1.2 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.18em}
+.room-invite code{padding:10px 16px;border:1px solid var(--edge);border-radius:2px;background:rgba(8,9,6,.72);color:var(--lamp-hot);font:650 24px/1.2 var(--f-text);font-variant-numeric:tabular-nums;letter-spacing:.18em}
 #room-list .ghost{width:100%;font-variant-numeric:tabular-nums;letter-spacing:.04em}
 /* The QR code stands beside the code, the link and the players. */
 #room-invite:has(#room-qr:not([hidden])){grid-template-columns:minmax(0,1fr) auto;gap:8px 16px}
 #room-invite:has(#room-qr:not([hidden])) :is(#room-invite-code,#copy-room,#room-invite-link,#room-roster){grid-column:1}
 #room-invite:has(#room-qr:not([hidden])) #copy-room{justify-self:start}
-#room-qr{grid-column:2;grid-row:1/span 4;align-self:start;width:128px;height:128px;border-radius:10px}
+#room-qr{grid-column:2;grid-row:1/span 4;align-self:start;width:128px;height:128px;border-radius:2px}
 #room-invite #enter-lan{margin-top:6px}
 
 /* ---------------------------------------------------------------- people */
