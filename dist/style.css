@@ -301,7 +301,7 @@ main{display:block}
 
 .block{padding:clamp(52px,7vw,92px) 0 0}
 .block-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line-2);padding-bottom:14px;margin-bottom:24px}
-h2{margin:0;font:800 clamp(19px,2.18vw,29.5px)/1 var(--f-sign);text-transform:uppercase;display:flex;align-items:baseline;gap:16px;letter-spacing:-.01em}
+h2,:where(.screen-title){margin:0;font:800 clamp(19px,2.18vw,29.5px)/1 var(--f-sign);text-transform:uppercase;display:flex;align-items:baseline;gap:16px;letter-spacing:-.01em}
 h2>span{font:500 13.5px var(--f-text);color:var(--paper-2);}
 h3{margin:0 0 10px;font:800 16.5px/1 var(--f-sign);text-transform:uppercase;letter-spacing:-.01em}
 h4{font:500 13.5px var(--f-text);color:var(--paper-2);margin:22px 0 10px}

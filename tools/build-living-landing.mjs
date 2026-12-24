@@ -88,7 +88,17 @@ function insert(source, marker, fragment, before = true) {
   if (source.split(marker).length !== 2) throw new Error('Ambiguous Living School entry marker: ' + marker);
   return source.replace(marker, before ? fragment + marker : marker + fragment);
 }
+const pageTitle = '<title>NIS Files / Living School — Night Watch</title>';
+const about = `<title>Осмотреться — NIS Files</title>
+  <meta name="description" content="Осмотрись в пустой школе NIS Files: пять мест в 3D прямо в браузере, без загрузки всей игры.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Осмотреться — NIS Files">
+  <meta property="og:description" content="Пустая школа после уроков в 3D: осмотрись, прежде чем зайти.">
+  <meta property="og:image" content="https://nisfiles.vercel.app/og-image.jpg">
+  <meta name="twitter:card" content="summary_large_image">`;
 export function renderLivingLanding(preview) {
+  if (preview.split(pageTitle).length !== 2) throw Error('Cannot locate the preview title');
+  preview = preview.replace(pageTitle, about);
   const head = insert(insert(preview, '<head>', gamePaths, false), '</head>', style);
   const header = insert(head, '<header class="topbar">', roomLinks, false);
   const rail = insert(header, '<div class="action">', playLink, false);

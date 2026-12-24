@@ -113,6 +113,14 @@ function renderRoomTabs() {
   $('screen-room').dispatchEvent(new Event('nis:room-tab'));
 }
 
+// The browser tab names the lobby screen. App and menu both fill the headings, so read them last.
+export function titleLobby() {
+  setTimeout(() => {
+    const heading = !stage.hidden && document.querySelector('.screen:not([hidden]) .screen-title');
+    if (heading) document.title = heading.textContent.trim() + ' — NIS Files';
+  });
+}
+
 function show(next, {push = true, tab, focusTab = false} = {}) {
   if (next === 'title') { location.assign('/welcome.html'); return; }
   if (tab) roomTab = tab;
@@ -148,6 +156,7 @@ function show(next, {push = true, tab, focusTab = false} = {}) {
     } else if (!active || active === 'free') pickMode('hunt');
   }
   stage.dataset.screen = next;
+  titleLobby();
   if (next === 'play') renderModes();
   if (push && previous !== next) history.pushState({menu: next}, '');
   if (next === 'room' && focusTab) {
