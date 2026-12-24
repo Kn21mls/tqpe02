@@ -12,8 +12,10 @@ const threshold = {value: new Vector4()};
 export const disturbance = {value: new Vector4()};
 // Characters and glass read the same sheet; 0 until a school is installed.
 export const eveningSheet = {value: null}, eveningReady = {value: 0};
+// Where the Hall Monitor puts the lamps out: x, z, storey + .5 ± shiver, strength.
+export const huntShade = {value: new Vector4(0, 0, -1, 0)};
 let current = null, everyLamp = false;
-const storey = (y) => (y < 3.35 ? 0 : y < 7.5 ? 1 : 2);
+export const storey = (y) => (y < 3.35 ? 0 : y < 7.5 ? 1 : 2);
 const at = (x, z, l) => 4 * ((l * rows + z) * width + x);
 
 // Which lamps are out tonight. Decided once per fixture from its place in the
@@ -243,20 +245,26 @@ export function setEveningSources(lamp, loss, door, open) {
 const eveningLookup = `
   uniform sampler2D eveningSheet;
   uniform float eveningReady;
+  uniform vec4 huntShade;
+  float huntLit(vec2 at, float level) {
+    if (huntShade.w <= 0. || floor(huntShade.z) != level) return 1.;
+    float reach = (fract(huntShade.z)-.5)*10.;
+    return 1.-huntShade.w*(1.-smoothstep(4.2,8.4,distance(at,huntShade.xy)-reach));
+  }
   float lampBurns(vec2 at, float level) {
     vec2 uv = clamp(at / vec2(140.,98.),vec2(.0015),vec2(.9985));
-    return smoothstep(.25,.75,texture2D(eveningSheet, vec2(uv.x, (uv.y+level+3.)/6.)).r);
+    return smoothstep(.25,.75,texture2D(eveningSheet, vec2(uv.x, (uv.y+level+3.)/6.)).r)*pow(huntLit(at,level),3.);
   }
   // Soft light under the lamps around this spot.
   float lampPool(vec2 at, float level) {
     vec2 uv = clamp(at / vec2(140.,98.),vec2(.0015),vec2(.9985));
-    return smoothstep(.04,.62,texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.)).r);
+    return smoothstep(.04,.62,texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.)).r)*huntLit(at,level);
   }
 `;
 // Several passes wrap one material and each may need the lookup: keep a single
 // copy, ahead of all of them.
 export function addEveningLookup(shader) {
-  Object.assign(shader.uniforms, {eveningSheet, eveningReady});
+  Object.assign(shader.uniforms, {eveningSheet, eveningReady, huntShade});
   shader.fragmentShader = eveningLookup + shader.fragmentShader.replace(eveningLookup, '');
 }
 const declarations = `
@@ -266,7 +274,9 @@ const declarations = `
   vec4 eveningAt(vec3 p) {
     float level = p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.);
     vec2 uv = clamp(p.xz / vec2(140.,98.),vec2(.0015),vec2(.9985));
-    return texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.));
+    vec4 field = texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.));
+    field.r *= huntLit(p.xz, level);
+    return field;
   }
 `;
 
@@ -363,6 +373,8 @@ export function eveningReceiver(material) {
               : ''
           }
           ${floor ? `wash *= 1.-.61*field.a;` : ''}
+          // What bounces off the walls goes with the lamps.
+          wash *= .36+.64*huntLit(p.xz, p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.));
           outgoingLight *= wash * (1.-.74*lampLoss);
           // Traces of night sky pick out silhouettes even on dark furniture.
           outgoingLight += material.diffuseColor*vec3(.015,.013,.010)*room*(.35+up);
