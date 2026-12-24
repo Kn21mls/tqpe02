@@ -162,7 +162,8 @@ for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-s
 const roundPlan = JSON.parse(await readFile(at('round-start.json'), 'utf8'));
 await emit(at(mapDir + 'early-hunt.json'), Buffer.from(JSON.stringify([
   ...[...early].map(path => '/' + path.replace('dist/', '')),
-  ...['characters/student-v3.glb.gz', start.files[0].url, roundPlan.files[0].url,
+  ...['characters/student-v3.glb.gz', start.files[0].url,
     ...Array.from({length:Math.ceil(wasm.length / partBytes)}, (_, i) => wasmUrl + '.part' + i + '.gz'),
-    'characters/hall-monitor-v1.glb.gz'].map(url => '/' + mapDir.replace('dist/', '') + url),
+    // The largest last: a player who leaves the menu halfway loses only that one.
+    'characters/hall-monitor-v1.glb.gz', roundPlan.files[0].url].map(url => '/' + mapDir.replace('dist/', '') + url),
 ])));
