@@ -95,7 +95,7 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
 .hero { position: absolute; z-index: 3; left: max(18px, env(safe-area-inset-left), 50% - 536 * var(--s)); bottom: max(58 * var(--u), env(safe-area-inset-bottom)) }
 .hero p { font-size: max(15px, 20 * var(--u)); letter-spacing: .02em; color: rgba(236, 211, 154, .8) }
 .menu { display: flex; flex-direction: column; align-items: flex-start; margin: calc(12 * var(--u)) 0 0 calc(-14 * var(--u)) }
-.menu > * { position: relative; display: flex; align-items: center; gap: .6em; min-height: max(44px, 50 * var(--u)); padding: 0 1em 0 calc(14 * var(--u)); font-size: max(19px, 30 * var(--u)); font-weight: 500; line-height: 1; white-space: nowrap; color: rgba(240, 232, 208, .66); transition: color .15s, padding .3s var(--ease) }
+.menu > * { position: relative; display: flex; align-items: center; gap: .6em; min-height: max(46px, 64 * var(--u)); padding: 0 1em 0 calc(14 * var(--u)); font-size: max(21px, 38 * var(--u)); font-weight: 500; line-height: 1; white-space: nowrap; color: rgba(240, 232, 208, .66); transition: color .15s, padding .3s var(--ease) }
 .menu i { font-style: normal; font-size: .72em; color: var(--lamp) }
 /* The chosen line has its own small ceiling lamp, and it starts like one. */
 .menu > *::before { content: ''; position: absolute; left: calc(14 * var(--u)); top: 50%; width: calc(26 * var(--u)); height: max(6px, 7 * var(--u)); margin-top: calc(-3 * var(--u)); background: #fff4d2; box-shadow: 0 0 calc(18 * var(--u)) rgba(255, 233, 178, .75); opacity: 0 }
@@ -198,12 +198,9 @@ a[aria-busy=true] { opacity: .72; cursor: progress }
   .hero { bottom: max(10px, env(safe-area-inset-bottom)) }
   .title { top: 14px; font-size: calc(40 * var(--u)) }
   .hero p { display: none }
-  .menu__more { display: none }
   .slide h2, #slide-2 h2 { font-size: calc(46 * var(--u)) }
   .dots { bottom: 20px }
 }
-
-@media (max-height: 330px) and (min-aspect-ratio: 1/1) { .menu { display: grid; grid-template-columns: auto auto; justify-content: start; justify-items: start } }
 
 /* ------------------------------------------------------------ calm modes */
 .is-calm .film, .is-calm .grain, .is-calm .next svg, .is-calm .menu > *::before, .is-calm .sheet { animation: none }

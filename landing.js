@@ -426,7 +426,7 @@ $('stage').addEventListener('click', event => {
   onward();
 });
 
-// Enter plays the chosen mode, 1-5 choose one. Arrows move along the menu, and
+// Enter plays the chosen mode, 1-3 choose one. Arrows move along the menu, and
 // once it is behind, between the beats.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || sheet.open) return;
@@ -435,7 +435,7 @@ document.addEventListener('keydown', event => {
     if (!onPage || event.shiftKey || event.repeat) return;
     event.preventDefault();
     $('enter-game').click();
-  } else if (/^[1-5]$/.test(event.key) && !event.repeat) {
+  } else if (/^[1-3]$/.test(event.key) && !event.repeat) {
     chooseMode(modes[event.key - 1]);
     output?.click(1);
     fly(beats.modes);

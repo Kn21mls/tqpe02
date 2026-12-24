@@ -45,7 +45,7 @@ test('scrolling plays the film and brings each part of the menu within reach', a
   await expect.poll(async () => apart(await picture(page), corridor)).toBeGreaterThan(8);
   await flyTo(page, 6.98);
   await expect(page.locator('#zone')).toBeHidden();
-  for (const mode of ['free', 'hunt', 'chaos', 'seek', 'operators']) await inView(page, page.locator(`#plans [data-mode=${mode}]`));
+  for (const mode of ['free', 'hunt', 'seek']) await inView(page, page.locator(`#plans [data-mode=${mode}]`));
   await flyTo(page, 9.8);
   await expect(page.locator('#plans [data-mode=hunt]')).toBeHidden();
   await inView(page, page.locator('#slide-2 [data-rooms=create]'));
@@ -134,13 +134,13 @@ test('left alone, the corridor loses its far lamps, and walking on brings them b
 
 test('a number key picks a mode and Enter plays it', async ({page}) => {
   await page.goto(home);
-  await page.keyboard.press('3');
-  await expect(page.locator('#plans .is-chosen')).toHaveAttribute('data-mode', 'chaos');
-  await expect(page.locator('#enter-game')).toHaveAttribute('href', '/index.html?play-mode=chaos#play');
-  await expect(page.locator('#open-rooms')).toHaveAttribute('href', '/index.html?entry=join&play-mode=chaos');
+  await page.keyboard.press('2');
+  await expect(page.locator('#plans .is-chosen')).toHaveAttribute('data-mode', 'hunt');
+  await expect(page.locator('#enter-game')).toHaveAttribute('href', '/index.html?play-mode=hunt#play');
+  await expect(page.locator('#open-rooms')).toHaveAttribute('href', '/index.html?entry=create&play-mode=hunt');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/index\.html\?play-mode=chaos#play$/);
-  await expect(page.locator('#mode-chaos')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/index\.html\?play-mode=hunt#play$/);
+  await expect(page.locator('#mode-hunt')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a card in the fan opens its mode', async ({page}) => {

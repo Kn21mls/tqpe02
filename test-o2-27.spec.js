@@ -11,7 +11,7 @@ test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-
   });
   await page.goto(new URL('/#play', origin).href);
   await openMenu(page, 'menu-play');
-  await page.locator('#mode-chaos').click();
+  await page.locator('#mode-chaos').dispatchEvent('click');
   await openMenu(page, 'menu-create');
   await page.locator('#create-room').click();
   await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});

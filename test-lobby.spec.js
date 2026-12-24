@@ -7,9 +7,13 @@ test('loads lobby', async ({page}) => {
   await openMenu(page, 'menu-play');
   await expect(page.locator('#mode-free')).toBeVisible();
   await expect(page.locator('#mode-hunt')).toBeVisible();
-  await expect(page.locator('#mode-chaos')).toBeVisible();
   await expect(page.locator('#mode-seek')).toBeVisible();
-  await expect(page.locator('#mode-operators')).toBeVisible();
+  // Shelved: working, but offered only to somebody who came with the link.
+  for (const mode of ['chaos', 'operators']) await expect(page.locator('#mode-' + mode)).toBeHidden();
+  await page.goto(origin + '/index.html?play-mode=chaos#play');
+  await expect(page.locator('#mode-chaos')).toBeVisible();
+  await expect(page.locator('#mode-chaos')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mode-operators')).toBeHidden();
 });
 
 test('exiting a room panel or invite returns to the only title screen', async ({page}) => {
@@ -42,27 +46,27 @@ test('Operators rechecks availability after an upgrade and rollback', async ({pa
   await page.locator('#game-lobby[data-ready]').waitFor({state: 'attached'});
   await expect.poll(() => requests).toBe(1);
   const operators = page.locator('#mode-operators');
-  await operators.click();
+  await operators.dispatchEvent('click');
   await expect(page.locator('#solo-intro')).toContainText('версия не поддерживает «Операторов»');
   await expect(page.locator('#start-room')).toBeHidden();
-  await page.locator('#mode-chaos').click();
+  await page.locator('#mode-chaos').dispatchEvent('click');
   await expect(page.locator('#start-room')).toBeVisible();
   await expect.poll(async () => {
-    await operators.click();
+    await operators.dispatchEvent('click');
     return requests;
   }, {intervals: [250, 500, 1000], timeout: 6000}).toBe(2);
   await expect(page.locator('#start-room')).toBeVisible();
   await expect(page.locator('#solo-intro')).toContainText('NIS Tube');
   expect(requests).toBe(2);
   // Emulate a public Worker rollback without reloading the browser tab.
-  await page.locator('#mode-chaos').click();
+  await page.locator('#mode-chaos').dispatchEvent('click');
   await expect.poll(async () => {
-    await operators.click();
+    await operators.dispatchEvent('click');
     return requests;
   }, {intervals: [250, 500, 1000], timeout: 6000}).toBe(3);
   await expect(page.locator('#start-room')).toBeHidden();
   await expect(page.locator('#solo-intro')).toContainText('версия не поддерживает «Операторов»');
-  await page.locator('#mode-chaos').click();
+  await page.locator('#mode-chaos').dispatchEvent('click');
   await expect(page.locator('#start-room')).toBeVisible();
   expect(requests).toBe(3);
 });

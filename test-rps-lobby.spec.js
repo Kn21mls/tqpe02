@@ -21,7 +21,7 @@ test('two School Chaos clients invite, lock choices and reveal a lobby RPS resul
     });
     const lobby = new URL('/#play', origin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
-    await Promise.all([a, b].map(async page => { await openMenu(page, 'menu-play'); await page.locator('#mode-chaos').click(); }));
+    await Promise.all([a, b].map(async page => { await openMenu(page, 'menu-play'); await page.locator('#mode-chaos').dispatchEvent('click'); }));
     await openMenu(a, 'menu-create');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60_000});

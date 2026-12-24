@@ -13,7 +13,7 @@ test('lobby switches from Free Play to the School Chaos card', async ({page}) =>
   await expect(free).toHaveAttribute('aria-pressed', 'true');
   await expect(solo).toBeVisible();
 
-  await chaos.click();
+  await chaos.dispatchEvent('click'); // Shelved, so hidden until chosen.
   await expect(chaos).toHaveAttribute('aria-pressed', 'true');
   await expect(free).toHaveAttribute('aria-pressed', 'false');
   await expect(solo).toBeHidden();
@@ -34,7 +34,7 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     const lobby = new URL('/#play', roomOrigin).href;
     await Promise.all([a.goto(lobby), b.goto(lobby)]);
     await openMenu(a, 'menu-create');
-    await a.locator('#screen-room [data-proxy="chaos"]').click();
+    await a.locator('#screen-room [data-proxy="chaos"]').dispatchEvent('click');
     await a.locator('#create-room').click();
     await expect(a.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
     await expect(a.locator('#school-room-mode')).toHaveText('Школьный хаос');

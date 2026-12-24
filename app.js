@@ -11,7 +11,7 @@ import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-ma
 import {createRoom} from './multiplayer.js';
 import {probeOperatorsCapability, readRoomCode} from './room-service.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
-import {gameModes as modeCards, roomModeAvailable} from './game-modes.js';
+import {gameModes as modeCards, offeredModes, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
 import {localizeSettings, qualityDescription} from './settings-copy.js';
@@ -595,7 +595,7 @@ function updateModeCard() {
   $('solo-intro').textContent = card.multiplayer && !card.solo && !network
     ? roomAvailabilityHint(copy, selectedMode)
     : networkModeIntro(copy, selectedMode);
-  $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + (Object.keys(modeCards).indexOf(selectedMode) + 1));
+  $('selected-mode-number').textContent = copy.modeLabel.replace('01', '0' + ((offeredModes.indexOf(selectedMode) + 1) || offeredModes.length + 1));
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
   $('selected-mode-time').textContent = selectedMode === 'chaos' && roomService?.chaosCircuit

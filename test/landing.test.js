@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import vm from 'node:vm';
 import {END, beats, frameAt, links, modes, nextBeat, quadAt, quadMatrix, readFlightHeader, streamFlight, tv} from '../landing-flight.js';
-import {gameModes} from '../game-modes.js';
+import {offeredModes} from '../game-modes.js';
 
 const dist = new URL('../dist/', import.meta.url);
 const page = await readFile(new URL('welcome.html', dist), 'utf8');
@@ -26,7 +26,7 @@ test('old invitations and mode links leave the title for the game before anythin
 });
 
 test('every mode link goes where the game expects it', () => {
-  assert.deepEqual([...modes], Object.keys(gameModes));
+  assert.deepEqual([...modes], [...offeredModes]);
   const plain = links('free');
   assert.equal(plain.play('free'), '/room-305/index.html#solo');
   for (const id of modes.slice(1)) assert.equal(plain.play(id), '/index.html?play-mode=' + id + '#play');
@@ -52,7 +52,6 @@ test('the menu is complete without JavaScript', () => {
   for (const id of modes) assert.equal(anchors.filter(a => a.mode === id).length, 2, id);
   for (const href of ['/look.html', '/index.html?entry=about', '/index.html?entry=help']) assert.ok(anchors.some(a => a.href === href), href);
   assert.match(page, /id="enter-game" data-play href="\/room-305\/index.html#solo" aria-keyshortcuts="Enter"/);
-  assert.match(page, /id="open-room305"/);
   assert.match(page, /id="open-rooms"/);
 });
 
@@ -150,9 +149,9 @@ test('frames are handed over as they arrive, whatever the network chunks', async
 
 test('every picture the page names is in dist', async () => {
   const names = new Set([...(page + source).matchAll(/\/landing\/([\w-]+\.webp)/g)].map(m => m[1]));
-  assert.equal(names.size, 6);
+  assert.equal(names.size, 4);
   for (const [, losses] of source.matchAll(/const losses = \[(.*)\];/g)) for (const [, name] of losses.matchAll(/'([\w-]+)'/g)) names.add(name + '.webp');
-  assert.equal(names.size, 12);
+  assert.equal(names.size, 10);
   for (const name of names) {
     const picture = await readFile(new URL('landing/' + name, dist));
     assert.ok(picture.length > 2000 && picture.length < 220000, name + ' ' + picture.length);
