@@ -863,6 +863,37 @@ test('a chair made of a seat, a back and a separate steel frame moves as one pie
   assert.equal(scene.children.length, 4, 'floor and the three source meshes remain');
 });
 
+test('a carried chair is drawn closer at a wall and lost only when the wall comes between', async () => {
+  await preparePhysics();
+  const {sandbox, pieces, camera} = furnitureScene(named => [
+    named('chair_beech', 0, .47, -1.3, .5, .04, .5),
+    named('chair_beech', 0, .69, -1.52, .5, .4, .04),
+    named('steel_legs', 0, .225, -1.3, .5, .45, .5),
+    named('wall_paint', 4, 1.5, 0, .2, 3, 12),
+  ]);
+  const look = (x, z, tx, ty, tz, frames) => {
+    for (let i = 0; i < frames; i++) {
+      camera.position.x += Math.sign(x - camera.position.x) * Math.min(.03, Math.abs(x - camera.position.x));
+      camera.position.z = z;
+      camera.lookAt(tx, ty, tz);
+      camera.updateMatrixWorld(true);
+      sandbox.update(1 / 60, 1.62);
+    }
+  };
+  try {
+    assert.equal(sandbox.grab(false), true);
+    look(0, 0, 4, 1.5, 0, 60);
+    look(2.95, 0, 9, 1.5, 0, 260); // Close to the wall for more than two seconds.
+    assert.ok(sandbox.heldInfo(), 'still in hand at the wall');
+    assert.ok(pieces()[0].position.x < 3.9, 'and on this side of it: ' + pieces()[0].position.x);
+    camera.position.x = 5.5; // Around the corner without it.
+    look(5.5, 0, 0, 1.5, 0, 90);
+    assert.equal(sandbox.heldInfo(), null, 'a wall in between takes it');
+  } finally {
+    sandbox.dispose();
+  }
+});
+
 test('a sofa of five touching parts is one heavy piece; two sofas bridged by one frame stay put', async () => {
   await preparePhysics();
   const sofa = furnitureScene(named => [

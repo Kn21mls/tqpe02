@@ -154,3 +154,15 @@ await emit(at(mapDir + 'early.json'), Buffer.from(JSON.stringify([
   '/' + mapDir.replace('dist/', '') + 'characters/student-v3.glb.gz',
   '/' + mapDir.replace('dist/', '') + start.files[0].url,
 ])));
+// A Hunt goes on with the round, the physics and the Hall Monitor.
+early.clear();
+for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-start.js', 'school-physics.js', 'room-stream.js']) {
+  follow(Object.keys(outputs).find(path => outputs[path].entryPoint === entry));
+}
+const roundPlan = JSON.parse(await readFile(at('round-start.json'), 'utf8'));
+await emit(at(mapDir + 'early-hunt.json'), Buffer.from(JSON.stringify([
+  ...[...early].map(path => '/' + path.replace('dist/', '')),
+  ...['characters/student-v3.glb.gz', start.files[0].url, roundPlan.files[0].url,
+    ...Array.from({length:Math.ceil(wasm.length / partBytes)}, (_, i) => wasmUrl + '.part' + i + '.gz'),
+    'characters/hall-monitor-v1.glb.gz'].map(url => '/' + mapDir.replace('dist/', '') + url),
+])));
