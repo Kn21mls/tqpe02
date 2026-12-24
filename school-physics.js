@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import {courtArc, courtChargeTime, shotVelocity} from './court-shot.js';
 import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
-import {scanSchoolProps} from './school-props.js';
+import {hardwareMaterials, propProfiles, scanSchoolProps} from './school-props.js';
 import {createLoungeContact, loungeContactCandidates} from './lounge-contact.js';
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {deliveryTeam} from './chaos-delivery.js';
@@ -96,6 +96,11 @@ function trianglesInZone(geometry, matrix, zone, alreadyLoaded) {
   }
   return indices.length && RAPIER.ColliderDesc.trimesh(new Float32Array(vertices), new Uint32Array(indices), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES);
 }
+
+// Also the pieces that belong to the building because they touch each other.
+const furnishing = ({material}) => material && (hardwareMaterials.test(material.name) || propProfiles.some(({test}) => test.test(material.name)));
+
+const aimAround = [[0, -.045], [0, .045], [-.045, 0], [.045, 0], [0, -.09], [0, .09]];
 
 export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
@@ -648,8 +653,23 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return entry.prop;
   }
 
+  // The bare crosshair slips through the gap between a seat and its back. Look a
+  // finger's width around it, for light things nearer than what it does meet.
   function aimedAt(distance) {
-    const contact = hit(camera.position, camera.getWorldDirection(look), distance);
+    const forward = camera.getWorldDirection(look).clone(), contact = hit(camera.position, forward, distance);
+    const straight = pieceAt(contact);
+    if (straight || doors.has(contact?.object)) return straight;
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1), side = new Vector3();
+    for (const [x, y] of aimAround) {
+      side.copy(forward).addScaledVector(right, x).addScaledVector(up, y).normalize();
+      const near = hit(camera.position, side, contact ? Math.min(distance, contact.distance) : distance);
+      const piece = near && !doors.has(near.object) && pieceAt(near);
+      if (piece && (piece.prop ?? piece.entry).mass <= 20) return piece;
+    }
+    return null;
+  }
+  function pieceAt(contact) {
     const prop = propOf.get(contact?.object);
     if (prop) return {prop, point: contact.point, contact};
     const index = contact?.instanceId ?? contact?.face?.a;
@@ -1957,12 +1977,19 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         if (held && !held.item) {
           camera.getWorldDirection(look);
           const obstacle = hit(camera.position, look, carryDistance + .14);
-          if (obstacle && propOf.get(obstacle.object) !== held) blockedTime += timestep;
+          // A desk or a wall ahead: draw the thing closer instead of losing it.
+          const ahead = obstacle && propOf.get(obstacle.object) !== held;
+          const reach = ahead ? Math.max(.45, Math.min(carryDistance, obstacle.distance - .22)) : carryDistance;
+          // It slips only when the building stands between it and the hand. Furniture
+          // does not count: a chair under a desk comes out with a step back.
+          const away = force.subVectors(held.body.translation(), camera.position).length();
+          const between = (ahead || away > carryDistance + .5) && away > .35 && hit(camera.position, force.divideScalar(away), away - .12);
+          if (between && !furnishing(between.object) || away > carryDistance + 1.6) blockedTime += timestep;
           else blockedTime = 0;
-          if (blockedTime > .4) release('drop');
+          if (blockedTime > 1.1) release('drop');
           if (held) {
             stepTurn(held, timestep, false);
-            target.copy(camera.position).addScaledVector(look, carryDistance);
+            target.copy(camera.position).addScaledVector(look, reach);
             if (held === ball) {
               // Keep the crosshair clear. Only move the spring goal, so
               // a close wall, the floor and the player still limit the hand.

@@ -48,7 +48,7 @@
   });
   // The scripts and the first piece of the school, all at once: found one after another they start seconds later.
   const query = new URLSearchParams(location.search);
-  if (location.hash === '#solo' && !query.has('mapStream') && !query.has('fastStart')) {
+  if (!query.has('mapStream') && !query.has('fastStart')) {
     fetch('/room-305/early.json').then(response => response.json()).then(files => {
       for (const url of files) {
         const link = document.createElement('link'), script = url.endsWith('.js');

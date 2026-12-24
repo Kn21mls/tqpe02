@@ -17,6 +17,7 @@ const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ------------------------------------------------------------- preferences
 let lang, calmWanted, anomalies, soundWanted, mode = 'free';
+let quiet = false, hunting = false; // Files of a chosen Hunt, see headStart().
 function recall() {
   lang = (read('nisLanguage', null) ?? read('nis-living-lang-v2', 'ru')) === 'en' ? 'en' : 'ru';
   calmWanted = read('nis-living-reduced-v2', 'false') === 'true';
@@ -56,6 +57,7 @@ function chooseMode(next) {
   }
   $('chosen').hidden = mode === 'free';
   $('chosen').textContent = cards[modes.indexOf(mode)].querySelector('strong').textContent;
+  headStart();
 }
 
 // ------------------------------------------------------------------- film
@@ -494,5 +496,11 @@ planFault();
 document.fonts?.ready.then(layout);
 document.fonts?.addEventListener?.('loadingdone', layout);
 const settled = loadFilm().catch(error => console.warn(error.message)); // The still corridor stays.
+// Then the rest of a Hunt, only for a visitor who has chosen it.
+function headStart() {
+  if (!quiet || hunting || mode !== 'hunt') return;
+  hunting = true;
+  receiveEarlyFiles(() => mode !== 'hunt', 'hunt').catch(() => {}).finally(() => { hunting = false; });
+}
 // Free Play's first files, one at a time and after everything this page needs.
-addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles().catch(() => {}), 1200)));
+addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles().then(() => { quiet = true; headStart(); }).catch(() => {}), 1200)));

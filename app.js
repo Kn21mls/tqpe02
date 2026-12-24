@@ -983,10 +983,17 @@ async function warmRound() {
   } catch (error) { console.warn('The round will load on entry', error); }
 }
 addEventListener('load', () => setTimeout(warmRound, 1200));
-// Someone reading about Free Play in the lobby gets the same quiet head start.
-if (!rc07) addEventListener('load', () => setTimeout(() => {
-  if (area === 'play' && selectedMode === 'free') receiveEarlyFiles(() => gameActive || selectedMode !== 'free').catch(() => {});
-}, 1200));
+// Someone reading about Free Play or Hunt in the lobby gets the same quiet head start.
+let headStart;
+function giveHeadStart() {
+  clearTimeout(headStart);
+  headStart = setTimeout(() => {
+    const mode = selectedMode;
+    if (area !== 'play' || !['free', 'hunt'].includes(mode)) return;
+    receiveEarlyFiles(() => gameActive || selectedMode !== mode, mode).catch(() => {});
+  }, 1200);
+}
+if (!rc07) addEventListener('load', giveHeadStart);
 
 // On slow school internet the player walks in the empty building until the
 // round has arrived, then the ordinary entry goes on behind the loading screen.
@@ -1269,6 +1276,7 @@ for (const [mode, card] of Object.entries(modeCards)) {
     });
     updateModeCard();
     renderRoom();
+    if (!rc07) giveHeadStart();
   };
 }
 $('start-solo').onclick = startSelectedMode;

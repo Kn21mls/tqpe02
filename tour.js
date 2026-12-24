@@ -1395,19 +1395,23 @@ export async function openFoyer(options) {
     };
     const since = performance.now();
     next.received = (async () => {
-      const pack = await persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes))));
-      report('map', round.roundBytes);
-      if (needs.physics) await persist(loadPhysics).then(() => report('physics', physicsBytes));
-      if (needs.monitor) await persist(prepareHallMonitor).then(() => report('monitor', monitorBytes));
-      await persist(() => import('./room-stream.js'));
+      // Side by side: on a slow line every request that waits for another is a silence.
+      const [pack] = await Promise.all([
+        persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes)))).then(pack => { report('map', round.roundBytes); return pack; }),
+        needs.physics && persist(loadPhysics).then(() => report('physics', physicsBytes)),
+        needs.monitor && persist(prepareHallMonitor).then(() => report('monitor', monitorBytes)),
+        persist(() => import('./room-stream.js')),
+      ]);
       next.pack = pack;
       performance.mark('nis-round:received');
     })();
-    next.received.catch(() => {}); // Reported by whoever waits for it.
+    let arrived = false;
+    next.received.then(() => { arrived = true; }, () => {}); // A failure is reported by whoever waits for it.
     // A quick line brings the round before a walk would be worth it.
     await Promise.race([next.received.catch(() => {}), new Promise(resolve => setTimeout(resolve, 700))]);
-    const before = first / total, left = (performance.now() - since) * (1 - share) / Math.max(1e-6, share - before);
-    if (left > 4000) {
+    const left = arrived ? 0 : round.secondsLeft({total, had:first, has:share * total,
+      elapsed:(performance.now() - since) / 1000, speed:round.lineSpeed(start.packUrl(start.building))});
+    if (left > 4) {
       next.raised = await raiseBuilding(stage);
       next.walking = true;
     }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readStreamGlb, writeGlb} from '../tools/build-map-stream.mjs';
+import {secondsLeft} from '../round-start.js';
 import {sameGeometry, withPictures} from '../tools/build-round-start.mjs';
 
 // The real packs are verified by check:dist; this small map has the same shape:
@@ -40,4 +41,14 @@ test('one changed vertex byte is not the same geometry', () => {
   const core = smallMap(), broken = Buffer.from(withPictures(core, () => Buffer.from('small photo')).file);
   broken[28 + broken.readUInt32LE(12) + 5] ^= 1;
   assert.equal(sameGeometry(core, broken), false);
+});
+
+test('a round that is seconds away waits, a slow line opens the building for a walk', () => {
+  const total = 7e6, had = 1.4e6;
+  assert.equal(secondsLeft({total, had, has:total, elapsed:.7, speed:1}), 0);
+  // The first burst promised half a second; the building took its bytes far slower.
+  assert.ok(secondsLeft({total, had, has:4.9e6, elapsed:.7, speed:.4e6}) > 4);
+  assert.ok(secondsLeft({total, had, has:4.9e6, elapsed:.7}) < 1);
+  // Silence since the request, but a quick line until then: the probe is heard.
+  assert.ok(secondsLeft({total, had, has:had, elapsed:.7, speed:9e6}) > 4);
 });

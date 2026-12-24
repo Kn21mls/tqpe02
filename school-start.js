@@ -6,6 +6,7 @@ import {canUnzip, download, unzip} from './rc07-transfer.js';
 
 export const [building, furniture, decor, whole, authoredImages] = plan.files.keys();
 export const transferBytes = index => plan.files[index].transfer;
+export const packUrl = index => plan.files[index].url;
 // Pictures outside the distance-based texture stream; they arrive last.
 export const authored = plan.authored;
 export const canStartFast = hash => hash === plan.geometry && canUnzip && Boolean(globalThis.crypto?.subtle);
