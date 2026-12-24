@@ -264,7 +264,8 @@ test('walks up onto the school landing and runs back down without jumping', asyn
   try {
     await page.waitForFunction(() => {
       const {x, y} = window.nisScene().camera.position;
-      return x < 57.3 && y < 5.12 && y > 4.8;
+      // Past the second step: a runner used to stop dead at the first one.
+      return x < 57 && y < 4.95 && y > 4;
     }, null, {timeout: 5000});
   } finally {
     await page.keyboard.up('KeyW');

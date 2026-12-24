@@ -112,3 +112,17 @@ test('a body that already brushes a wall can leave it or slide along, never pres
     assert.ok(sweep(start,1.62,-step,0,0,.42) * step < .001,'deeper, ' + step);
   }
 });
+
+test('a sweep tells which way a slanted rail pushes the body', () => {
+  const rail = box([0,.95,0],[.05,.05,4]);
+  rail.rotation.y = Math.PI / 4;
+  rail.updateMatrixWorld(true);
+  rail.geometry.boundsTree = new MeshBVH(rail.geometry);
+  const sweep = makeFlightMeshSweep([rail],.28);
+  const start = new Vector3(.45,1.62,0);
+  const free = sweep(start,1.62,-.14,0,0,.42);
+  assert.ok(free < 1);
+  const away = sweep.wallNormal(start,1.62,-.14,0,.42);
+  assert.ok(Math.abs(away.x - Math.SQRT1_2) < .02 && Math.abs(away.z + Math.SQRT1_2) < .02,away.toArray().join());
+  assert.equal(sweep.wallNormal(new Vector3(3,1.62,0),1.62,-.02,0,.42),null);
+});

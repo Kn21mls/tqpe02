@@ -1,4 +1,4 @@
-import {Box3, Line3, Matrix4} from "three";
+import {Box3, Line3, Matrix4, Vector3} from "three";
 import {ExtendedTriangle} from "three-mesh-bvh";
 
 // RC07's legacy foot/eye rays miss furniture edges and horizontal rail bars.
@@ -40,6 +40,7 @@ export function makeFlightMeshSweep(meshes, radius) {
   const instance = new Matrix4();
   const body = new Line3(), bounds = new Box3(), envelope = new Box3(), local = new Box3();
   const tri = new ExtendedTriangle(), candidates = [];
+  const onSurface = new Vector3(), onBody = new Vector3(), push = new Vector3();
   const inside = radius - .006;
   function positionBody(x, y, z, eye, bottomInset) {
     body.start.set(x, y - eye + radius + .035 + bottomInset, z);
@@ -101,7 +102,9 @@ export function makeFlightMeshSweep(meshes, radius) {
     return false;
   }
   // How far the spine of the body is from the nearest surface, up to its radius.
+  // `push` is then the way from that surface to the body.
   function clearance(x, y, z, eye, bottomInset) {
+    push.set(0, 0, 0);
     positionBody(x, y, z, eye, bottomInset);
     let nearest = inside;
     for (const entry of candidates) {
@@ -114,7 +117,8 @@ export function makeFlightMeshSweep(meshes, radius) {
           tri.b.copy(source.b).applyMatrix4(entry.matrix);
           tri.c.copy(source.c).applyMatrix4(entry.matrix);
           tri.needsUpdate = true;
-          nearest = Math.min(nearest, tri.closestPointToSegment(body));
+          const distance = tri.closestPointToSegment(body, onSurface, onBody);
+          if (distance < nearest) { nearest = distance; push.subVectors(onBody, onSurface); }
           return false;
         },
       });
@@ -149,6 +153,15 @@ export function makeFlightMeshSweep(meshes, radius) {
       return safe;
     }
     return 1;
+  };
+  // The level direction away from what a move of (dx, dz) ran into, or null.
+  sweep.wallNormal = (position, eye, dx, dz, bottomInset = 0) => {
+    positionBody(position.x + dx, position.y, position.z + dz, eye, bottomInset);
+    envelope.copy(bounds);
+    collect();
+    clearance(position.x + dx, position.y, position.z + dz, eye, bottomInset);
+    push.y = 0;
+    return push.lengthSq() > 1e-6 ? push.normalize() : null;
   };
   sweep.isClear = (position, eye) => {
     positionBody(position.x, position.y, position.z, eye, 0);
