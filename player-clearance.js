@@ -100,6 +100,27 @@ export function makeFlightMeshSweep(meshes, radius) {
     }
     return false;
   }
+  // How far the spine of the body is from the nearest surface, up to its radius.
+  function clearance(x, y, z, eye, bottomInset) {
+    positionBody(x, y, z, eye, bottomInset);
+    let nearest = inside;
+    for (const entry of candidates) {
+      if (!bounds.intersectsBox(entry.box)) continue;
+      local.copy(bounds).applyMatrix4(entry.inverse);
+      entry.tree.shapecast({
+        intersectsBounds: box => local.intersectsBox(box),
+        intersectsTriangle: source => {
+          tri.a.copy(source.a).applyMatrix4(entry.matrix);
+          tri.b.copy(source.b).applyMatrix4(entry.matrix);
+          tri.c.copy(source.c).applyMatrix4(entry.matrix);
+          tri.needsUpdate = true;
+          nearest = Math.min(nearest, tri.closestPointToSegment(body));
+          return false;
+        },
+      });
+    }
+    return nearest;
+  }
   const sweep = (position, eye, dx, dy, dz, bottomInset = 0) => {
     const length = Math.hypot(dx,dy,dz);
     if (!length || !Number.isFinite(length)) return 0;
@@ -110,7 +131,11 @@ export function makeFlightMeshSweep(meshes, radius) {
     collect();
     if (!candidates.length) return 1;
     const steps = Math.ceil(length / .14);
-    const blocked = f => overlaps(position.x + dx*f, position.y + dy*f, position.z + dz*f, eye, bottomInset);
+    const at = (test, f) => test(position.x + dx*f, position.y + dy*f, position.z + dz*f, eye, bottomInset);
+    // A body that already brushes a wall used to be refused every direction and
+    // stood there for good. It may leave or slide along, never press deeper.
+    const depth = at(overlaps, 0) ? at(clearance, 0) - .0005 : null;
+    const blocked = f => at(overlaps, f) && (depth === null || at(clearance, f) < depth);
     let safe = 0;
     for (let i=1;i<=steps;i++) {
       const next = i/steps;

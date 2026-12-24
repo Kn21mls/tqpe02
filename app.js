@@ -5,7 +5,7 @@ import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
 import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
 import {mountSoundMix, readSoundMix} from './sound-mix.js';
-import {receiveEarlyFiles} from './early-files.js';
+import {readyToLeave, receiveEarlyFiles} from './early-files.js';
 import {initMenu, setMenuSoundMix, titleLobby} from './menu.js';
 import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-map.js';
 import {createRoom} from './multiplayer.js';
@@ -1259,7 +1259,21 @@ function startSelectedMode() {
   const solo = modeCards[selectedMode].solo;
   if (!solo) return;
   if (prefs['school-audio']) unlockSchoolAudio();
-  if (!localOnly) return enterCurrentSoloMap(solo);
+  if (!localOnly) {
+    const last = readyToLeave();
+    if (!last) return enterCurrentSoloMap(solo);
+    const button = $('start-solo');
+    if (button.getAttribute('aria-busy') === 'true') return;
+    const text = button.textContent;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = gameLanguage === 'en' ? 'Opening the school…' : 'Открываем школу…';
+    last.then(() => {
+      button.removeAttribute('aria-busy');
+      button.textContent = text;
+      enterCurrentSoloMap(solo);
+    });
+    return;
+  }
   location.hash = solo;
 }
 for (const [mode, card] of Object.entries(modeCards)) {

@@ -99,3 +99,16 @@ test('continuous sweep includes instanced furniture/rails and tracks changed ins
   batch.instanceMatrix.needsUpdate = true;
   assert.equal(sweep(start,1.62,.85,0,0),1);
 });
+
+test('a body that already brushes a wall can leave it or slide along, never press deeper', () => {
+  const wall = box([0,1.5,0],[.2,3,6]);
+  wall.geometry.boundsTree = new MeshBVH(wall.geometry);
+  const sweep = makeFlightMeshSweep([wall],.28);
+  const start = new Vector3(.35,1.62,0); // 3 cm into the wall's face at x = .1.
+  assert.equal(sweep.isClear(start,1.62),false);
+  for (const step of [.01,.07,.1436]) {
+    assert.equal(sweep(start,1.62,step,0,0,.42),1,'away, ' + step);
+    assert.equal(sweep(start,1.62,0,0,step,.42),1,'along, ' + step);
+    assert.ok(sweep(start,1.62,-step,0,0,.42) * step < .001,'deeper, ' + step);
+  }
+});
