@@ -48,8 +48,8 @@ test('the menu is complete without JavaScript', () => {
     if (a.mode) assert.equal(a.href, to.play(a.mode));
     if (a.rooms) assert.equal(a.href, to.room(a.rooms));
   }
-  // Modes: the fan, the drop-down and the phone sheet.
-  for (const id of modes) assert.equal(anchors.filter(a => a.mode === id).length, 3, id);
+  // Modes: the fan and the side sheet.
+  for (const id of modes) assert.equal(anchors.filter(a => a.mode === id).length, 2, id);
   for (const href of ['/look.html', '/index.html?entry=about', '/index.html?entry=help']) assert.ok(anchors.some(a => a.href === href), href);
   assert.match(page, /id="enter-game" data-play href="\/room-305\/index.html#solo" aria-keyshortcuts="Enter"/);
   assert.match(page, /id="open-room305"/);
@@ -150,7 +150,9 @@ test('frames are handed over as they arrive, whatever the network chunks', async
 
 test('every picture the page names is in dist', async () => {
   const names = new Set([...(page + source).matchAll(/\/landing\/([\w-]+\.webp)/g)].map(m => m[1]));
-  assert.equal(names.size, 7);
+  assert.equal(names.size, 6);
+  for (const [, losses] of source.matchAll(/const losses = \[(.*)\];/g)) for (const [, name] of losses.matchAll(/'([\w-]+)'/g)) names.add(name + '.webp');
+  assert.equal(names.size, 12);
   for (const name of names) {
     const picture = await readFile(new URL('landing/' + name, dist));
     assert.ok(picture.length > 2000 && picture.length < 220000, name + ' ' + picture.length);
@@ -161,7 +163,7 @@ test('calm visitors and hidden tabs get no motion', () => {
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.is-calm \.film, \.is-calm \.grain/);
   assert.match(css, /\.is-away \.film, \.is-away \.grain \{ animation-play-state: paused \}/);
-  assert.match(source, /if \(!anomalies \|\| calm\(\)\) return quietLamps\(\)/);
+  assert.match(source, /if \(!anomalies \|\| calm\(\)\) \{ watched = 0; wake\(true\); return quietLamps\(\); \}/);
   assert.match(source, /if \(!raf && !document\.hidden\)/);
 });
 

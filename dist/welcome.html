@@ -26,10 +26,10 @@
 <link rel="preload" as="image" href="/landing/corridor.webp" type="image/webp" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600..800&family=Sofia+Sans:wght@400..700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400..700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="landing.css">
 <link rel="stylesheet" href="/turn-phone.css">
-<noscript><style>#track{height:0!important}.links .drop:focus-within .drop__panel{visibility:visible;opacity:1}</style></noscript>
+<noscript><style>#track{height:0!important}</style></noscript>
 </head>
 <body data-mode="free">
 
@@ -39,6 +39,7 @@
       <img id="plate" src="/landing/corridor.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="async">
       <canvas id="film" width="1600" height="900"></canvas>
       <div class="board"><canvas id="tv" width="160" height="90"></canvas></div>
+      <img id="dusk" alt="" width="1600" height="900" decoding="async">
       <img id="fault" alt="" width="1600" height="900" decoding="async">
     </div>
     <div class="vignette" aria-hidden="true"></div>
@@ -91,43 +92,24 @@
 
   <header class="nav">
     <a class="logo" href="/welcome.html" aria-label="NIS Files"><span>NIS</span><span>Files</span></a>
-    <nav class="links" aria-label="Главное меню" data-en-label="Main menu">
-      <div class="drop">
-        <button type="button" aria-expanded="false" aria-controls="drop-modes"><span data-en="Modes">Режимы</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
-        <div class="drop__panel glass" id="drop-modes">
-          <a data-mode="free" href="/room-305/index.html#solo" data-en="Free Play">Свободная игра</a>
-          <a data-mode="hunt" href="/index.html?play-mode=hunt#play" data-en="Hall Monitor Hunt">Охота Дежурного</a>
-          <a data-mode="chaos" href="/index.html?play-mode=chaos#play" data-en="School Chaos">Школьный хаос</a>
-          <a data-mode="seek" href="/index.html?play-mode=seek#play" data-en="Hide &amp; Seek">Прятки</a>
-          <a data-mode="operators" href="/index.html?play-mode=operators#play" data-en="Operators">Операторы</a>
-        </div>
-      </div>
-      <a id="open-room305" data-room305 href="/room-305/index.html#solo" data-en="Room 305">Кабинет 305</a>
-      <div class="drop">
-        <button type="button" aria-expanded="false" aria-controls="drop-rooms"><span data-en="Friends">С друзьями</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
-        <div class="drop__panel glass" id="drop-rooms">
-          <a data-rooms="create" href="/index.html?entry=create" data-en="Create a room">Создать комнату</a>
-          <a data-rooms="join" href="/index.html?entry=join" data-en="Join with a code">Войти по коду</a>
-        </div>
-      </div>
-      <a href="/look.html" data-en="Look around">Осмотреться</a>
-      <a href="/index.html?entry=about" data-en="About">Об игре</a>
-      <a href="/index.html?entry=help" data-en="Help the project">Помочь проекту</a>
-    </nav>
     <div class="tools">
       <button class="icon" id="sound" type="button" aria-pressed="false" aria-label="Звук" data-en-label="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
-      <button class="icon" id="open-menu" type="button" aria-haspopup="dialog" aria-label="Меню и настройки" data-en-label="Menu and settings"><svg class="lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="sliders" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2"/><circle cx="15" cy="16" r="2.2"/></svg></button>
-      <a class="pill" data-play href="/room-305/index.html#solo" data-en="Play">Играть</a>
+      <button class="icon" id="open-menu" type="button" aria-haspopup="dialog" aria-label="Меню и настройки" data-en-label="Menu and settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
 
+  <h1 class="title" id="title"><span>NIS</span> <span>Files</span></h1>
   <section class="hero" id="hero">
-    <h1><span data-en="School">Школа</span> <span data-en="after">после</span> <span data-en="hours.">уроков.</span></h1>
-    <div class="hero__go">
-      <a class="pill pill--big" id="enter-game" data-play href="/room-305/index.html#solo" aria-keyshortcuts="Enter"><span data-en="Play">Играть</span><i id="chosen" hidden></i><kbd aria-hidden="true">Enter</kbd></a>
-      <button class="pill pill--line pill--big" type="button" data-fly="modes" data-en="Choose a mode">Выбрать режим</button>
-      <a class="code" id="open-rooms" data-rooms="join" href="/index.html?entry=join" data-en="I have a room code">Есть код комнаты</a>
-    </div>
+    <p data-en="School after hours">Школа после уроков</p>
+    <nav class="menu" id="menu" aria-label="Главное меню" data-en-label="Main menu">
+      <a id="enter-game" data-play href="/room-305/index.html#solo" aria-keyshortcuts="Enter"><span data-en="Play">Играть</span><i id="chosen" hidden></i></a>
+      <button type="button" data-fly="modes" data-en="Modes">Режимы</button>
+      <a data-rooms="create" href="/index.html?entry=create" data-en="With friends">С друзьями</a>
+      <a id="open-rooms" data-rooms="join" href="/index.html?entry=join" data-en="Room code">Код комнаты</a>
+      <a class="menu__more" id="open-room305" data-room305 href="/room-305/index.html#solo" data-en="Room 305">Кабинет 305</a>
+      <a class="menu__more" href="/look.html" data-en="Look around">Осмотреться</a>
+      <button type="button" id="open-settings" aria-haspopup="dialog" data-en="Settings">Настройки</button>
+    </nav>
   </section>
 
   <section class="over" id="over" aria-label="Школа сверху" data-en-label="The school from above">
@@ -147,13 +129,13 @@
     <button type="button" data-slide="1" aria-label="Дальше" data-en-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg></button>
   </div>
   <div class="dots" id="dots" aria-hidden="true"><i></i><i></i></div>
-  <button class="next" id="next" type="button" aria-label="Нажми или листай: дальше по школе" data-en-label="Press or scroll: further into the school"><span data-en="Press or scroll">Нажми или листай</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+  <button class="next" id="next" type="button" aria-label="Нажми или листай: дальше по школе" data-en-label="Press or scroll: further into the school"><span data-en="Press or scroll to go deeper">Нажми или листай, чтобы пройти дальше</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
 </div>
 
 <div id="track" aria-hidden="true"></div>
 
 <dialog class="sheet glass" id="sheet" aria-labelledby="sheet-title">
-  <header><h2 id="sheet-title"><span class="with-links" data-en="Menu">Меню</span><span class="only-settings" data-en="Settings">Настройки</span></h2>
+  <header><h2 id="sheet-title"><span data-en="Menu">Меню</span></h2>
     <form method="dialog"><button class="icon" aria-label="Закрыть" data-en-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form></header>
   <nav class="sheet__links" aria-label="Игра" data-en-label="Game">
     <a data-mode="free" href="/room-305/index.html#solo" data-en="Free Play">Свободная игра</a>
