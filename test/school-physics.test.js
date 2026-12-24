@@ -863,6 +863,26 @@ test('a chair made of a seat, a back and a separate steel frame moves as one pie
   assert.equal(scene.children.length, 4, 'floor and the three source meshes remain');
 });
 
+test('the gap between a seat and its back still picks up the chair, empty air beside it does not', async () => {
+  await preparePhysics();
+  const {sandbox, camera} = furnitureScene(named => [
+    named('chair_beech', 0, .47, -1.3, .5, .04, .5),
+    named('chair_beech', 0, .75, -1.54, .5, .3, .02),
+    named('chair_beech', -.24, .6, -1.54, .02, .3, .02),
+    named('chair_beech', .24, .6, -1.54, .02, .3, .02),
+    named('steel_legs', 0, .225, -1.3, .5, .45, .5),
+  ]);
+  const aim = (x, y, z) => { camera.lookAt(x, y, z); camera.updateMatrixWorld(true); return sandbox.aim()?.name ?? null; };
+  try {
+    camera.position.set(0, .9, 0);
+    assert.equal(aim(0, .56, -1.6), 'chair_beech');
+    assert.equal(aim(.6, .56, -1.6), null);
+    assert.equal(aim(0, 1.3, -1.6), null);
+  } finally {
+    sandbox.dispose();
+  }
+});
+
 test('a carried chair is drawn closer at a wall and lost only when the wall comes between', async () => {
   await preparePhysics();
   const {sandbox, pieces, camera} = furnitureScene(named => [

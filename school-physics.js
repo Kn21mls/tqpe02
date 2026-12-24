@@ -100,6 +100,8 @@ function trianglesInZone(geometry, matrix, zone, alreadyLoaded) {
 // Also the pieces that belong to the building because they touch each other.
 const furnishing = ({material}) => material && (hardwareMaterials.test(material.name) || propProfiles.some(({test}) => test.test(material.name)));
 
+const aimAround = [[0, -.045], [0, .045], [-.045, 0], [.045, 0], [0, -.09], [0, .09]];
+
 export function preparePhysics() {
   return ready ??= RAPIER.init().catch(error => { ready = null; throw error; });
 }
@@ -651,8 +653,23 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     return entry.prop;
   }
 
+  // The bare crosshair slips through the gap between a seat and its back. Look a
+  // finger's width around it, for light things nearer than what it does meet.
   function aimedAt(distance) {
-    const contact = hit(camera.position, camera.getWorldDirection(look), distance);
+    const forward = camera.getWorldDirection(look).clone(), contact = hit(camera.position, forward, distance);
+    const straight = pieceAt(contact);
+    if (straight || doors.has(contact?.object)) return straight;
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1), side = new Vector3();
+    for (const [x, y] of aimAround) {
+      side.copy(forward).addScaledVector(right, x).addScaledVector(up, y).normalize();
+      const near = hit(camera.position, side, contact ? Math.min(distance, contact.distance) : distance);
+      const piece = near && !doors.has(near.object) && pieceAt(near);
+      if (piece && (piece.prop ?? piece.entry).mass <= 20) return piece;
+    }
+    return null;
+  }
+  function pieceAt(contact) {
     const prop = propOf.get(contact?.object);
     if (prop) return {prop, point: contact.point, contact};
     const index = contact?.instanceId ?? contact?.face?.a;
