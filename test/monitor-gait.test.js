@@ -29,13 +29,13 @@ test('hands alternate at a heavy cadence and stay within reach of the shoulders'
   assert.ok(order.every((h, i) => !i || h !== order[i - 1]));
   for (const f of frames.slice(60)) for (const {p} of f.hands) {
     const ahead = f.z - p.z;
-    assert.ok(ahead > -.05 && ahead < 1.46, 'ahead ' + ahead);
+    assert.ok(ahead > -.4 && ahead < 1.5, 'ahead ' + ahead);
   }
 });
 test('no pops: a hand in the air moves evenly, the body settles after a stop', () => {
   const run = walk(3.6, 4), {frames} = run;
   for (let i = 61; i < frames.length; i++) for (const h of [0, 1])
-    assert.ok(frames[i].hands[h].p.distanceTo(frames[i - 1].hands[h].p) < .28);
+    assert.ok(frames[i].hands[h].p.distanceTo(frames[i - 1].hands[h].p) < .32);
   assert.ok(Math.min(...frames.map(f => f.dip)) < -.02 && Math.min(...frames.map(f => f.dip)) > -.09);
   const after = walk(0, 2, run).frames.at(-1);
   assert.ok(after.hands.every(h => h.down && Math.abs(h.p.y) < 1e-9));

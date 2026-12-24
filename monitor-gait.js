@@ -8,9 +8,9 @@ const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const smooth = t => t * t * (3 - 2 * t);
 const settle = (from, to, dt, rate) => mix(from, to, 1 - Math.exp(-dt * rate));
 
-export const lensHeight = 1.05;     // his eyes over the floor; the body itself stays tall
-const home = .65, poised = .98, spread = .36;   // palms under way, at rest, and aside
-const crawl = {cycle: 2.3, duty: .5, offset: .5}, bound = {cycle: 3, duty: .38, offset: .34};
+export const lensHeight = 1.40;     // his eyes over the floor; the body itself stays tall
+const home = .48, poised = .64, spread = .37;   // palms under way, at rest, and aside
+const crawl = {cycle: 2.1, duty: .5, offset: .5}, bound = {cycle: 2.9, duty: .36, offset: .34};
 
 export function createMonitorGait(ground = (_x, y) => y) {
   const hands = [-1, 1].map(side => ({side, at: new Vector3(), from: new Vector3(), goal: new Vector3(), down: true, lift: 0, start: 0, time: -1}));
@@ -33,9 +33,11 @@ export function createMonitorGait(ground = (_x, y) => y) {
     hand.start = start;
     hand.from.copy(hand.at);
   }
-  function carry(hand, u, height) {
-    // Peel off, swing low past the shoulder, reach high and drop with weight.
+  function carry(hand, u, height, throwing = 0) {
+    // Peel off, swing past the shoulder, throw the arm out ahead of the gaze
+    // and drop it back under the body with weight.
     hand.at.lerpVectors(hand.from, hand.goal, smooth(clamp(u * 1.06)));
+    hand.at.addScaledVector(travel, throwing * Math.sin(Math.PI * clamp(u) ** 1.7));
     hand.lift = Math.sin(Math.PI * clamp(u) ** 1.25);
     hand.at.y += hand.lift * height;
   }
@@ -81,7 +83,7 @@ export function createMonitorGait(ground = (_x, y) => y) {
           const u = (p - hand.start) / Math.max(.02, 1 - hand.start);
           hand.goal.copy(restOf(hand, feet, ahead)).addScaledVector(travel, half + (1 - p) * cycle);
           hand.goal.y = ground(hand.goal.x, feet.y, hand.goal.z);
-          carry(hand, u, mix(.46, .56, rush));
+          carry(hand, u, mix(.72, .80, rush), Math.min(mix(.42, .5, rush), Math.max(0, room - ahead - half - .1)) * clamp(pace / 2));
         });
       } else {
         still += dt;

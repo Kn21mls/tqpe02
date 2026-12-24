@@ -4,7 +4,7 @@ import test from 'node:test';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {Vector3} from 'three';
 import {createHallMonitor} from '../hall-monitor.js';
-import {createMonitorGait} from '../monitor-gait.js';
+import {createMonitorGait, lensHeight} from '../monitor-gait.js';
 
 test('the chase animation bends the exported skeleton without changing the cached asset', async () => {
   const asset = new URL('../dist/characters/hall-monitor-v1.glb', import.meta.url);
@@ -58,7 +58,7 @@ test('from his own eyes he goes on his hands: palms on the floor, shoulders unde
     const dx = -Math.sin(yaw) * .06, dz = -Math.cos(yaw) * .06;
     feet.x += dx; feet.z += dz;
     gait.update(1 / 60, feet, yaw, dx, dz);
-    lens.copy(feet).y += 1.05 + gait.dip;
+    lens.copy(feet).y += lensHeight + gait.dip;
     actor.root.position.copy(feet);
     actor.root.rotation.y = yaw;
     actor.root.updateMatrixWorld(true);

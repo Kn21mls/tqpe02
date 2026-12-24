@@ -86,7 +86,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   function crawl(gait, lens, {gaze = 0, breathing = 0, strike = 0} = {}) {
     const yaw = root.rotation.y;
     model.position.set(0, 0, 0);
-    bend('chest', .30 - Math.min(0, gaze) * .1 + breathing * .012);
+    bend('chest', .10 - Math.min(0, gaze) * .1 + breathing * .012);
     bones.get('chest')?.bone.rotateY(gait.twist * .13);
     bones.get('chest')?.bone.rotateZ(-gait.roll * .05);
     root.updateMatrixWorld(true);
@@ -94,7 +94,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
     if (!left || !other) return;
     // Hang the ribs under the lens, wherever the posed spine has put them.
     left.getWorldPosition(shoulder).lerp(other.getWorldPosition(palm), .5);
-    lensAt.set(lens.x + Math.sin(yaw) * .12, lens.y - .13 + breathing * .006, lens.z + Math.cos(yaw) * .12).sub(shoulder);
+    lensAt.set(lens.x - Math.sin(yaw) * .10, lens.y - .17 + breathing * .006, lens.z - Math.cos(yaw) * .10).sub(shoulder);
     model.position.copy(lensAt.applyAxisAngle(upAxis, -yaw));
     root.updateMatrixWorld(true);
     for (const hand of gait.hands) {
@@ -115,8 +115,8 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       palm.copy(shoulder).addScaledVector(line, reach);
       // Elbows ride high and wide, like the legs of something that hunts low.
       // Folding for the reach, they open sideways instead of crossing the gaze.
-      const fold = Math.max(0, Math.min(1, (1.28 - reach) / .5)), out = .40 + fold * 1.25, up = .85 - fold * .55;
-      elbow.set(outX * out - Math.sin(yaw) * .5, up, outZ * out - Math.cos(yaw) * .5);
+      const fold = Math.max(0, Math.min(1, (1.28 - reach) / .5)), out = .30 + fold * .75, up = .85 - fold * .35;
+      elbow.set(outX * out - Math.sin(yaw) * .7, up, outZ * out - Math.cos(yaw) * .7);
       elbow.addScaledVector(line, -elbow.dot(line)).normalize();
       const along = (a * a - b * b + reach * reach) / (2 * reach), high = Math.sqrt(Math.max(0, a * a - along * along));
       elbow.multiplyScalar(high).add(shoulder).addScaledVector(line, along);

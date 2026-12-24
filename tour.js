@@ -704,7 +704,7 @@ function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.qualit
   if (!renderer) return;
   const viewport = $('viewport');
   syncRenderViewport(renderer, camera, viewportSize, viewport.clientWidth, viewport.clientHeight,
-    scale, Number(prefs?.fov ?? camera.fov));
+    scale, Math.min(95, Number(prefs?.fov ?? 72) + (monitorView ? 8 : 0)));
 }
 export function configure(settings){
   if (prefs && ['quality', 'potato-output', 'film', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
@@ -3013,14 +3013,14 @@ function setMonitorView(enabled) {
       room: 9, air: 0, dx: 0, dz: 0, bob: 0, roll: 0, sway: 0, hunger: 0};
     player.root.visible = false;
     $('touch-crouch').hidden = true;
-    dirty = true;
+    resize();
   } else if (!enabled && monitorView) {
     scene.remove(monitorView.actor.root);
     monitorView.actor.dispose();
     monitorView = null;
     nightOutput.hunt(0);
     $('touch-crouch').hidden = !usesStamina();
-    dirty = true;
+    resize();
   }
 }
 
