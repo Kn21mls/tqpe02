@@ -8,11 +8,23 @@ const width = 560,
   rows = 392,
   scale = 4;
 const dusk = {value: 0};
-const sheet = {value: null},
-  threshold = {value: new Vector4()};
+const threshold = {value: new Vector4()};
 export const disturbance = {value: new Vector4()};
+// Characters and glass read the same sheet; 0 until a school is installed.
+export const eveningSheet = {value: null}, eveningReady = {value: 0};
+let current = null, everyLamp = false;
 const storey = (y) => (y < 3.35 ? 0 : y < 7.5 ? 1 : 2);
 const at = (x, z, l) => 4 * ((l * rows + z) * width + x);
+
+// Which lamps are out tonight. Decided once per fixture from its place in the
+// school, so every player sees the same dark stretches and they never move.
+// Long waves group dead lamps into bays; the hash breaks their regularity.
+export function lampOut(p) {
+  const x = Math.round(p.x), z = Math.round(p.z);
+  const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233 + storey(p.y - 0.5) * 37.719) * 43758.5453) % 1;
+  const bay = Math.sin(x * 0.31 + z * 0.23) + Math.sin(z * 0.47 - x * 0.19);
+  return hash < (bay < -0.45 ? 0.72 : bay < 0.5 ? 0.24 : 0.06);
+}
 const category = (name) => {
   if (corridorFixtureMaterial(name)) return 'panel';
   if (/^room_(lab|class|it|service|admin|305_floor)/.test(name)) return 'room';
@@ -30,11 +42,14 @@ const category = (name) => {
 
 export function buildEveningField(model) {
   const landmarks = new Map();
-  const bytes = new Uint8Array(width * rows * 3 * 4);
+  // Three storeys of the field, then three of R = this very lamp burns.
+  const bytes = new Uint8Array(width * rows * 6 * 4);
   const anchors = [],
     bulbs = [],
+    panels = [],
+    doorways = [],
     visited = new Set();
-  function stamp(p, level, ch, radius, gain) {
+  function stamp(p, level, ch, radius, gain, flat = false) {
     const x = p.x * scale - 0.5,
       z = p.z * scale - 0.5,
       r = radius * scale;
@@ -43,7 +58,7 @@ export function buildEveningField(model) {
         const t = 1 - ((i - x) ** 2 + (j - z) ** 2) / (r * r);
         if (t <= 0) continue;
         const index = at(i, j, level) + ch;
-        bytes[index] = Math.max(bytes[index], Math.round(gain * t * t));
+        bytes[index] = flat ? gain : Math.max(bytes[index], Math.round(gain * t * t));
       }
     }
   }
@@ -116,17 +131,50 @@ export function buildEveningField(model) {
         visited.add(key);
         if (type === 'panel') {
           const tall = p.z > 70 && (p.x < 35.6 || p.x > 117.4) && p.y < 7.4;
-          const power = mesh.material.name.endsWith('off') ? 92 : 255;
-          stamp(p, level, 0, tall ? 5.4 : 3.08, power);
-          if (tall) stamp(p, 0, 0, 5.2, power);
-          if (!anchors.some((q) => q.distanceToSquared(p) < 1.2)) anchors.push(p.clone());
+          let fixture = panels.find((q) => q.at.distanceToSquared(p) < 1.2);
+          // The hall and the gym keep every lamp: their only light is far above.
+          if (!fixture) panels.push((fixture = {at: p.clone(), out: !tall && lampOut(p), tall, level, parts: []}));
+          fixture.parts.push(p.clone());
         } else if (type === 'window') stamp(p, level, 1, 3.8, 218);
-        else if (type === 'door') stamp(p, level, 0, 2.1, 170);
+        else if (type === 'door') doorways.push({p: p.clone(), level});
         else if (type === 'pot') stamp(p, level, 3, 0.45, 226);
         else if (type === 'locker') stamp(p, level, 3, 0.54, 176);
       }
     }
   });
+  for (const {at, out} of panels) if (!out) anchors.push(at);
+  // Lamps add up softly, so no pool ends in an edge where two of them meet.
+  // A dead one also takes the spill of its neighbours down with it.
+  const pools = new Float32Array(width * rows * 3);
+  function pool(p, level, radius, apply) {
+    const x = p.x * scale - 0.5,
+      z = p.z * scale - 0.5,
+      r = radius * scale;
+    for (let j = Math.max(0, Math.ceil(z - r)); j <= Math.min(rows - 1, z + r); j++) {
+      for (let i = Math.max(0, Math.ceil(x - r)); i <= Math.min(width - 1, x + r); i++) {
+        const t = 1 - ((i - x) ** 2 + (j - z) ** 2) / (r * r);
+        if (t > 0) apply((level * rows + j) * width + i, t * t);
+      }
+    }
+  }
+  function lightPools(every) {
+    pools.fill(0);
+    const add = (gain) => (i, t) => (pools[i] += (1 - pools[i]) * t * gain);
+    for (const {p, level} of doorways) pool(p, level, 2.1, add(0.45));
+    for (const {at: p, out, tall, level} of panels) {
+      if (out && !every) continue;
+      pool(p, level, tall ? 5.4 : 3.3, add(tall ? 0.8 : 0.9));
+      if (tall) pool(p, 0, 5.2, add(0.8));
+    }
+    if (!every) {
+      for (const {at: p, out, level} of panels) if (out) pool(p, level, 2.9, (i, t) => (pools[i] *= 1 - 0.62 * t));
+    }
+    for (let i = 0; i < pools.length; i++) bytes[i * 4] = Math.round(pools[i] * 255);
+    for (const {parts, out, level} of panels) {
+      for (const p of parts) stamp(p, level + 3, 0, 0.9, out && !every ? 0 : 255, true);
+    }
+  }
+  lightPools(false);
   // Penumbra at partitions, to keep a desk crossing a doorway from popping.
   const copy = bytes.slice();
   for (let z = 1; z < rows * 3 - 1; z++)
@@ -135,12 +183,20 @@ export function buildEveningField(model) {
       const i = 4 * (z * width + x) + 2;
       bytes[i] = (copy[i] * 4 + copy[i - 4] + copy[i + 4] + copy[i - 4 * width] + copy[i + 4 * width]) >> 3;
     }
-  const texture = new DataTexture(bytes, width, rows * 3);
+  const texture = new DataTexture(bytes, width, rows * 6);
   texture.magFilter = texture.minFilter = LinearFilter;
   texture.needsUpdate = true;
+  let every = false;
   return {
     texture,
     anchors,
+    lamps: panels.length,
+    // School Chaos is not a night mode: it plays with every lamp on.
+    allLamps(on) {
+      if (on === every) return;
+      lightPools((every = on));
+      texture.needsUpdate = true;
+    },
     bulbs,
     sample(point) {
       if (point.x < 0 || point.x >= width / scale || point.z < 0 || point.z >= rows / scale)
@@ -164,8 +220,16 @@ export function buildEveningField(model) {
 }
 
 export function installEveningField(field) {
-  sheet.value?.dispose();
-  sheet.value = field.texture;
+  if (eveningSheet.value !== field.texture) eveningSheet.value?.dispose();
+  eveningSheet.value = field.texture;
+  eveningReady.value = 1;
+  current = field;
+  field.allLamps?.(everyLamp);
+}
+
+export function lightEveryLamp(on) {
+  everyLamp = on;
+  current?.allLamps?.(on);
 }
 
 export function setEveningSources(lamp, loss, door, open) {
@@ -175,15 +239,34 @@ export function setEveningSources(lamp, loss, door, open) {
   else threshold.value.w = 0;
 }
 
+// Whether the ceiling lamp at this spot burns tonight.
+const eveningLookup = `
+  uniform sampler2D eveningSheet;
+  uniform float eveningReady;
+  float lampBurns(vec2 at, float level) {
+    vec2 uv = clamp(at / vec2(140.,98.),vec2(.0015),vec2(.9985));
+    return smoothstep(.25,.75,texture2D(eveningSheet, vec2(uv.x, (uv.y+level+3.)/6.)).r);
+  }
+  // Soft light under the lamps around this spot.
+  float lampPool(vec2 at, float level) {
+    vec2 uv = clamp(at / vec2(140.,98.),vec2(.0015),vec2(.9985));
+    return smoothstep(.04,.62,texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.)).r);
+  }
+`;
+// Several passes wrap one material and each may need the lookup: keep a single
+// copy, ahead of all of them.
+export function addEveningLookup(shader) {
+  Object.assign(shader.uniforms, {eveningSheet, eveningReady});
+  shader.fragmentShader = eveningLookup + shader.fragmentShader.replace(eveningLookup, '');
+}
 const declarations = `
   uniform float eveningTime;
-  uniform sampler2D eveningSheet;
   uniform vec4 eveningLoss;
   uniform vec4 eveningDoor;
   vec4 eveningAt(vec3 p) {
     float level = p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.);
     vec2 uv = clamp(p.xz / vec2(140.,98.),vec2(.0015),vec2(.9985));
-    return texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/3.));
+    return texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.));
   }
 `;
 
@@ -207,7 +290,6 @@ export function eveningReceiver(material) {
     compile.call(material, shader, r);
     Object.assign(shader.uniforms, {
       eveningTime: dusk,
-      eveningSheet: sheet,
       eveningLoss: disturbance,
       eveningDoor: threshold,
     });
@@ -224,7 +306,8 @@ export function eveningReceiver(material) {
         ${
           lamp
             ? `
-          outgoingLight *= mix(vec3(1.10,1.09,1.02),vec3(.29,.36,.44),field.b*.92)*(1.-.95*lampLoss);
+          vec3 lit = mix(vec3(1.16,1.10,.90),vec3(.62,.56,.42),field.b*.92)*(1.-.95*lampLoss);
+          outgoingLight *= mix(vec3(.034,.030,.022),lit,lampBurns(p.xz,p.y-.5 < 3.35 ? 0. : p.y-.5 < 7.5 ? 1. : 2.));
         `
             : pendant
               ? `outgoingLight *= vec3(2.25,1.65,1.15);`
@@ -237,10 +320,10 @@ export function eveningReceiver(material) {
           float door = eveningDoor.w * (1.-smoothstep(.45,3.15,distance(p,eveningDoor.xyz)));
           float up = max(0.,nw.y);
           float room = field.b;
-          vec3 indirect = mix(vec3(.164,.209,.29),vec3(.079,.12,.196),room);
-          vec3 white = mix(vec3(.99,1.04,1.025),vec3(1.21,1.01,.77),.5+.5*sin(.46*p.x+.32*p.z));
+          vec3 indirect = mix(vec3(.186,.166,.124),vec3(.118,.104,.078),room) * mix(.88,1.,smoothstep(.04,.62,field.r));
+          vec3 white = mix(vec3(1.17,1.09,.84),vec3(1.28,1.06,.72),.5+.5*sin(.46*p.x+.32*p.z));
           vec3 wash = indirect + white * pool * (.56+.16*up)*(1.-.46*max(0.,-nw.y));
-          wash += vec3(.028,.082,.163)*field.g;
+          wash += vec3(.082,.076,.062)*field.g;
           // Slits of light through the upper panes. Project along the same
           // oblique ray onto walls, desk tops and flooring. Fade at grazing angles.
           float sash = (p.x+p.z)*.707107 + p.y*.49;
@@ -249,24 +332,24 @@ export function eveningReceiver(material) {
             float aperture = 1.-smoothstep(.29,.43,abs(fract(sash*.47)-.5));
             float bars = smoothstep(.038,.082,abs(fract(sash*.94)-.5));
             float beam = field.g*room*aperture*bars*(1.-smoothstep(.18,.64,widthSash));
-            wash += vec3(.26,.43,.61)*beam*(.14+up);
+            wash += vec3(.50,.43,.30)*beam*(.14+up);
           }
           if (p.z>74.8 && p.x>117.45 && p.y<7.3) {
             // Closed auditorium. The stage work light falls short of the first rows.
             vec2 stage=(p.xz-vec2(120.7,83.85))*vec2(.33,.187);
-            wash = wash*vec3(.55,.59,.69)+vec3(1.78,1.08,.48)*exp2(-dot(stage,stage)*1.65)*(.16+.84*up)+vec3(.037,.046,.057);
+            wash = wash*vec3(.66,.61,.52)+vec3(1.78,1.08,.48)*exp2(-dot(stage,stage)*1.65)*(.16+.84*up)+vec3(.050,.046,.038);
           }
           if (p.z>70. && p.x<35.55 && p.y<7.3) {
-            wash *= vec3(.78,.93,1.06);
-            wash += vec3(.067,.109,.146)*(1.-smoothstep(70.,83.,p.z));
+            wash *= vec3(1.0,.95,.80);
+            wash += vec3(.122,.110,.082)*(1.-smoothstep(70.,83.,p.z));
           }
           if (p.y>7.46 && p.x<43.9 && p.z<44.1) {
-            wash += room*vec3(.23,.255,.296);
+            wash += room*vec3(.290,.262,.205);
           }
           wash += vec3(.92,.69,.41)*door;
-          wash += room*(vec3(.032,.038,.042)+up*vec3(.027,.047,.068));
+          wash += room*(vec3(.042,.038,.030)+up*vec3(.052,.047,.036));
           wash += room*field.r*vec3(.095,.061,.039);
-          wash += field.g*room*up*vec3(.09,.15,.22);
+          wash += field.g*room*up*vec3(.165,.145,.108);
           vec2 atrium = p.xz-vec2(70.86,44.76);
           wash += vec3(1.13,.70,.30)*max(0.,1.-dot(atrium,atrium)*.009)*(1.-smoothstep(7.15,7.6,p.y));
           ${
@@ -275,14 +358,14 @@ export function eveningReceiver(material) {
           float u = p.x*.71+p.z*.69;
           float rib = abs(fract(u*8.4+.025*sin(eveningTime*.56+u))-.5);
           float weave = (1.-smoothstep(.005,.046,rib))*(1.-smoothstep(.015,.063,fwidth(u)));
-          wash *= vec3(.63,.72,.81) * (.61+.39*smoothstep(3.6,6.45,p.y));
-          wash += vec3(.19,.26,.32)*weave*field.g;`
+          wash *= vec3(.80,.73,.60) * (.61+.39*smoothstep(3.6,6.45,p.y));
+          wash += vec3(.30,.26,.19)*weave*field.g;`
               : ''
           }
           ${floor ? `wash *= 1.-.61*field.a;` : ''}
           outgoingLight *= wash * (1.-.74*lampLoss);
           // Traces of night sky pick out silhouettes even on dark furniture.
-          outgoingLight += material.diffuseColor*vec3(.008,.013,.021)*room*(.35+up);
+          outgoingLight += material.diffuseColor*vec3(.015,.013,.010)*room*(.35+up);
           // Preserve the task light added by the actual 305 wall switch.
           #ifdef EVENING_305
             outgoingLight += material.diffuseColor * vec3(.19,.166,.124) * power305 * room *
@@ -294,6 +377,7 @@ export function eveningReceiver(material) {
       }
       #include <opaque_fragment>`
       );
+    addEveningLookup(shader);
   };
 }
 

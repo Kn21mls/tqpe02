@@ -1,4 +1,4 @@
-import {buildEveningField, installEveningField} from './after-hours-field.js';
+import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
 import {fieldDigest} from './school-field.js';
@@ -505,6 +505,7 @@ function placeCamera(index) {
 
 function startMultiplayer(options, arena) {
   const {sendPose, lan, networkMode: mode, command} = options;
+  lightEveryLamp(mode === 'chaos');
   if (lan) {
     const makeMonster = arena && ['hunt', 'seek'].includes(mode) ? () => createHallMonitor(monitorTemplate) : null;
     multiplayer = {students: createRemoteStudents(scene, makeMonster, studentModel, footHeight), sendPose, lastSent: -Infinity, mode, arena, command, schoolLobby: options.schoolLobby};
@@ -534,6 +535,7 @@ function stopMultiplayer() {
   lid = opening = null;
   listenHold = 0;
   if (!multiplayer) return;
+  lightEveryLamp(false);
   repairPanel.close();
   const {avatar, students, panels} = multiplayer;
   multiplayer.nameplates?.dispose();
@@ -2942,6 +2944,7 @@ function roomRandom() {
 // Review hook, local machines only: place the camera at a fixed viewpoint for before/after captures.
 if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
   window.nisAfterHours=()=>eveningScene?.state();
+  window.nisEveryLamp=on=>{ lightEveryLamp(on); dirty = true; };
   if (streamQuery.get('presenceQA') === '1') {
     window.nisEveningCue=kind=>!!(active && !paused && !multiplayer && solo && !hunt && eveningScene?.review(kind));
   }

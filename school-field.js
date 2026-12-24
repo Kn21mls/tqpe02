@@ -1,5 +1,6 @@
 import {Data3DTexture, LinearFilter, RGBAFormat} from 'three';
 import {corridorShade} from './corridor-lights.js';
+import {addEveningLookup} from './after-hours-field.js';
 import {addClassroomEvening} from './classroom-evening.js';
 
 export const rc07Lighting = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
@@ -63,8 +64,10 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         vec2 energy = sampleLight.rg * sampleLight.rg * 1.23;
         vec2 moment = (sampleLight.ba * 255. - 128.) / 126.;
         vec3 incident = normalize(vec3(moment.x, .68, moment.y));
-        vec3 radiance = energy.x * ${evening ? 'vec3(1.,.988,.962)' : 'vec3(.80,.96,1.16)'} + energy.y * vec3(1.45,1.,.58);
+        vec3 radiance = energy.x * ${evening ? 'vec3(1.,.988,.962)' : 'vec3(1.12,1.0,.80)'} + energy.y * vec3(1.45,1.,.58);
         ${evening ? 'radiance *= 1. - .44 * eveningPhysicsRoom(' + position + ');' : ''}
+        ${actor ? `// People stand in the same dark stretches as the walls around them.
+        if (eveningReady > 0.) radiance *= mix(.40, 1., lampPool(actorWorld.xz, actorWorld.y < 3.35 ? 0. : actorWorld.y < 7.5 ? 1. : 2.));` : ''}
         // A broad source, a much weaker floor return and a grazing reflection.
         vec3 flux = radiance / (vec3(.39)+radiance);
         float key = max(0., dot(nw,incident));
@@ -79,6 +82,7 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         reflectedLight.indirectSpecular += flux * (material.specularColor * (.23 + lobe*(.48+gloss)) + rim*.075*gloss);
       }
       #include <aomap_fragment>`);
+    if (actor) addEveningLookup(shader);
     if (evening) addClassroomEvening(shader);
   };
 }

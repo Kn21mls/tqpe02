@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {MeshStandardMaterial, ShaderLib, Vector3} from 'three';
 import {createAfterHours, eveningZone, takeLight} from '../after-hours.js';
-import {buildEveningField, eveningReceiver} from '../after-hours-field.js';
+import {lampOut, buildEveningField, eveningReceiver} from '../after-hours-field.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 const point = new Vector3(1, 5, 6);
@@ -90,6 +90,19 @@ test('shader wrapper preserves upstream compile, bindings and output, excludes g
   eveningReceiver(glass);
   assert.equal(glass.onBeforeCompile, raw);
 });
+test('the same lamps are out for everyone, on every storey', () => {
+  const out = (x, y, z) => lampOut(new Vector3(x, y, z));
+  for (const y of [3, 6.6, 9.35]) {
+    let dead = 0;
+    for (let x = 2; x < 138; x += 2.4) for (let z = 2; z < 96; z += 2.4) {
+      dead += out(x, y, z);
+      // Two exports of one lamp may differ by a hair.
+      if (Math.abs(x % 1 - .5) > .1 && Math.abs(z % 1 - .5) > .1) assert.equal(out(x + .02, y, z - .02), out(x, y, z));
+    }
+    const share = dead / (57 * 40);
+    assert.ok(share > 0.15 && share < 0.45, 'storey share ' + share);
+  }
+});
 test('RC07 map gives real fixtures, empty labs and clear public circulation', async () => {
   const dist = new URL('../dist/room-305/', import.meta.url);
   const map = JSON.parse(await readFile(new URL('school-map.json', dist)));
@@ -100,6 +113,14 @@ test('RC07 map gives real fixtures, empty labs and clear public circulation', as
   const model = await loadMapScene(Buffer.concat(parts));
   const field = buildEveningField(model);
   assert.ok(field.anchors.length >= 100 && field.bulbs.length >= 10);
+  // A quarter or so of the school is dark, and never a whole wing.
+  const dead = 1 - field.anchors.length / field.lamps;
+  assert.ok(dead > 0.12 && dead < 0.42, 'dead share ' + dead);
+  const night = field.texture.image.data.slice(), sum = (bytes) => bytes.reduce((total, v, i) => total + (i % 4 ? 0 : v), 0);
+  field.allLamps(true);
+  assert.ok(sum(field.texture.image.data) > sum(night) * 1.1);
+  field.allLamps(false);
+  assert.deepEqual(field.texture.image.data, night);
   const sample = (id) => field.sample(new Vector3(...map.spawns.find((s) => s.id === id).position));
   assert.ok(sample('physics-room').room);
   assert.ok(!sample('glass-gallery').room);
