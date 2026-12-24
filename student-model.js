@@ -1,7 +1,8 @@
 import {createStudentContact} from './student-contact.js';
 import {finishStudent} from './student-finish.js';
 import {lightSchoolMaterial} from './school-field.js';
-import {AnimationClip, AnimationMixer, Color, LoadingManager, LoopOnce, LoopRepeat, MathUtils, TextureLoader} from 'three';
+import {createContactShadow} from './contact-shadow.js';
+import {AnimationClip, AnimationMixer, Color, LoadingManager, LoopOnce, LoopRepeat, MathUtils, TextureLoader, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -136,6 +137,7 @@ export function createStudentActor(gltf, {seed = 0, team = null, authored = fals
         // The night lighting is baked into the map; a character gets a faint glow of its own colour
         // so a player never turns into a black silhouette.
         copy.emissive = copy.color.clone().multiplyScalar(.42).addScalar(.012);
+        copy.userData.ownGlow = true;
         finishStudent(copy);
       }
       lightSchoolMaterial(copy);
@@ -144,6 +146,26 @@ export function createStudentActor(gltf, {seed = 0, team = null, authored = fals
     object.material = own.get(original);
     object.frustumCulled = false;     // skinned bounds do not follow the pose
   });
+  // Where he stands on the floor, in the authored pose: both soles and the body over them.
+  const touch = (name, width, length, weight, always) => {
+    const bone = root.getObjectByName(name) ?? root.getObjectByName(name.replace('.', ''));
+    if (!bone) return null;
+    const at = root.worldToLocal(bone.getWorldPosition(new Vector3()));
+    if (!always) at.z -= .06;
+    at.y = .02;
+    return {bone, at: bone.worldToLocal(root.localToWorld(at)), wide: width, long: length, weight, always};
+  };
+  const spots = [touch('hips', .46, .42, .62, true), touch('foot.L', .17, .27, 1), touch('foot.R', .17, .27, 1)].filter(Boolean);
+  const shadow = spots.length ? createContactShadow(root, spots) : null;
+  let level = null, slope = 0;
+  function settle(dt, {speed = 0, air = false, seated = false} = {}) {
+    // On stairs a level spot would hang over the lower step.
+    const height = root.parent?.position.y ?? 0, distance = speed * dt;
+    if (distance > .001) slope += (Math.min(1, Math.abs(height - (level ?? height)) / distance * 4) - slope) * (1 - Math.exp(-dt * 9));
+    level = height;
+    shadow?.settle(air || seated ? 0 : 1 - slope);
+  }
+  shadow?.settle();
   const mixer = new AnimationMixer(root);
   const gripIK = createGripArmIK(root);
   const contact = createStudentContact(root);
@@ -223,6 +245,7 @@ export function createStudentActor(gltf, {seed = 0, team = null, authored = fals
       if (changed || pendingMixerTime + 1e-9 >= mixInterval) sampleMixer();
       if (mixInterval || !canPoseGrip || motion.emote || landing>0 || motion.reach) contact?.reset();
       else contact?.pose(dt,motion);
+      settle(dt, {...motion, seated});
     },
     setDeviceGrip(a, b) { gripIK?.poseDevice(a, b); },
     setFurnitureGrip(contact, dt) { return canPoseGrip && Boolean(gripIK?.pose(contact, dt)); },
@@ -251,6 +274,7 @@ export function createStudentActor(gltf, {seed = 0, team = null, authored = fals
       }
     },
     dispose() {
+      shadow?.dispose();
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
       for (const material of own.values()) material.dispose();

@@ -5,9 +5,22 @@ import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeomet
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {hardwareMaterials, propProfiles, scanSchoolProps} from './school-props.js';
 import {createLoungeContact, loungeContactCandidates} from './lounge-contact.js';
+// How many thrown things keep a shadow; the newest win.
+const looseLimit = 12;
+
+// Loose things stand in the same light as the school around them.
+function lit(look) {
+  const material = new MeshStandardMaterial(look);
+  lightSchoolMaterial(material);
+  return material;
+}
+
 export {stablePropId, propProfiles, hardwareMaterials} from './school-props.js';
 import {deliveryTeam} from './chaos-delivery.js';
 import {createItemMesh, schoolItems} from './school-items.js';
+import {lightSchoolMaterial} from './school-field.js';
+import {createLooseShadows} from './contact-shadow.js';
+import {stitchBall} from './basketball.js';
 import {createWallTennis, tennisContact} from './wall-tennis.js';
 import {tennisHasSupport} from './tennis-support.js';
 import {createChalkStorage, indexChalkBoards, isChalkBoard, maxChalkPoints, maxChalkStrokes} from './chalk-drawings.js';
@@ -120,10 +133,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   const quaternion = new Quaternion();
   const right = new Vector3();
   const pocket = [], hand = new Group(), grip = new Vector3(), fromHand = new Vector3();
-  const sleeve = new Mesh(new BoxGeometry(.084, .086, .31), new MeshStandardMaterial({color: 0x343840}));
+  const sleeve = new Mesh(new BoxGeometry(.084, .086, .31), lit({color: 0x343840}));
   sleeve.position.set(.028, -.048, .16);
   sleeve.rotation.y = -.14;
-  const palm = new Mesh(new SphereGeometry(.046, 10, 6), new MeshStandardMaterial({color: 0xab7960}));
+  const palm = new Mesh(new SphereGeometry(.046, 10, 6), lit({color: 0xab7960}));
   palm.scale.set(.75, .56, 1.18);
   palm.position.set(0, -.031, .028);
   hand.add(sleeve, palm);
@@ -747,11 +760,30 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   const forward = camera.getWorldDirection(look).setY(0).normalize();
   const floor = activities && hit(target.copy(camera.position).add(forward), down, 2.5);
-  const ballMaterial = new MeshStandardMaterial({color: 0xb55324, roughness: .82});
-  const rimMaterial = new MeshStandardMaterial({color: 0x9e3628, roughness: .46});
-  const ball = floor && addProp(new Mesh(new SphereGeometry(.12, 20, 12), ballMaterial),
+  const ballMaterial = stitchBall(new MeshStandardMaterial({color: 0xc26a34, roughness: .82}));
+  lightSchoolMaterial(ballMaterial);
+  const rimMaterial = lit({color: 0x9e3628, roughness: .46});
+  const ball = floor && addProp(new Mesh(new SphereGeometry(.12, 28, 18), ballMaterial),
     floor.point.clone().add(new Vector3(0, .12, 0)), RAPIER.ColliderDesc.ball(.12), .62, .72, 'ball');
   if (ball) ball.body.sleep();
+  // A dark spot on the floor under the ball and everything thrown.
+  const looseShadows = createLooseShadows(scene, 1 + looseLimit);
+  const looseRay = new RAPIER.Ray({x: 0, y: 0, z: 0}, down);
+  let grounded = !ball;      // the floor under a sleeping ball may still be loading
+  function groundLoose() {
+    for (let i = 0; i <= looseLimit; i++) {
+      const prop = i ? pocket[pocket.length - i] : ball;
+      const at = prop && prop.mesh.visible && prop !== held && props.has(prop.mesh) && prop.mesh.position;
+      if (!at) { looseShadows.clear(i); continue; }
+      looseRay.origin = at;
+      const contact = world.castRay(looseRay, 1.2, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, prop.body);
+      if (!contact) { looseShadows.clear(i); continue; }
+      const size = prop.item?.size, half = size ? Math.min(...size) / 2 : .12;
+      const radius = size ? Math.max(size[0], size[2]) * .7 : .15;
+      looseShadows.place(i, at.x, at.y - contact.timeOfImpact, at.z, radius, Math.max(0, contact.timeOfImpact - half));
+      if (!i && !grounded) grounded = dirty = true;
+    }
+  }
   const up = new Vector3(0, 1, 0);
   let rim, base, hoopHeading;
   if (floor) for (const angle of [0, .55, -.55, 1.1, -1.1, 1.65, -1.65, Math.PI]) {
@@ -803,7 +835,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       world.createCollider(RAPIER.ColliderDesc.ball(.024).setTranslation(
         rim.x + Math.cos(angle) * .225, rim.y, rim.z + Math.sin(angle) * .225));
     }
-    const board = new Mesh(new BoxGeometry(.95, .52, .045), new MeshStandardMaterial({color: 0xd6d5ca}));
+    const board = new Mesh(new BoxGeometry(.95, .52, .045), lit({color: 0xd6d5ca}));
     board.position.copy(rim).addScaledVector(hoopHeading, .28).y += .22;
     board.rotation.y = Math.atan2(hoopHeading.x, hoopHeading.z);
     world.createCollider(RAPIER.ColliderDesc.cuboid(.475, .26, .0225)
@@ -830,7 +862,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     break;
   }
   if (bin) {
-    const binMaterial = new MeshStandardMaterial({color: 0x8b98a3, roughness: .55, side: DoubleSide});
+    const binMaterial = lit({color: 0x8b98a3, roughness: .55, side: DoubleSide});
     const shell = new Mesh(new CylinderGeometry(.19, .15, .46, 20, 1, true), binMaterial);
     shell.position.copy(bin).y += .23;
     const floorDisc = new Mesh(new CylinderGeometry(.15, .15, .02, 20), binMaterial);
@@ -938,6 +970,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     let prop = propById.get(item.id);
     if (!prop && deliveryTeam(item.id) && item.p.length === 3 && item.p.every(Number.isFinite)) {
       const crate = createItemMesh(item.id);
+      lightSchoolMaterial(crate.material);
       prop = addProp(crate, new Vector3().fromArray(item.p), RAPIER.ColliderDesc.cuboid(.185,.14,.15),
         2.8, .1, item.id);
       prop.id = item.id;
@@ -1060,6 +1093,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
 
   function makeItem(id, item, position) {
     const mesh = createItemMesh(id);
+    lightSchoolMaterial(mesh.material);
     const [x, y, z] = item.size;
     const flips = bottleFlip && id === 'bottle';
     const shape = flips ? RAPIER.ColliderDesc.cylinder(y / 2, x / 2)
@@ -1564,7 +1598,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
         geometry = new CapsuleGeometry(shape[2], shape[1] * 2, 3, 8);
       }
       const shapeCollider = world.createCollider(collider.setMass(mass).setFriction(.9).setRestitution(.05), body);
-      const mesh = new Mesh(geometry, new MeshStandardMaterial({color: colour, roughness: .85}));
+      const mesh = new Mesh(geometry, lit({color: colour, roughness: .85}));
       mesh.visible = name !== 'head';
       mesh.position.copy(place);
       mesh.quaternion.copy(facing);
@@ -2157,6 +2191,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       showArc(now);
       if (loungeContact?.update(camera.position)) dirty = true;
       flushSources();
+      if (dirty || !grounded) groundLoose();
       return dirty;
     },
     dispose() {
@@ -2184,6 +2219,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (!rim) rimMaterial.dispose();
       chalk.dispose();
       ballMaterial.dispose();
+      looseShadows.dispose();
       world.free();
     }
   };
