@@ -193,7 +193,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     depthTest: false,
     depthWrite: false,
     uniforms: {image: {value: target.texture}, exposure: {value: 1}, film: {value: 0},
-      frame: {value: new T.Vector3()}},
+      frame: {value: new T.Vector3()}, prey: {value: new T.Vector3()}},
     vertexShader: `
       varying vec2 screenUv;
       void main() {
@@ -204,7 +204,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
       varying vec2 screenUv;
       uniform sampler2D image;
       uniform float exposure, film;
-      uniform vec3 frame;
+      uniform vec3 frame, prey;
       float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - .5; }
       void main() {
         vec2 centre = screenUv - .5;
@@ -217,6 +217,15 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
           colour.b = texture2D(image, screenUv - split).b;
           colour *= 1. - film * edge * .72;
         }
+        if (prey.x > 0.) {
+          // The Hall Monitor's eyes: tired colours, blood at the rim, and a
+          // centre left almost clean so the school stays readable.
+          float light = dot(colour, vec3(.30, .59, .11));
+          colour = mix(colour, vec3(light), prey.x * .26);
+          float rim = smoothstep(.02, .46, edge * (1. + .10 * prey.z + .35 * prey.y));
+          vec3 blood = mix(vec3(1.07, .93, .86), vec3(.98, .36, .27), rim);
+          colour *= mix(vec3(1.), blood, prey.x) * (1. - prey.x * rim * (.08 + .20 * prey.y));
+        }
         gl_FragColor = vec4(colour * exposure, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -228,6 +237,8 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const camera = new T.Camera();
   let direct = false, filmed = false, tick = 0;
   return {
+    // amount of the filter, how hard he is after someone, his breath -1..1.
+    hunt(amount, chase = 0, breath = 0) { material.uniforms.prey.value.set(amount, chase, breath); },
     get direct() { return direct; },
     get sceneColor() { return direct ? null : target.texture; },
     configure(quality, potatoOutput, film = true) {

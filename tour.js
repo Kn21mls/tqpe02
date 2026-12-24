@@ -46,6 +46,7 @@ import {bindStationDialog} from './hunt-station-view.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
+import {createMonitorGait, lensHeight} from './monitor-gait.js';
 import {createHuntLights} from './hunt-lights.js';
 import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.js';
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
@@ -703,7 +704,7 @@ function resize(scale = adaptiveResolution?.scale ?? renderQuality(prefs?.qualit
   if (!renderer) return;
   const viewport = $('viewport');
   syncRenderViewport(renderer, camera, viewportSize, viewport.clientWidth, viewport.clientHeight,
-    scale, Number(prefs?.fov ?? camera.fov));
+    scale, Math.min(95, Number(prefs?.fov ?? 72) + (monitorView ? 8 : 0)));
 }
 export function configure(settings){
   if (prefs && ['quality', 'potato-output', 'film', 'fov', 'reduced-capture', 'player-nameplates'].some(key => prefs[key] !== settings[key])) {
@@ -2866,14 +2867,17 @@ function renderFrame() {
   const dancer = solo?.dancer;
   if (!dancer) {
     const staggerView = cameraStagger(staggerTime, staggerStrength,
-      {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob});
+      {reducedMotion: motionReduced(), flying, monitorBob: monitorView?.bob, monitorRoll: monitorView?.roll});
     const stride = strideAllowed();
-    const visualOffset = staggerView.y + (stride ? strideCamera.y : 0);
+    const visualOffset = staggerView.y + (stride ? strideCamera.y : 0) + (monitorView && !flying ? lensHeight - eye : 0);
     const roll = staggerView.roll + (stride ? strideCamera.roll : 0);
     // Cancel a residual glide if the live space closes or the comfort setting changes.
     const easing = keepRecoveryCameraClear(camera.position, riseOffset, riseRay, riseEnd, hit,
       motionReduced() || flying || cover || coverMotion || ragdollActive());
+    const swayX = Math.cos(yaw) * (monitorView?.sway ?? 0), swayZ = -Math.sin(yaw) * (monitorView?.sway ?? 0);
     camera.position.y += visualOffset;
+    camera.position.x += swayX;
+    camera.position.z += swayZ;
     camera.position.add(riseOffset);
     // The rendered gaze is the real one; only the walk adds a small roll.
     const baseRoll = camera.rotation.z;
@@ -2896,6 +2900,8 @@ function renderFrame() {
     } finally {
       camera.rotation.z = baseRoll;
       camera.position.sub(riseOffset);
+      camera.position.x -= swayX;
+      camera.position.z -= swayZ;
       camera.position.y -= visualOffset;
       camera.updateMatrixWorld();
     }
@@ -2984,6 +2990,10 @@ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
     };
   }
   window.nisMonitorView=()=>monitorView?.actor.root;
+  window.nisBecomeMonitor=async(on=true, strike=false)=>{
+    monitorTemplate ??= await prepareHallMonitor(); setMonitorView(on);
+    if (strike && monitorView) monitorView.attackStarted=performance.now();
+  };
   window.nisCapture=()=>captureView ? {
     progress: captureView.shot.progress, cover: captureView.shot.spot?.id, gentle: captureView.shot.gentle,
   } : null;
@@ -2999,46 +3009,63 @@ function setMonitorView(enabled) {
   if (enabled && !monitorView) {
     const actor = createHallMonitor(monitorTemplate, {firstPerson: true});
     scene.add(actor.root);
-    monitorView = {actor, breathAt: performance.now() + 600, clock: 0, bob: 0, walking: false};
+    monitorView = {actor, gait: createMonitorGait(monitorFloor), breathAt: performance.now() + 600, probeAt: 0,
+      room: 9, air: 0, dx: 0, dz: 0, bob: 0, roll: 0, sway: 0, hunger: 0};
     player.root.visible = false;
     $('touch-crouch').hidden = true;
-    dirty = true;
+    resize();
   } else if (!enabled && monitorView) {
     scene.remove(monitorView.actor.root);
     monitorView.actor.dispose();
     monitorView = null;
+    nightOutput.hunt(0);
     $('touch-crouch').hidden = !usesStamina();
-    dirty = true;
+    resize();
   }
 }
 
-const monitorReach = new T.Vector3();
-function updateMonitorView(time, dt, distance = 0) {
-  const {actor, attackStarted} = monitorView;
-  monitorReach.copy(camera.position).y -= eye;
-  const elapsed = time - (attackStarted ?? -Infinity);
-  const attacking = elapsed < 540;
-  const walking = distance > .001;
-  if (walking || monitorView.walking || attacking || monitorView.attacking ||
-      actor.root.rotation.y !== yaw || !actor.root.position.equals(monitorReach)) {
-    actor.root.position.copy(monitorReach);
-    actor.root.rotation.y = yaw;
-    if (attacking) {
-      const reach = Math.sin(Math.max(0, elapsed) / 540 * Math.PI);
-      monitorReach.set(-Math.sin(yaw), .18, -Math.cos(yaw)).add(actor.root.position);
-      actor.capture(monitorReach, reach);
-    } else actor.walk(dt, distance, yaw, time < rushUntil);
-    dirty = true;
+const monitorFeet = new T.Vector3(), monitorAhead = new T.Vector3(), monitorLens = new T.Vector3();
+const monitorRed = .7;
+const monitorPose = {gaze: 0, breathing: 0, strike: 0};
+function monitorFloor(x, y, z) {
+  const floor = hit(monitorAhead.set(x, y + .9, z), down, 1.8);
+  return floor ? floor.point.y : y;
+}
+function updateMonitorView(time, dt) {
+  const view = monitorView, {actor, gait, attackStarted} = view, calm = motionReduced();
+  const rushing = time < rushUntil, elapsed = time - (attackStarted ?? -Infinity), attacking = elapsed < 540;
+  monitorFeet.copy(camera.position).y -= eye;
+  const dx = view.dx, dz = view.dz;
+  view.dx = view.dz = 0;
+  // Palms stop short of a wall instead of passing through it.
+  if (time >= view.probeAt) {
+    view.probeAt = time + 90;
+    monitorAhead.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    view.room = hit(monitorLens.copy(camera.position).setY(monitorFeet.y + .55), monitorAhead, 2.4)?.distance ?? 9;
   }
-  monitorView.attacking = attacking;
-  monitorView.walking = walking;
-  if (walking) monitorView.clock += distance * 6;
-  const bob = walking ? -.012 * (1 - Math.cos(monitorView.clock * 2)) : T.MathUtils.damp(monitorView.bob, 0, 12, dt);
-  if (Math.abs(monitorView.bob - bob) > .00005) dirty = true;
-  monitorView.bob = bob;
-  if (!paused && multiplayer?.game?.phase === 'round' && time >= monitorView.breathAt) {
-    playMonitorBreath(time < rushUntil ? 1 : .7);
-    monitorView.breathAt = time + (time < rushUntil ? 2150 : 3400);
+  if (grounded || !view.settled) gait.update(dt, monitorFeet, yaw, dx, dz, {rushing, room: view.room});
+  view.settled = true;
+  if (gait.landed && grounded && !flying) playGroundStep(T.MathUtils.clamp(gait.landed, .3, 1));
+  view.air += dt * (rushing ? 2.9 : 1.75);
+  monitorPose.breathing = calm ? 0 : Math.sin(view.air);
+  monitorPose.gaze = pitch;
+  monitorPose.strike = attacking ? Math.sin(Math.max(0, elapsed) / 540 * Math.PI) : 0;
+  // The eyes hang low between the shoulders. Only the picture goes down
+  // there; collisions, reach and what the room is told stay as they were.
+  view.bob = calm ? 0 : gait.dip + .007 * monitorPose.breathing;
+  view.roll = calm ? 0 : -gait.roll * (rushing ? .020 : .014);
+  view.sway = calm ? 0 : gait.sway;
+  monitorLens.set(camera.position.x + Math.cos(yaw) * view.sway, monitorFeet.y + lensHeight + view.bob, camera.position.z - Math.sin(yaw) * view.sway);
+  actor.root.position.copy(monitorFeet);
+  actor.root.rotation.y = yaw;
+  actor.root.updateMatrixWorld(true);
+  actor.crawl(gait, monitorLens, monitorPose);
+  view.hunger = T.MathUtils.damp(view.hunger, rushing || attacking ? 1 : 0, 5, dt);
+  nightOutput.hunt(monitorRed, view.hunger, monitorPose.breathing);
+  dirty = true;
+  if (!paused && multiplayer?.game?.phase === 'round' && time >= view.breathAt) {
+    playMonitorBreath(rushing ? 1 : .7);
+    view.breathAt = time + (rushing ? 2150 : 3400);
   }
 }
 
@@ -4411,7 +4438,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     if ($('stamina').value !== displayed) $('stamina').value = displayed;
   }
   if (!flying) {
-    if (monitorView) monitorView.distance = distance;
+    if (monitorView) { monitorView.dx += dx; monitorView.dz += dz; }
     const forwardTravel = grounded ? -dx * Math.sin(yaw) - dz * Math.cos(yaw) : 0;
     const sideTravel = grounded ? dx * Math.cos(yaw) - dz * Math.sin(yaw) : 0;
     const posture = !grounded ? .7 : !wasGrounded ? 1 : crouched ? 1 : 0;
@@ -4426,8 +4453,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
     else if (!wasGrounded) {
       localFootsteps.reset();
       if (landing) playGroundStep(.95, landing);
-    } else if (localFootsteps.update(dt, distance, monitorView ? null : player.footstepAction,
-      monitorView ? .93 : sprint ? .88 : .68)) {
+    } else if (!monitorView && localFootsteps.update(dt, distance, player.footstepAction, sprint ? .88 : .68)) {
       playGroundStep(crouched ? .34 : sprint ? .96 : .69);
     }
   } else localFootsteps.reset();
@@ -4647,8 +4673,7 @@ function frame(time) {
   }
   if (multiplayer) updateMultiplayer(time, dt);
   if (monitorView && (!paused || multiplayer?.game?.phase === 'final')) {
-    updateMonitorView(time, dt, monitorView.distance);
-    monitorView.distance = 0;
+    updateMonitorView(time, dt);
   }
   if (captureView?.network) advanceNetworkCapture(time);
   if ((hunt || multiplayer?.mode === 'hunt') && active && !paused && !document.hidden) {

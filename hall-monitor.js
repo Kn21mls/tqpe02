@@ -1,7 +1,7 @@
 import {lightSchoolMaterial} from './school-field.js';
 import {createContactShadow} from './contact-shadow.js';
 import {createCaptureFraming} from './capture-framing.js';
-import {Group, Vector3} from 'three';
+import {Group, Matrix4, Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {loadModel} from './rc07-transfer.js';
@@ -14,7 +14,7 @@ export function prepareHallMonitor() {
   return pendingModel;
 }
 
-const pitchAxis = new Vector3(1, 0, 0);
+const pitchAxis = new Vector3(1, 0, 0), upAxis = new Vector3(0, 1, 0);
 
 export function createHallMonitor(template, {firstPerson = false} = {}) {
   const root = new Group();
@@ -26,9 +26,14 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   const skeletons = new Set(), surfaces = new Map();
   const bones = new Map();
   model.traverse(object => {
-    if (firstPerson && /^Monitor(?:[ |_-])+[a-z]/i.test(object.name) && /[ |_-](head|neck)$/i.test(object.name)) object.visible = false;
+    // Head and ribs would fill the lens. He goes on his hands: from his own
+    // eyes there are no legs either.
+    if (firstPerson && /^Monitor(?:[ |_-])+[a-z]/i.test(object.name) &&
+        /[ |_-](head|neck|chest|(?:thigh|shin)[._]?[LR])$/i.test(object.name)) object.visible = false;
     if (object.isSkinnedMesh) {
       skeletons.add(object.skeleton);
+      // His own arms fill the frame edge; stale bounds must not drop them.
+      if (firstPerson) object.frustumCulled = false;
       const source = object.material;
       if (!surfaces.has(source)) {
         const material = source.clone();
@@ -67,19 +72,83 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
   const rotation = root.quaternion.clone();
   let phase = 0, breath = 0, effort = 0, glance = 0;
   let frameCapture, captureReach = 0;
+  // His own view: the arms are the legs. Each palm is given by the gait, the
+  // shoulders hang just under the lens and two rigid links bridge them.
+  const shoulder = new Vector3(), palm = new Vector3(), line = new Vector3(), pole = new Vector3(), elbow = new Vector3();
+  const lensAt = new Vector3(), fingers = new Vector3(), back = new Vector3(), thumb = new Vector3();
+  const parent = root.quaternion.clone(), wanted = root.quaternion.clone(), basis = new Matrix4();
+  function point(bone, from, to) {
+    // Shortest swing of the bone's own axis; its authored roll survives.
+    bone.getWorldQuaternion(wanted);
+    line.copy(upAxis).applyQuaternion(wanted);
+    wanted.premultiply(rotation.setFromUnitVectors(line, pole.subVectors(to, from).normalize()));
+    bone.quaternion.copy(bone.parent.getWorldQuaternion(parent).invert().multiply(wanted));
+    bone.updateWorldMatrix(false, true);
+  }
+  function crawl(gait, lens, {gaze = 0, breathing = 0, strike = 0} = {}) {
+    const yaw = root.rotation.y;
+    model.position.set(0, 0, 0);
+    bend('chest', .10 - Math.min(0, gaze) * .1 + breathing * .012);
+    bones.get('chest')?.bone.rotateY(gait.twist * .13);
+    bones.get('chest')?.bone.rotateZ(-gait.roll * .05);
+    root.updateMatrixWorld(true);
+    const left = bones.get('upper_arm.L')?.bone, other = bones.get('upper_arm.R')?.bone;
+    if (!left || !other) return;
+    // Hang the ribs under the lens, wherever the posed spine has put them.
+    left.getWorldPosition(shoulder).lerp(other.getWorldPosition(palm), .5);
+    lensAt.set(lens.x - Math.sin(yaw) * .10, lens.y - .17 + breathing * .006, lens.z - Math.cos(yaw) * .10).sub(shoulder);
+    model.position.copy(lensAt.applyAxisAngle(upAxis, -yaw));
+    root.updateMatrixWorld(true);
+    for (const hand of gait.hands) {
+      const name = hand.side < 0 ? 'L' : 'R', outX = Math.cos(yaw) * hand.side, outZ = -Math.sin(yaw) * hand.side;
+      const upper = bones.get('upper_arm.' + name).bone, lower = bones.get('forearm.' + name).bone, wrist = bones.get('hand.' + name).bone;
+      const a = lower.position.length() * .94, b = wrist.position.length() * .94;
+      upper.getWorldPosition(shoulder);
+      palm.copy(hand.at);
+      palm.y += .075;
+      if (strike) {
+        // Both hands leave the floor and close on whoever is ahead.
+        line.set(lens.x - Math.sin(yaw) * 1.12 + outX * .17, lens.y - .2, lens.z - Math.cos(yaw) * 1.12 + outZ * .17);
+        palm.lerp(line, strike);
+      }
+      line.subVectors(palm, shoulder);
+      const reach = Math.min(line.length(), (a + b) * .985);
+      line.normalize();
+      palm.copy(shoulder).addScaledVector(line, reach);
+      // Elbows ride high and wide, like the legs of something that hunts low.
+      // Folding for the reach, they open sideways instead of crossing the gaze.
+      const fold = Math.max(0, Math.min(1, (1.28 - reach) / .5)), out = .30 + fold * .75, up = .85 - fold * .35;
+      elbow.set(outX * out - Math.sin(yaw) * .7, up, outZ * out - Math.cos(yaw) * .7);
+      elbow.addScaledVector(line, -elbow.dot(line)).normalize();
+      const along = (a * a - b * b + reach * reach) / (2 * reach), high = Math.sqrt(Math.max(0, a * a - along * along));
+      elbow.multiplyScalar(high).add(shoulder).addScaledVector(line, along);
+      point(upper, shoulder, elbow);
+      point(lower, elbow, palm);
+      // A loaded palm lies flat, fingers ahead and a little out. In the air
+      // the wrist drops and the claws trail, then open before the contact.
+      const hang = (hand.down ? 0 : hand.lift) * (1 - strike), tip = -.10 - hang * .75 + strike * .75;
+      fingers.set(-Math.sin(yaw) + outX * .16, tip, -Math.cos(yaw) + outZ * .16).normalize();
+      back.set(0, 1, 0).addScaledVector(fingers, -fingers.y).normalize();
+      thumb.crossVectors(fingers, back);
+      wanted.setFromRotationMatrix(basis.makeBasis(thumb, fingers, back));
+      wrist.quaternion.copy(lower.getWorldQuaternion(parent).invert().multiply(wanted));
+    }
+    const step = Math.max(...gait.hands.map(hand => Math.abs((hand.down ? hand.at : hand.goal).y - root.position.y)));
+    shadow?.settle(Math.max(0, 1 - step * 9));
+  }
   // Where the palms and soles touch, in the authored pose.
   root.updateMatrixWorld(true);
   const touch = (name, x, y, z) => {
     const bone = bones.get(name)?.bone;
     return bone && {bone, at: bone.worldToLocal(model.localToWorld(new Vector3(x, y, z)))};
   };
-  const spots = firstPerson ? [] : [
+  const spots = [
     {...touch('hips', 0, .03, .1), wide: .78, long: .98, weight: .62, always: true},
     {...touch('hand.L', .69, .03, .74), wide: .36, long: .43},
     {...touch('hand.R', -.69, .03, .74), wide: .36, long: .43},
     {...touch('shin.L', .29, .03, -.52), wide: .24, long: .31},
     {...touch('shin.R', -.29, .03, -.52), wide: .24, long: .31},
-  ].filter(spot => spot.bone);
+  ].filter((spot, i) => spot.bone && (!firstPerson || i === 1 || i === 2));
   const shadow = spots.length ? createContactShadow(root, spots) : null;
   let level = null, slope = 0;
   shadow?.settle();
@@ -118,6 +187,7 @@ export function createHallMonitor(template, {firstPerson = false} = {}) {
       level = root.position.y;
       shadow?.settle(1 - slope);
     },
+    crawl,
     capture(target, reach, locker = false) {
       captureReach = reach;
       root.rotation.y = Math.atan2(root.position.x - target.x, root.position.z - target.z);
