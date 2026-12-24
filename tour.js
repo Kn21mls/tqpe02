@@ -46,6 +46,7 @@ import {bindStationDialog} from './hunt-station-view.js';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
+import {createHuntLights} from './hunt-lights.js';
 import {createHuntAudio, networkHuntSignal, soloHuntSignal} from './hunt-audio.js';
 import {shouldPlayStudentExhale} from './student-exertion-audio.js';
 import {schoolAudioHorrorIntensity, schoolAudioOutput} from './school-audio.js';
@@ -113,6 +114,7 @@ export function setGameGuide(next) {
 const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
 
 let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+const huntLights = createHuntLights();
 const huntAudio = createHuntAudio({output: schoolAudioOutput, intensity: schoolAudioHorrorIntensity});
 let huntOutcome = '';
 let monitorTemplate, captureView, monitorView;
@@ -3280,6 +3282,7 @@ function stopLocalMode(keepPhysics = false) {
   nextAcousticCheck = 0;
   huntOutcome = '';
   huntAudio.stop();
+  if (huntLights.reset()) setCorridorLampLoss(0);
   if (hoopChallenge || tennisVolley) document.removeEventListener('visibilitychange', syncActivityClocks);
   hoopChallenge = bottleChallenge = tennisVolley = null;
   showTennisVolley();
@@ -4651,6 +4654,10 @@ function frame(time) {
   if ((hunt || multiplayer?.mode === 'hunt') && active && !paused && !document.hidden) {
     const signal = hunt ? soloHuntSignal(hunt, huntOutcome) : networkHuntSignal(multiplayer.game, multiplayer.caught);
     huntAudio.update(signal, prefs['reduced-capture'] || motionReduced());
+    if (hunt) {
+      huntLights.update(clockDelta, hunt.monitor.position, hunt.finished ? null : hunt.mode, motionReduced());
+      setCorridorLampLoss(Math.round(huntLights.at(camera.position) * 16) / 16);
+    }
   }
   if (updateEvening(clockDelta)) dirty=true;
   if (dirty) {
