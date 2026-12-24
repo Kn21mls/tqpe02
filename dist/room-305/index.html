@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0b08">
-<meta name="robots" content="noindex">
 <title>NIS Files — Кабинет 305 · Solo</title>
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self'; object-src 'none'; base-uri 'none'">
@@ -47,6 +46,19 @@
   addEventListener('hashchange', () => {
     if (!['#solo', '#hunt'].includes(location.hash)) location.replace('/welcome.html');
   });
+  // The scripts and the first piece of the school, all at once: found one after another they start seconds later.
+  const query = new URLSearchParams(location.search);
+  if (location.hash === '#solo' && !query.has('mapStream') && !query.has('fastStart')) {
+    fetch('/room-305/early.json').then(response => response.json()).then(files => {
+      for (const url of files) {
+        const link = document.createElement('link'), script = url.endsWith('.js');
+        link.rel = script ? 'modulepreload' : 'preload';
+        if (!script) { link.as = 'fetch'; link.crossOrigin = 'anonymous'; }
+        link.href = url;
+        document.head.append(link);
+      }
+    }).catch(() => {});
+  }
 })();
 </script>
 </head>

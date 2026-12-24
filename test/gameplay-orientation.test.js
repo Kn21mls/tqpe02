@@ -34,7 +34,7 @@ test('every page shows the same «turn your phone» screen in both languages', a
   assert.match(expected, /lang="en">Turn your phone</);
   assert.doesNotMatch(expected, /<button|<a /, 'there is no way to stay in portrait');
   // look.html and online.html are generated: tools/build-living-landing.mjs checks them after the build.
-  for (const page of ['index.html', 'room-305/index.html']) {
+  for (const page of ['index.html', 'room-305/index.html', '404.html']) {
     const html = await read(page);
     assert.equal(block(html), expected, page);
     assert.ok(html.includes('<link rel="stylesheet" href="/turn-phone.css">'), page);

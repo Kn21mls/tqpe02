@@ -1,5 +1,6 @@
 // Title screen: scroll flies the camera through the school, the menu rides on it.
 import {END, beats, clamp, easeIO, easeIn, easeOut, frameAt, lin, links, mix, modes, nextBeat, quadAt, quadMatrix, streamFlight, tv} from './landing-flight.js';
+import {receiveEarlyFiles} from './early-files.js';
 import {createMenuOutput} from './menu-hum.js';
 import {readSoundMix, soundFader} from './sound-mix.js';
 
@@ -494,11 +495,4 @@ document.fonts?.ready.then(layout);
 document.fonts?.addEventListener?.('loadingdone', layout);
 const settled = loadFilm().catch(error => console.warn(error.message)); // The still corridor stays.
 // Free Play's first files, one at a time and after everything this page needs.
-addEventListener('load', () => settled.then(() => setTimeout(async () => {
-  if (navigator.connection?.saveData) return;
-  try {
-    for (const url of await (await fetch('/room-305/early.json')).json()) {
-      await (await fetch(url, {priority: 'low'})).arrayBuffer();
-    }
-  } catch {}
-}, 1200)));
+addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles().catch(() => {}), 1200)));
