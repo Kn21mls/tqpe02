@@ -22,7 +22,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
   left:auto;right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));z-index:6
 }
 #tour.live-view #game-menu{
-  min-width:44px;min-height:44px;justify-content:center;padding:6px 14px;border-radius:99em;
+  min-width:44px;min-height:44px;justify-content:center;padding:6px 14px;border-radius:2px;
   color:var(--film-ink);background:rgba(10,11,8,.42);border:0;box-shadow:inset 0 0 0 1.5px rgba(246,241,226,.36);
   font:600 calc(15px * var(--film-unit))/1 var(--film-sans);touch-action:manipulation
 }
@@ -37,7 +37,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour .game-readout :is(.chip,.hud-readout span){
   max-width:100%;text-align:start;text-transform:none;font:500 calc(15px * var(--film-unit))/1.3 var(--film-sans);
   overflow-wrap:anywhere;border:1px solid var(--film-line);
-  background:var(--film-plate);border-radius:12px;padding:7px 12px;color:var(--film-ink)
+  background:var(--film-plate);border-radius:2px;padding:7px 12px;color:var(--film-ink)
 }
 #tour .game-readout .chip:empty,#tour #solo-status:not(.show-flight),#tour #stamina[value="100"]{display:none}
 #tour .game-readout [id$="-challenge-status"]{font-variant-numeric:tabular-nums}
@@ -45,13 +45,13 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour #solo-status b{font:500 1em var(--film-sans)}
 #tour #solo-status i{font-size:.8em}
 #tour #solo-status.in-flight::after{animation:none}
-#tour #stamina{width:min(142px,36vw);height:8px;border:0;padding:0;border-radius:8px;overflow:hidden;background:rgba(15,15,10,.8)}
-#tour #stamina::-webkit-progress-value{background:var(--lamp);border-radius:8px;box-shadow:none}
+#tour #stamina{width:min(142px,36vw);height:8px;border:0;padding:0;border-radius:2px;overflow:hidden;background:rgba(15,15,10,.8)}
+#tour #stamina::-webkit-progress-value{background:var(--lamp);border-radius:2px;box-shadow:none}
 #tour #stamina::-moz-progress-bar{background:var(--lamp)}
 #tour #fps{top:max(54px,calc(env(safe-area-inset-top) + 46px));right:var(--film-end);font:500 13px var(--film-sans)}
 #tour .hud :is(.hud-phase,.hud-tasks,.hud-near,.hud-prompt,.hud-spectate,.hud-toast),
 #school-room:not(:has(#operators-hud:not([hidden]))){
-  border-radius:14px;background:var(--film-plate);border-color:var(--film-line);color:var(--film-ink)
+  border-radius:2px;background:var(--film-plate);border-color:var(--film-line);color:var(--film-ink)
 }
 #tour .hud .hud-timer{font:500 calc(23px * var(--film-unit))/1.1 var(--film-sans);font-variant-numeric:tabular-nums}
 #tour .hud .hud-phase.is-late{border-color:var(--film-red)}
@@ -94,7 +94,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour.live-view #pause-view:has(.practice-rack [data-activity]:not([hidden])){--index-width:54rem}
 #tour.live-view #pause-view .pause-sheet{
   width:min(100%,var(--index-width));margin:auto;padding:var(--index-pad);text-align:start;
-  border:1px solid var(--edge);border-radius:20px;background:var(--film-paper);color:var(--film-ink);box-shadow:0 30px 60px rgba(0,0,0,.45)
+  border:1px solid var(--edge);border-radius:2px;background:var(--film-paper);color:var(--film-ink);box-shadow:0 30px 60px rgba(0,0,0,.45)
 }
 #tour:not(.live-view) #pause-view .pause-sheet{display:contents}
 #tour.live-view #pause-view .veil-osd{
@@ -119,7 +119,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour.live-view #pause-view .pause-controls .ghost::after{content:"";width:9px;height:9px;margin-inline:auto 5px;border:solid currentColor;border-width:1.8px 1.8px 0 0;rotate:45deg;opacity:.7}
 #tour.live-view #pause-view .pause-controls #leave::after{display:none}
 #tour.live-view #pause-view .pause-controls #resume,#tour .hud-results-actions .btn{
-  min-height:52px;margin:0 0 8px;padding-inline:20px;justify-content:center;border-radius:99em;color:var(--ink);background:var(--film-accent);font-weight:650
+  min-height:52px;margin:0 0 8px;padding-inline:20px;justify-content:center;border-radius:2px;color:var(--ink);background:var(--film-accent);font-weight:650
 }
 #tour.live-view #pause-view .practice-rack{gap:0;margin:0}
 #pause-view .practice-rack h3{margin:0;padding:14px 4px 8px;color:var(--film-accent);font:600 16px/1.25 var(--film-sans);letter-spacing:0;text-transform:none}
@@ -151,7 +151,7 @@ body:has(#tour:not([hidden]))>.osd{display:none}
 #tour #pause-view button:focus-visible,#tour .hud-results-actions button:focus-visible{
   outline:2px solid var(--film-accent);outline-offset:2px
 }
-#tour .hud .hud-results-panel{border:1px solid var(--edge);border-radius:20px;background:var(--film-paper)}
+#tour .hud .hud-results-panel{border:1px solid var(--edge);border-radius:2px;background:var(--film-paper)}
 #tour .hud .hud-results-panel h2{color:var(--film-ink)}
 #tour .hud-results-title{color:var(--film-accent)}
 #tour .hud-results-panel li{border:0;border-block-end:1px solid var(--film-line);border-radius:0}

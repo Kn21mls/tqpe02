@@ -3,7 +3,7 @@
   --cue:var(--film-accent,#ecd39a);
   padding:7px 16px 7px 8px;
   max-width:min(92vw,39rem);
-  border:1px solid var(--line-2);border-radius:99em;
+  border:1px solid var(--line-2);border-radius:2px;
   background:rgb(17 16 12 / var(--game-hud-opacity,.85));
   color:var(--film-ink,#f6f1e2);
 }
@@ -14,7 +14,7 @@
   content:"!";color:var(--cue);font:650 18px/1 var(--f-text);padding-inline:3px
 }
 #tour #interact-hint kbd{
-  background:var(--cue);border:0;border-radius:99em;min-width:30px;
+  background:var(--cue);border:0;border-radius:2px;min-width:30px;
   color:#13120d;font:650 calc(13.5px * var(--game-hud-scale,1))/1.2 var(--f-text);
   box-shadow:none;padding:5px 7px
 }
@@ -24,7 +24,7 @@
 }
 #tour #held-prop{
   text-transform:none;letter-spacing:0;font:500 calc(14px * var(--game-hud-scale,1))/1.2 var(--f-text);
-  color:var(--film-ink,#f6f1e2);border:1px solid var(--line-2);border-radius:12px;
+  color:var(--film-ink,#f6f1e2);border:1px solid var(--line-2);border-radius:2px;
   background:rgb(17 16 12 / var(--game-hud-opacity,.85));padding:6px 10px
 }
 #held-prop::before{
@@ -96,7 +96,7 @@
   text-shadow:0 1px 3px #000;min-height:3.3em
 }
 #tour #item-wheel .item-wheel-close{
-  background:#16150fdf;border-radius:50%;border-color:#eeeadb57;color:var(--dial-paper)
+  background:#16150fdf;border-radius:2px;border-color:#eeeadb57;color:var(--dial-paper)
 }
 #tour #item-wheel .item-wheel-close:is(:focus-visible,:hover){outline:2px solid var(--dial-warm)}
 @media(max-height:460px){

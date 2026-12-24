@@ -43,10 +43,10 @@ body[data-view=menu] .shade {
 .room-links, .topbar .controls { background: none; box-shadow: none; gap: 0 }
 .room-links a {
   color: #f6f1e2; padding: 0 .85em; min-width: 44px; justify-content: center;
-  border-radius: 99em; font: var(--quiet-type); text-shadow: var(--label-shadow); transition: color .2s;
+  border-radius: 2px; font: var(--quiet-type); text-shadow: var(--label-shadow); transition: color .2s;
 }
 .topbar .controls button {
-  margin: 0; background: none; box-shadow: none; text-shadow: var(--label-shadow); border-radius: 99em;
+  margin: 0; background: none; box-shadow: none; text-shadow: var(--label-shadow); border-radius: 2px;
   font: var(--quiet-type); color: #f6f1e2; text-transform: none;
 }
 .topbar .controls button svg, #close-settings svg { shape-rendering: auto; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
@@ -76,7 +76,7 @@ body[data-view=menu] .shade {
   font: 800 var(--mode-size)/1.1 var(--sign); letter-spacing: -.01em; text-transform: uppercase;
 }
 #modes .mode::after, #modes .mode[aria-pressed=true]::after {
-  inset: 2px 0; border-radius: 13px; animation: none;
+  inset: 2px 0; border-radius: 2px; animation: none;
   background: linear-gradient(160deg, #4a4326, #26230f); box-shadow: inset 0 0 0 1px var(--lamp-edge);
 }
 #modes .mode:not([aria-pressed=true]):hover::after { opacity: .5; background: #2b291b; box-shadow: none }
@@ -89,12 +89,12 @@ body[data-view=menu] .shade {
 }
 #enter-game {
   grid-column: 1 / -1; justify-content: center; gap: .7em; padding: 0 1.4em; min-height: clamp(48px, 6.6dvh, 58px);
-  border-radius: 99em; font: 650 clamp(17px, 1.3vw, 19px)/1 var(--px); color: var(--lamp-ink); background: var(--lamp-paper);
+  border-radius: 2px; font: 650 clamp(17px, 1.3vw, 19px)/1 var(--px); color: var(--lamp-ink); background: var(--lamp-paper);
   transition: background-color .25s, transform .35s cubic-bezier(.22,1,.36,1);
 }
 [data-view=menu]:not([data-transition=enter]) #enter-game { pointer-events: auto }
 #enter-game kbd {
-  display: flex; align-items: center; gap: .5em; padding: .42em .6em; border-radius: 5px;
+  display: flex; align-items: center; gap: .5em; padding: .42em .6em; border-radius: 2px;
   box-shadow: inset 0 0 0 1.5px rgba(23,20,11,.42); font: 600 .68em/1 var(--px);
 }
 #enter-game svg { width: 1.1em; height: .9em }
@@ -103,7 +103,7 @@ body[data-view=menu] .shade {
 .rail .ps1-expand { position: static; width: 100% }
 .rail #ps1-expand-label, .rail #launch {
   box-sizing: border-box; width: 100%; min-width: 44px; min-height: 46px; height: auto; margin: 0; padding: 0 1em; gap: .5em;
-  justify-content: center; white-space: nowrap; border-radius: 99em; text-transform: none; letter-spacing: 0; text-shadow: none;
+  justify-content: center; white-space: nowrap; border-radius: 2px; text-transform: none; letter-spacing: 0; text-shadow: none;
   font: 600 16px/1.1 var(--px); color: #f6f1e2; background: rgba(10,11,8,.42); box-shadow: inset 0 0 0 1.5px rgba(246,241,226,.5);
 }
 .rail #ps1-expand-label::before, .rail #launch :is(span, svg:not(.preview-eye)), .rail #launch::before { display: none }
@@ -115,7 +115,7 @@ body[data-view=menu] .shade {
 .rail #launch:active { transform: scale(.97) }
 .rail .ps1-expand #description {
   position: absolute; inset: auto auto 0 calc(100% + 14px); width: min(320px, 39vw); max-width: none;
-  padding: 14px 16px; border: 1px solid var(--hair); border-radius: 14px; background: var(--glass); font: 500 16px/1.4 var(--px); animation: none;
+  padding: 14px 16px; border: 1px solid var(--hair); border-radius: 2px; background: var(--glass); font: 500 16px/1.4 var(--px); animation: none;
 }
 
 /* First-person view, settings and the command ring share the game's plates. */
@@ -123,41 +123,41 @@ body[data-view=menu] .shade {
 #location { font: 600 16px/1.2 var(--px); letter-spacing: 0; text-transform: none }
 #clock { display: none }
 #back {
-  min-height: 46px; padding: 0 1.25em; border-radius: 99em; background: var(--plate); color: #f6f1e2;
+  min-height: 46px; padding: 0 1.25em; border-radius: 2px; background: var(--plate); color: #f6f1e2;
   box-shadow: inset 0 0 0 1px var(--hair); font: var(--quiet-type); text-transform: none;
 }
 #back span::before { width: .62em; height: .62em; clip-path: none; background: none; border: solid var(--lamp-edge); border-width: 0 0 2px 2px; transform: rotate(45deg); transition: none }
 #back:hover { color: var(--lamp-hot); background: #2b291b }
-.look-hint, #status { padding: .55em 1.1em; border-radius: 99em; background: var(--plate); font: 500 16px/1.2 var(--px); text-shadow: none }
+.look-hint, #status { padding: .55em 1.1em; border-radius: 2px; background: var(--plate); font: 500 16px/1.2 var(--px); text-shadow: none }
 #status:empty { display: none }
-#settings { padding: 0 20px 14px; border: 1px solid var(--hair); border-radius: 18px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
+#settings { padding: 0 20px 14px; border: 1px solid var(--hair); border-radius: 2px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
 #settings .settings-heading { padding: 14px 0 8px; border: 0; background: none }
 .settings-heading h2 { font: 800 22px/1 var(--sign); letter-spacing: -.01em; text-transform: uppercase }
-#settings #close-settings { border-radius: 99em }
+#settings #close-settings { border-radius: 2px}
 #settings .setting { min-height: 50px; padding: 0 2px; border-top: 1px solid rgba(236,211,154,.15); font: 500 16.5px/1.2 var(--px); text-transform: none }
 #settings .settings-heading + .setting { border-top: 0 }
 #settings .setting span + span { color: var(--lamp-edge); font-weight: 600 }
 #settings .setting:enabled:hover { color: var(--lamp-hot); background: none; box-shadow: none }
-#ps1-command-trigger { gap: 10px; padding: 0 1.2em; border: 0; border-radius: 99em; background: var(--plate); box-shadow: inset 0 0 0 1px var(--hair); font: var(--quiet-type) }
-#ps1-command-trigger kbd { padding: 3px 6px; border: 1px solid var(--hair); border-radius: 6px; font: 600 13px/1 var(--px) }
-#ps1-command-ring { padding: 12px; border: 1px solid var(--hair); border-radius: 20px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
+#ps1-command-trigger { gap: 10px; padding: 0 1.2em; border: 0; border-radius: 2px; background: var(--plate); box-shadow: inset 0 0 0 1px var(--hair); font: var(--quiet-type) }
+#ps1-command-trigger kbd { padding: 3px 6px; border: 1px solid var(--hair); border-radius: 2px; font: 600 13px/1 var(--px) }
+#ps1-command-ring { padding: 12px; border: 1px solid var(--hair); border-radius: 2px; background: var(--glass); box-shadow: 0 30px 60px rgba(0,0,0,.5) }
 #ps1-command-ring .ps1-command-wheel::before, #ps1-command-ring .ps1-command-wheel::after { display: none }
 #ps1-command-ring .ps1-command-hub h2 { font: 800 18px/1 var(--sign); letter-spacing: -.01em; color: #f6f1e2 }
-#ps1-command-ring .ps1-command-item { padding: 8px 12px; border: 1px solid var(--hair); border-radius: 13px; background: rgba(246,241,226,.05) }
+#ps1-command-ring .ps1-command-item { padding: 8px 12px; border: 1px solid var(--hair); border-radius: 2px; background: rgba(246,241,226,.05) }
 #ps1-command-ring .ps1-command-item:is(:focus, :hover) { border-color: var(--lamp-edge); background: rgba(236,211,154,.16) }
 #ps1-command-ring .ps1-command-label { font: 600 15px/1.1 var(--px) }
 #ps1-command-ring .ps1-command-value { font: 500 14px/1.1 var(--px); color: var(--lamp-edge) }
-#ps1-command-ring .ps1-command-close { border-radius: 99em; background: none; font: 600 14px/1 var(--px) }
+#ps1-command-ring .ps1-command-close { border-radius: 2px; background: none; font: 600 14px/1 var(--px) }
 #ps1-command-ring .ps1-command-close:is(:focus, :hover) { background: rgba(246,241,226,.1); border-color: transparent }
 #loader { background: linear-gradient(180deg, rgba(8,8,5,.6), rgba(8,8,5,.4) 40%, rgba(8,8,5,.88)), #0a0b08 url(/landing/corridor.webp) 50% 44%/cover }
 #loader .door-mark { display: none }
 #loader .load-inner { font: 600 18px/1.2 var(--px); letter-spacing: 0; text-transform: none; color: #f6f1e2 }
-#progress { height: 5px; outline: 0; border-radius: 99em; overflow: hidden; accent-color: var(--lamp-edge) }
+#progress { height: 5px; outline: 0; border-radius: 2px; overflow: hidden; accent-color: var(--lamp-edge) }
 .topbar :is(a, button):focus-visible, #settings button:focus-visible, #back:focus-visible,
 .rail :is(button, summary, a):focus-visible, #ps1-command-trigger:focus-visible, #ps1-command-ring button:focus-visible {
   outline: 2px solid var(--lamp-hot); outline-offset: 2px;
 }
-.rail #modes .mode:focus-visible { outline-offset: -1px; border-radius: 13px }
+.rail #modes .mode:focus-visible { outline-offset: -1px; border-radius: 2px}
 @media (pointer:coarse) {
   #enter-game kbd, #ps1-command-trigger kbd { display: none }
 }

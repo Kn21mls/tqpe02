@@ -30,17 +30,17 @@ export function bindStationDialog(panel, press, replay) {
     #repair-panel h2{font:800 21px/1.1 var(--f-sign);text-transform:uppercase;letter-spacing:-.01em}
     #repair-panel p,#repair-panel h2{margin:0 0 9px}
     #repair-hint{min-height:2.7em;color:var(--paper-2)}
-    #repair-code{display:block;border-radius:12px;background:#0b0c08;padding:11px;white-space:pre;
+    #repair-code{display:block;border-radius:2px;background:#0b0c08;padding:11px;white-space:pre;
       text-align:center;font:600 24px/1.2 system-ui,sans-serif;color:var(--lamp-hot)}
     #repair-progress{font-size:14.5px}
     #repair-panel[data-miss] #repair-progress{color:var(--exit-2)}
     #repair-panel>div,#repair-panel form{display:flex;gap:8px}
     #repair-panel form{margin-top:8px}
     #repair-panel button{flex:1;min-width:0;min-height:46px;cursor:pointer;touch-action:manipulation;
-      padding:6px 10px;border:0;border-radius:99em;background:none;color:inherit;box-shadow:inset 0 0 0 1.5px rgba(246,241,226,.42);
+      padding:6px 10px;border:0;border-radius:2px;background:none;color:inherit;box-shadow:inset 0 0 0 1.5px rgba(246,241,226,.42);
       font:600 15px/1.15 var(--f-text);letter-spacing:0;text-transform:none}
     #repair-panel button[hidden]{display:none}
-    #repair-panel [data-switch]{border-radius:12px;background:rgba(236,211,154,.14);box-shadow:inset 0 0 0 1px var(--line-2);font:600 19px/1.1 system-ui,sans-serif;gap:6px;flex-wrap:wrap}
+    #repair-panel [data-switch]{border-radius:2px;background:rgba(236,211,154,.14);box-shadow:inset 0 0 0 1px var(--line-2);font:600 19px/1.1 system-ui,sans-serif;gap:6px;flex-wrap:wrap}
     #repair-panel kbd{font:650 14px/1 var(--f-text);background:var(--lamp);color:var(--ink)}
     #repair-panel button:hover{background:rgba(236,211,154,.24)}
     #repair-panel button:focus-visible{outline:2px solid var(--lamp-hot);outline-offset:2px}

@@ -6,7 +6,7 @@
   inset-inline-start:max(22px,env(safe-area-inset-left));
   inset-block-end:max(56px,calc(env(safe-area-inset-bottom) + 24px));
   display:grid; gap:5px; width:max-content; max-inline-size:min(258px, calc(100vw - 44px));
-  padding:10px 14px 12px; border:1px solid var(--line-2); border-radius:14px;
+  padding:10px 14px 12px; border:1px solid var(--line-2); border-radius:2px;
   background:var(--plate); color:var(--film-ink,#f6f1e2);
   font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);
 }
@@ -32,7 +32,7 @@
   inset-inline-start:max(14px,env(safe-area-inset-left));
   inset-block-start:max(58px,calc(env(safe-area-inset-top) + 48px));
   max-inline-size:min(320px,calc(100vw - 28px));
-  border:1px solid var(--line-2); border-radius:12px;
+  border:1px solid var(--line-2); border-radius:2px;
   color:var(--film-ink,#f6f1e2); background:var(--plate);
   padding:8px 11px; white-space:normal;
   font:500 .875rem/1.4 var(--film-sans,system-ui,sans-serif);

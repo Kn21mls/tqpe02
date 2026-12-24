@@ -31,7 +31,7 @@ html.game-reduced-motion :is(#tour, #panel, #repair-panel) *::after {
   min-height: 44px;
   padding: 3px 2px;
   line-height: 1.15;
-  border-radius: 14px;
+  border-radius: 2px;
   color: var(--film-ink, #f6f1e2);
   background: #1a1812eb;
   border-color: #bdb9ad87;
