@@ -4271,29 +4271,34 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dirty = true;
   }
 
-  if (allowSlide && solidTravel < (block?.travel ?? distance)) {
-    // Preserve tangential motion when the capsule, not a single ray, hits.
-    const remain = 1 - travelled / distance, reach = Math.min(distance - travelled, .04);
-    torsoProbe.copy(camera.position).y += travelled ? 0 : rise;
-    const away = flying ? null : flightMeshSweep.wallNormal(torsoProbe, eye, dir.x * reach, dir.z * reach, .42);
+  if (!allowSlide || travelled >= distance) return;
+  const remain = 1 - travelled / distance;
+  if (useTorso) {
+    // Along what the body itself touches. A single ray meets one facet of a round
+    // handrail, which may face anywhere: a runner beside a slanted flight stood still.
+    const reach = Math.min(distance - travelled, .04);
+    torsoProbe.copy(position).y += travelled ? 0 : rise;
+    const away = flightMeshSweep.wallNormal(torsoProbe, eye, dir.x * reach, dir.z * reach, .42);
     const into = away ? dx * away.x + dz * away.z : 0;
     if (into < 0) {
-      // Along a slanted handrail as along a wall; by the axes alone a runner
-      // heading straight down an axis stood still against it.
       move((dx - into * away.x) * remain, (dz - into * away.z) * remain, false, gripping);
-    } else if (Math.abs(dx) > .001 && Math.abs(dz) > .001) {
+      return;
+    }
+  }
+  if (solidTravel < (block?.travel ?? distance)) {
+    // Preserve tangential motion when the capsule, not a single ray, hits.
+    if (Math.abs(dx) > .001 && Math.abs(dz) > .001) {
       move(dx * remain, 0, false, gripping);
       move(0, dz * remain, false, gripping);
     }
-  } else if (allowSlide && block?.contact.face) {
+  } else if (block?.contact.face) {
     const {contact} = block;
     contactNormal.copy(contact.face.normal).applyNormalMatrix(movementNormal.getNormalMatrix(contact.object.matrixWorld));
     const length = Math.hypot(contactNormal.x, contactNormal.z);
     if (length > .1) {
       const nx = contactNormal.x / length, nz = contactNormal.z / length;
       const into = dx * nx + dz * nz;
-      const remainder = 1 - travelled / distance;
-      move((dx - into * nx) * remainder, (dz - into * nz) * remainder, false, gripping);
+      move((dx - into * nx) * remain, (dz - into * nz) * remain, false, gripping);
     }
   }
 }
