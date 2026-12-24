@@ -43,8 +43,8 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
     actors.add(material);
   }
   const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
-  const evening = rc07Lighting && !actor;
-  material.customProgramCacheKey = () => key.call(material) + '-field-' + position;
+  const evening = rc07Lighting && !actor, glow = actor && material.userData.ownGlow;
+  material.customProgramCacheKey = () => key.call(material) + '-field-' + position + (glow ? '-glow' : '');
   material.onBeforeCompile = (shader,renderer) => {
     compile.call(material,shader,renderer);
     shader.uniforms.schoolIrradiance = field;
@@ -90,7 +90,9 @@ export function lightSchoolMaterial(material, position = 'actorWorld') {
         reflectedLight.indirectSpecular += flux * (material.specularColor * (.23 + lobe*(.48+gloss)) + rim*.075*gloss);
         ${actor ? `// Dead lamps take everything with them: the bounce, the sheen, the sky.
         reflectedLight.indirectDiffuse *= roomLight;
-        reflectedLight.indirectSpecular *= roomLight;` : ''}
+        reflectedLight.indirectSpecular *= roomLight;${glow ? `
+        // The faint light a student carries is there to be seen by, not to shine in a dead corridor.
+        totalEmissiveRadiance *= mix(.30, 1., roomLight);` : ''}` : ''}
       }
       #include <aomap_fragment>`);
     if (actor) addEveningLookup(shader);

@@ -193,7 +193,7 @@ export function remoteSnapshot(snapshot, self) {
   const ownPlayer = snapshot.players.find(peer => peer.id === self);
   const ownPose = ownPlayer?.pose;
   if (multiplayer.game && (game.round !== multiplayer.game.round || game.phase !== multiplayer.game.phase)) endFurnitureGrip();
-  if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn);
+  if (game.lobbySpawn && !multiplayer.game) resetToNetworkSpawn(ownPose ?? game.lobbySpawn, true);
   if (multiplayer.mode === 'operators' && multiplayer.operatorsReplay && game.phase !== 'final') {
     multiplayer.operatorsReplay.dispose();
     multiplayer.operatorsReplay = null;
@@ -202,7 +202,7 @@ export function remoteSnapshot(snapshot, self) {
   }
   if (game.spawn && game.round !== multiplayer.game?.round) {
     if (multiplayer.schoolLobby) resetSchoolLobby();
-    resetToNetworkSpawn(game.spawn);
+    resetToNetworkSpawn(game.spawn, true);
     multiplayer.driftSince = null;
     multiplayer.nextReadyAt = 0;
   }
@@ -3109,10 +3109,22 @@ function closeRoundDoors() {
     hinge.updateMatrixWorld(true);
   }
 }
-function resetToNetworkSpawn(pose) {
+// The room turns everybody the same way, and for the Hall Monitor's corner that
+// is a wall. Nose to a wall, start facing the longest view instead.
+function openHeading(heading) {
+  const reach = angle => hit(camera.position, new T.Vector3(-Math.sin(angle), 0, -Math.cos(angle)), 16)?.distance ?? 16;
+  if (reach(heading) > 3.5) return heading;
+  let best = heading, far = 0;
+  for (let i = 0; i < 24; i++) {
+    const angle = heading + i * Math.PI / 12, free = reach(angle);
+    if (free > far + .2) { far = free; best = angle; }
+  }
+  return Math.atan2(Math.sin(best), Math.cos(best));
+}
+function resetToNetworkSpawn(pose, fresh = false) {
   spawn();
   camera.position.fromArray(pose).y += eye;
-  yaw = pose[3];
+  yaw = fresh ? openHeading(pose[3]) : pose[3];
   pitch = 0;
   look();
   syncPlayer();
