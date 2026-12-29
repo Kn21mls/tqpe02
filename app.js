@@ -6,6 +6,7 @@ import {createHud} from './hud.js';
 import {createHuntRecords} from './hunt-nights.js';
 import {huntEnding, nightBrief} from './hunt-ending.js';
 import {createLoadProgress} from './load-progress.js';
+import {countUsage} from './usage.js';
 import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
 import {mountSoundMix, readSoundMix} from './sound-mix.js';
 import {readyToLeave, receiveEarlyFiles} from './early-files.js';
@@ -708,6 +709,7 @@ function updateLanHud(snapshot, self) {
   }
   const owner = snapshot.owner === self;
   const canRematch = owner && snapshot.players.length >= 2;
+  if (game.phase === 'final' && previousLanHud.phase === 'round') countUsage('finish');
   if (game.phase === 'final' && (previousLanHud.phase !== 'final' || owner !== previousLanHud.owner || canRematch !== previousLanHud.canRematch || game.resultReason !== previousLanHud.resultReason)) {
     const rows = snapshot.mode === 'chaos' ? Object.entries(copy.chaosTeams).map(([key, name]) => ({name, score: game[key]}))
       : snapshot.mode === 'hunt' ? [{name: copy.huntTaskScore, score: game.done.length + '/' + (game.quota ?? game.done.length)}] : [];
@@ -778,6 +780,7 @@ function showHuntStatus(state) {
   if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
   huntChasing = state.chasing;
   if (state.result) {
+    if (!huntEnd) countUsage('finish');
     huntEnd ??= {...huntRecords.finish(huntNight, state.result, state.elapsed), time: Math.max(1, Math.round(state.elapsed))};
     huntHud.showResults(huntEnding({...state, done: state.done.length, night: huntNight, outcome: huntEnd,
       survived: huntRecords.survived}, copy, gameLanguage));
@@ -1144,6 +1147,7 @@ async function openTour(button, mode) {
       }});
       huntHud.setMode({mode: networkMode || 'hunt', role: networkRound ? undefined : 'student'});
     }
+    if (hunt || networkRound) countUsage('start');
     guide.begin();
     tour.setGameGuide(guide);
     entryPlace = tour.enter(spawnId, options);

@@ -1,6 +1,7 @@
 // Title screen: scroll flies the camera through the school, the menu rides on it.
 import {END, beats, clamp, easeIO, easeIn, easeOut, frameAt, lin, links, mix, modes, nextBeat, quadAt, quadMatrix, streamFlight, tv} from './landing-flight.js';
 import {readyToLeave, receiveEarlyFiles} from './early-files.js';
+import {countUsage} from './usage.js';
 import {createMenuOutput} from './menu-hum.js';
 import {readSoundMix, soundFader} from './sound-mix.js';
 
@@ -504,3 +505,4 @@ addEventListener('click', event => {
 });
 // A Hunt's first files, one at a time and after everything this page needs.
 addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles(() => mode === 'free', 'hunt').then(() => { quiet = true; headStart(); }).catch(() => {}), 1200)));
+countUsage('visit');
