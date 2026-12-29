@@ -11,43 +11,30 @@ const gamePaths = String.raw`<script>
     ['#play', '#solo', '#hunt', '#reports', '#multiplayer'].includes(hash)) {
     location.replace('/index.html' + search + hash);
   }
+  // The language chosen anywhere on the site.
+  try {
+    const lang = localStorage.getItem('nisLanguage');
+    if (lang === 'ru' || lang === 'en') localStorage.setItem('nis-living-lang-v2', lang);
+  } catch {}
 })();
 </script>`;
 const controls = await readFile(new URL('./living-controls.css', import.meta.url), 'utf8');
 // The same fonts and «turn your phone» screen as every other page.
 const title = await readFile(new URL('welcome.html', dist), 'utf8');
 const shared = pattern => title.match(pattern)?.[0] ?? (() => { throw Error('welcome.html lost ' + pattern); })();
-// This page still wears the heavy signs the title has given up.
-const fonts = shared(/<link rel="stylesheet" href="https:\/\/fonts[^\n]+/).replace('?family=', '?family=Montserrat:wght@600..800&family=') + shared(/<link rel="stylesheet" href="\/turn-phone\.css">/);
+// The scene's own list used to repeat the game modes; it now names the places it shows.
+const fonts = shared(/<link rel="stylesheet" href="https:\/\/fonts[^\n]+/) + shared(/<link rel="stylesheet" href="\/turn-phone\.css">/);
 const turnPhone = shared(/<aside id="turn-phone">[\s\S]*?<\/aside>/);
 const style = `${fonts}<style id="living-controls">${controls}</style>`;
-const playLink = `<a id="enter-game" href="/room-305/index.html#solo" aria-keyshortcuts="Enter">
+const playLink = `<a id="enter-game" href="/room-305/index.html#hunt">
   <span lang="ru">Играть</span><span lang="en">Play</span>
-  <kbd aria-hidden="true">Enter <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 1v7H2m4-4L2 8l4 3.5"/></svg></kbd>
 </a>`;
 const roomLinks = `<div class="room-links">
   <a id="open-title" href="/welcome.html"><span lang="ru">← Меню</span><span lang="en">← Menu</span></a>
-  <a id="open-room305" href="/room-305/index.html#solo"><span lang="ru">Каб. 305</span><span lang="en">Room 305</span></a>
-  <a id="open-rooms" href="/index.html?entry=join"><span lang="ru">Комнаты</span><span lang="en">Rooms</span></a>
 </div>`;
 const previewLabel = `<svg class="preview-eye" viewBox="0 0 24 24" aria-hidden="true">
   <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
 </svg><strong id="preview-label"><b lang="ru">Осмотреться</b><b lang="en">Look around</b></strong>`;
-// The standalone scene uses Enter for preview. On the game landing it follows
-// the selected mode's real link. Leave buttons, dialogs and native links alone.
-const shortcuts = String.raw`<script id="living-shortcuts">
-document.addEventListener('keydown', event => {
-  const {body} = document;
-  if (event.key !== 'Enter' || event.defaultPrevented ||
-      body.dataset.view !== 'menu' || document.querySelector('dialog[open]')) return;
-  if (event.target !== body && !event.target.closest?.('#modes .mode[aria-pressed=true]')) return;
-  event.stopPropagation();
-  if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-  event.preventDefault();
-  if (event.repeat || ['enter', 'exit'].includes(body.dataset.transition)) return;
-  document.getElementById('enter-game').click();
-}, true);
-</script>`;
 // The preview owns its preference and updates <html lang> on the target.
 // Mirror only explicit changes as the click bubbles, never on page load.
 const languageBridge = String.raw`<script id="living-language">
@@ -58,33 +45,7 @@ document.getElementById('settings').addEventListener('click', event => {
   try { localStorage.setItem('nisLanguage', lang); } catch {}
 });
 </script>`;
-const bind = String.raw`<script>
-(() => {
-  const link = document.getElementById('enter-game');
-  const stream = new URLSearchParams(location.search).get('mapStream') === '1' ? '?mapStream=1' : '';
-  const modes = ['free', 'hunt', 'chaos', 'seek', 'operators'];
-  let was = 0;
-  const sync = () => {
-    const at = Number(document.body.dataset.mode) || 0, turn = (at - was + 5) % 5;
-    // Shelved modes are hidden: keys that land on one go on to the next.
-    if (at === 2 || at === 4) {
-      const next = document.querySelector('#modes [data-mode="' + (at + (turn > 2 ? 4 : 1)) % 5 + '"]');
-      next.click();
-      if (document.activeElement.closest('#modes')) next.focus();
-      return;
-    }
-    was = at;
-    const mode = modes[at] || 'free';
-    link.href = mode === 'free' ? '/room-305/index.html' + stream + '#solo' : '/index.html?play-mode=' + mode + '#play';
-    document.getElementById('open-room305').href = '/room-305/index.html' + stream + '#solo';
-    const rooms = document.getElementById('open-rooms');
-    rooms.href = '/index.html?entry=join' + (mode === 'free' ? '' : '&play-mode=' + mode);
-  };
-  new MutationObserver(sync).observe(document.body, {attributes: true, attributeFilter: ['data-mode']});
-  sync();
-})();
-</script>`;
-// Free Play's first files, one at a time and after everything this page needs.
+// A Hunt's first files, one at a time and after everything this page needs.
 const early = String.raw`<script id="living-early">
 addEventListener('load', () => setTimeout(async () => {
   if (navigator.connection?.saveData) return;
@@ -95,6 +56,23 @@ addEventListener('load', () => setTimeout(async () => {
   } catch {}
 }, 1200));
 </script>`;
+const places = {
+  modes: [['Атриум', 'Коридор физики', 'Спортзал', 'Лестничный пролёт', 'Актовый зал'], ['Atrium', 'Physics corridor', 'Gym', 'Stairwell', 'Auditorium']],
+  modesTitle: ['Места в школе', 'Places in the school'],
+};
+function namePlaces(preview) {
+  let at = 0;
+  preview = preview.replace(/^(\s+)modes: \[.+\],$/gm, (_, space) => space + 'modes: ' + JSON.stringify(places.modes[at++]) + ',');
+  if (at !== 2) throw Error('Cannot locate the list of places');
+  at = 0;
+  preview = preview.replace(/^(\s+)modesTitle: ".+",$/gm, (_, space) => space + 'modesTitle: ' + JSON.stringify(places.modesTitle[at++]) + ',');
+  at = 0;
+  preview = preview.replace(/^(\s+)details: \[[\s\S]*?\n\s+\],$/gm, (_, space) => (at++, space + 'details: ["", "", "", "", ""],'));
+  if (at !== 2) throw Error('Cannot locate the mode descriptions');
+  return preview.replace(/(<button type="button" class="mode" data-mode="(\d)"[^>]*><span>)[^<]+/g,
+    (_, start, index) => start + places.modes[0][index]).replace('aria-label="Режимы игры"', 'aria-label="Места в школе"')
+    .replace('aria-label="Выбор режима"', 'aria-label="Осмотреться"').replace('<h1 class="title" aria-label="NIS Files">', '<h1 class="title" aria-label="Осмотреться">');
+}
 function insert(source, marker, fragment, before = true) {
   if (source.split(marker).length !== 2) throw new Error('Ambiguous Living School entry marker: ' + marker);
   return source.replace(marker, before ? fragment + marker : marker + fragment);
@@ -109,13 +87,13 @@ const about = `<title>Осмотреться — NIS Files</title>
   <meta name="twitter:card" content="summary_large_image">`;
 export function renderLivingLanding(preview) {
   if (preview.split(pageTitle).length !== 2) throw Error('Cannot locate the preview title');
-  preview = preview.replace(pageTitle, about);
+  preview = namePlaces(preview.replace(pageTitle, about));
   const head = insert(insert(preview, '<head>', gamePaths, false), '</head>', style);
   const header = insert(head, '<header class="topbar">', roomLinks, false);
   const rail = insert(header, '<div class="action">', playLink, false);
   const actions = insert(rail, '<span>Осмотр от первого лица</span>', previewLabel)
-    .replace('<button id="launch" aria-keyshortcuts="Enter"', '<button id="launch" aria-labelledby="preview-label"');
-  return insert(actions, '</body>', turnPhone + bind + shortcuts + languageBridge + early);
+    .replace('<button id="launch" ', '<button id="launch" aria-labelledby="preview-label" ');
+  return insert(actions, '</body>', turnPhone + languageBridge + early);
 }
 export function splitLivingGeometry(landing) {
   const assets = new Map();

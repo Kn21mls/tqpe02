@@ -61,10 +61,10 @@ test('legacy welcome shell passes invite and game parameters to the legacy clien
   }
 });
 
-test('3D landing retains the original scene and both game entries work without JS', () => {
+test('Look Around keeps the original scene, one way back and one way into the game without JS', () => {
   assert.match(landing, /id="open-title" href="\/welcome\.html"/);
-  assert.match(landing, /id="enter-game" href="\/room-305\/index.html#solo"/);
-  assert.match(landing, /id="open-room305" href="\/room-305\/index.html#solo"/);
+  assert.match(landing, /id="enter-game" href="\/room-305\/index.html#hunt"/);
+  assert.doesNotMatch(landing, /id="open-room305"|id="open-rooms"/, 'not a second menu');
   assert.match(landing, /id="launch"/);
   const assets = source => [...source.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/g)].map(m => m[1]);
   assert.deepEqual(assets(landing), assets(preview));
@@ -89,24 +89,20 @@ test('the old title is absent from both game entry documents', async () => {
   }
 });
 
-test('Play launches RC07 directly for Free Play and retains every other modes route', () => {
-  const bind = landing.match(/<script>\s*(\(\(\) => \{\s*const link = document\.getElementById\('enter-game'\)[\s\S]*?)<\/script>/)[1];
-  for (const [mode, expected, search = '', stream = ''] of [
-    [0, '/room-305/index.html#solo'],
-    [1, '/index.html?play-mode=hunt#play'],
-    [3, '/index.html?play-mode=seek#play'],
-    [0, '/room-305/index.html?mapStream=1#solo', '?mapStream=1&other=omitted', '?mapStream=1'],
-    [0, '/room-305/index.html#solo', '?mapStream=0'],
-    [3, '/index.html?play-mode=seek#play', '?mapStream=1', '?mapStream=1'],
-  ]) {
-    const links = {'enter-game': {}, 'open-rooms': {}, 'open-room305': {}};
-    vm.runInNewContext(bind, {
-      document: {body: {dataset: {mode: String(mode)}}, getElementById: id => links[id]},
-      location: {search}, URLSearchParams,
-      MutationObserver: class { observe() {} },
-    });
-    assert.equal(links['enter-game'].href, expected);
-    assert.equal(links['open-room305'].href, '/room-305/index.html' + stream + '#solo');
-    assert.match(links['open-rooms'].href, /^\/index\.html\?entry=join/);
-  }
+test('the list names the five places of the scene, never the game modes', () => {
+  const list = landing.match(/<nav id="modes"[\s\S]*?<\/nav>/)[0];
+  assert.deepEqual([...list.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
+    ['Атриум', 'Коридор физики', 'Спортзал', 'Лестничный пролёт', 'Актовый зал']);
+  const names = [...landing.matchAll(/^\s+(modes|zones): (\[.+\]),$/gm)].map(([, key, value]) => [key, JSON.parse(value)]);
+  assert.deepEqual(names.map(([key]) => key), ['modes', 'zones', 'modes', 'zones']);
+  assert.deepEqual(names[0][1], names[1][1]);
+  assert.deepEqual(names[2][1], names[3][1]);
+  assert.doesNotMatch(landing, /Hall Monitor Hunt|School Chaos/);
+});
+
+test('the source scene and the interface sampler lead visitors to finished pages', async () => {
+  const {redirects} = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const to = source => redirects.find(rule => rule.source === source)?.destination;
+  assert.equal(to('/living-school.html'), '/look.html');
+  assert.equal(to('/ui-kit.html'), '/welcome.html');
 });
