@@ -16,9 +16,7 @@ const sightRange = 16;
 const up = new Vector3(0, 1, 0);
 const sightCone = Math.cos(50 * Math.PI / 180);   // 100° cone
 const senseRange = 1.5;                           // ignores the view cone, not solid occluders
-const reaction = .5;
 const loseAfter = 2;
-const searchTime = 6;
 const blockedCheckTime = 2;
 const blockedPatrolTime = 2;
 const searchRadius = 2.4;
@@ -29,10 +27,11 @@ const pressureLimit = 25;
 const retreatTime = [15, 20];
 const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, onSpark, openDoor, inspectRouteDoors = false, monitor, headStart, onCapture, onNavigation, nearbyCovers = () => [], reducedCapture = () => false, random = Math.random}) {
-  const count = panelCount(1, layout?.length || arena.taskNodes.length);
+export function createHuntSession({scene, arena, layout, hit, night = {}, onStatus, onStep, onSpark, openDoor, inspectRouteDoors = false, monitor, headStart, onCapture, onNavigation, nearbyCovers = () => [], reducedCapture = () => false, random = Math.random}) {
+  const {pace = 1, reaction = .5, searchTime = 6} = night;
+  const count = Math.min(night.panels ?? panelCount(1), layout?.length || arena.taskNodes.length);
   const tasks = layout?.length >= count ? layout.slice(0, count) : arena.taskNodes.slice(0, count);
-  const round = createHuntRound({taskCount: tasks.length, headStart});
+  const round = createHuntRound({taskCount: tasks.length, headStart, seconds: night.seconds});
   const actors = new Group();
   monitor.root.position.copy(arena.hunterStart.position);
   actors.add(monitor.root);
@@ -57,6 +56,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   const path = createHuntPath(arena.route, searchEdgeClear, onNavigation);
   let heading = 0, scanBearing = 0, scanTime = 0;
   let stepDelay = 0, heardDoor = null;
+  let lead = '', cause = ''; // The sound he follows, and what started the chase.
   let patrolDoor = null, routeDoorRetry = 0, routeDoorPause = 0;
   const latch = new Vector3();
   const pressure = [];
@@ -117,13 +117,13 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       return {index, distance: Math.round(box.position.distanceTo(position)), arrow, done};
     });
     onStatus?.({
-      ...state, nearTask, stations: stationStatus, chasing: !state.result && mode === 'chase',
+      ...state, nearTask, cause: state.result === 'caught' ? cause || 'seen' : '', stations: stationStatus, chasing: !state.result && mode === 'chase',
       spark: sparkUntil > 0 ? sparkTask : -1,
     });
   }
 
   // Sound the player made: the monitor walks over to check unless it is busy chasing or retreating.
-  function noise(position, radius, footstep = false) {
+  function noise(position, radius, footstep = false, sound = 'thing') {
     if (round.state.phase !== 'round' || mode === 'chase' || mode === 'retreat' || visiblePlayer || distractionLeft > 0) return false;
     const feet = monitor.root.position;
     if (capture || feet.distanceToSquared(position) > radius * radius) return false;
@@ -140,6 +140,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       modeTime = 0;
     }
     setMode('check', node);
+    lead = sound;
     return true;
   }
 
@@ -169,7 +170,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   // monitor's side before using the same obstructible swing as the player.
   function doorSound(hinge, centre, closing) {
     if (heardDoor?.hinge === hinge) heardDoor = null;
-    const heard = noise(centre, huntRules.doorNoise);
+    const heard = noise(centre, huntRules.doorNoise, false, 'door');
     if (!closing || !openDoor || round.state.phase !== 'round' || capture) return;
     if (!heard && !(mode === 'chase' && monitor.root.position.distanceTo(centre) < 3.4)) return;
     heardDoor = {hinge, left:5, wait:0};
@@ -238,6 +239,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     path.reset();
     lastSeen = arena.nearestNode(spot.entry.clone().addScaledVector(up, -1.62));
     setMode('chase', lastSeen);
+    cause = 'cover';
     return true;
   }
 
@@ -263,7 +265,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
   }
 
   function speedFor() {
-    return mode === 'chase' ? chaseSpeed : mode === 'check' || mode === 'retreat' ? checkSpeed : patrolSpeed;
+    return mode === 'chase' ? chaseSpeed : (mode === 'check' || mode === 'retreat' ? checkSpeed : patrolSpeed) * pace;
   }
 
   function nextGoal() {
@@ -452,12 +454,13 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
         if (visiblePlayer) {
           spotted += 1 / 8;
           if (spotted >= reaction) {
+            cause = mode === 'check' && lead || 'seen';
             setMode('chase');
             spotted = 0;
           }
         } else {
           spotted = 0;
-          if (!hidden && !stepDelay && speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise, true);
+          if (!hidden && !stepDelay && speed >= 3.6 && distance <= huntRules.runNoise) noise(playerFeet, huntRules.runNoise, true, 'run');
         }
       }
       if (visiblePlayer) lastSeen = arena.nearestNode(playerFeet);
@@ -536,7 +539,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
     panelLidNoise(position, task) {
       const state = round.state;
       if (!stations[task] || state.phase !== 'round' || task !== nearbyStation(position, state)) return false;
-      return noise(stations[task].box.position, huntRules.lidNoise);
+      return noise(stations[task].box.position, huntRules.lidNoise, false, 'lid');
     },
     // A wrong switch order: the panel sparks, the monitor hears it from far away.
     spark(task) {
@@ -544,7 +547,7 @@ export function createHuntSession({scene, arena, layout, hit, onStatus, onStep, 
       if (!station || round.state.phase !== 'round') return false;
       sparkTask = task;
       sparkUntil = huntRules.sparkMark;
-      noise(station.box.position, huntRules.sparkNoise);
+      noise(station.box.position, huntRules.sparkNoise, false, 'spark');
       onSpark?.(station.box.position);
       return true;
     },

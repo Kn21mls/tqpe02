@@ -42,6 +42,7 @@ import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
+import {huntNights} from './hunt-nights.js';
 import {stationTask, stationStep, openStation} from './hunt-station.js';
 import {bindStationDialog} from './hunt-station-view.js';
 import {createHuntPanels} from './hunt-panels.js';
@@ -3640,10 +3641,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       } catch {}
       schoolPanelSites ??= findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius));
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
-      const layout = pickSchoolPanels(schoolPanelSites, huntStationSeed);
+      const night = huntNights[options.night] ?? huntNights[0];
+      const layout = pickSchoolPanels(schoolPanelSites, huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
-        scene, arena: huntArena, layout, hit, monitor,
+        scene, arena: huntArena, layout, hit, monitor, night,
         nearbyCovers: (point, radius) => (coverIndex?.near(point, radius) ?? [])
           .filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)),
         onStatus: state => {

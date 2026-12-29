@@ -157,7 +157,7 @@ function withGuidance({trail, backtrack, rejoin, ...station}) {
   return {...station, toward: node => next.get(node)};
 }
 
-export function pickSchoolPanels(sites, seed = 0) {
+export function pickSchoolPanels(sites, seed = 0, wanted = panelCount(1)) {
   const quota = panelCount(1);
   const pool = sites.slice(0, 32);
   const neighbours = pool.map(site => nearby(site.approach));
@@ -188,5 +188,17 @@ export function pickSchoolPanels(sites, seed = 0) {
     rest.some(other => Math.abs(lead.approach.position.y - other.approach.position.y) >= 2.5));
   const deck = levels.length ? levels : spread;
   // One independent, reproducible 100-seed deck. A rematch advances, without resampling on interaction.
-  return deck[Math.floor(((seed * 37) % 100) * deck.length / 100)].map(withGuidance);
+  const chosen = [...deck[Math.floor(((seed * 37) % 100) * deck.length / 100)]];
+  // Later nights add stations to the same set: each as far from the others as the school allows.
+  while (chosen.length < wanted) {
+    let best = null, room = 0;
+    for (const [i, site] of pool.entries()) {
+      if (chosen.some(other => other === site || neighbours[i].has(other.approach))) continue;
+      const space = Math.min(...chosen.map(other => other.position.distanceTo(site.position)));
+      if (space >= 6 && space > room) { best = site; room = space; }
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  return chosen.map(withGuidance);
 }

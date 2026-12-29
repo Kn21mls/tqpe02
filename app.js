@@ -3,6 +3,8 @@ import {initialRenderQuality, renderQuality} from './render-quality.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
+import {createHuntRecords} from './hunt-nights.js';
+import {huntEnding, nightBrief} from './hunt-ending.js';
 import {createLoadProgress} from './load-progress.js';
 import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
 import {mountSoundMix, readSoundMix} from './sound-mix.js';
@@ -578,7 +580,8 @@ function updateGameProfile() {
 window.addEventListener('nis-profile-change', updateGameProfile);
 
 let huntHud;
-let huntChasing = false;
+let huntChasing = false, huntNight = 0, huntEnd = null;
+const huntRecords = createHuntRecords();
 
 function networkModeIntro(copy, mode) {
   if (mode === 'seek' && roomService?.seekSearch) return copy.seekSearchIntro;
@@ -769,9 +772,9 @@ function showHuntStatus(state) {
   if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
   huntChasing = state.chasing;
   if (state.result) {
-    huntHud.showResults({title: copy.huntResults[state.result], rows: [
-      {name: copy.huntTaskScore, score: state.done.length + '/' + state.quota}
-    ]});
+    huntEnd ??= {...huntRecords.finish(huntNight, state.result, state.elapsed), time: Math.max(1, Math.round(state.elapsed))};
+    huntHud.showResults(huntEnding({...state, done: state.done.length, night: huntNight, outcome: huntEnd,
+      survived: huntRecords.survived}, copy, gameLanguage));
   }
 }
 
@@ -1045,10 +1048,11 @@ async function openTour(button, mode) {
   const networkRound = networkMode && networkMode !== 'free';
   const solo = mode === 'solo' || networkMode === 'free';
   const hunt = mode === 'hunt';
+  if (hunt) { huntNight = huntRecords.night; huntEnd = null; }
   gameActive = Boolean(mode);
   const copy = gameCopy[gameLanguage];
   const options = mode === 'solo' ? {mode: 'solo', language: gameLanguage, onStatus: showSoloStatus}
-    : hunt ? {mode: 'hunt', language: gameLanguage, onStatus: showHuntStatus}
+    : hunt ? {mode: 'hunt', night: huntNight, language: gameLanguage, onStatus: showHuntStatus}
     : multiplayer ? {
       mode: 'multiplayer', schoolLobby: Boolean(roomSnapshot?.game?.lobbySpawn), language: gameLanguage, guest: roomGuest, lan: Boolean(roomService), networkMode,
       zoneRevision: roomService?.zoneRevision,
@@ -1082,7 +1086,7 @@ async function openTour(button, mode) {
   resume.hidden = false;
   resume.textContent = networkRound ? copy.roomEntryConnected : gameActive ? copy.loading : 'Загрузка прогулки…';
   const tips = matchMedia('(pointer:coarse)').matches ? copy.touchTips : copy.tips;
-  $('loading-tip').textContent = networkRound ? networkModeIntro(copy, networkMode) : hunt ? copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
+  $('loading-tip').textContent = networkRound ? networkModeIntro(copy, networkMode) : hunt ? (gameLanguage === 'en' ? 'Night ' : 'Ночь ') + (huntNight + 1) + ': ' + nightBrief(huntNight, gameLanguage) + '. ' + copy.huntLoad : gameActive ? tips[Math.floor(Math.random() * tips.length)] : gameCopy.ru.walkTip;
   if (!$('pause-view').open) $('pause-view').show();
   $('loading-leave').focus({preventScroll: true});
   try {
