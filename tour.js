@@ -19,6 +19,7 @@ import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createLightGlass, useLightGlass} from './light-glass.js';
+import {createFarDetails} from './far-details.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
@@ -767,7 +768,7 @@ const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
 const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
 const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
-let panes = [], roundGlass = false;
+let panes = [], roundGlass = false, farDetails;
 const applyGlass = () => {
   const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
   for (const pane of panes) pane.setEnabled(light);
@@ -1091,6 +1092,7 @@ function publishSchool({model, parts, eveningField, light, finish, hinges, filte
   surfaceFinish = finish;
   refreshTextureFiltering = filterTextures;
   meshes.push(...parts);
+  farDetails = createFarDetails(parts);
   scene.add(model);
 }
 
@@ -1630,6 +1632,7 @@ async function load(state, network, {soloV101 = false} = {}){
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
+  if (rc07) farDetails = createFarDetails(collisionMeshes);
   scene.add(g.scene);
   if (adapter && !stream) {
     loading('upload');
@@ -2786,8 +2789,10 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   try {
     ranges?.begin(view);
     glass?.begin();
+    farDetails?.begin(view, prefs?.quality, renderer.domElement.clientHeight || 650);
     nightOutput.render(scene, view, exposure, multiplayer?.mode !== 'chaos');
   } finally {
+    farDetails?.end();
     glass?.end();
     ranges?.end();
   }
