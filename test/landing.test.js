@@ -29,12 +29,13 @@ test('every mode link goes where the game expects it', () => {
   assert.deepEqual([...modes], [...offeredModes]);
   const plain = links('free');
   assert.equal(plain.play('free'), '/room-305/index.html#solo');
-  for (const id of modes.slice(1)) assert.equal(plain.play(id), '/index.html?play-mode=' + id + '#play');
+  assert.equal(plain.play('hunt'), '/room-305/index.html#hunt', 'a solo Hunt starts at once');
+  assert.equal(plain.play('seek'), '/index.html?play-mode=seek#play');
   assert.equal(plain.room('join'), '/index.html?entry=join');
   assert.equal(links('chaos').room('create'), '/index.html?entry=create&play-mode=chaos');
   const streamed = links('free', '?mapStream=1&other=omitted');
   assert.equal(streamed.play('free'), '/room-305/index.html?mapStream=1#solo');
-  assert.equal(streamed.play('hunt'), '/index.html?play-mode=hunt#play');
+  assert.equal(streamed.play('hunt'), '/room-305/index.html#hunt');
   assert.equal(links('free', '?mapStream=0').solo, '/room-305/index.html#solo');
 });
 
@@ -51,7 +52,7 @@ test('the menu is complete without JavaScript', () => {
   // Modes: the fan and the side sheet.
   for (const id of modes) assert.equal(anchors.filter(a => a.mode === id).length, 2, id);
   for (const href of ['/look.html', '/index.html?entry=about', '/index.html?entry=help']) assert.ok(anchors.some(a => a.href === href), href);
-  assert.match(page, /id="enter-game" data-play href="\/room-305\/index.html#solo" aria-keyshortcuts="Enter"/);
+  assert.match(page, /id="enter-game" data-play href="\/room-305\/index.html#hunt" aria-keyshortcuts="Enter"/);
   assert.match(page, /id="open-rooms"/);
 });
 

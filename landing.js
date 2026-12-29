@@ -16,8 +16,8 @@ const cards = [...plans.querySelectorAll('li')], slides = [$('slide-1'), $('slid
 const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ------------------------------------------------------------- preferences
-let lang, calmWanted, anomalies, soundWanted, mode = 'free';
-let quiet = false, hunting = false; // Files of a chosen Hunt, see headStart().
+let lang, calmWanted, anomalies, soundWanted, mode = 'hunt';
+let quiet = false, wandering = false; // Files of a chosen Free Play, see headStart().
 function recall() {
   lang = (read('nisLanguage', null) ?? read('nis-living-lang-v2', 'ru')) === 'en' ? 'en' : 'ru';
   calmWanted = read('nis-living-reduced-v2', 'false') === 'true';
@@ -51,11 +51,11 @@ function chooseMode(next) {
   for (const a of all('a[data-mode]')) a.href = to.play(a.dataset.mode);
   for (const a of all('[data-rooms]')) a.href = to.room(a.dataset.rooms);
   for (const li of cards) {
-    const card = li.firstElementChild, chosen = mode !== 'free' && card.dataset.mode === mode;
+    const card = li.firstElementChild, chosen = mode !== 'hunt' && card.dataset.mode === mode;
     card.classList.toggle('is-chosen', chosen);
     if (chosen) card.setAttribute('aria-current', 'true'); else card.removeAttribute('aria-current');
   }
-  $('chosen').hidden = mode === 'free';
+  $('chosen').hidden = mode === 'hunt';
   $('chosen').textContent = cards[modes.indexOf(mode)].querySelector('strong').textContent;
   headStart();
 }
@@ -485,11 +485,11 @@ planFault();
 document.fonts?.ready.then(layout);
 document.fonts?.addEventListener?.('loadingdone', layout);
 const settled = loadFilm().catch(error => console.warn(error.message)); // The still corridor stays.
-// Then the rest of a Hunt, only for a visitor who has chosen it.
+// Then the first files of Free Play, only for a visitor who has chosen it.
 function headStart() {
-  if (!quiet || hunting || mode !== 'hunt') return;
-  hunting = true;
-  receiveEarlyFiles(() => mode !== 'hunt', 'hunt').catch(() => {}).finally(() => { hunting = false; });
+  if (!quiet || wandering || mode !== 'free') return;
+  wandering = true;
+  receiveEarlyFiles(() => mode !== 'free').catch(() => {}).finally(() => { wandering = false; });
 }
 // Start pressed in the middle of a large file: let it finish first, if that is quicker.
 addEventListener('click', event => {
@@ -502,5 +502,5 @@ addEventListener('click', event => {
   link.setAttribute('aria-busy', 'true');
   last.then(() => { link.removeAttribute('aria-busy'); location.assign(link.href); });
 });
-// Free Play's first files, one at a time and after everything this page needs.
-addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles().then(() => { quiet = true; headStart(); }).catch(() => {}), 1200)));
+// A Hunt's first files, one at a time and after everything this page needs.
+addEventListener('load', () => settled.then(() => setTimeout(() => receiveEarlyFiles(() => mode === 'free', 'hunt').then(() => { quiet = true; headStart(); }).catch(() => {}), 1200)));
