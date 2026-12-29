@@ -1,0 +1,467 @@
+extends Node
+
+const Budget := preload("res://scripts/session/render_budget.gd")
+const Preferences := preload("res://scripts/ui/preferences.gd")
+const Menu := preload("res://scripts/ui/main_menu.gd")
+const Living := preload("res://scripts/ui/living_school.gd")
+const Game := preload("res://scripts/session/game_session.gd")
+const GAME := preload("res://scenes/GameSession.tscn")
+const TRANSPORT_PATH := "res://scripts/net/room_session.gd"
+const FALLBACK := preload("res://scripts/net/room_transport.gd")
+const Touch := preload("res://scripts/session/touch_input.gd")
+
+@onready var menu: Menu = $Overlay/MainMenu
+@onready var living: Living = $LivingSchool
+var prefs := Preferences.new()
+var budget := Budget.new()
+var _last_frame_usec := 0
+var room: Node
+var game: Game
+var hint_label: Label
+var fps_label: Label
+var touch_ui: Touch
+var _hud: Control
+var _tape: ColorRect
+var _aim: ColorRect
+var _cover_screen: ColorRect
+var _cover_mat: ShaderMaterial
+var _return_page := "main"
+var _network := false
+var _started_round := -1
+var _pending_click := false
+var _was_captured := false
+var _capture_guard := 0
+var _touch := false
+var _inspect_finger := -1
+var _hint_until := 0
+
+func _ready() -> void:
+	var transport: Script = load(TRANSPORT_PATH) if ResourceLoader.exists(TRANSPORT_PATH) else FALLBACK
+	room = transport.new()
+	room.name = "RoomSession"
+	add_child(room)
+	room.updated.connect(_snapshot)
+	room.status.connect(_network_status)
+	room.failed.connect(_network_failed)
+	if room.has_signal("cover_changed"): room.cover_changed.connect(_cover_changed)
+	prefs.read()
+	menu.prefs = prefs
+	menu.action.connect(_action)
+	_make_hud()
+	_settings()
+	menu.main()
+
+func _settings() -> void:
+	prefs.apply(get_viewport())
+	budget.configure(prefs.auto_scale,prefs.quality,OS.has_feature("web"))
+	_apply_render_scale()
+	living.reduced = prefs.reduced
+	if is_instance_valid(touch_ui): touch_ui.language = prefs.lang
+	if is_instance_valid(game): game.apply_settings()
+	if is_instance_valid(_tape): _tape.visible = prefs.vhs and not prefs.reduced
+
+func _t(ru: String, en: String) -> String:
+	return menu.tr2(ru,en)
+
+func _action(id: String) -> void:
+	match id:
+		"view":
+			living.select(menu.selected)
+		"play":
+			match Menu.MODES[menu.selected]:
+				"free": _enter_game(false)
+				"hunt": menu.pick_hunt()
+				_: menu.lobby(room.base)
+		"solo":
+			_enter_game(false)
+		"info":
+			menu.info()
+		"look":
+			living.inspecting = not living.inspecting
+			living.offset = Vector2.ZERO
+			_inspect_finger = -1
+			if living.inspecting: menu.inspect()
+			else: menu.main()
+		"rooms":
+			if menu.selected == 0: menu.choose(1)
+			menu.lobby(room.base)
+		"connect":
+			menu.lobby(room.base)
+		"host", "join":
+			var address := menu.address.text
+			var name_text := menu.name_field.text
+			var code_text := menu.invite.text if id == "join" else ""
+			if id == "join" and code_text.strip_edges().is_empty():
+				menu.status(_t("Введи код комнаты.","Enter the room code."))
+				return
+			room.enter(Menu.MODES[menu.selected],code_text,name_text,address)
+		"start":
+			room.command({"type":"start"})
+		"copy":
+			DisplayServer.clipboard_set(room.code)
+		"resume":
+			_resume()
+		"retry":
+			if _network:
+				if room.mode == "operators":
+					room.command({"type":"operators-rematch","round":_started_round})
+				else: room.command({"type":"start"})
+			else: _enter_game(false)
+		"back":
+			if menu.page in ["lobby","wait","result"] or not room.player_id.is_empty() or is_instance_valid(game):
+				_return_to_menu()
+			else: menu.main()
+		"options":
+			_return_page = menu.page
+			menu.options()
+		"done":
+			if _return_page == "pause": menu.pause_menu()
+			else: menu.main()
+		"language":
+			prefs.lang = "en" if prefs.lang == "ru" else "ru"
+			prefs.save()
+			touch_ui.language = prefs.lang
+			menu.main()
+		"full":
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_:
+			if id.begins_with("less_") or id.begins_with("more_"):
+				_adjust(id.substr(5),-1 if id.begins_with("less_") else 1)
+				menu.options()
+
+func _adjust(key: String, direction: int) -> void:
+	match key:
+		"volume": prefs.volume = clampi(prefs.volume + 5 * direction,0,100)
+		"fov": prefs.fov = clampi(prefs.fov + 3 * direction,55,95)
+		"sensitivity": prefs.sensitivity = clampi(prefs.sensitivity + 10 * direction,25,250)
+		"quality","intensity": prefs.set(key,clampi(prefs.get(key) + direction,0,2))
+		"reduced","fps","vhs","auto_scale": prefs.set(key,not prefs.get(key))
+	prefs.save()
+	_settings()
+
+func _enter_game(network: bool) -> void:
+	_load_error(false)
+	_remove_game()
+	_network = network
+	living.inspecting = false
+	# Start capture while the click has browser activation. If a network start
+	# arrives without input, the in-game prompt captures on the next click.
+	if not network and not _touch: _capture()
+	menu.loading(_t("Загрузка школы…","Loading school…"))
+	living.hide()
+	var session := GAME.instantiate() as Game
+	game = session
+	add_child(session)
+	session.ready_to_play.connect(_game_ready.bind(session))
+	if session.has_signal("download_progress"): session.connect("download_progress", _download_progress.bind(session))
+	session.load_failed.connect(_load_failed.bind(session))
+	session.hint.connect(_hint)
+	session.finished.connect(_result)
+	session.lock_controls.connect(_controls)
+	session.start(Menu.MODES[menu.selected],prefs,network)
+
+func _download_progress(received: int, total: int, session: Game) -> void:
+	if game != session or menu.page != "loading" or total <= 0: return
+	var percent := clampi(roundi(100.0*received/total),0,100)
+	if percent < 100:
+		menu.loading_status(_t("Скачиваю карту · %d%%","Downloading school · %d%%") % percent)
+	else:
+		menu.loading_status(_t("Загрузка школы…","Loading school…"))
+
+func _game_ready(session: Game) -> void:
+	if not is_instance_valid(game) or game != session: return
+	if _network and room.has_method("bind_game"):
+		room.bind_game(game.world,game.player,game.player.eyes,game.director)
+	elif _network:
+		_load_failed(_t("Сетевой клиент недоступен.","Room client unavailable."),session)
+		return
+	if game != session or menu.page == "result" or (game.director.active and game.director.active.ended): return
+	menu.clear()
+	_hud.show()
+	game.set_running(true)
+	_apply_render_scale()
+	_web_ready(true)
+	_pending_click = not _touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	_hint(_t("ЛКМ · захват мыши","Click · capture mouse") if _pending_click else _t("E · действие   Esc · пауза","E · interact   Esc · pause"))
+	_refresh_touch()
+
+func _load_failed(reason: String, session: Game) -> void:
+	if game != session: return
+	_return_to_menu()
+	_load_error(true)
+	_hint(_t("Карта не загрузилась. ","The map failed to load. ") + reason)
+
+func _capture() -> void:
+	if _touch or DisplayServer.get_name() == "headless": return
+	_capture_guard = Time.get_ticks_msec() + 700
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _release() -> void:
+	_was_captured = false
+	if DisplayServer.get_name() != "headless": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _load_error(value: bool) -> void:
+	if not OS.has_feature("web"): return
+	var document := JavaScriptBridge.get_interface("document")
+	var canvas: Variant = document.querySelector("canvas") if document != null else null
+	if canvas == null: return
+	if value: canvas.setAttribute("data-nis-load-error","true")
+	else: canvas.removeAttribute("data-nis-load-error")
+
+
+func _web_ready(value: bool) -> void:
+	if not OS.has_feature("web"): return
+	var document := JavaScriptBridge.get_interface("document")
+	if document == null: return
+	var canvas: Variant = document.querySelector("canvas")
+	if canvas == null: return
+	if value: canvas.setAttribute("data-nis-ready","true")
+	else: canvas.removeAttribute("data-nis-ready")
+
+func _remove_game() -> void:
+	_web_ready(false)
+	if not is_instance_valid(game): return
+	if room.has_method("unbind_game"): room.unbind_game()
+	var old := game
+	game = null
+	old.set_running(false)
+	remove_child(old)
+	old.queue_free()
+	_apply_render_scale()
+	touch_ui.player = null
+
+func _return_to_menu() -> void:
+	_remove_game()
+	_network = false
+	_hint("")
+	_started_round = -1
+	room.leave()
+	_release()
+	living.show()
+	living.shot.make_current()
+	menu.main()
+	_refresh_touch()
+
+func _pause() -> void:
+	if not is_instance_valid(game) or menu.page != "game" or game.controls_locked: return
+	game.set_running(false)
+	_release()
+	menu.pause_menu()
+	_refresh_touch()
+
+func _resume() -> void:
+	if not is_instance_valid(game): return
+	menu.clear()
+	game.set_running(true)
+	_capture()
+	_pending_click = not _touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	_refresh_touch()
+
+func _controls(locked: bool) -> void:
+	if locked: _release()
+	elif is_instance_valid(game) and menu.page == "game":
+		_pending_click = not _touch
+		if _pending_click: _hint(_t("ЛКМ · захват мыши","Click · capture mouse"))
+	_refresh_touch()
+
+func _result(text: String) -> void:
+	if not is_instance_valid(game): return
+	game.set_running(false)
+	_release()
+	menu.result(text,not _network or room.snapshot.get("owner","") == room.player_id)
+	_refresh_touch()
+
+func _snapshot(packet: Dictionary) -> void:
+	var phase: String = packet.game.get("phase","")
+	var round := int(packet.game.get("round",-1))
+	if phase == "wait":
+		if is_instance_valid(game): _remove_game()
+		_release()
+		_hint("")
+		_refresh_touch()
+		living.show()
+		living.shot.make_current()
+		if menu.page != "wait": menu.waiting(room.code)
+		menu.roster(packet,room.player_id)
+	elif phase in ["loading","prep","round"] and (not is_instance_valid(game) or round>_started_round):
+		_started_round = round
+		_enter_game(true)
+	elif phase == "final" and menu.page in ["lobby","loading"] and not is_instance_valid(game):
+		menu.result(_t("Матч закончился. Ведущий может начать новый.","The round ended. The host can start another."),false)
+
+func _cover_changed(key: String) -> void:
+	if is_instance_valid(game) and _network: game.set_cover(key)
+
+func _network_status(info: String) -> void:
+	match info:
+		"connecting": menu.status(_t("Подключение…","Connecting…"))
+		"reconnecting": _hint(_t("Восстанавливаю связь…","Reconnecting…"))
+
+func _network_failed(reason: String) -> void:
+	if is_instance_valid(game):
+		_remove_game()
+		_release()
+		living.show()
+		living.shot.make_current()
+	menu.lobby(room.base,_t("Комната недоступна: ","Room unavailable: ") + reason)
+	_refresh_touch()
+
+func _make_hud() -> void:
+	_hud = Control.new()
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$Overlay.add_child(_hud)
+	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tape = ColorRect.new()
+	_tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_tape)
+	_tape.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tape_mat := ShaderMaterial.new()
+	tape_mat.shader = preload("res://shaders/tape.gdshader")
+	_tape.material = tape_mat
+	_cover_screen = ColorRect.new()
+	_cover_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_cover_screen)
+	_cover_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cover_mat = ShaderMaterial.new()
+	_cover_mat.shader = preload("res://shaders/cover_aperture.gdshader")
+	_cover_screen.material = _cover_mat
+	_cover_screen.hide()
+	_aim = ColorRect.new()
+	_aim.color = Color(0.96,0.94,0.88,0.77)
+	_aim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_aim)
+	_aim.set_anchors_preset(Control.PRESET_CENTER)
+	_aim.offset_left = -2.0
+	_aim.offset_top = -2.0
+	_aim.offset_right = 2.0
+	_aim.offset_bottom = 2.0
+	hint_label = Label.new()
+	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_label.add_theme_constant_override("shadow_offset_y",2)
+	hint_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	_hud.add_child(hint_label)
+	hint_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	hint_label.offset_top = -95.0
+	hint_label.offset_bottom = -58.0
+	fps_label = Label.new()
+	_hud.add_child(fps_label)
+	fps_label.position = Vector2(22,15)
+	touch_ui = Touch.new()
+	touch_ui.language = prefs.lang
+	_hud.add_child(touch_ui)
+	touch_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch_ui.hide()
+	touch_ui.use.connect(_use)
+	touch_ui.pause.connect(_pause)
+	touch_ui.paper.connect(func() -> void:
+		if is_instance_valid(game):
+			if not game.paper_armed: game.toggle_paper()
+			else: game.throw_paper())
+	_hud.show()
+
+func _hint(value: String) -> void:
+	hint_label.text = value
+	_hint_until = Time.get_ticks_msec() + 4300
+
+func _refresh_touch() -> void:
+	touch_ui.player = game.player if is_instance_valid(game) else null
+	var active_mode: Node = game.director.active if is_instance_valid(game) and is_instance_valid(game.director) else null
+	touch_ui.mode_actions = active_mode.action_strip if is_instance_valid(active_mode) else null
+	touch_ui.paper_button.visible = is_instance_valid(game) and game.mode == "free"
+	touch_ui.visible = _touch and is_instance_valid(game) and menu.page == "game" and game.running and not game.controls_locked
+
+func _use() -> void:
+	if is_instance_valid(game): game.interact(room)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not _touch:
+		_touch = true
+		_release()
+		_refresh_touch()
+		if touch_ui.has_method("capture_initial_touch"): touch_ui.capture_initial_touch(event)
+	if is_instance_valid(game) and menu.page == "game" and _pending_click and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_capture()
+		get_viewport().set_input_as_handled()
+	elif not _touch and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and is_instance_valid(game) and menu.page == "game" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		game.throw_paper()
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		match key:
+			KEY_ESCAPE:
+				if living.inspecting: _action("look")
+				elif menu.page == "game": _pause()
+				elif menu.page == "pause": _resume()
+				elif menu.page == "options": _action("done")
+				elif menu.page != "main": _action("back")
+				get_viewport().set_input_as_handled()
+			KEY_E:
+				if menu.page == "game": _use()
+			KEY_P:
+				if menu.page == "game" and is_instance_valid(game): game.toggle_paper()
+			KEY_ENTER:
+				if menu.page == "main": _action("play")
+			KEY_UP, KEY_DOWN:
+				if menu.page == "main": menu.choose(menu.selected + (-1 if key == KEY_UP else 1))
+				elif living.inspecting:
+					living.offset.y = clampf(living.offset.y + (0.11 if key == KEY_UP else -0.11),-0.52,0.52)
+					get_viewport().set_input_as_handled()
+			KEY_LEFT, KEY_RIGHT:
+				if living.inspecting:
+					living.offset.x = clampf(living.offset.x + (0.13 if key == KEY_LEFT else -0.13),-1.25,1.25)
+					get_viewport().set_input_as_handled()
+func _unhandled_input(event: InputEvent) -> void:
+	if not living.inspecting: return
+	if event is InputEventScreenTouch:
+		if event.pressed and _inspect_finger < 0: _inspect_finger = event.index
+		elif not event.pressed and _inspect_finger == event.index: _inspect_finger = -1
+	elif event is InputEventScreenDrag and _inspect_finger == event.index:
+		living.offset = (living.offset-event.relative*0.003).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		living.offset = (living.offset-event.relative*0.002).clamp(Vector2(-1.25,-0.52),Vector2(1.25,0.52))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		_inspect_finger = -1
+		_pause()
+
+func _apply_render_scale() -> void:
+	var viewport := get_viewport()
+	var live := is_instance_valid(game) and menu.page in ["game","pause","options","result"]
+	var scale := budget.scale() if live else (0.66 if prefs.quality==0 else 1.0)
+	if not is_equal_approx(viewport.scaling_3d_scale,scale):
+		viewport.scaling_3d_scale = scale
+	# Threshold is in output pixels, so account for a reduced 3D render buffer.
+	viewport.mesh_lod_threshold = [2.0,1.25,0.85][prefs.quality] * (1.0/scale if live else 1.0)
+	if OS.has_feature("web"):
+		var document := JavaScriptBridge.get_interface("document")
+		var canvas: Variant = document.querySelector("canvas") if document != null else null
+		if canvas != null:
+			canvas.setAttribute("data-nis-scale",str(roundf(viewport.scaling_3d_scale*100.0)/100.0))
+			canvas.setAttribute("data-nis-auto",str(prefs.auto_scale).to_lower())
+
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_msec()
+	var stamp := Time.get_ticks_usec()
+	var elapsed := float(stamp-_last_frame_usec) * 0.000001 if _last_frame_usec > 0 else 0.0
+	_last_frame_usec = stamp
+	fps_label.visible = prefs.fps
+	var playing := is_instance_valid(game) and menu.page == "game"
+	if budget.sample(elapsed,playing and game.running and not game.controls_locked):
+		_apply_render_scale()
+	var sheltered := playing and not game.cover.key.is_empty()
+	_cover_screen.visible = sheltered and not game.cover.actual_vents
+	if sheltered: _cover_mat.set_shader_parameter("vented",not game.cover.key.begins_with("under:"))
+	_aim.visible = playing and not sheltered and not game.controls_locked
+	if prefs.fps: fps_label.text = "%d FPS · %d%% 3D" % [Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.0)]
+	if now > _hint_until: hint_label.text = ""
+	if not is_instance_valid(game): return
+	game.network_movement = not _network or (room.has_method("can_move") and room.can_move())
+	if menu.page != "game" or game.controls_locked: return
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if captured: _pending_click = false
+	if _was_captured and not captured and now > _capture_guard and not _touch:
+		_pause()
+	_was_captured = captured

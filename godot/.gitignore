@@ -1,0 +1,9 @@
+.godot/
+.import/
+export_credentials.cfg
+assets/world/generated/
+assets/generated/
+build/
+*.log
+*.tmp
+__pycache__/

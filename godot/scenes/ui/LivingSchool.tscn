@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/living_school.gd" id="1"]
+
+[node name="LivingSchool" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Shot" type="Camera3D" parent="."]
+current = true
+near = 0.105
+far = 64.0
+
+[node name="Set" type="MeshInstance3D" parent="."]
+cast_shadow = 0

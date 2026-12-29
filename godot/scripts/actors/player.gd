@@ -1,0 +1,175 @@
+extends CharacterBody3D
+
+signal stride(where: Vector3, running: bool)
+signal landed(where: Vector3)
+signal fell
+@onready var eyes: Camera3D = $Eyes
+@onready var shape: CollisionShape3D = $Shape
+@onready var body: Node3D = $Body
+var enabled := false
+var reduced := false
+var sensitivity := 1.0
+var crouched := false
+var stamina := 1.0
+var max_speed := 5.65
+var forced_speed := 0.0
+var axis := Vector2.ZERO
+var touch_run := false
+var touch_jump := false
+var touch_low := false
+var _walked := 0.0
+var _height := 1.62
+var _smoothing := 0.0
+var _step := 0.0
+var _last_jump := false
+var _spent := false
+var _look_tail := Vector2.ZERO
+var _view_roll := 0.0
+var _stride_offset := 0.0
+var _stride_blend := 0.0
+var _last_safe := Vector3.ZERO
+var _standing := CapsuleShape3D.new()
+
+func _ready() -> void:
+	_standing.height = 1.76
+	_standing.radius = 0.285
+	eyes.make_current()
+
+func spawn(pos: Vector3, yaw: float, pitch := 0.0) -> void:
+	global_position = pos + Vector3.UP * 0.025
+	_last_safe = global_position
+	velocity = Vector3.ZERO
+	rotation.y = yaw
+	eyes.rotation.x = pitch
+	_smoothing = 0.0
+	_look_tail = Vector2.ZERO
+	_view_roll = 0.0
+	_stride_offset = 0.0
+	_stride_blend = 0.0
+	eyes.rotation.z = 0.0
+	reset_physics_interpolation()
+
+func look(relative: Vector2) -> void:
+	if not enabled: return
+	var radians := relative * (-0.0023*sensitivity)
+	if reduced:
+		_look_tail = Vector2.ZERO
+		_apply_look(radians)
+		return
+	# Always apply over half of mouse input immediately; soften the tail only.
+	# The visible camera's resolved yaw and pitch remain the interaction ray.
+	var tail := _look_tail+radians*0.40
+	_look_tail = tail.clamp(Vector2(-0.25,-0.20),Vector2(0.25,0.20))
+	_apply_look(radians*0.60+tail-_look_tail)
+
+func _apply_look(radians: Vector2) -> void:
+	rotation.y = wrapf(rotation.y+radians.x,-PI,PI)
+	eyes.rotation.x = clampf(eyes.rotation.x+radians.y,-1.48,1.48)
+
+func _process(dt: float) -> void:
+	if not enabled or reduced:
+		_look_tail = Vector2.ZERO
+		_view_roll = 0.0
+		eyes.rotation.z = 0.0
+		return
+	var amount := _look_tail*(1.0-exp(-minf(dt,0.1)*30.0))
+	_look_tail -= amount
+	_apply_look(amount)
+	var lateral := velocity.dot(global_basis.x)
+	var target := clampf(-lateral*0.0035+_look_tail.x*0.055,-0.025,0.025)
+	_view_roll = lerpf(_view_roll,target,1.0-exp(-dt*9.0))
+	eyes.rotation.z = _view_roll
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		look(event.screen_relative)
+
+func _set_low(low: bool) -> void:
+	if low == crouched:
+		return
+	if not low:
+		var check := PhysicsShapeQueryParameters3D.new()
+		check.shape = _standing
+		check.transform = Transform3D(Basis.IDENTITY, global_position+Vector3.UP*0.888)
+		check.collision_mask = 5
+		if not get_world_3d().direct_space_state.intersect_shape(check,1).is_empty():
+			return
+	crouched = low
+	shape.shape.height = 1.08 if low else 1.76
+	shape.position.y = shape.shape.height*0.5
+
+func _try_step(motion: Vector3) -> void:
+	if motion.length_squared()<0.00001 or not is_on_floor() or velocity.y>0.0:
+		return
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform,motion,hit) or hit.get_normal().y>0.60:
+		return
+	var lift := Vector3.UP*0.29
+	if test_move(global_transform,lift):
+		return
+	var raised := global_transform.translated(lift)
+	if test_move(raised,motion):
+		return
+	if not test_move(raised.translated(motion),Vector3.DOWN*0.315,hit) or hit.get_normal().y<0.61:
+		return
+	var rise := lift.y+hit.get_travel().y
+	if rise > 0.006 and rise <= 0.29:
+		global_position.y += rise
+		_smoothing -= rise
+
+func _physics_process(dt: float) -> void:
+	var wish := Vector2.ZERO
+	if enabled:
+		wish = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+			float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+		wish = (wish+axis).limit_length()
+		_set_low(Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C) or touch_low)
+	var sprint := enabled and not crouched and not _spent and wish.y < -0.2 and (Input.is_physical_key_pressed(KEY_SHIFT) or touch_run)
+	stamina = clampf(stamina + dt * (-0.13 if sprint else 0.10),0.0,1.0)
+	if stamina <= 0.0 or stamina >= 0.24:
+		_spent = stamina <= 0.0
+	var speed := minf(max_speed,1.48 if crouched else (5.65 if sprint else 2.8))
+	if enabled and forced_speed>0.0 and not crouched:
+		speed = minf(forced_speed,6.0)
+	var direction := basis * Vector3(wish.x,0,wish.y)
+	var horizontal := Vector3(velocity.x,0,velocity.z).move_toward(direction*speed,dt*(24.0 if is_on_floor() else 6.5))
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+	var jump := enabled and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
+	touch_jump = false
+	var grounded := is_on_floor()
+	if grounded and jump and not _last_jump and not crouched:
+		velocity.y = 4.25
+	elif not grounded:
+		velocity.y = maxf(velocity.y-13.5*dt,-32.0)
+	_last_jump = jump
+	_try_step(horizontal*dt)
+	var dropping := velocity.y < -3.0
+	var prev := global_position
+	move_and_slide()
+	if global_position.y < -5.0:
+		spawn(_last_safe,rotation.y)
+		fell.emit()
+		return
+	if is_on_floor():
+		if not grounded and dropping:
+			landed.emit(global_position)
+		if get_floor_normal().y>0.96 and global_position.y > -0.1:
+			_last_safe = global_position
+		var dist := Vector2(global_position.x-prev.x,global_position.z-prev.z).length()
+		_walked += dist
+		_step += dist * (4.6 if crouched else 3.85)
+		if _walked>(1.04 if sprint else 0.78):
+			_walked = 0.0
+			stride.emit(global_position,sprint)
+	_smoothing = move_toward(_smoothing,0.0,dt*1.9)
+	_height = move_toward(_height,0.92 if crouched else 1.62,dt*3.6)
+	var body_speed := horizontal.length()
+	var target_bob := (0.004 if crouched else (0.021 if sprint else 0.013)) * clampf(body_speed/2.4,0.0,1.0)
+	_stride_blend = lerpf(_stride_blend,target_bob if grounded and enabled else 0.0,1.0-exp(-dt*10.0))
+	var bob := _stride_blend*(0.84*sin(_step)+0.16*sin(2.0*_step))
+	_stride_offset = lerpf(_stride_offset,bob,1.0-exp(-dt*27.0))
+	eyes.position.y = _height+_smoothing+(0.0 if reduced else _stride_offset)
+	body.crouched = crouched
+	body.airborne = not is_on_floor()
+	body.animate(horizontal.length(),dt)

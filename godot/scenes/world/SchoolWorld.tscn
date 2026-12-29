@@ -1,0 +1,27 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/SchoolWorld.gd" id="1_world"]
+
+[sub_resource type="Environment" id="Environment_evening"]
+background_mode = 1
+background_color = Color(0.048, 0.066, 0.091, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.76, 0.81, 0.86, 1)
+ambient_light_energy = 0.71
+reflected_light_source = 1
+
+[node name="SchoolWorld" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="AfterHours" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_evening")
+
+[node name="ActorKey" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-56, -31, 0)
+light_color = Color(1, 0.907, 0.795, 1)
+light_energy = 0.62
+shadow_enabled = false
+
+[node name="Zones" type="Node3D" parent="."]
+
+[node name="Doors" type="Node3D" parent="."]
