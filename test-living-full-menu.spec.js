@@ -2,7 +2,6 @@ import {test, expect} from '@playwright/test';
 
 const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
 const soloDigest = 'e882bb31e690fcdc';
-const roundDigest = 'dd9b24c8d628e0aa';
 
 function mapResponse(page, file) {
   return page.waitForResponse(response => new URL(response.url()).pathname === '/room-305/' + file);
@@ -29,12 +28,12 @@ test('Free Play in the full menu uses the Solo route and drops the mode selector
   await expect(page).toHaveURL(/\/room-305\/index\.html\?mapStream=1&fromModes=1#solo$/);
 });
 
-test('legacy Solo and Hunt bookmarks open their respective school maps', async ({page}) => {
+test('legacy Solo and Hunt bookmarks open on v107', async ({page}) => {
   test.setTimeout(55_000);
   await page.goto(new URL('/index.html#solo', origin).href, {waitUntil:'commit'});
   await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#solo$/, {timeout:20_000});
-  const manifest = mapResponse(page, 'school-map.json');
+  const manifest = mapResponse(page, 'school-v107.json');
   await page.goto(new URL('/index.html#hunt', origin).href, {waitUntil:'commit'});
   await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#hunt$/, {timeout:20_000});
-  expect((await (await manifest).json()).geometry.sha256).toMatch(new RegExp('^' + roundDigest));
+  expect((await (await manifest).json()).geometry.sha256).toMatch(new RegExp('^' + soloDigest));
 });

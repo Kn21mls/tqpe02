@@ -4,6 +4,7 @@ import {readArenaCollisionStream} from '../arena-collision.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import legacyPin from './assets/pin.json';
 import rc07Pin from './assets/pin-rc07.json';
+import v107Pin from './assets/pin-v107.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
@@ -12,17 +13,19 @@ import {listableRoom} from '../room-directory.js';
 const buildingCollision = new Map(), previousCollision = new Map();
 let latestCollision;
 function roomMaps(env) {
-  return env.RC07_ROOMS === '1' ? [legacyPin.version, rc07Pin.version] : [legacyPin.version];
+  return [legacyPin.version,
+    ...(env.RC07_ROOMS === '1' ? [rc07Pin.version] : []),
+    ...(env.V107_ROOMS === '1' ? [v107Pin.version] : [])];
 }
 
 function loadSchoolCollision(assets, version) {
-  const pin = version === rc07Pin.version ? rc07Pin : version === legacyPin.version ? legacyPin : null;
+  const pin = [legacyPin, rc07Pin, v107Pin].find(item => item.version === version);
   if (!pin) throw new Error('Unsupported arena collision map');
   const existing = latestCollision?.version === version ? latestCollision.value : previousCollision.get(version)?.deref();
   if (existing) return existing;
   if (!buildingCollision.has(version)) {
     const pending = (async () => {
-      const path = pin === rc07Pin ? 'arena-rc07.bin.gz' : 'arena.bin.gz';
+      const path = pin === v107Pin ? 'arena-v107.bin.gz' : pin === rc07Pin ? 'arena-rc07.bin.gz' : 'arena.bin.gz';
       const response = await assets.fetch('https://assets.local/' + path);
       if (!response.ok || !response.body) throw new Error('Arena collision asset is unavailable');
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'));

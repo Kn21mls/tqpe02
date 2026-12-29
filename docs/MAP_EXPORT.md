@@ -38,11 +38,12 @@ node tools/school_map.js check build/school.glb build/spawns.json
 
 ### Three.js Free Play on NIS v107
 
-The public Free Play entry uses `dist/room-305/school-v107.json`.
+Free Play, solo Hunt, Hide and Seek practice and new compatible rooms use
+`dist/room-305/school-v107.json`.
 Its source is `NIS_v107.blend` (SHA-256
 `7247a971099a811e07b1407123719779bda5c1f4d8d56a20968571fc3a0bdf99`).
-The current room authority keeps its RC07 manifest and collision assets, so
-Hunt, Hide and Seek and every room still run in the older school.
+New rooms request v107 only after the Worker advertises its exact map version.
+Existing invitations keep the version assigned when the room was created.
 
 ```sh
 mkdir -p build
@@ -59,6 +60,9 @@ node tools/make-v107-mips.mjs
 npm run build                       # prints the stream digest to pin in streaming-plan.js
 node tools/make-v107-start-previews.mjs
 node tools/build-v107-start.mjs --pin
+node tools/build-round-start.mjs --v107 --pin
+node tools/export_arena_collision.js --v107
+node tools/build-hunt-sites.mjs --v107
 npm run build && npm run check:dist
 ```
 
@@ -71,8 +75,8 @@ lists the names that already had their look in v101.
 
 The export excludes packed reference photos and the floor-plan display.
 Ship the manifest, matching parts in `preview-assets/v107/` and the light in
-`dist/room-305/v107/` together. The light files directly in `dist/room-305/`
-belong to the rooms.
+`dist/room-305/v107/` together. Keep the matching room collision pin,
+navigation, interactions and Hunt panel sites with the same release.
 
 ### Что видно из каждой точки школы
 

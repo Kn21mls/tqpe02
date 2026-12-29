@@ -1,4 +1,4 @@
-import {currentRoomMap, roomUsesCurrentMap} from './room-map-version.js';
+import {currentRoomMap, v107RoomMap, selectRoomMap, isV107RoomPage} from './room-map-version.js';
 import {initialRenderQuality, renderQuality} from './render-quality.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
@@ -33,6 +33,8 @@ import {circuitLabel, circuitStart} from './chaos-circuit-hud.js';
 const rc07 = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
 const newRoomClient = rc07 && document.body.dataset.roomMap === 'current';
 const localOnly = rc07 && !newRoomClient;
+const v107Room = isV107RoomPage();
+const roomMap = v107Room ? 'v107' : newRoomClient ? 'rc07' : 'legacy';
 const roomMapHandoff = 'nis-current-room-launch-v1';
 const $ = id => document.getElementById(id);
 const guide = mountGameGuide($('tour'), $('options'));
@@ -286,7 +288,7 @@ function closeRoom() {
 // Nobody else is needed: the others are bots, and the round starts by itself.
 async function startPractice() {
   if (localOnly || room || preparingRoom) return;
-  if (!newRoomClient) return openOtherRoomPage('/room-305/online.html', 'seek', undefined, {practice:true});
+  if (!v107Room) return openOtherRoomPage('/room-305/online.html?school=v107', 'seek', undefined, {practice:true});
   resetDiscovery();
   selectedMode = 'seek';
   preparingRoom = true;
@@ -296,7 +298,7 @@ async function startPractice() {
   renderRoom();
   try {
     const [map, {openSeekPractice}] = await Promise.all([loadSchoolMap(), import('./seek-practice.js'), findRoomService()]);
-    if (map.version !== currentRoomMap) throw Error('Bots do not know this school');
+    if (map.version !== v107RoomMap) throw Error('Bots do not know this school');
     const {open} = await openSeekPractice({map, collision: () => tour.stillCollision(),
       name: i => gameCopy[gameLanguage].botName + ' ' + i});
     if (!preparingRoom || attempt !== roomAttempt) return;
@@ -366,10 +368,12 @@ async function startRoom(code, transferred = false) {
     return;
   }
   if (roomService && !transferred) {
-    const current = await roomUsesCurrentMap(roomService, code);
+    const selectedMap = await selectRoomMap(roomService, code);
     if (!preparingRoom || attempt !== roomAttempt) return;
-    if (current !== newRoomClient) {
-      openOtherRoomPage(current ? '/room-305/online.html' : '/index.html', chosenMode, code);
+    if (selectedMap !== roomMap) {
+      const page = selectedMap === 'v107' ? '/room-305/online.html?school=v107'
+        : selectedMap === 'rc07' ? '/room-305/online.html' : '/index.html';
+      openOtherRoomPage(page, chosenMode, code);
       return;
     }
   }
@@ -487,7 +491,7 @@ async function startRoom(code, transferred = false) {
     const requestedMode = roomMode;
     if (room === next) next.start(map.version, code, {
       ...(roomService?.zoneRevision ? {zoneRevision: roomService.zoneRevision} : {}),
-      ...(newRoomClient && map.version === currentRoomMap ? {mapVersion:currentRoomMap} : {}),
+      ...(newRoomClient && [currentRoomMap,v107RoomMap].includes(map.version) ? {mapVersion:map.version} : {}),
       mode: requestedMode, name: currentPlayerName(), capacity: requestedMode === 'operators' ? modeCards.operators.maxPlayers : Number($('room-capacity').value),
       public: requestedMode !== 'operators' && $('room-public').checked,
       firstCaughtLeads: requestedMode === 'hunt' && $('room-first-caught').checked,
@@ -1037,7 +1041,7 @@ async function warmRound() {
   const query = new URLSearchParams(location.search);
   if (query.get('fastStart') === '0' || query.has('mapStream')) return;
   try {
-    const [round, map] = await Promise.all([import('./round-start.js'), loadSchoolMap()]);
+    const [round, map] = await Promise.all([v107Room ? import('./round-start-v107.js') : import('./round-start.js'), loadSchoolMap()]);
     if (!round.canStartRound(map.geometry.sha256)) return;
     for (const url of await (await fetch('early.json')).json()) {
       if (gameActive) return; // The game orders its own files from here on.

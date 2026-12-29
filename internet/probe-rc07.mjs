@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 const legacy = JSON.parse(await readFile(new URL('./assets/pin.json',import.meta.url))).version;
 const rc07 = JSON.parse(await readFile(new URL('./assets/pin-rc07.json',import.meta.url))).version;
 
-export async function probeRC07({origin, endpoint, lan = false, skipDisabled = false, allModes = true}) {
+export async function probeRC07({origin, endpoint, lan = false, skipDisabled = false, allModes = true, map = rc07}) {
   const sockets = [];
   const listing = new URL(lan ? '/api/lan/rooms' : '/rooms', endpoint);
   listing.protocol = listing.protocol === 'wss:' ? 'https:' : 'http:';
@@ -30,7 +30,7 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
     throw new Error('Timed out: ' + what);
   }
   const send = (peer, data) => peer.socket.send(JSON.stringify(data));
-  async function enter({code, ticket, mode = 'hunt', version = rc07, query, expectedError} = {}) {
+  async function enter({code, ticket, mode = 'hunt', version = map, query, expectedError} = {}) {
     const url = new URL(endpoint);
     if (code && !lan) url.searchParams.set('room', code);
     if (query && !lan) url.searchParams.set('mapVersion', query);
@@ -60,18 +60,18 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
   }
   try {
     const caps = await identify();
-    if (skipDisabled && !caps.mapVersions?.includes(rc07)) return false;
-    assert.ok(caps.mapVersions?.includes(rc07), 'RC07 authority not advertised');
-    assert.equal(caps.mapVersion, lan ? rc07 : legacy);
+    if (skipDisabled && !caps.mapVersions?.includes(map)) return false;
+    assert.ok(caps.mapVersions?.includes(map), 'Requested map authority not advertised');
+    assert.equal(caps.mapVersion, lan ? map : legacy);
     let old;
     if (!lan) {
       old = await enter({version:legacy});
       assert.equal((await identify(old.welcome.code)).roomMapVersion,legacy);
     }
     for (const mode of allModes ? ['hunt','chaos','seek','operators'] : ['chaos']) {
-      const owner = await enter({mode,query:rc07});
+      const owner = await enter({mode,query:map});
       const code = owner.welcome.code;
-      assert.equal((await identify(code)).roomMapVersion,rc07);
+      assert.equal((await identify(code)).roomMapVersion,map);
       const guest = await enter({code,mode}); // worker derives trusted version from room code even without query
       if (mode === 'hunt') {
         await enter({code,version:legacy,expectedError:'room-version'});
@@ -86,13 +86,13 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
       }
       await until(() => peers.every(peer => peer.snapshot?.game.phase === 'round'), mode + ' opening round');
       await Promise.all(peers.map(finish));
-      console.log((lan ? 'LAN' : 'Worker') + ': RC07 ' + mode + ' admitted both clients and started a round.');
+      console.log((lan ? 'LAN' : 'Worker') + ': ' + (map === rc07 ? 'RC07' : 'v107') + ' ' + mode + ' admitted both clients and started a round.');
     }
     if (old) {
       const joinOld = await enter({code:old.welcome.code,version:legacy});
       assert.equal(joinOld.welcome.code,old.welcome.code);
       await Promise.all([old,joinOld].map(finish));
-      console.log('Legacy room code stayed joinable through RC07 rounds.');
+      console.log('Legacy room code stayed joinable through the current map rounds.');
     }
     return true;
   } finally {
@@ -104,6 +104,8 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [origin = 'http://127.0.0.1:4691', endpoint = 'ws://127.0.0.1:4692/socket'] = process.argv.slice(2);
-  await probeRC07({origin, endpoint, lan:new URL(endpoint).pathname === '/api/lan/socket'});
+  const v107 = process.argv.includes('--v107');
+  const map = v107 ? JSON.parse(await readFile(new URL('./assets/pin-v107.json',import.meta.url))).version : rc07;
+  const [origin = 'http://127.0.0.1:4691', endpoint = 'ws://127.0.0.1:4692/socket'] = process.argv.slice(2).filter(arg => arg !== '--v107');
+  await probeRC07({origin, endpoint, map, lan:new URL(endpoint).pathname === '/api/lan/socket'});
 }
