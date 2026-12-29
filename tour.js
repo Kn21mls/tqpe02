@@ -577,7 +577,7 @@ function updateMultiplayer(time, dt, force = false) {
     const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
     sendPose([x, y - eye, z], yaw, body, pitch);
   }
-  if (students?.update(dt, time)) dirty = true;
+  if (students?.update(dt, time, feetNow.copy(camera.position).setY(camera.position.y - eye))) dirty = true;
   if (multiplayer.phone) {
     const snapshot = multiplayer.game?.operators;
     if (touch) $('touch-emote').hidden = snapshot?.phase !== 'filming';
@@ -2090,6 +2090,7 @@ function hit(p,d,far){return nearestMeshHit(p,d,far);}
 const standingEye = 1.62;
 const crouchingEye = 0.92;
 let eye = standingEye;
+const feetNow = new T.Vector3();
 const velocity = new T.Vector2();
 const desired = new T.Vector2();
 let recoveryDelay = 0, edgeGrace = 0;
