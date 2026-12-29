@@ -57,6 +57,18 @@ function clearFootprint(node, hit, sweep) {
   });
 }
 
+// A player walks straight up to a panel. Behind a sofa it is in plain sight but
+// out of reach, and the arrow leads away from it, round to the narrow gap.
+function openFront({position, yaw}, approach, hit, sweep) {
+  const facing = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), along = new Vector3(facing.z, 0, -facing.x);
+  const level = approach.position.y, at = new Vector3();
+  return [0, -.5, .5].some(side => [.9, 1.2, 1.5].every(far => {
+    at.copy(position).addScaledVector(facing, far).addScaledVector(along, side).y = level + eyeHeight;
+    const floor = hit(at, down, eyeHeight + .3);
+    return floor && Math.abs(floor.point.y - level) < .06 && sweep.isClear(at, eyeHeight);
+  }));
+}
+
 // Certification runs once per arena, not every frame. Grow a shared tree only along proposed
 // paths; a full capsule sweep over every graph edge would stall low-end devices on entry.
 // Conservatively drop an approach if we cannot certify a path within the retry budget.
@@ -137,7 +149,7 @@ export function findSchoolPanelSites(arena, hit, sweep, [gridX, gridZ] = [0, 0])
         p.distanceTo(arena.first.position) < 5 || p.distanceTo(arena.hunterStart.position) < 5) continue;
     for (const [side, heading] of headings.entries()) {
       const socket = mount(approach, heading, hit);
-      if (!socket || !clearFootprint(approach, hit, sweep)) continue;
+      if (!socket || !clearFootprint(approach, hit, sweep) || !openFront(socket, approach, hit, sweep)) continue;
       sites.push({...socket, id: index + ':' + side, approach});
       break;
     }

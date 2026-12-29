@@ -121,6 +121,13 @@ test('every night of the solo Hunt hangs its own panels, all reachable and usabl
           : node === site.approach ? site.toward(node) : b[i].toward(node));
       }
     }
+    // Whoever sees a panel can walk straight up to it: no sofa in between.
+    for (const {id, position, yaw, approach} of sites) {
+      const free = [0, -.5, .5].some(side => [.9, 1.2, 1.5].every(far => sweep.isClear(new Vector3(
+        position.x + Math.sin(yaw) * far + Math.cos(yaw) * side, approach.position.y + 1.62,
+        position.z + Math.cos(yaw) * far - Math.sin(yaw) * side), 1.62)));
+      assert.ok(free, 'furniture in front of ' + id);
+    }
     for (let seed = 0; seed < 100; seed += 9) {
       const layout = pickSchoolPanels(sites, seed, panels);
       assert.equal(layout.length, panels, 'night ' + (night + 1) + ', seed ' + seed);
