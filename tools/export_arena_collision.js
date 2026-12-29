@@ -18,6 +18,7 @@ import {loadMapCollision} from './check_map_geometry.js';
 import {packSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const stableCoordinate = value => Math.round(value * 2 ** 24) / 2 ** 24 || 0;
 export const artifactDirectory = new URL('../internet/assets/', import.meta.url);
 
 // Read the exact source used by the browser build rather than an exported
@@ -38,8 +39,8 @@ export async function prepareSourceArena(rc07 = false, v107 = false) {
   const {meshes, hit, doors, sourceMeshes, packedSources} = await loadMapCollision(bytes, {extended:true, room305:rc07 || v107, rc07, shut:map.shutDoors});
   const {origin, arena} = buildAuthorityNavigation(map, {meshes,doors}, rc07, v107);
   const propEntries = scanSchoolProps(sourceMeshes).entries;
-  return {map, arena, origin, hit, meshes, propEntries, packedSources,
-    interactions: describeSchool({meshes, hit, doors, propEntries})};
+  return {map, arena, origin, hit, meshes, propEntries, packedSources, stableCoordinates:v107,
+    interactions: describeSchool({meshes, hit, doors, propEntries, stableCoordinates:v107})};
 }
 
 export const v107StairDoorKeys = ['5921:361:3422', '5824:1:3477'];
@@ -57,7 +58,7 @@ export function buildAuthorityNavigation(map, {meshes, doors}, rc07, v107 = fals
   return rc07 ? withRC07PortalOpen(doors, build) : build();
 }
 
-export function describeSchool({meshes, hit, doors, sourceMeshes, propEntries}) {
+export function describeSchool({meshes, hit, doors, sourceMeshes, propEntries, stableCoordinates = false}) {
   const keys = roomDoorKeys(doors);
   const toKey = new Map([...keys].map(([key, hinge]) => [hinge, key]));
   return {
@@ -68,16 +69,22 @@ export function describeSchool({meshes, hit, doors, sourceMeshes, propEntries}) 
       const leaf = hinge.userData.leafBounds;
       if (!leaf) return [];
       const pair = toKey.get(pairedRoomLeaf(hinge));
-      return [{
-        key, ...(pair ? {pair} : {}), center: hinge.localToWorld(leaf.getCenter(new Vector3())).toArray(),
+      const shape = {
+        center: hinge.localToWorld(leaf.getCenter(new Vector3())).toArray(),
         matrix: hinge.matrixWorld.toArray(),
         min: leaf.min.toArray(), max: leaf.max.toArray(),
+      };
+      // Hosts may differ by a few ULPs on diagonal hinges. Keep the exported
+      // pose reproducible at sub-micrometre precision.
+      if (stableCoordinates) for (const axis of Object.keys(shape)) shape[axis] = shape[axis].map(stableCoordinate);
+      return [{
+        key, ...(pair ? {pair} : {}), ...shape,
       }];
     }),
   };
 }
 
-export function encodeArenaCollision({map, arena, origin, meshes, sourceMeshes, propEntries, packedSources, interactions}, {format = 2} = {}) {
+export function encodeArenaCollision({map, arena, origin, meshes, sourceMeshes, propEntries, packedSources, interactions, stableCoordinates}, {format = 2} = {}) {
   if (format !== 1 && format !== 2) throw new Error('Unsupported arena format');
   // Movement stays within 1.07 m of a navigation cell. Player sight, panel
   // interactions and the downward movement probes use less than 3 m vertically.
@@ -138,7 +145,9 @@ export function encodeArenaCollision({map, arena, origin, meshes, sourceMeshes, 
             const owner = provenance ? instanceOwner : ownerOf?.(mesh, id, id, id);
             if (owner) recordOwner(packedIndex, owner);
             const point = corners[k];
-            positions.push(point.x - origin.x, point.y - origin.y, point.z - origin.z);
+            const x = point.x - origin.x, y = point.y - origin.y, z = point.z - origin.z;
+            if (stableCoordinates) positions.push(stableCoordinate(x), stableCoordinate(y), stableCoordinate(z));
+            else positions.push(x, y, z);
           }
           return vertexIds.get(id);
         });
