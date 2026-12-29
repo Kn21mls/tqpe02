@@ -116,7 +116,8 @@ export function setGameGuide(next) {
 }
 const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
 
-let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+let doors, solo, hunt, huntArena, savedDoors;
+const schoolPanelSites = new Map(); // One checked list of wall places per night, found on first use.
 const huntLights = createHuntLights();
 const huntAudio = createHuntAudio({output: schoolAudioOutput, intensity: schoolAudioHorrorIntensity});
 let huntOutcome = '';
@@ -3640,10 +3641,11 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         firstRound = !localStorage.getItem('nis-hunt-played');
         localStorage.setItem('nis-hunt-played', '1');
       } catch {}
-      schoolPanelSites ??= findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius));
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
       const night = huntNights[options.night] ?? huntNights[0];
-      const layout = pickSchoolPanels(schoolPanelSites, huntStationSeed, night.panels);
+      if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
+        findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+      const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
         scene, arena: huntArena, layout, hit, monitor, night,

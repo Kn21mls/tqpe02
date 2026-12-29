@@ -9,6 +9,7 @@ import {installDoors} from '../doors.js';
 import {createHuntSession} from '../hunt.js';
 import {createArenaRaycast} from '../hunt-arena.js';
 import {findSchoolPanelSites, pickSchoolPanels} from '../hunt-layout.js';
+import {huntNights} from '../hunt-nights.js';
 import {recessLk3Entrance} from '../lk3-recess.js';
 import {createNearestHit} from '../nearest-hit.js';
 import {fitLibraryEntrance, registerLibraryDoors} from '../structural-library.js';
@@ -147,4 +148,29 @@ test('Solo Hunt never silently turns fewer than three connected approaches into 
   assert.throws(() => pickSchoolPanels([], 0), {code: 'HUNT_NO_LAYOUT'});
   const site = {position:new Vector3(), approach:{links:[]}};
   assert.throws(() => pickSchoolPanels([site,site,site], 0), {code: 'HUNT_NO_LAYOUT'});
+});
+
+test('every night of the solo Hunt hangs its own panels, all reachable and usable', async () => {
+  const {arena, cast, hit, sweep} = await solo(true);
+  const places = new Set();
+  for (const [night, {grid, panels}] of huntNights.entries()) {
+    const sites = findSchoolPanelSites(arena, cast, sweep, grid);
+    for (let seed = 0; seed < 100; seed += 9) {
+      const layout = pickSchoolPanels(sites, seed, panels);
+      assert.equal(layout.length, panels, 'night ' + (night + 1) + ', seed ' + seed);
+      for (const [i, site] of layout.entries()) {
+        places.add(site.position.toArray().map(v => v.toFixed(1)).join());
+        for (const other of layout.slice(i + 1)) assert.ok(site.position.distanceTo(other.position) >= 6);
+        // The arrows lead from the start to every panel.
+        let node = arena.first, steps = 0;
+        while (node !== site.approach) { node = site.toward(node); assert.ok(node && ++steps < arena.nodes.length); }
+      }
+      if (seed) continue;
+      const session = createHuntSession({scene: new Scene(), arena, layout, hit, headStart: 0, night: huntNights[night],
+        monitor: {root: new Group(), walk() {}, dispose() {}}});
+      for (const [i, site] of layout.entries()) assert.equal(session.taskAt(standing(site.approach)), i);
+      session.dispose();
+    }
+  }
+  assert.ok(places.size >= 40, 'different walls: ' + places.size);
 });

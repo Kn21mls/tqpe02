@@ -1,12 +1,13 @@
 // Five nights of the solo Hunt. The first is the round everybody knows; each
 // next one asks for more and gives the Monitor sharper ears and a quicker walk.
 // His running speed never changes, so an escape that worked keeps working.
+// `grid` shifts the search for wall places: every night hangs its panels elsewhere.
 export const huntNights = Object.freeze([
-  {panels: 3, seconds: 180, pace: 1, reaction: .5, searchTime: 6},
-  {panels: 3, seconds: 165, pace: 1.12, reaction: .45, searchTime: 7},
-  {panels: 4, seconds: 200, pace: 1.12, reaction: .45, searchTime: 8},
-  {panels: 4, seconds: 185, pace: 1.24, reaction: .4, searchTime: 9},
-  {panels: 5, seconds: 220, pace: 1.32, reaction: .35, searchTime: 10},
+  {grid: [0, 0], panels: 3, seconds: 180, pace: 1, reaction: .5, searchTime: 6},
+  {grid: [2, 0], panels: 3, seconds: 165, pace: 1.12, reaction: .45, searchTime: 7},
+  {grid: [1, 1], panels: 4, seconds: 200, pace: 1.12, reaction: .45, searchTime: 8},
+  {grid: [1, 2], panels: 4, seconds: 185, pace: 1.24, reaction: .4, searchTime: 9},
+  {grid: [2, 2], panels: 5, seconds: 220, pace: 1.32, reaction: .35, searchTime: 10},
 ].map(Object.freeze));
 
 const ranks = Object.freeze([

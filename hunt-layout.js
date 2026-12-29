@@ -121,12 +121,14 @@ function wayBack(checked, blocked) {
   return back;
 }
 
-export function findSchoolPanelSites(arena, hit, sweep) {
+const cellOf = value => (value % 3 + 3) % 3;
+
+export function findSchoolPanelSites(arena, hit, sweep, [gridX, gridZ] = [0, 0]) {
   const sites = [];
   for (const [index, approach] of arena.nodes.entries()) {
     // Stable 1.5 m probe grid. Keep both spawns and dead ends clear; no map-specific coordinates.
     const p = approach.position;
-    if (approach.x % 3 || approach.z % 3 || approach.links.length < 2 ||
+    if (cellOf(approach.x) !== gridX || cellOf(approach.z) !== gridZ || approach.links.length < 2 ||
         p.distanceTo(arena.first.position) < 5 || p.distanceTo(arena.hunterStart.position) < 5) continue;
     for (const [side, heading] of headings.entries()) {
       const socket = mount(approach, heading, hit);
