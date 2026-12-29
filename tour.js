@@ -723,7 +723,8 @@ export function configure(settings){
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
   applyGlass();
-  nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false);
+  nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false, (prefs.brightness ?? 100) / 100);
+  dirty = true;
   updateAudio();
   if(renderer){
     const profile = renderQuality(prefs.quality);

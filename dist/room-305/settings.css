@@ -67,3 +67,7 @@
 #game-sound-mix input[type="range"] { min-height: 32px; min-width: 0; width: 100%; margin: 0; }
 #game-sound-mix output { text-align: right; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { #game-sound-mix input[type="range"] { min-height: 44px; } }
+
+/* While the brightness slider moves, the school beside the panel shows as it will look. */
+#panel:has(#brightness:is(:active,:focus-visible))::backdrop{background:none}
+body:has(#brightness:is(:active,:focus-visible)) #pause-view{background:none;visibility:hidden}
