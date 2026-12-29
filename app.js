@@ -3,6 +3,7 @@ import {initialRenderQuality, renderQuality} from './render-quality.js';
 import {resolvePotatoOutput} from './perf-output-probe.js';
 import {openLoadingPlane} from './loading-plane.js';
 import {createHud} from './hud.js';
+import {createLoadProgress} from './load-progress.js';
 import {playPhoneSound, playRoundFeedback, setSchoolAudioMix, unlockSchoolAudio} from './school-audio.js';
 import {mountSoundMix, readSoundMix} from './sound-mix.js';
 import {readyToLeave, receiveEarlyFiles} from './early-files.js';
@@ -1036,7 +1037,7 @@ async function waitInFoyer(options, current) {
   return current === session;
 }
 
-let closeLoadingPlane;
+let closeLoadingPlane, loadProgress;
 async function openTour(button, mode) {
   closeLoadingPlane?.();
   const multiplayer = mode === 'multiplayer';
@@ -1088,18 +1089,24 @@ async function openTour(button, mode) {
     tour = await import('./tour.js');
     if (current !== session) return;
     tour.configure({...prefs, language: gameActive ? gameLanguage : 'ru'});
+    let doing = '';
+    loadProgress?.stop();
+    const progress = loadProgress = createLoadProgress(value => {
+      if (current !== session) return progress.stop();
+      if (!resume.disabled) return; // Walking in the foyer: the button says «Continue».
+      meter.value = value;
+      resume.textContent = `${doing} · ${Math.floor(value * 100)}%`;
+    });
     function onLoading(stage, fraction) {
       if (current !== session) return;
       $('tour').dataset.loadingStage = stage;
       if (rc07 && stage !== 'geometry') performance.mark('solo:' + stage);
-      const determinate = stage === 'geometry' && Number.isFinite(fraction);
-      if (determinate) meter.value = fraction;
-      else meter.removeAttribute('value');
       const descriptions = {geometry: copy.model, scene: copy.roomEntryScene, arena: copy.roomEntryArena, spawn: copy.roomEntrySpawn};
       if (rc07) Object.assign(descriptions, gameLanguage === 'ru'
         ? {decode:'Распаковка карты', physics:'Загрузка физики', upload:'Текстуры и свет', shaders:'Подготовка графики', frame:'Первый кадр'}
         : {decode:'Decoding map', physics:'Loading physics', upload:'Textures and lighting', shaders:'Preparing graphics', frame:'First frame'});
-      resume.textContent = determinate ? `${copy.roomEntryDownload} · ${Math.floor(fraction * 100)}%` : descriptions[stage];
+      doing = stage === 'geometry' && Number.isFinite(fraction) ? copy.roomEntryDownload : descriptions[stage];
+      progress.stage(stage, fraction);
     }
     preparedScene = multiplayer ? 'network' : 'local';
     if (rc07 && (hunt || multiplayer) && !await waitInFoyer({...options, onLoading}, current)) return;
@@ -1143,6 +1150,7 @@ async function openTour(button, mode) {
     $('throw-plane').hidden = networkMode !== 'free';
     if (hunt || networkRound) $('stamina').hidden = false;
     renderRoom();
+    loadProgress.stop();
     closeLoadingPlane?.();
     $('pause-view').close();
     $('tour').classList.add('live-view');
@@ -1158,6 +1166,7 @@ async function openTour(button, mode) {
     guide.end();
     tour?.setGameGuide(null);
     closeLoadingPlane?.();
+    loadProgress?.stop();
     console.error(error);
     if (hunt && error?.code === 'HUNT_NO_LAYOUT') {
       $('loading-tip').textContent = gameLanguage === 'en'
@@ -1172,6 +1181,7 @@ async function openTour(button, mode) {
 }
 function stopTour() {
   closeLoadingPlane?.();
+  loadProgress?.stop();
   ++session;
   guide.end();
   tour?.setGameGuide(null);
