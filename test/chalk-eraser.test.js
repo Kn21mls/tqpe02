@@ -17,7 +17,7 @@ test('eraser projects to the nearest line segment but does not cross boards or e
   assert.equal(nearestChalkStroke(strokes, board, new Vector3(0, -.08, 0)), -1);
 });
 
-test('Free Play contextual eraser deletes one targeted mark and frees its geometry', async () => {
+test('Free Play can erase one targeted mark with chalk and free its geometry', async () => {
   await preparePhysics();
   const scene = new Scene(), camera = new PerspectiveCamera(), ray = new Raycaster();
   const material = new MeshBasicMaterial();material.name = 'chalkboard';
@@ -59,7 +59,7 @@ test('Free Play contextual eraser deletes one targeted mark and frees its geomet
     let disposed = false;
     lines()[0].geometry.addEventListener('dispose', () => { disposed = true; });
     aim(0);
-    assert.ok(game.equip('eraser'));
+    assert.ok(game.equip('chalk'));
     assert.equal(game.canErase(), true);
     assert.equal(game.erase(), true);
     assert.equal(disposed, true);

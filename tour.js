@@ -2337,6 +2337,8 @@ function interactPrompt(shoveTarget) {
   if (seekOnly()) return null;
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
+    if (info.name === 'flashlight') return {kind:'item', key:primary, action:info.flashlightOn
+      ? say('Выключить фонарик', 'Turn flashlight off') : say('Включить фонарик', 'Turn flashlight on')};
     if ((multiplayer?.game?.chaosCircuit && Object.values(deliveryCrates).includes(info.name)) ||
         (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team])) {
       const guide = chaosObjective(info);
@@ -4061,6 +4063,11 @@ function startItemAction(event) {
   if (seekOnly()) return;
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
+  if (held?.name === 'flashlight' && sandbox.toggleFlashlight()) {
+    dirty = true;
+    event.preventDefault();
+    return true;
+  }
   const aim = !held && sandbox.aim();
   if (!held && (!aim || event.currentTarget.id === 'item-use') && sandbox.reachForBall()) {
     bodyGraph.reach();
@@ -4081,8 +4088,8 @@ function startItemAction(event) {
     // This release belongs to the grab. Only another press can begin a throw.
     if (sandbox.heldInfo()?.heavy) kind = 'furniture';
   } else if (held.heavy) kind = 'furniture';
+  else if (event.shiftKey && sandbox.canErase()) kind = 'erase';
   else if (sandbox.canDraw()) kind = 'draw';
-  else if (sandbox.canErase()) kind = 'erase';
   else if (event.currentTarget.id !== 'item-use') kind = 'hold';
   else if (sandbox.charge(at)) kind = 'throw';
   else return;
@@ -4720,7 +4727,7 @@ function frame(time) {
         if (!itemUseHold.active) showTouchControl(touchItem, itemVisible,
           refill ? say('Ещё бутылку', 'Next bottle') : catching ? say('Лови','Catch') :
           held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw') :
-          sandbox.canErase() ? say('Стереть', 'Erase') :
+          held?.name === 'flashlight' ? say('Свет', 'Light') :
           held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw'));
       }
     }

@@ -1,7 +1,7 @@
 import {planeFlightEnd} from './paper-plane-flight.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {courtArc, courtChargeTime, shotVelocity} from './court-shot.js';
-import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Triangle, Vector3} from 'three';
+import {Points, PointsMaterial, Box3, BoxGeometry, BufferGeometry, CapsuleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, Line, LineBasicMaterial, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, SpotLight, TorusGeometry, Triangle, Vector3} from 'three';
 import {computeBoundsTree, CONTAINED} from 'three-mesh-bvh';
 import {hardwareMaterials, propProfiles, scanSchoolProps} from './school-props.js';
 import {createLoungeContact, loungeContactCandidates} from './lounge-contact.js';
@@ -143,6 +143,8 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   hand.visible = false;
   camera.add(hand);
   let held, pushing, coasting, carryDistance, chargeAt, toss, blockedTime = 0, accumulator = 0;
+  let flashlight;
+  const beamDirection = new Vector3();
   let impactAt = 0, hitAt = 0;
   let dirty = false;
   const fixtures = [];
@@ -198,7 +200,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function eraserContact() {
-    if (!activities || held?.name !== 'eraser') return null;
+    if (!activities || held?.name !== 'chalk') return null;
     const contact = hit(camera.position, camera.getWorldDirection(look), 1.9);
     return isChalkBoard(contact?.object) ? contact : null;
   }
@@ -1055,6 +1057,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   }
 
   function release(reason = null, velocity = null, orderly = false) {
+    if (held?.item?.throwable === false) {
+      const item = held;
+      held = null;
+      if (flashlight) flashlight.visible = false;
+      discard(item);
+    }
     const leaving = held ?? pushing?.prop ?? null;
     if (leaving) {
       leaving.turn = null;
@@ -1212,7 +1220,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
   function discard(prop) {
     binPrecision?.clear(prop);
     cancelBottleFlip(prop);
-    if (prop === held) release();
+    if (prop === held) {
+      release();
+      if (!props.has(prop.mesh)) return;
+    }
     if (prop === tennisBall) {
       tennisBall = null;
       tennis.discard();
@@ -1276,6 +1287,13 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     held.mesh.position.copy(target);
     held.mesh.quaternion.copy(quaternion);
     held.mesh.updateMatrixWorld(true);
+    if (flashlight?.visible) {
+      camera.getWorldDirection(beamDirection);
+      const wall = hit(camera.position, beamDirection, 12);
+      flashlight.distance = wall ? Math.min(12, Math.max(1, wall.distance + .35)) : 12;
+      flashlight.position.copy(camera.position);
+      flashlight.target.position.copy(camera.position).add(beamDirection);
+    }
     return clearance;
   }
 
@@ -1770,6 +1788,18 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     erase,
     draw,
     doorBlocked,
+    toggleFlashlight() {
+      if (held?.name !== 'flashlight') return false;
+      if (!flashlight) {
+        flashlight = new SpotLight(0xffefd6, 42, 12, .34, .55, 2);
+        flashlight.visible = false;
+        scene.add(flashlight, flashlight.target);
+      }
+      flashlight.visible = !flashlight.visible;
+      if (flashlight.visible) moveHand(performance.now());
+      dirty = true;
+      return true;
+    },
     equip(id) {
       const item = schoolItems[id];
       if (!item || toss) return false;
@@ -1777,7 +1807,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       if (held?.item && !held.launched) discard(held);
       else release('drop');
       while (pocket.length >= maxItems) discard(pocket[0]);
-      prepareThrowArea();
+      if (item.throwable !== false) prepareThrowArea();
       const prop = makeItem(id, item, camera.position);
       if (tennis && id === 'tennis') {
         tennisBall = prop;
@@ -1789,7 +1819,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     // Puts an item into the world without a hand: events, tests and the Director use it.
     spawnItem(id, position, velocity = null) {
       const item = schoolItems[id];
-      if (!item) return null;
+      if (!item || item.throwable === false) return null;
       while (pocket.length >= maxItems) discard(pocket[0]);
       const key = cellKey(position.x, position.z);
       if (!loaded.has(key)) loadCell(key);
@@ -1826,6 +1856,7 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return {
         name: held.name, mass: held.mass, heavy: false, furniture: Boolean(held.entry), charging: chargeAt != null && !toss,
         bottleFlip: Boolean(bottleFlip && held.name === 'bottle'),
+        ...(held.name === 'flashlight' ? {flashlightOn: Boolean(flashlight?.visible)} : {}),
         charge: chargeAt == null ? 0 : Math.min(1, (performance.now() - chargeAt) / duration()),
       };
     },
@@ -1909,12 +1940,12 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
       return true;
     },
     charge(time) {
-      if (!held || held.mass > 20 || chargeAt != null || toss) return false;
+      if (!held || held.item?.throwable === false || held.mass > 20 || chargeAt != null || toss) return false;
       chargeAt = time;
       return true;
     },
     throw(time) {
-      if (!held || chargeAt == null || toss) return;
+      if (!held || held.item?.throwable === false || chargeAt == null || toss) return;
       camera.getWorldDirection(look);
       const power = Math.min(1, Math.max(0, (time - chargeAt) / duration()));
       if (held.item) {
@@ -2196,6 +2227,10 @@ export function createSchoolPhysics({scene, meshes, doors, camera, hit, activiti
     },
     dispose() {
       stopDrawing();
+      if (flashlight) {
+        scene.remove(flashlight, flashlight.target);
+        flashlight.dispose();
+      }
       loungeContact?.dispose();
       cancelNetworkCoast(false);
       release();
