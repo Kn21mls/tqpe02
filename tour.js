@@ -1,7 +1,6 @@
 import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
-import {fieldDigest} from './school-field.js';
 import {recessLk3Entrance} from './lk3-recess.js';
 import {closeNetworkRoomDoors, withRC07PortalOpen} from './rc07-network-map.js';
 import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming-budget.js';
@@ -19,6 +18,7 @@ import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
+import {createLightGlass, useLightGlass} from './light-glass.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
@@ -720,6 +720,7 @@ export function configure(settings){
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
+  applyGlass();
   nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false);
   updateAudio();
   if(renderer){
@@ -764,14 +765,19 @@ const perfDiagnostics = perfAccess(location.hostname, location.search,
   ? createPerfDiagnostics() : null;
 const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
-const potatoGlassOptIn = rc07
-  ? new URLSearchParams(location.search).get('potatoGlass') !== 'original'
-  : potatoGlassRequested(location.search);
+const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
+const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
+let panes = [], roundGlass = false;
+const applyGlass = () => {
+  const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
+  for (const pane of panes) pane.setEnabled(light);
+};
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
-const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? 'light' : 'original';
+const potatoGlassMode = () => (rc07 ? !refractingGlass && useLightGlass(prefs?.quality, roundGlass)
+  : potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer)) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
   potatoGeometry: potatoGeometryActive(),
@@ -1059,6 +1065,9 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
   const light = complete ? adapter.createRoom305Light(model, map) : null;
   const finish = createSurfaceFinish(model, {rc07:true});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  const pane = createLightGlass(model);
+  panes.push(pane);
+  applyGlass();
   await rest();
   const hinges = complete ? installDoors(model, {extended:true, room305:true}) : new Map();
   model.updateMatrixWorld(true);
@@ -1069,10 +1078,11 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
     if (mesh.isMesh) parts.push(mesh);
   });
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
-  return {model, parts, eveningField, light, finish, hinges, filterTextures};
+  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
 }
 
-function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures}) {
+function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures, pane}) {
+  panes = [pane];
   doors = hinges;
   eveningScene?.dispose();
   eveningScene = createEveningScene({field:eveningField, map, scene, doors, cast:nearestMeshHit, random:roomRandom()});
@@ -1579,6 +1589,9 @@ async function load(state, network, {soloV101 = false} = {}){
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  roundGlass = Boolean(network);
+  panes = [createLightGlass(g.scene)];
+  applyGlass();
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
   if (!network && adapter && !soloV101) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07 && !soloV101) {
@@ -1615,7 +1628,7 @@ async function load(state, network, {soloV101 = false} = {}){
   surfaceFinish = finish;
   refreshTextureFiltering = filterTextures;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
-  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === (rc07 ? fieldDigest : profiledMapGeometry) ? createPotatoGlass(collisionMeshes) : null;
+  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
   scene.add(g.scene);
   if (adapter && !stream) {
@@ -2769,7 +2782,7 @@ const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,pot
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
   const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
-  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? potatoGlass : null;
+  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   try {
     ranges?.begin(view);
     glass?.begin();
