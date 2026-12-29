@@ -97,6 +97,7 @@ import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {bindable, bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
 import {createDarkSight} from './night-grade.js';
+import {createStillCollision} from './still-collision.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -1020,6 +1021,9 @@ function cachedArenaRaycast(...args) {
   cachedArenaHit ??= withClosedArenaDoors(() => createArenaRaycast(meshes));
   return cachedArenaHit(...args);
 }
+
+// The walls of a room that lives in this page.
+export function stillCollision() { return withClosedArenaDoors(() => createStillCollision(meshes)); }
 
 function prepareRenderer() {
   if(!renderer){

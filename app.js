@@ -108,6 +108,8 @@ const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
   frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound);
 let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
+// Seek against bots: a room inside this page. It stands in for the service meanwhile.
+let onlineService, practising = false, practiceBegun = false;
 let serviceReady, serviceState = localOnly ? 'missing' : 'checking';
 function refreshOperatorsCapability() {
   const info = roomService;
@@ -138,7 +140,8 @@ function findRoomService(retry = false) {
   if (serviceReady && !(retry && serviceState === 'missing')) return serviceReady;
   serviceState = 'checking';
   serviceReady = discoverRoomService().then(info => {
-    roomService = info;
+    if (practising) onlineService = info;
+    else roomService = info;
     serviceState = info ? 'ready' : 'missing';
     refreshOperatorsCapability();
     updateModeCard();
@@ -176,12 +179,14 @@ function renderRoom() {
   const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/' + roomMax
     + (roomLatency != null ? ' · ' + roomLatency + (gameLanguage === 'en' ? ' ms' : ' мс') : '') : '';
   const online = roomService?.kind === 'online';
-  $('room-title').textContent = online ? (roomService.localPreview ? copy.localRoomTitle : copy.onlineRoomTitle)
+  $('room-title').textContent = practising ? copy.seekPractice : online ? (roomService.localPreview ? copy.localRoomTitle : copy.onlineRoomTitle)
     : roomService ? copy.lanTitle : copy.roomTitle;
   if (area === 'play') titleLobby();
-  $('room-note').textContent = online ? (roomService.localPreview ? copy.localRoomNote : copy.onlineRoomNote)
+  $('room-note').textContent = practising ? copy.seekIntro : online ? (roomService.localPreview ? copy.localRoomNote : copy.onlineRoomNote)
     : roomService ? copy.lanNote : copy.roomNote;
   $('create-room').textContent = roomService ? copy.lanCreate : copy.roomCreate;
+  $('practice-room').hidden = localOnly || selectedMode !== 'seek' || Boolean(room || preparingRoom);
+  $('practice-room').textContent = copy.seekPractice;
   const match = roomSnapshot?.game;
   const coordinated = typeof match?.round === 'number';
   const owner = Boolean(roomSelf && roomSnapshot?.owner === roomSelf);
@@ -233,10 +238,11 @@ function renderRoom() {
   $('room-qr').hidden = !inviteUrl || !$('room-qr').hasAttribute('src');
   $('room-qr').alt = copy.lanQr;
   const schoolLobby = area === 'multiplayer' && match?.phase === 'wait' && Boolean(match.lobbySpawn);
-  $('school-room').hidden = area !== 'multiplayer' || !roomCode || !roomService;
+  $('school-room').hidden = area !== 'multiplayer' || !(roomCode || practising) || !roomService;
   $('school-room').dataset.phase = match?.phase ?? '';
   $('school-room-mode').textContent = copy[modeCards[networkMode]?.title] || copy.roomTitle;
   $('school-room-code').textContent = roomCode;
+  $('school-room-code').hidden = !roomCode;
   const failure = Date.now() < copyFailedUntil;
   $('school-room-code').setAttribute('aria-label', copy.lanRoomCode);
   const playerCount = roomSnapshot ? `${copy.lanHeads} ${roomSnapshot.players.length}/${roomMax}` : '';
@@ -270,7 +276,59 @@ function closeRoom() {
   roomAttempt++;
   clearRoomDetails();
   roomFeedback.clear();
+  if (practising) {
+    practising = false;
+    roomService = onlineService;
+  }
   renderRoom();
+}
+
+// Nobody else is needed: the others are bots, and the round starts by itself.
+async function startPractice() {
+  if (localOnly || room || preparingRoom) return;
+  if (!newRoomClient) return openOtherRoomPage('/room-305/online.html', 'seek', undefined, {practice:true});
+  resetDiscovery();
+  selectedMode = 'seek';
+  preparingRoom = true;
+  roomGuest = false;
+  roomStatus = 'room-starting';
+  const attempt = ++roomAttempt;
+  renderRoom();
+  try {
+    const [map, {openSeekPractice}] = await Promise.all([loadSchoolMap(), import('./seek-practice.js'), findRoomService()]);
+    if (map.version !== currentRoomMap) throw Error('Bots do not know this school');
+    const {open} = await openSeekPractice({map, collision: () => tour.stillCollision(),
+      name: i => gameCopy[gameLanguage].botName + ' ' + i});
+    if (!preparingRoom || attempt !== roomAttempt) return;
+    onlineService = roomService;
+    practising = true;
+    practiceBegun = preparingRoom = false;
+    roomService = {kind:'practice', modes:['seek'], base:location.origin, open};
+    await startRoom(undefined, true);
+  } catch (error) {
+    if (attempt !== roomAttempt) return;
+    console.warn('No bots', error);
+    closeRoom();
+    roomStatus = 'room-practice';
+    renderRoom();
+  }
+}
+
+// Rooms on the current map live on their own page. It carries on from there.
+function openOtherRoomPage(path, mode, code, more) {
+  const url = new URL(path, location.origin);
+  url.hash = 'play';
+  url.searchParams.set('play-mode', mode);
+  url.searchParams.set('entry', code ? 'join' : 'create');
+  if (code) url.searchParams.set('room', code);
+  try {
+    sessionStorage.setItem(roomMapHandoff, JSON.stringify({
+      path:url.pathname, code:code || '', until:Date.now()+15000,
+      capacity:$('room-capacity').value, published:$('room-public').checked,
+      firstCaught:$('room-first-caught').checked, ...more,
+    }));
+  } catch {} // Players can submit the pre-selected form manually.
+  location.assign(url.href);
 }
 
 function enterLan() {
@@ -311,28 +369,17 @@ async function startRoom(code, transferred = false) {
     const current = await roomUsesCurrentMap(roomService, code);
     if (!preparingRoom || attempt !== roomAttempt) return;
     if (current !== newRoomClient) {
-      const url = new URL(current ? '/room-305/online.html' : '/index.html', location.origin);
-      url.hash = 'play';
-      url.searchParams.set('play-mode', chosenMode);
-      url.searchParams.set('entry', code ? 'join' : 'create');
-      if (code) url.searchParams.set('room', code);
-      try {
-        sessionStorage.setItem(roomMapHandoff, JSON.stringify({
-          path:url.pathname, code:code || '', until:Date.now()+15000,
-          capacity:$('room-capacity').value, published:$('room-public').checked,
-          firstCaught:$('room-first-caught').checked,
-        }));
-      } catch {} // Players can submit the pre-selected form manually.
-      location.assign(url.href);
+      openOtherRoomPage(current ? '/room-305/online.html' : '/index.html', chosenMode, code);
       return;
     }
   }
   let next, map;
   function onCode(invite, link = '', mode, capacity) {
     if (room !== next || (code && !link)) return;
+    roomMax = capacity;
+    if (practising) return; // Nobody can be invited here.
     roomCode = invite;
     inviteUrl = link;
-    roomMax = capacity;
     // A valid welcome from the configured authority can beat the menu probe.
     if (link && code && mode === 'operators' && !roomService.modes.includes(mode)) {
       roomService = {...roomService, modes:[...roomService.modes, mode]};
@@ -421,6 +468,10 @@ async function startRoom(code, transferred = false) {
         enterLanView();
       }
       if (lobbyChanged) renderRoom();
+      if (practising && !practiceBegun && snapshot.players.length > 1) {
+        practiceBegun = true;
+        enterLan();
+      }
     }, onEvent(event, self) {
       if (room === next && area === 'multiplayer') {
         if (event.action === 'operators-clip') operatorsHud.clip(event);
@@ -504,6 +555,7 @@ async function findRooms(quick) {
 $('show-rooms').onclick = () => findRooms(false);
 $('quick-room').onclick = () => findRooms(true);
 $('create-room').onclick = () => startRoom();
+$('practice-room').onclick = startPractice;
 $('cancel-room').onclick = joinCancel.onclick = closeRoom;
 $('enter-lan').onclick = enterLan;
 $('school-room-start').onclick = () => {
@@ -1345,7 +1397,8 @@ if (!localOnly) {
       $('room-capacity').value = pending.capacity === '8' ? '8' : '12';
       $('room-public').checked = pending.published === true;
       $('room-first-caught').checked = pending.firstCaught === true;
-      void startRoom(pending.code || undefined, true);
+      if (pending.practice) void startPractice();
+      else void startRoom(pending.code || undefined, true);
     }
   } catch {}
 }
