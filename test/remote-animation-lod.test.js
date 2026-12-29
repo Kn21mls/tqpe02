@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {AnimationClip, AnimationMixer, Group, NumberKeyframeTrack} from 'three';
+import {AnimationClip, AnimationMixer, Group, NumberKeyframeTrack, Vector3} from 'three';
 import {createRemoteStudents} from '../remote-students.js';
 import {poseDown} from '../room-snapshots.js';
 import {createStudentActor} from '../student-model.js';
@@ -141,5 +141,24 @@ test('accepted stand discards buffered fallen coordinates before recovery', () =
     for (let i = 6; i <= 70; i++) students.update(dt, start + i * dt * 1000);
     assert.deepEqual(students.positionOf(far.id).toArray(), moved.slice(0, 3), 'later movement still plays');
     assert.equal(students.review()[0].clip, 'idle');
+  } finally { students.dispose(); }
+});
+
+test('nobody sees the inside of a head: the body goes by the camera, not by the room\'s later word', () => {
+  const scene = new Group(), students = createRemoteStudents(scene, null, grounded);
+  const start = performance.now(), [x, y, z] = far.pose;
+  const shown = here => {
+    students.update(dt, start + 16, here);
+    let root;
+    scene.traverse(node => { if (!root && node.position.x === x) root = node; });
+    return root.visible;
+  };
+  try {
+    students.sync([near, far], near.id, 100, start, 1);
+    assert.equal(shown(undefined), true, 'the room still has this player far away');
+    assert.equal(shown(new Vector3(x + .1, y, z)), false);
+    assert.equal(shown(new Vector3(x + .33, y, z)), false, 'no flicker at the edge');
+    assert.equal(shown(new Vector3(x + .4, y, z)), true);
+    assert.equal(shown(new Vector3(x + .33, y, z)), true);
   } finally { students.dispose(); }
 });

@@ -3,6 +3,7 @@ import {renderQuality} from './render-quality.js';
 import {corridorFade} from './corridor-lights.js';
 import {rc07Lighting} from './school-field.js';
 import {addClassroomEvening} from './classroom-evening.js';
+import {installNightGrade, nightExposure, useNightGrade} from './night-grade.js';
 import * as T from 'three';
 
 const rc07FastReflection = {value: false};
@@ -184,6 +185,7 @@ export function reflectCeilingPanels(material, atlas, glass, floor = {}) {
 
 // Optional CPU-side render submission breakdown; does not wait for the GPU.
 export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
+  installNightGrade(renderer);
   const size = new T.Vector2();
   const target = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
@@ -235,13 +237,14 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
   const screen = new T.Scene();
   screen.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   const camera = new T.Camera();
-  let direct = false, filmed = false, tick = 0;
+  let direct = false, filmed = false, tick = 0, brightness = 1;
   return {
     // amount of the filter, how hard he is after someone, his breath -1..1.
     hunt(amount, chase = 0, breath = 0) { material.uniforms.prey.value.set(amount, chase, breath); },
     get direct() { return direct; },
     get sceneColor() { return direct ? null : target.texture; },
-    configure(quality, potatoOutput, film = true) {
+    configure(quality, potatoOutput, film = true, bright = 1) {
+      brightness = bright;
       const profile = renderQuality(quality);
       filmed = film;
       // Without the film finish Medium keeps its cheapest route; High always resolves edges.
@@ -289,6 +292,9 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     },
     render(scene, view, exposure = 1, night = true) {
       const started = onPassTiming ? performance.now() : 0;
+      useNightGrade(renderer, night);
+      // The Hall Monitor sees in the dark a little better than his prey.
+      exposure *= brightness * (!night ? 1 : material.uniforms.prey.value.x > 0 ? .86 : nightExposure);
       if (direct) {
         // Draw with the regular AgX and color space, without a composite.
         renderer.setRenderTarget(null);

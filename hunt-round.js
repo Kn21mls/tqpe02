@@ -15,7 +15,8 @@ export function createHuntRound({
         seconds: Math.ceil(time > seconds ? time - seconds : time),
         done: [...done],
         quota,
-        result
+        result,
+        elapsed: Math.max(0, seconds - time)
       };
     },
     complete(task) {

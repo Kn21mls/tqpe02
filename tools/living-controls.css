@@ -1,4 +1,4 @@
-/* Look Around in the title screen's style: corridor colours, Montserrat signs, Sofia Sans, pills.
+/* Look Around in the title screen's style: its colours, one typeface, plain lines of text.
    The standalone 3D preview keeps its own controls. */
 :root {
   --lamp-ink: #17140b;
@@ -8,7 +8,7 @@
   --plate: rgba(15,15,10,.84);
   --hair: rgba(236,211,154,.26);
   --glass: linear-gradient(160deg, #2b291b, #13140d);
-  --sign: Montserrat, system-ui, sans-serif;
+  --sign: "Sofia Sans", system-ui, sans-serif;
   --px: "Sofia Sans", system-ui, sans-serif;
   --terminal: var(--px);
   --night-type: var(--px);
@@ -53,70 +53,57 @@ body[data-view=menu] .shade {
 .topbar .controls #ps1-wave { display: none }
 .topbar #sound[aria-pressed=true], .topbar :is(a, button):hover { color: var(--lamp-edge); background: none; box-shadow: none }
 
-/* The wordmark of the title screen. */
-.rail .title { display: grid; aspect-ratio: auto; font: 800 clamp(40px, 5.2vw, 72px)/.88 var(--sign); letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 .04em .5em rgba(0,0,0,.55) }
-.title svg { display: none !important }
-.title::before, .title::after {
-  position: static; inset: auto; background: none; -webkit-mask: none; mask: none; transform: none; opacity: 1;
-}
-.title::before { content: "NIS"; color: #f6f1e2 }
-.title::after { content: "Files"; color: var(--lamp-edge) }
+/* The school in the title's night: less colour, no blue in the shadows. */
+#scene { filter: sepia(.55) saturate(.72) brightness(.8) contrast(1.08) }
 
-/* The selected mode is lit like a card in the lobby. */
+/* The page's name, set like the wordmark of the title screen. */
+.rail .title { display: grid; aspect-ratio: auto; font: 500 clamp(30px, 3.4vw, 46px)/1 var(--sign); letter-spacing: .02em; color: #f6f1e2; text-shadow: 0 .04em .5em rgba(0,0,0,.55) }
+.title svg { display: none !important }
+.title::before { content: "Осмотреться"; position: static; inset: auto; background: none; -webkit-mask: none; mask: none; transform: none; opacity: 1 }
+html[lang=en] .title::before { content: "Look around" }
+.title::after { display: none }
+
+/* Five places, chosen like the lines of the title's menu. */
 .rail {
-  --row: clamp(46px, 6.6dvh, 62px);
-  --mode-size: clamp(16px, min(1.5vw, 2.5dvh), 21px);
-  gap: clamp(12px, 2.7dvh, 30px);
+  --row: clamp(40px, 6dvh, 52px);
+  --mode-size: clamp(18px, min(1.7vw, 3.1dvh), 24px);
+  gap: clamp(12px, 2.7dvh, 28px);
   width: clamp(308px, 27vw, 420px);
 }
 .rail #modes, .rail .action { width: 100% }
 #modes::before, #modes .mode::before { display: none }
 #modes .mode {
-  padding-inline: 1em; text-shadow: var(--label-shadow); color: #f6f1e2;
-  font: 800 var(--mode-size)/1.1 var(--sign); letter-spacing: -.01em; text-transform: uppercase;
+  position: relative; padding-inline: 0; text-shadow: var(--label-shadow); color: rgba(246,241,226,.78);
+  font: 500 var(--mode-size)/1.1 var(--sign); letter-spacing: 0; text-transform: none; transition: color .2s, padding .2s;
 }
 #modes .mode::after, #modes .mode[aria-pressed=true]::after {
-  inset: 2px 0; border-radius: 2px; animation: none;
-  background: linear-gradient(160deg, #4a4326, #26230f); box-shadow: inset 0 0 0 1px var(--lamp-edge);
+  inset: 50% auto auto 0; width: 20px; height: 6px; margin-top: -3px; border-radius: 0; animation: none; opacity: 0;
+  background: #fff4d2; box-shadow: 0 0 14px rgba(255,232,170,.55);
 }
-#modes .mode:not([aria-pressed=true]):hover::after { opacity: .5; background: #2b291b; box-shadow: none }
-#modes .mode[aria-pressed=true] { color: var(--lamp-hot) }
+#modes .mode:hover, #modes .mode[aria-pressed=true] { color: #fff6dc }
+#modes .mode[aria-pressed=true] { padding-left: 32px }
+#modes .mode[aria-pressed=true]::after { opacity: 1 }
+#modes .mode:not([aria-pressed=true]):hover::after { opacity: 0 }
 #modes .mode span, #modes .mode[aria-pressed=true] span { transform: none }
 
-/* One solid light button; the other two are outlined. */
-.rail .action {
-  position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center;
-}
-#enter-game {
-  grid-column: 1 / -1; justify-content: center; gap: .7em; padding: 0 1.4em; min-height: clamp(48px, 6.6dvh, 58px);
-  border-radius: 2px; font: 650 clamp(17px, 1.3vw, 19px)/1 var(--px); color: var(--lamp-ink); background: var(--lamp-paper);
-  transition: background-color .25s, transform .35s cubic-bezier(.22,1,.36,1);
-}
+/* One solid light button to look around, one outlined to play. */
+.rail .action { position: relative; display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; align-items: center }
+.rail #launch { order: -1 }
+#enter-game { justify-content: center }
 [data-view=menu]:not([data-transition=enter]) #enter-game { pointer-events: auto }
-#enter-game kbd {
-  display: flex; align-items: center; gap: .5em; padding: .42em .6em; border-radius: 2px;
-  box-shadow: inset 0 0 0 1.5px rgba(23,20,11,.42); font: 600 .68em/1 var(--px);
-}
-#enter-game svg { width: 1.1em; height: .9em }
-#enter-game:hover { background: var(--lamp-hot) }
-#enter-game:active { transform: scale(.97) }
-.rail .ps1-expand { position: static; width: 100% }
-.rail #ps1-expand-label, .rail #launch {
+.rail .ps1-expand { display: none }
+.rail #enter-game, .rail #launch {
   box-sizing: border-box; width: 100%; min-width: 44px; min-height: 46px; height: auto; margin: 0; padding: 0 1em; gap: .5em;
   justify-content: center; white-space: nowrap; border-radius: 2px; text-transform: none; letter-spacing: 0; text-shadow: none;
   font: 600 16px/1.1 var(--px); color: #f6f1e2; background: rgba(10,11,8,.42); box-shadow: inset 0 0 0 1.5px rgba(246,241,226,.5);
 }
-.rail #ps1-expand-label::before, .rail #launch :is(span, svg:not(.preview-eye)), .rail #launch::before { display: none }
+.rail #launch :is(span, svg:not(.preview-eye)), .rail #launch::before { display: none }
+.rail #launch { color: var(--lamp-ink); background: var(--lamp-paper); box-shadow: none }
 .rail #launch strong { font-weight: 600 }
-.rail #launch .preview-eye { display: block; width: 1.4em; height: 1.4em; stroke-linecap: round; stroke-linejoin: round; shape-rendering: auto; color: var(--lamp-edge); transform: none }
-.rail #ps1-expand-label:hover, .rail #launch:hover, .rail .ps1-expand[open] #ps1-expand-label {
-  color: #f6f1e2; background: rgba(60,56,34,.8); box-shadow: inset 0 0 0 1.5px var(--lamp-edge);
-}
-.rail #launch:active { transform: scale(.97) }
-.rail .ps1-expand #description {
-  position: absolute; inset: auto auto 0 calc(100% + 14px); width: min(320px, 39vw); max-width: none;
-  padding: 14px 16px; border: 1px solid var(--hair); border-radius: 2px; background: var(--glass); font: 500 16px/1.4 var(--px); animation: none;
-}
+.rail #launch .preview-eye { display: block; width: 1.4em; height: 1.4em; stroke-linecap: round; stroke-linejoin: round; shape-rendering: auto; color: inherit; transform: none }
+.rail #launch:hover { background: var(--lamp-hot) }
+.rail #enter-game:hover { background: rgba(60,56,34,.8); box-shadow: inset 0 0 0 1.5px var(--lamp-edge) }
+.rail :is(#enter-game, #launch):active { transform: scale(.97) }
 
 /* First-person view, settings and the command ring share the game's plates. */
 .meta { padding: 0; border: 0; background: none }
@@ -159,7 +146,7 @@ body[data-view=menu] .shade {
 }
 .rail #modes .mode:focus-visible { outline-offset: -1px; border-radius: 2px}
 @media (pointer:coarse) {
-  #enter-game kbd, #ps1-command-trigger kbd { display: none }
+  #ps1-command-trigger kbd { display: none }
 }
 @media (max-width:980px), (max-height:600px) {
   .topbar { inset: var(--safe-top) max(14px, env(safe-area-inset-right)) auto auto }
@@ -186,10 +173,6 @@ body[data-view=menu] .shade {
     --mode-size: clamp(18px, 5.2vw, 23px);
   }
   .meta { top: calc(var(--safe-top) + 56px); bottom: auto; right: var(--edge-x) }
-  .rail .ps1-expand #description {
-    inset: auto 0 calc(100% + 8px); width: 100%; font-size: 15px;
-  }
-  .rail:has(.ps1-expand[open]) #modes { margin-bottom: 78px }
   body[data-view=menu] .shade {
     background: linear-gradient(0deg, rgba(8,8,5,.96), rgba(8,8,5,.72) 30%, transparent 77%, rgba(8,8,5,.6));
   }
@@ -205,7 +188,6 @@ body[data-view=menu] .shade {
 
 @media (orientation:landscape) and (min-height:500px) and (max-height:600px) and (min-width:720px) and (max-width:900px) {
   .rail { top: calc(var(--safe-top) + 58px); transform: none }
-  .rail .ps1-expand #description { bottom: 44px }
 }
 
 /* Low landscape: five undivided 44px rows on the left, ticket on the right. */
@@ -219,11 +201,9 @@ body[data-view=menu] .shade {
     overflow: auto; pointer-events: auto;
   }
   .rail #modes { grid-area: 1 / 1; align-self: center }
-  .rail:has(.ps1-expand[open]) .title { visibility: hidden }
   .rail .title { grid-area: 1 / 2; align-self: center; margin: 0 0 150px; font-size: clamp(34px, 6vw, 46px) }
   .rail .action { grid-area: 1 / 2; margin-top: 84px; align-self: center }
-  .rail #launch, .rail #ps1-expand-label { padding-inline: .6em; font-size: 15px }
-  .rail .ps1-expand #description { inset: auto auto calc(100% + 10px) 0; width: 100%; font-size: 15px }
+  .rail #launch, .rail #enter-game { padding-inline: .6em; font-size: 15px }
   .meta { bottom: var(--safe-bottom); right: max(12px, var(--edge-x)) }
   body[data-view=menu] .shade { background: linear-gradient(90deg, rgba(8,8,5,.92), rgba(8,8,5,.6) 55%, rgba(8,8,5,.3)) }
 }
@@ -259,5 +239,3 @@ body[data-loading=true] #reload-scene { min-height: 44px; background: var(--plat
 @media (forced-colors:active) {
   #enter-game, .topbar :is(a, button) { border: 1px solid ButtonText }
 }
-/* School Chaos and Operators are shelved, see game-modes.js. */
-#modes .mode:is([data-mode="2"], [data-mode="4"]) { display: none }

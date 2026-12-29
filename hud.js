@@ -265,7 +265,7 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
       results.replaceChildren();
       if (!detail) return show(results, false);
       const panel = el('div', 'hud-results-panel');
-      panel.append(el('p', 'hud-results-title', text.results),
+      panel.append(el('p', 'hud-results-title', detail.label || text.results),
         el('h2', '', detail.title || (detail.draw ? text.draw : `${text.winners}: ${detail.winner}`)));
       const rows = el('ol');
       for (const row of detail.rows || []) {
@@ -273,13 +273,14 @@ export function createHud(root, {language = 'ru', onChat, onSpectate, onResults,
         item.append(el('span', '', row.name), el('b', '', row.score));
         rows.append(item);
       }
-      const again = el('button', 'btn', text.again), lobby = el('button', 'ghost', text.toLobby);
+      const again = el('button', 'btn', detail.again || text.again), lobby = el('button', 'ghost', detail.leave || text.toLobby);
       again.type = lobby.type = 'button';
       again.onclick = () => onResults?.('again');
       lobby.onclick = () => onResults?.('lobby');
       const actions = el('div', 'hud-results-actions');
       actions.append(again, lobby);
       panel.append(rows);
+      if (detail.note) panel.append(el('p', 'hud-results-note', detail.note));
       if (detail.rematch) {
         again.hidden = !detail.rematch.owner;
         again.disabled = !detail.rematch.canRematch;

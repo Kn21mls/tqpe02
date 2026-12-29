@@ -57,7 +57,9 @@
       "missing": [{"type": "query", "key": "room"}],
       "destination": "/welcome.html",
       "permanent": false
-    }
+    },
+    {"source": "/living-school.html", "destination": "/look.html", "permanent": false},
+    {"source": "/ui-kit.html", "destination": "/welcome.html", "permanent": false}
   ],
   "rewrites": [
     {

@@ -85,3 +85,45 @@ test('instanced and custom raycasts use the original Three path', () => {
   custom.layers.disable(0);
   assert.equal(ray().instanceId, 1);
 });
+
+test('one still step gives the same answers as separate rays, instanced groups included', () => {
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const meshes = Array.from({length: 60}, () => {
+    const mesh = meshAt(random() * 16 - 8, random() * 6 - 3);
+    mesh.position.z = random() * 16 - 8;
+    mesh.rotation.set(random() * 6, random() * 6, 0);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  });
+  const group = new InstancedMesh(meshes[0].geometry, material, 5), place = new Matrix4();
+  for (let i = 0; i < 5; i++) group.setMatrixAt(i, place.makeTranslation(random() * 16 - 8, 0, random() * 16 - 8));
+  group.position.y = .5;
+  group.updateMatrixWorld(true);
+  meshes.splice(20, 0, group);
+  meshes[5].layers.set(2);
+  const plain = new Raycaster(), quick = new Raycaster();
+  plain.firstHitOnly = quick.firstHitOnly = true;
+  const nearest = createNearestHit(quick, meshes);
+  let hits = 0;
+  const probe = () => {
+    const from = new Vector3(random() * 16 - 8, random() * 4 - 2, random() * 16 - 8);
+    const along = new Vector3(random() - .5, random() < .3 ? 0 : random() - .5, random() - .5).normalize(), far = random() * 6;
+    plain.set(from, along);
+    plain.far = far;
+    const expected = plain.intersectObjects(meshes, false)[0];
+    assert.deepEqual(nearest(from, along, far), expected);
+    if (expected) hits++;
+  };
+  nearest.whileStill(() => { for (let i = 0; i < 300; i++) probe(); });
+  assert.ok(hits > 40);
+  // Whatever moved between two steps is seen again by the next one.
+  group.setMatrixAt(0, place.makeTranslation(1, 0, 1));
+  group.instanceMatrix.needsUpdate = true;
+  group.boundingSphere = null;
+  meshes[9].position.set(0, 0, 0);
+  meshes[9].updateMatrixWorld(true);
+  nearest.whileStill(() => { for (let i = 0; i < 300; i++) probe(); });
+  meshes.pop();
+  for (let i = 0; i < 100; i++) probe();
+});

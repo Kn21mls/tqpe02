@@ -57,6 +57,18 @@ function clearFootprint(node, hit, sweep) {
   });
 }
 
+// A player walks straight up to a panel. Behind a sofa it is in plain sight but
+// out of reach, and the arrow leads away from it, round to the narrow gap.
+function openFront({position, yaw}, approach, hit, sweep) {
+  const facing = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), along = new Vector3(facing.z, 0, -facing.x);
+  const level = approach.position.y, at = new Vector3();
+  return [0, -.5, .5].some(side => [.9, 1.2, 1.5].every(far => {
+    at.copy(position).addScaledVector(facing, far).addScaledVector(along, side).y = level + eyeHeight;
+    const floor = hit(at, down, eyeHeight + .3);
+    return floor && Math.abs(floor.point.y - level) < .06 && sweep.isClear(at, eyeHeight);
+  }));
+}
+
 // Certification runs once per arena, not every frame. Grow a shared tree only along proposed
 // paths; a full capsule sweep over every graph edge would stall low-end devices on entry.
 // Conservatively drop an approach if we cannot certify a path within the retry budget.
@@ -85,7 +97,12 @@ function certify(first, sites, sweep) {
     }
     if (blocked.size === before) break;
   }
+  return guide(first, sites, checked, blocked);
+}
+
+function guide(first, sites, checked, blocked) {
   const approved = sites.filter(site => checked.has(site.approach));
+  const rejoin = wayBack(checked, blocked);
   for (const site of approved) {
     const trail = [site.approach];
     for (let last = site.approach; last !== first;) {
@@ -93,27 +110,76 @@ function certify(first, sites, sweep) {
       trail.push(last);
     }
     site.backtrack = checked;
+    site.blocked = blocked;
+    site.rejoin = rejoin;
     site.trail = trail;
     site.metres = trail.slice(1).reduce((sum, n, i) => sum + n.position.distanceTo(trail[i].position), 0);
   }
   return approved.sort((a, b) => a.metres - b.metres);
 }
 
-export function findSchoolPanelSites(arena, hit, sweep) {
+// Players wander off the certified paths and still need an arrow. From any
+// other walkable tile it leads to the nearest certified one, along the same
+// links the Monitor walks. Tiles that failed the sweep and tall stair corners
+// are crossed only when there is no other way.
+function wayBack(checked, blocked) {
+  const back = new Map(), queue = [...checked.keys()], doubtful = [];
+  for (const pass of [queue, doubtful]) {
+    for (const from of pass) for (const to of from.links) {
+      if (checked.has(to) || back.has(to) || !to.links.includes(from)) continue;
+      if (pass === queue && (blocked.has(to) || Math.abs(to.position.y - from.position.y) > maxStep)) {
+        doubtful.push(from);
+        continue;
+      }
+      back.set(to, from);
+      pass.push(to);
+    }
+  }
+  return back;
+}
+
+const cellOf = value => (value % 3 + 3) % 3;
+
+export function findSchoolPanelSites(arena, hit, sweep, [gridX, gridZ] = [0, 0]) {
   const sites = [];
   for (const [index, approach] of arena.nodes.entries()) {
     // Stable 1.5 m probe grid. Keep both spawns and dead ends clear; no map-specific coordinates.
     const p = approach.position;
-    if (approach.x % 3 || approach.z % 3 || approach.links.length < 2 ||
+    if (cellOf(approach.x) !== gridX || cellOf(approach.z) !== gridZ || approach.links.length < 2 ||
         p.distanceTo(arena.first.position) < 5 || p.distanceTo(arena.hunterStart.position) < 5) continue;
     for (const [side, heading] of headings.entries()) {
       const socket = mount(approach, heading, hit);
-      if (!socket || !clearFootprint(approach, hit, sweep)) continue;
+      if (!socket || !clearFootprint(approach, hit, sweep) || !openFront(socket, approach, hit, sweep)) continue;
       sites.push({...socket, id: index + ':' + side, approach});
       break;
     }
   }
   return certify(arena.first, sites, sweep);
+}
+
+// The search above takes a third of a second on a good computer, right when the
+// round should begin. Its result for the published map is kept in a file, written
+// by tools/build-hunt-sites.mjs; any other map is searched as before.
+const gridName = grid => grid.join('-');
+export function packPanelSites(map, arena, grids, search) {
+  const index = new Map(arena.nodes.map((node, i) => [node, i]));
+  return {map: map.version, nodes: arena.nodes.length, grids: Object.fromEntries(grids.map(grid => {
+    const sites = search(grid), {backtrack, blocked} = sites[0];
+    return [gridName(grid), {
+      sites: sites.map(({id, position, yaw}) => [id, ...position.toArray(), yaw].map(value => typeof value === 'number' ? +value.toFixed(5) : value)),
+      paths: [...backtrack].slice(1).flatMap(([node, last]) => [index.get(node), index.get(last)]),
+      blocked: [...blocked].map(node => index.get(node)),
+    }];
+  }))};
+}
+export function openPanelSites(data, map, arena, grid) {
+  const found = data.map === map.version && data.nodes === arena.nodes.length && data.grids[gridName(grid)];
+  if (!found) return null;
+  const {nodes, first} = arena, checked = new Map([[first, null]]);
+  for (let i = 0; i < found.paths.length; i += 2) checked.set(nodes[found.paths[i]], nodes[found.paths[i + 1]]);
+  const sites = found.sites.map(([id, x, y, z, yaw]) =>
+    ({position: new Vector3(x, y, z), yaw, mounted: true, id, approach: nodes[parseInt(id)]}));
+  return guide(first, sites, checked, new Set(found.blocked.map(i => nodes[i])));
 }
 
 // Use a conservative lower bound on path spacing: each link spans at least one tile.
@@ -126,15 +192,16 @@ function nearby(approach) {
   return hops;
 }
 
-function withGuidance({trail, backtrack, ...station}) {
-  // Follow the shared, certified tree back to the first common junction, then
-  // forward to the chosen station. Never suggest a shortcut via an unchecked link.
-  const next = new Map(backtrack);
+function withGuidance({trail, backtrack, blocked, rejoin, ...station}) {
+  // Return to the certified tree first, follow it back to the common junction,
+  // then forward to the chosen station. Its approach faces the panel itself.
+  const next = new Map([...(rejoin ?? []), ...backtrack]);
   for (const [i, node] of trail.entries()) next.set(node, trail[i - 1]);
+  next.set(station.approach, {position: station.position});
   return {...station, toward: node => next.get(node)};
 }
 
-export function pickSchoolPanels(sites, seed = 0) {
+export function pickSchoolPanels(sites, seed = 0, wanted = panelCount(1)) {
   const quota = panelCount(1);
   const pool = sites.slice(0, 32);
   const neighbours = pool.map(site => nearby(site.approach));
@@ -165,5 +232,17 @@ export function pickSchoolPanels(sites, seed = 0) {
     rest.some(other => Math.abs(lead.approach.position.y - other.approach.position.y) >= 2.5));
   const deck = levels.length ? levels : spread;
   // One independent, reproducible 100-seed deck. A rematch advances, without resampling on interaction.
-  return deck[Math.floor(((seed * 37) % 100) * deck.length / 100)].map(withGuidance);
+  const chosen = [...deck[Math.floor(((seed * 37) % 100) * deck.length / 100)]];
+  // Later nights add stations to the same set: each as far from the others as the school allows.
+  while (chosen.length < wanted) {
+    let best = null, room = 0;
+    for (const [i, site] of pool.entries()) {
+      if (chosen.some(other => other === site || neighbours[i].has(other.approach))) continue;
+      const space = Math.min(...chosen.map(other => other.position.distanceTo(site.position)));
+      if (space >= 6 && space > room) { best = site; room = space; }
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  return chosen.map(withGuidance);
 }

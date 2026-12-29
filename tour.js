@@ -1,7 +1,6 @@
 import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
-import {fieldDigest} from './school-field.js';
 import {recessLk3Entrance} from './lk3-recess.js';
 import {closeNetworkRoomDoors, withRC07PortalOpen} from './rc07-network-map.js';
 import {canRetryFullMap, roomStreamMode, streamDetailsAllowed} from './streaming-budget.js';
@@ -9,7 +8,7 @@ import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {currentSchoolField, installSchoolField, loadSchoolField} from './school-field.js';
-import {download} from './rc07-transfer.js';
+import {canUnzip, download, unzip} from './rc07-transfer.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {observeTennisCatch} from './tennis-catch-audio.js';
@@ -19,6 +18,10 @@ import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
+import {createLightGlass, useLightGlass} from './light-glass.js';
+import {createFarDetails} from './far-details.js';
+import {linkFirstView} from './first-view.js';
+import {createSchoolViews, readViews, viewsFile} from './school-views.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
@@ -37,13 +40,16 @@ import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
 import {createLocalAchievements, nextBinPrecisionTarget} from './local-achievements.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
-import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
+import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-layout.js';
+import panelSites from './hunt-panel-sites.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
+import {huntNights} from './hunt-nights.js';
 import {stationTask, stationStep, openStation} from './hunt-station.js';
 import {bindStationDialog} from './hunt-station-view.js';
 import {createHuntPanels} from './hunt-panels.js';
+import {stepAroundCabinets} from './hunt-cabinet.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createMonitorGait, lensHeight} from './monitor-gait.js';
@@ -90,14 +96,18 @@ import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {bindable, bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
+import {createDarkSight} from './night-grade.js';
+import {createStillCollision} from './still-collision.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import {finishBoundsTrees, postponeBoundsTrees} from './late-bounds.js';
 import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null, unknownStudentModel = null;
 let nightOutput, surfaceFinish;
+const darkSight = createDarkSight();
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
 import {operatorsRules} from './operators-round.js';
@@ -114,7 +124,8 @@ export function setGameGuide(next) {
 }
 const soloGuide = () => Boolean(gameGuide && solo && !multiplayer);
 
-let doors, solo, hunt, huntArena, schoolPanelSites, savedDoors;
+let doors, solo, hunt, huntArena, savedDoors;
+const schoolPanelSites = new Map(); // One checked list of wall places per night, found on first use.
 const huntLights = createHuntLights();
 const huntAudio = createHuntAudio({output: schoolAudioOutput, intensity: schoolAudioHorrorIntensity});
 let huntOutcome = '';
@@ -568,7 +579,7 @@ function updateMultiplayer(time, dt, force = false) {
     const body = (grounded ? 0 : poseAirborne) | (!monitorView && eye < standingEye - .08 ? poseCrouched : 0);
     sendPose([x, y - eye, z], yaw, body, pitch);
   }
-  if (students?.update(dt, time)) dirty = true;
+  if (students?.update(dt, time, feetNow.copy(camera.position).setY(camera.position.y - eye))) dirty = true;
   if (multiplayer.phone) {
     const snapshot = multiplayer.game?.operators;
     if (touch) $('touch-emote').hidden = snapshot?.phase !== 'filming';
@@ -714,13 +725,19 @@ export function configure(settings){
     qualitySampling = false;
     adaptiveCpuMs = undefined;
   }
+  if (active && settings.language && settings.language !== language) {
+    language = settings.language;
+    syncMouseCapture();
+  }
   const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
   if (qualityChanged) refreshTextureFiltering?.(prefs.quality);
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
-  nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false);
+  applyGlass();
+  nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false, (prefs.brightness ?? 100) / 100);
+  dirty = true;
   updateAudio();
   if(renderer){
     const profile = renderQuality(prefs.quality);
@@ -764,14 +781,19 @@ const perfDiagnostics = perfAccess(location.hostname, location.search,
   ? createPerfDiagnostics() : null;
 const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search);
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
-const potatoGlassOptIn = rc07
-  ? new URLSearchParams(location.search).get('potatoGlass') !== 'original'
-  : potatoGlassRequested(location.search);
+const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
+const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
+let panes = [], roundGlass = false, farDetails, schoolViews;
+const applyGlass = () => {
+  const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
+  for (const pane of panes) pane.setEnabled(light);
+};
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
-const potatoGlassMode = () => potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? 'light' : 'original';
+const potatoGlassMode = () => (rc07 ? !refractingGlass && useLightGlass(prefs?.quality, roundGlass)
+  : potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer)) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
   potatoGeometry: potatoGeometryActive(),
@@ -1000,6 +1022,9 @@ function cachedArenaRaycast(...args) {
   return cachedArenaHit(...args);
 }
 
+// The walls of a room that lives in this page.
+export function stillCollision() { return withClosedArenaDoors(() => createStillCollision(meshes)); }
+
 function prepareRenderer() {
   if(!renderer){
     // Scene AA lives in its offscreen target; the presentation buffer needs no MSAA.
@@ -1044,7 +1069,7 @@ function startsFast() {
 }
 
 // The passes every part of the v101 school goes through, in the order of load().
-async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {}, budget} = {}) {
+async function raiseSchool(gltf, look, adapter, {complete = true, first = false, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
   adapter.restore(gltf, finishes, bake, {soloV101:true});
@@ -1059,6 +1084,9 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
   const light = complete ? adapter.createRoom305Light(model, map) : null;
   const finish = createSurfaceFinish(model, {rc07:true});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  const pane = createLightGlass(model);
+  panes.push(pane);
+  applyGlass();
   await rest();
   const hinges = complete ? installDoors(model, {extended:true, room305:true}) : new Map();
   model.updateMatrixWorld(true);
@@ -1068,11 +1096,38 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) parts.push(mesh);
   });
+  if (first) linkView(model);
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
-  return {model, parts, eveningField, light, finish, hinges, filterTextures};
+  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
 }
 
-function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures}) {
+// The first building of the quick start is a part of the school: only a whole one has a table.
+function schoolStands(parts) {
+  schoolViews = createSchoolViews(parts, doors);
+  window.nisSchoolStands?.({meshes:parts, doors, map});
+  if (active) learnViews();
+}
+
+// What stands behind walls is not drawn once the table is here. The first frame
+// does not wait for it, and without it the whole school is drawn as before.
+let viewsTable;
+async function learnViews() {
+  const views = schoolViews, geometry = map?.geometry.sha256;
+  if (!rc07 || !canUnzip || !views || views.known) return;
+  if (viewsTable?.geometry !== geometry)
+    viewsTable = {geometry, table:download(viewsFile(geometry), {priority:'low'}).then(unzip).then(readViews)};
+  try {
+    views.learn(await viewsTable.table);
+    performance.mark('nis-views:ready');
+    dirty = true;
+  } catch (error) {
+    viewsTable = null;
+    console.warn('Drawing the whole school', error);
+  }
+}
+
+function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures, pane}) {
+  panes = [pane];
   doors = hinges;
   eveningScene?.dispose();
   eveningScene = createEveningScene({field:eveningField, map, scene, doors, cast:nearestMeshHit, random:roomRandom()});
@@ -1081,6 +1136,7 @@ function publishSchool({model, parts, eveningField, light, finish, hinges, filte
   surfaceFinish = finish;
   refreshTextureFiltering = filterTextures;
   meshes.push(...parts);
+  farDetails = createFarDetails(parts);
   scene.add(model);
 }
 
@@ -1119,6 +1175,33 @@ function arrivalLabel() {
   label.hidden = true;
   $('tour').append(label);
   return label;
+}
+
+// Link every surface a few at a time, for the exact target the game draws to.
+async function warmSchool(model, {share, rest}) {
+  const seen = new Set(), queue = [], batch = new T.Group();
+  model.traverse(mesh => {
+    const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    queue.push(mesh);
+  });
+  const spread = async task => {
+    for (let i = 0; i < queue.length && active; i += 3) {
+      await share();
+      task(queue.slice(i, i + 3));
+    }
+  };
+  await spread(some => {
+    batch.children = some; // Borrowed for traversal, never reparented.
+    nightOutput.warmScene(batch, camera, scene);
+    batch.children = [];
+  });
+  // The driver links on its own threads; drawing sooner would wait for it.
+  for (const limit = performance.now() + 4000; active && performance.now() < limit; await rest()) {
+    if (renderer.info.programs.every(program => program.isReady?.() ?? true)) break;
+  }
+  await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
 }
 
 // The last megabytes are only sharper pictures, one short upload at a time.
@@ -1197,7 +1280,7 @@ async function raiseBuilding({start, adapter, parse, building, field, look}) {
     loading('scene');
     await afterPaint();
     wearStudentBody();
-    const raised = await raiseSchool(gltf, look, adapter);
+    const raised = await raiseSchool(gltf, look, adapter, {first:true});
     signal.throwIfAborted();
     publishSchool(raised);
     return raised;
@@ -1233,7 +1316,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   async function complete() {
     const chairs = await furniture;
     const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget});
-    await warm(decorated.model);
+    await warmSchool(decorated.model, {share, rest});
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
     standIns.push(decorated.model);
@@ -1255,7 +1338,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     look.bake.albedo = {...look.albedo};
     const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget});
     await stream.finish(look.bake, currentSchoolField());
-    await warm(whole.model);
+    await warmSchool(whole.model, {share, rest});
     for (const mesh of whole.parts) {
       await share();
       splitSchoolProp(mesh);
@@ -1287,6 +1370,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     meshes.length = 0;
     classroomLight?.reset();
     publishSchool(whole);
+    schoolStands(whole.parts);
     roomStream = stream.session;
     quickStart = null;
     const equip = equipSession;
@@ -1309,33 +1393,6 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     }
     if (equip && solo === session) $('item-select').hidden = !sandbox;
     dirty = true;
-  }
-
-  // Link every surface a few at a time, for the exact target the game draws to.
-  async function warm(model) {
-    const seen = new Set(), queue = [], batch = new T.Group();
-    model.traverse(mesh => {
-      const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      queue.push(mesh);
-    });
-    const spread = async task => {
-      for (let i = 0; i < queue.length && active; i += 3) {
-        await share();
-        task(queue.slice(i, i + 3));
-      }
-    };
-    await spread(some => {
-      batch.children = some; // Borrowed for traversal, never reparented.
-      nightOutput.warmScene(batch, camera, scene);
-      batch.children = [];
-    });
-    // The driver links on its own threads; drawing sooner would wait for it.
-    for (const limit = performance.now() + 4000; active && performance.now() < limit; await rest()) {
-      if (renderer.info.programs.every(program => program.isReady?.() ?? true)) break;
-    }
-    await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
   }
 
   async function refine(signs) {
@@ -1461,8 +1518,8 @@ async function openRound(spawnId, network) {
   const arrived = {...round.openRound(pack), look, async signs(gltf) { arrived.pictures = await start.authoredTextures(gltf, round.authored); }};
   const state = {signal:controller.signal, spawnId, arrived};
   try {
-    await load(state, network);
-    roundPictures = {start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
+    const model = await load(state, network);
+    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
     round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
@@ -1501,6 +1558,14 @@ function clearPlayer() {
     dirty = true;
     return;
   }
+}
+
+// Only for drivers that link in parallel: elsewhere this would be the same wait, earlier.
+function linkView(model, spawnId = map.defaultSpawnId) {
+  const spawn = map.spawns.find(item => item.id === spawnId);
+  if (!spawn || !renderer.extensions.has('KHR_parallel_shader_compile')) return;
+  linkFirstView(model, camera, spawn, (batch, view) => nightOutput.warmScene(batch, view, scene));
+  performance.mark('nis-start:linking');
 }
 
 async function load(state, network, {soloV101 = false} = {}){
@@ -1579,6 +1644,9 @@ async function load(state, network, {soloV101 = false} = {}){
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
+  roundGlass = Boolean(network);
+  panes = [createLightGlass(g.scene)];
+  applyGlass();
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
   if (!network && adapter && !soloV101) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07 && !soloV101) {
@@ -1591,10 +1659,12 @@ async function load(state, network, {soloV101 = false} = {}){
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
+  if (arrived) linkView(g.scene, state.spawnId);
   const stream = state?.stream;
   const yieldFrame = stream && streamRender && renderer.extensions.has('KHR_parallel_shader_compile')
     ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
-  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
+  if (arrived) postponeBoundsTrees(collisionMeshes);
+  else await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
   state?.signal.throwIfAborted();
   if (stream) {
     performance.mark('nis-stream:bvh');
@@ -1615,8 +1685,10 @@ async function load(state, network, {soloV101 = false} = {}){
   surfaceFinish = finish;
   refreshTextureFiltering = filterTextures;
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
-  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === (rc07 ? fieldDigest : profiledMapGeometry) ? createPotatoGlass(collisionMeshes) : null;
+  potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
+  schoolStands(collisionMeshes);
+  if (rc07) farDetails = createFarDetails(collisionMeshes);
   scene.add(g.scene);
   if (adapter && !stream) {
     loading('upload');
@@ -1628,6 +1700,7 @@ async function load(state, network, {soloV101 = false} = {}){
     // scene here stalls some Safari/Metal drivers.
   }
   if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked',locker:lightLabRequest === 'locker-baked'});
+  return g.scene;
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -2022,6 +2095,7 @@ function hit(p,d,far){return nearestMeshHit(p,d,far);}
 const standingEye = 1.62;
 const crouchingEye = 0.92;
 let eye = standingEye;
+const feetNow = new T.Vector3();
 const velocity = new T.Vector2();
 const desired = new T.Vector2();
 let recoveryDelay = 0, edgeGrace = 0;
@@ -2769,14 +2843,19 @@ const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,pot
 function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
   const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
-  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer, rc07) ? potatoGlass : null;
+  const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
+  const views = renderer.shadowMap.enabled ? null : schoolViews;
   try {
+    views?.begin(view);
     ranges?.begin(view);
     glass?.begin();
+    farDetails?.begin(view, prefs?.quality, renderer.domElement.clientHeight || 650);
     nightOutput.render(scene, view, exposure, multiplayer?.mode !== 'chaos');
   } finally {
+    farDetails?.end();
     glass?.end();
     ranges?.end();
+    views?.end();
   }
   return probe;
 }
@@ -2860,7 +2939,7 @@ function renderFrame() {
     monitor.withCaptureFraming(emoteCamera.position, () => {
       // Keep the player's gaze at contact. The existing close-range body
       // mask prevents clipping without turning the lens toward the actor.
-      renderSchoolView(emoteCamera, shot.gentle ? 1 : camera.near < .05 ? .77 : 1);
+      renderSchoolView(emoteCamera, shot.gentle ? 1 : darkSight.exposure(multiplayer?.mode !== 'chaos'));
     });
     return;
   }
@@ -2890,8 +2969,8 @@ function renderFrame() {
       } else nameplates?.hide();
       if (riseOffset.x !== 0 || riseOffset.z !== 0) {
         withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
-          renderSchoolView(camera, camera.near < .05 ? .77 : 1));
-      } else renderSchoolView(camera, camera.near < .05 ? .77 : 1);
+          renderSchoolView(camera, darkSight.exposure(multiplayer?.mode !== 'chaos')));
+      } else renderSchoolView(camera, darkSight.exposure(multiplayer?.mode !== 'chaos'));
       if (multiplayer?.phone && !paused && !document.hidden) {
         multiplayer.phone.render(renderer, camera, nightOutput.sceneColor, {
           quality: prefs?.quality, touch, slow: Number.isFinite(adaptiveCpuMs) && adaptiveCpuMs > 30,
@@ -3620,12 +3699,14 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
         firstRound = !localStorage.getItem('nis-hunt-played');
         localStorage.setItem('nis-hunt-played', '1');
       } catch {}
-      schoolPanelSites ??= findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius));
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
-      const layout = pickSchoolPanels(schoolPanelSites, huntStationSeed);
+      const night = huntNights[options.night] ?? huntNights[0];
+      if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
+        openPanelSites(panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+      const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
-        scene, arena: huntArena, layout, hit, monitor,
+        scene, arena: huntArena, layout, hit, monitor, night,
         nearbyCovers: (point, radius) => (coverIndex?.near(point, radius) ?? [])
           .filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)),
         onStatus: state => {
@@ -3691,11 +3772,14 @@ export async function firstSoloFrame() {
     renderer.setAnimationLoop(frame);
     roomStream?.start();
     quickStart?.begin();
+    learnViews();
     if (foyer?.walking) foyer.label.hidden = false;
     if (roundPictures) {
-      const late = roundPictures;
+      const late = roundPictures, turns = takeTurns();
       roundPictures = null;
-      sharpenSchool(late, takeTurns().rest).then(() => performance.mark('nis-round:refined'))
+      // First what the player will meet round the corner, then sharper pictures.
+      warmSchool(late.model, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
+        .then(() => { performance.mark('nis-round:whole'); return sharpenSchool(late, turns.rest); }).then(() => performance.mark('nis-round:refined'))
         .catch(error => console.warn('Keeping the small pictures', error));
     }
   }
@@ -4250,6 +4334,7 @@ function sweepBody(position, feet, rise, distance) {
   return nearest;
 }
 
+const aroundPanels = {x: 0, z: 0};
 function move(dx, dz, allowSlide = true, gripping = false) {
   if (dx*dx + dz*dz > .15*.15 && grounded && !flying && shortFlight(camera.position)) {
     // Probe support and clearance on each tread, even in a long frame.
@@ -4265,6 +4350,11 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dz *= fraction;
   }
   const position = camera.position;
+  const stations = hunt?.stations ?? multiplayer?.panels?.stations;
+  if (stations && !flying) {
+    aroundPanels.x = dx; aroundPanels.z = dz;
+    ({x: dx, z: dz} = stepAroundCabinets(stations, position, aroundPanels));
+  }
   const distance = Math.hypot(dx, dz);
   if (distance < .00001) return;
   if (flying && !rc07) {
@@ -4537,6 +4627,7 @@ function frame(time) {
   // Use the same capped simulation dt as the local gait. An over-budget
   // frame is not a camera cut; regularly slow devices still need full motion.
   if (!strideAllowed() && strideCamera.reset()) dirty=true;
+  if (darkSight.update(paused ? 0 : dt, camera.near < .05, camera.near < .05 && cover?.type !== 'desk' && !captureView) && !paused) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
@@ -4562,7 +4653,7 @@ function frame(time) {
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
-    updateMovement(dt, source, gripFurniture());
+    nearestMeshHit.whileStill(() => updateMovement(dt, source, gripFurniture()));
     if (strideAllowed()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), camera.position.y-eye-oldFootY,

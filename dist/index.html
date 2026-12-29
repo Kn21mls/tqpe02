@@ -125,6 +125,7 @@
       </div>
       <div class="room-actions">
         <button class="go" id="create-room" type="button">Создать комнату на двоих</button>
+        <button class="ghost" id="practice-room" type="button" hidden>Играть с ботами</button>
         <button class="ghost ghost-exit" id="cancel-room" type="button" hidden>Отмена</button>
       </div>
     </div>
@@ -132,7 +133,7 @@
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
         <div class="code-row">
-          <input id="room-code" maxlength="10" pattern="[a-fA-F0-9]{10}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
+          <input id="room-code" maxlength="11" pattern="[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
           <button class="go" id="join-room-submit">Подключиться</button>
         </div>
       </form>
@@ -306,11 +307,13 @@
         <label class="setting-select" id="potato-output-setting" hidden><span data-setting-copy="potatoOutput">Рендер в Potato</span><select id="potato-output">
           <option value="direct" data-setting-copy="direct">Прямой (по умолчанию)</option><option value="offscreen" data-setting-copy="offscreen">Через буфер (эксперимент)</option>
         </select></label>
+        <label class="range"><span data-setting-copy="brightness">Яркость игры</span><output id="brightness-value" for="brightness"></output><input id="brightness" type="range" min="70" max="200" step="10"></label>
         <label class="range"><span data-setting-copy="fov">Угол обзора</span><output id="angle" for="fov"></output><input id="fov" type="range" min="50" max="95"></label>
         <label class="check"><span data-setting-copy="film">Плёнка: зерно и тёмные края</span><input id="film" type="checkbox"></label>
         <label class="check"><span data-setting-copy="counter">Показывать FPS</span><input id="counter" type="checkbox"></label>
       </fieldset>
       <fieldset><legend data-setting-copy="control">Управление</legend>
+        <label class="setting-select"><span>Язык / Language</span><select id="settings-language"><option value="ru">Русский</option><option value="en">English</option></select></label>
         <label class="range"><span data-setting-copy="mouse">Чувствительность мыши</span><output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
         <label class="range"><span data-setting-copy="touch">Чувствительность касаний</span><output id="touch-sensitivity-value" for="touch-sensitivity"></output><input id="touch-sensitivity" type="range" min="25" max="250" step="5"></label>
         <button id="sensitivity-reset" class="ghost" type="button" data-setting-copy="sensitivityReset">Сбросить чувствительность</button>

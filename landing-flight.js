@@ -119,7 +119,8 @@ export const modes = Object.freeze(['free', 'hunt', 'seek']);
 export function links(mode, search = '') {
   const stream = new URLSearchParams(search).get('mapStream') === '1' ? '?mapStream=1' : '';
   const solo = '/room-305/index.html' + stream + '#solo';
-  const play = id => id === 'free' ? solo : '/index.html?play-mode=' + id + '#play';
-  const room = tab => '/index.html?entry=' + tab + (mode === 'free' ? '' : '&play-mode=' + mode);
+  // Modes with a solo round start at once. Friends come in through the room links.
+  const play = id => id === 'free' ? solo : id === 'hunt' ? '/room-305/index.html#hunt' : '/index.html?play-mode=' + id + '#play';
+  const room = tab => '/index.html?entry=' + tab + (['free', 'hunt'].includes(mode) ? '' : '&play-mode=' + mode);
   return {solo, play, room};
 }

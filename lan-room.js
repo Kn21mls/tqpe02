@@ -45,7 +45,8 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
 
   function connect() {
     if (closed) return;
-    const next = new WebSocket(roomSocketURL(config, code, options));
+    // A practice room lives in this page and brings its own line.
+    const next = config.open?.() ?? new WebSocket(roomSocketURL(config, code, options));
     const readSnapshot = createSnapshotReader();
     socket = next;
     openTimer = setTimeout(() => next.close(), 15000);

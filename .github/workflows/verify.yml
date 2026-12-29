@@ -33,6 +33,38 @@ jobs:
             printf 'Unexpected static outputs:\n%s\n' "$unexpected"
             exit 1
           fi
+  # A visitor's path in a real browser: title, loading, the start of a Hunt, a room.
+  entry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Enter the game
+        env:
+          NIS_CHECK_PICTURES: ${{ runner.temp }}/round
+        run: |
+          NIS_LAN_PORT=4693 node tools/lan-server.js --rc07 --loopback > "$RUNNER_TEMP/nis-round.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            curl -fsS http://127.0.0.1:4693/welcome.html >/dev/null 2>&1 && break
+            sleep 1
+          done
+          node tools/check-round-browser.mjs http://127.0.0.1:4693 --software || { tail -40 "$RUNNER_TEMP/nis-round.log"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entry-pictures
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
   worker:
     runs-on: ubuntu-latest
     timeout-minutes: 5

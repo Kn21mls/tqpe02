@@ -57,6 +57,18 @@ export function splitSchoolProp(mesh) {
   if (hardwareMaterials.test(name) || propProfiles.some(item => item.test.test(name))) partsOf(mesh);
 }
 
+// A round scans the same school twice in a row, for its hiding places and for its
+// physics. Which parts belong together depends on the numbers below only.
+let lastScan = [], lastGroups;
+const same = (a, b) => a.id === b.id && a.kind === b.kind && a.family === b.family && a.exclusive === b.exclusive && a.box.equals(b.box);
+function groupScan(scanned) {
+  if (!lastGroups || lastScan.length !== scanned.length || !scanned.every((part, i) => same(part, lastScan[i]))) {
+    lastGroups = groupPieces(scanned, {limits: family => propProfiles.find(item => item.id === family)});
+    lastScan = scanned.map(part => ({...part, box: part.box.clone()}));
+  }
+  return lastGroups;
+}
+
 export function scanSchoolProps(meshes) {
   const entryFromSource = new Map();
   const entries = [], hiddenInstances = new Map(), transform = new Matrix4();
@@ -111,7 +123,7 @@ export function scanSchoolProps(meshes) {
       scanned.push({id, kind: profile ? 'prop' : 'hardware', family: profile?.id, exclusive: name === 'steel_black', box});
     }
   }
-  const grouping = groupPieces(scanned, {limits: family => propProfiles.find(item => item.id === family)});
+  const grouping = groupScan(scanned);
   const owned = new Map();
   for (const piece of grouping.pieces) {
     const infos = [...piece.parts, ...piece.hardware].map(id => partInfo.get(id));

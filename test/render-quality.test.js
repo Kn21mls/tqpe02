@@ -1,6 +1,7 @@
 import {Group, Mesh, MeshStandardMaterial, PerspectiveCamera, SRGBColorSpace, Texture} from 'three';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {nightExposure} from '../night-grade.js';
 import {createNightOutput} from '../night-output.js';
 import {sharpenFinishes} from '../rc07.js';
 import {initialRenderQuality, renderQuality} from '../render-quality.js';
@@ -32,8 +33,14 @@ test('Potato renders the same scene and camera directly, preserving cover exposu
   output.configure('potato', true);
   renderer.getDrawingBufferSize = () => assert.fail('direct mode must not allocate the HDR target');
   output.render(scene, view, .77);
-  assert.deepEqual(calls, [{scene, view, target: null, tone: .8 * .77}]);
+  assert.deepEqual(calls, [{scene, view, target: null, tone: .8 * (.77 * nightExposure)}]);
   assert.equal(renderer.toneMappingExposure, .8);
+  // School Chaos keeps its daylight, and the player's own brightness counts everywhere.
+  output.render(scene, view, 1, false);
+  assert.equal(calls.at(-1).tone, .8);
+  output.configure('potato', true, true, 1.5);
+  output.render(scene, view, 1, false);
+  assert.equal(calls.at(-1).tone, .8 * 1.5);
   renderer.render = () => { throw new Error('renderer lost'); };
   assert.throws(() => output.render(scene, view, .77), /renderer lost/);
   assert.equal(renderer.toneMappingExposure, .8);
@@ -90,7 +97,7 @@ test('diagnostic Potato A/B reuses the same pixels and disables VHS in the alter
   assert.equal(composite.target, null);
   const material = composite.scene.children[0].material;
   assert.equal(material.defines.SOFT_BLOOM, undefined);
-  assert.equal(material.uniforms.exposure.value, .77);
+  assert.equal(material.uniforms.exposure.value, .77 * nightExposure);
   assert.equal(renderQuality('potato').scale, .45);
   output.configure('potato', 'direct');
   output.render(scene, view, .77);

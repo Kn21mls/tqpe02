@@ -61,3 +61,23 @@ For the v101 texture stream, regenerate the pinned mips with
 `npm run build` emits the manifest digest if it needs updating. Review the
 output and update the v101 source and index digests in `streaming-plan.js`
 when shipping new geometry or changed stream inputs.
+
+### Что видно из каждой точки школы
+
+Игра не рисует предметы, целиком закрытые стенами. Список для каждого
+квадратного метра посчитан заранее и лежит в
+`dist/room-305/maps/views-v1-<16 знаков sha256 геометрии>.bin.gz`,
+отдельно для карты раундов и для свободной игры. Для другой геометрии файл
+не подойдёт: игра нарисует всю школу, как раньше, только медленнее.
+
+После любой правки карты посчитай его заново (около 10 минут на карту) и
+удали файл прежней геометрии:
+
+```sh
+npm run build
+node tools/lan-server.js --rc07 --loopback     # в другом окне терминала
+node tools/build-school-views.mjs http://127.0.0.1:4683
+node --test test/school-views.test.js
+```
+
+Места щитков Охоты тоже хранятся в файле: `node tools/build-hunt-sites.mjs`.
