@@ -49,6 +49,7 @@ import {huntNights} from './hunt-nights.js';
 import {stationTask, stationStep, openStation} from './hunt-station.js';
 import {bindStationDialog} from './hunt-station-view.js';
 import {createHuntPanels} from './hunt-panels.js';
+import {stepAroundCabinets} from './hunt-cabinet.js';
 import {createHuntSession} from './hunt.js';
 import {newHuntSparks} from './hunt-spark-audio.js';
 import {createMonitorGait, lensHeight} from './monitor-gait.js';
@@ -4329,6 +4330,7 @@ function sweepBody(position, feet, rise, distance) {
   return nearest;
 }
 
+const aroundPanels = {x: 0, z: 0};
 function move(dx, dz, allowSlide = true, gripping = false) {
   if (dx*dx + dz*dz > .15*.15 && grounded && !flying && shortFlight(camera.position)) {
     // Probe support and clearance on each tread, even in a long frame.
@@ -4344,6 +4346,11 @@ function move(dx, dz, allowSlide = true, gripping = false) {
     dz *= fraction;
   }
   const position = camera.position;
+  const stations = hunt?.stations ?? multiplayer?.panels?.stations;
+  if (stations && !flying) {
+    aroundPanels.x = dx; aroundPanels.z = dz;
+    ({x: dx, z: dz} = stepAroundCabinets(stations, position, aroundPanels));
+  }
   const distance = Math.hypot(dx, dz);
   if (distance < .00001) return;
   if (flying && !rc07) {

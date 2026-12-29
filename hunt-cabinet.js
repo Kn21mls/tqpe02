@@ -191,7 +191,7 @@ export function createCabinets(root, nodes, colours) {
     box.position.copy(position);
     if (mounted) box.rotation.y = yaw; else box.position.y += .92;
     root.add(box);
-    return {box, stand: null, material, done, colour};
+    return {box, stand: null, mounted: Boolean(mounted), material, done, colour};
   });
   return {
     stations,
@@ -207,4 +207,21 @@ export function createCabinets(root, nodes, colours) {
       for (const map of textures) map?.dispose();
     },
   };
+}
+
+// A wall panel is a thing to walk around: without this a player at the wall
+// looked over its lid from inside the door. Bends a step along a circle about
+// the panel; whoever already stands nearer can always leave.
+export const cabinetRoom = .47;
+export function stepAroundCabinets(stations, position, step) {
+  for (const {box, mounted} of stations) {
+    if (!mounted || !box.visible || Math.abs(position.y - box.position.y) > 1) continue;
+    const x = position.x - box.position.x, z = position.z - box.position.z;
+    const now = Math.hypot(x, z), limit = Math.min(cabinetRoom, now);
+    const nextX = x + step.x, nextZ = z + step.z, next = Math.hypot(nextX, nextZ);
+    if (next >= limit || next < .001) continue;
+    step.x = nextX / next * limit - x;
+    step.z = nextZ / next * limit - z;
+  }
+  return step;
 }

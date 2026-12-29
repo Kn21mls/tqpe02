@@ -523,6 +523,7 @@ export function createHuntSession({scene, arena, layout, hit, night = {}, onStat
   return {
     contains: arena.contains,
     get monitor() { return monitor.root; },
+    stations,
     get capturing() { return Boolean(capture); },
     witnessCover,
     leaveCover(spot) { if (watchedCover === spot) watchedCover = null; },
