@@ -1,36 +1,24 @@
 import {BoxGeometry, CanvasTexture, Group, Mesh, MeshBasicMaterial, SRGBColorSpace} from 'three';
+import {createCabinets} from './hunt-cabinet.js';
 
 // Up to eight panels. Colours alone are hard to tell apart (yellow and lime with deuteranopia),
 // so every cover also carries its number.
 export const panelColours = [0xe2bd4e, 0xace500, 0x83d8ff, 0xff8a5c, 0xc58cff, 0x5ce0b0, 0xff6f9a, 0xf2f2f2];
 
-function numberTexture(number, colour, hunt) {
+function numberTexture(number, colour) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d');
   if (!context) return null;
   const accent = '#' + colour.toString(16).padStart(6, '0');
-  context.fillStyle = hunt ? '#373e3d' : accent;
+  context.fillStyle = accent;
   context.fillRect(0, 0, 128, 128);
-  if (hunt) {
-    // One printed face, not a luminous block. No extra draw calls or lights.
-    context.fillStyle = '#69706a';
-    context.fillRect(4, 4, 120, 120);
-    context.fillStyle = '#202b2d';
-    context.fillRect(6, 6, 116, 116);
-    context.fillStyle = '#d3d4bd';
-    context.fillRect(14, 13, 100, 83);
-    context.fillStyle = accent;
-    context.fillRect(14, 101, 48, 13);
-    context.fillStyle = '#bdc6b5';
-    for (let i = 0; i < 3; ++i) context.fillRect(73 + i*15, 104, 9, 7);
-  }
   context.fillStyle = '#141619';
   context.font = 'bold 86px system-ui, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText(String(number), 64, hunt ? 58 : 70);
+  context.fillText(String(number), 64, 70);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
@@ -38,22 +26,19 @@ function numberTexture(number, colour, hunt) {
 
 export function createHuntPanels(scene, nodes, hunt = true) {
   const root = new Group();
+  if (hunt) {
+    scene.add(root);
+    const cabinets = createCabinets(root, nodes, panelColours);
+    return {...cabinets, dispose() { scene.remove(root); cabinets.dispose(); }};
+  }
   const panelGeometry = new BoxGeometry(.42, .42, .22);
   const standGeometry = new BoxGeometry(.08, .72, .08);
   const standMaterial = new MeshBasicMaterial({color: 0x292d31});
   const used = new MeshBasicMaterial({color: 0x404843});
   const wallGeometry = new BoxGeometry(.42, .42, .16);
-  if (hunt) {
-    // Free-standing stations need a number on every approach. Use the dark edge
-    // otherwise, retaining the exact original dimensions and single material.
-    for (const geometry of [panelGeometry, wallGeometry]) {
-      const uv = geometry.attributes.uv;
-      for (let vertex = geometry === panelGeometry ? 8 : 0; vertex < 16; ++vertex) uv.setXY(vertex, .01, .01);
-    }
-  }
   const stations = nodes.map(({position, mounted, yaw}, index) => {
     const colour = panelColours[index % panelColours.length];
-    const map = numberTexture(index + 1, colour, hunt);
+    const map = numberTexture(index + 1, colour);
     const material = new MeshBasicMaterial(map ? {map} : {color: colour});
     const box = new Mesh(mounted ? wallGeometry : panelGeometry, material);
     const stand = new Mesh(standGeometry, standMaterial);
