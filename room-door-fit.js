@@ -3,8 +3,10 @@ import {Box3, CylinderGeometry, Group, Mesh, Vector3} from 'three';
 // RC07 baked some doors at an angle and exported several jambs in the
 // *same* material as the leaf. Classify by the oriented section, not an
 // axis-aligned box (a 4 cm diagonal panel looks 60 cm thick in world space).
-export function isRoomLeaf({bounds}) {
+export function isRoomLeaf({bounds}, named = false) {
   const {x:width, y:height, z:depth} = bounds.getSize(new Vector3());
+  // A leaf the export already names needs no guess, only a plausible panel.
+  if (named) return width >= .3 && width <= 1.5 && depth <= .09 && height >= 1.8 && height <= 2.2;
   return width >= .5 && width <= 1.4 && depth >= .025 && depth <= .075 &&
     ((height >= 1.95 && height <= 2.06) || Math.abs(height - 2.80) < .015);
 }
@@ -23,7 +25,7 @@ export function roomFrame(part, world) {
   return {part, axis, width, lintel, centre: worldCentre(world), top:bounds.max.y};
 }
 
-export function roomAttachment(part, leaves) {
+export function roomAttachment(part, leaves, reach = .065) {
   // The third-floor pane is exported as ordinary window glass. Only the
   // 12 × 85 cm inserts in the panels should move; leave actual windows alone.
   if (part.mesh.material.name === 'glass') {
@@ -31,7 +33,7 @@ export function roomAttachment(part, leaves) {
     if (Math.abs(size.y - .85) > .01 || Math.max(size.x, size.z) > .16) return;
   }
   const centre = part.bounds.getCenter(new Vector3()).applyMatrix4(part.mesh.matrixWorld);
-  let best = .065, owner;
+  let best = reach, owner;
   for (const leaf of leaves) {
     const {axis, normal, bounds} = leaf.world;
     const point = new Vector3(centre.dot(axis), centre.y, centre.dot(normal));
@@ -41,6 +43,21 @@ export function roomAttachment(part, leaves) {
     owner = leaf;
   }
   return owner;
+}
+
+// The little window of a new leaf: its beads, its pane and what glows behind it.
+// They wear materials that frames and windows use too, so only a piece that
+// lies inside the leaf, clear of its edges, belongs to it.
+export const isInsert = name => /^(glass$|V104 • (Дуб (холл|светлый) рама|Свет за дверью))/.test(name);
+export function roomInsert(part, leaves) {
+  const point = new Vector3();
+  return leaves.find(({part: panel, world: {axis, normal, bounds}}) => panel.mesh.material.name.startsWith('door_107 · ')
+    && part.points.every(vertex => {
+      point.copy(vertex).applyMatrix4(part.mesh.matrixWorld);
+      const along = point.dot(axis), across = point.dot(normal);
+      return along > bounds.min.x + .04 && along < bounds.max.x - .04 && point.y > bounds.min.y + .04 && point.y < bounds.max.y - .04
+        && across > bounds.min.z - .05 && across < bounds.max.z + .05;
+    }));
 }
 
 // Return the closed pose of the frame, keeping a separate dynamic hinge with

@@ -127,12 +127,12 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
     throw Error('RC07 geometry manifest does not match the runtime pin');
 }
 
-const {buildV101Map} = await import('./build-v101-map.mjs');
-const v101 = await buildV101Map({check});
-await buildSchoolStream(fileURLToPath(root), {...v101, check, previewRoot:'preview-assets/v101-stream/'});
+const {buildV107Map} = await import('./build-v107-map.mjs');
+const v107 = await buildV107Map({check});
+await buildSchoolStream(fileURLToPath(root), {...v107, check, previewRoot:'preview-assets/v107-stream/'});
 // The same core by importance: the building first, then furniture and decor.
-const {buildV101Start} = await import('./build-v101-start.mjs');
-await buildV101Start(fileURLToPath(root), {check});
+const {buildV107Start} = await import('./build-v107-start.mjs');
+await buildV107Start(fileURLToPath(root), {check});
 // Hunt and rooms keep the pinned network map; its light copy opens a round sooner.
 const {buildRoundStart} = await import('./build-round-start.mjs');
 const round = await buildRoundStart(fileURLToPath(root), {check});

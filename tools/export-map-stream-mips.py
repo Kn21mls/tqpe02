@@ -1,5 +1,4 @@
 """Regenerate pinned RC07 distant-view mips offline (Pillow 13)."""
-from argparse import ArgumentParser
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -32,20 +31,10 @@ def exact_images(doc):
 def main():
     from PIL import Image
 
-    parser = ArgumentParser()
-    parser.add_argument("--v101", action="store_true")
-    args = parser.parse_args()
-    if args.v101:
-        map_data = json.loads((ROOT / "dist/room-305/school-v101.json").read_text())
-        pin = map_data["geometry"]["sha256"]
-        parts = ROOT / "preview-assets/v101"
-        count = len(list(parts.glob("school.glb.part*")))
-        output = ROOT / "preview-assets/v101-stream"
-    else:
-        pin = PIN
-        parts = ROOT / "preview-assets/room-305"
-        count = 2
-        output = OUT
+    pin = PIN
+    parts = ROOT / "preview-assets/room-305"
+    count = 2
+    output = OUT
     source = b"".join((parts / f"school.glb.part{i}").read_bytes() for i in range(count))
     if sha256(source).hexdigest() != pin:
         raise RuntimeError("Unexpected source geometry")

@@ -1,6 +1,6 @@
 import {Vector3, Vector4} from 'three';
 
-export const corridorFixtureMaterial = name => /^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_)/.test(name);
+export const corridorFixtureMaterial = name => /^(led_panel|led_off|fluor_tube|Panel diffuser|kz_led_panel_600_|NIS2  \|  lamp|A • Линейная лампа|V104 • Лампа холл)/.test(name);
 export const corridorFade = {value: Array.from({length: 3}, () => new Vector4(0, 0, 0, 0))};
 const floorGap = .45, ageLimit = 16, spacing = 1.8, segmentLimit = 9;
 const delay = .55, fadeOut = .65, recoverAt = 4, fadeIn = 1.4;

@@ -1,3 +1,4 @@
+import {soloLight} from './school-map.js';
 import {canUnzip, download, partBytes, unzip} from './rc07-transfer.js';
 
 // The core is the entire gameplay mesh, with small native-source previews.
@@ -9,9 +10,14 @@ const detailRadius = 20;
 // an omitted image or a forged far-away bound must never pass as ready.
 const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
 const rc07Index = 'a8a621e0f44f1bb8e51ed78e8a7fa866f5f2a46ad017f65d7b4d43017ea56269';
-const v101Source = '6f2e6200d259b2a0ab66578a4fec0366f5442cb7d9318d8da339b6b1739c14e6';
-const v101Index = '37047d7acf02a324e125c4bbb33b84637293ecdc0887a41442ebc15027c95548';
-export const schoolStreamIndex = hash => hash === v101Source ? v101Index : hash === rc07Source ? rc07Index : null;
+const soloSource = 'e882bb31e690fcdca8b174a3c1261b044cf476b5ca018541b3010e917eabb117';
+const soloIndex = 'c50350eb4505ba2a724db6864ac6618ae0419c82881dd6b019a628915d8cd1ce';
+export const schoolStreamIndex = hash => hash === soloSource ? soloIndex : hash === rc07Source ? rc07Index : null;
+export const lightFiles = hash => {
+  const folder = hash === soloSource ? soloLight : '';
+  return ['school-field-' + hash.slice(0,16) + '-r2.bin',
+    ...['floor-light-f1.png','floor-light-f2.png','floor-light-f3.png','floor-irradiance.json','night-panels.png'].map(file => folder + file)];
+};
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const formats = {'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp'};
 
@@ -35,8 +41,7 @@ export function validateStreamingPlan(map, manifest) {
     check(valid(part) && part.url === core.url + '.part' + i &&
       part.bytes === Math.min(partBytes, core.bytes - i*partBytes));
   });
-  const lightAssets = new Set(['school-field-' + pin + '-r2.bin','floor-light-f1.png',
-    'floor-light-f2.png','floor-light-f3.png','floor-irradiance.json','night-panels.png']);
+  const lightAssets = new Set(lightFiles(geometry.sha256));
   check(Array.isArray(lighting));
   for (const light of lighting) check(valid(light) && lightAssets.delete(light.url));
   check(!lightAssets.size);

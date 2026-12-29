@@ -4,6 +4,7 @@ import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
 import {corridorFixtureMaterial, corridorShade} from './corridor-lights.js';
+import {floorKind} from './school-floors.js';
 import {addClassroomEvening} from './classroom-evening.js';
 
 // Look constants. They pair with tools/night_bake.py: a rebaked map needs no code change,
@@ -286,11 +287,12 @@ function gridCeiling(material) {
   };
 }
 
-export async function loadSurfaceTextures(renderer, lighting) {
+// `folder` holds the light baked for one map; the floor pictures are shared by all.
+export async function loadSurfaceTextures(renderer, lighting, folder = '') {
   const loader = new T.TextureLoader();
   const bakedImage = file => lighting ? lighting.texture(file,loader) : loader.loadAsync(file);
   const lights = Promise.all(['floor-light-f1.png', 'floor-light-f2.png', 'floor-light-f3.png'].map(async file => {
-    const map = await bakedImage(file);
+    const map = await bakedImage(folder + file);
     map.flipY = false;
     map.colorSpace = T.NoColorSpace;
     map.premultiplyAlpha = false;
@@ -299,8 +301,8 @@ export async function loadSurfaceTextures(renderer, lighting) {
     map.needsUpdate = true;
     return map;
   }));
-  const metadata = lighting ? lighting.metadata('floor-irradiance.json')
-    : new T.FileLoader().setResponseType('json').loadAsync('floor-irradiance.json');
+  const metadata = lighting ? lighting.metadata(folder + 'floor-irradiance.json')
+    : new T.FileLoader().setResponseType('json').loadAsync(folder + 'floor-irradiance.json');
   const tiles = metadata.then(meta => Promise.all(Object.entries(meta.albedo).map(async ([name, tile]) => {
     const map = await (lighting?.albedo?.(name) ?? loader.loadAsync(`albedo-${name}.jpg`));
     map.colorSpace = T.SRGBColorSpace;
@@ -309,7 +311,7 @@ export async function loadSurfaceTextures(renderer, lighting) {
     map.needsUpdate = true;
     return [name, {map, tile}];
   })));
-  const panels = bakedImage('night-panels.png');
+  const panels = bakedImage(folder + 'night-panels.png');
   const [[light1, light2, light3], meta, entries, panelAtlas] = await Promise.all([lights, metadata, tiles, panels]);
   panelAtlas.flipY = false;
   panelAtlas.colorSpace = T.NoColorSpace;
@@ -379,10 +381,11 @@ export function finishSurfaces(model, renderer, bake) {
     if (material.transparent && material.side === T.DoubleSide) material.forceSinglePass = true;
     if (material.map) material.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const lino = rc07Lighting && material.name === 'f3_lino_light';
-    const floor = lino || /^(floor_|room_|courtyard$|stair$)/.test(material.name);
+    const kind = floorKind(material.name);
+    const floor = lino || /^(floor_|room_|courtyard$|stair$)/.test(kind);
     if (floor) shadeFloor(material, bake, gain);
     // Gloss as in the .blend (coat 0.12-0.2 on a rough base), not a mirror: no fake reflections.
-    if (material.name === 'floor_f2') {
+    if (kind === 'floor_f2') {
       material.roughness = .42;
       material.clearcoat = .12;
       material.clearcoatRoughness = .08;
@@ -426,7 +429,7 @@ export function finishSurfaces(model, renderer, bake) {
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(листы 107|tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
@@ -449,14 +452,14 @@ export function finishSurfaces(model, renderer, bake) {
     // Broad fabric highlights and tighter varnish reflections.
     if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(material.name)) material.roughness = 0.94;
     if (/^leather_/.test(material.name)) material.roughness = 0.56;
-    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$/.test(material.name)) material.roughness = 0.43;
+    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$|^door_107 · /.test(material.name)) material.roughness = 0.43;
     // Foliage and lacquered surfaces: matte under neutral bounce.
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     // Light sources and screens keep their own look; backlit blinds are lit like walls.
     const lamp = corridorFixtureMaterial(material.name) || /^(led_|drop_|fluor_tube|tv_screen|laptop_screen|ic_sign|values_panel)/.test(material.name);
     if (!atriumCanopy && !floor && !lamp && !pane && !material.transparent && material.isMeshStandardMaterial) bakedAmbient(material, bake, gain);
     // Glossy streaks of the ceiling panels; stairs and other matte floors do not reflect.
-    const gloss = material.name === 'floor_f1' ? floorReflection.stone : material.name === 'floor_f2' ? floorReflection.corridor :
+    const gloss = kind === 'floor_f1' ? floorReflection.stone : kind === 'floor_f2' ? floorReflection.corridor :
       lino ? .66 : /^room_/.test(material.name) ? floorReflection.rooms : 0;
     if (gloss) reflectCeilingPanels(material, bake.panelAtlas, false, {...floorReflection, pool: bake.panelPool, gloss});
     if (material.emissive) {

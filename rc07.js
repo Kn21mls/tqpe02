@@ -46,13 +46,13 @@ export function project(mesh, {scale:[sx,sy,sz],rotation}) {
   mesh.geometry.setAttribute('uv', uv);
 }
 
-export function restore(gltf, finishes, bake, {soloV101 = false} = {}) {
+export function restore(gltf, finishes, bake, {soloMap = false} = {}) {
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(mesh => {
     if (!mesh.isMesh || mesh.geometry.attributes.uv) return;
     const material = mesh.material;
     const binding = bindings[material.name];
-    if (!binding || (!soloV101 && gltf.parser.associations.get(material)?.materials !== binding.index)) return;
+    if (!binding || (!soloMap && gltf.parser.associations.get(material)?.materials !== binding.index)) return;
     // One material may be shared by several primitives.
     const map = finishes.get(binding.texture);
     if (material.map && material.map !== map) return;
@@ -64,18 +64,18 @@ export function restore(gltf, finishes, bake, {soloV101 = false} = {}) {
   });
 }
 
-export async function readGeometry(loader, geometry, report, {soloV101 = false} = {}) {
-  if (!soloV101 && geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
+export async function readGeometry(loader, geometry, report, {soloMap = false} = {}) {
+  if (!soloMap && geometry.sha256 !== fieldDigest) throw Error('RC07 manifest mismatch');
   const data = await readParts(geometry.url, geometry.bytes, report, {gzip:true});
   if (globalThis.crypto?.subtle) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('');
     if (hex !== geometry.sha256) throw Error('Room 305 geometry hash mismatch');
   }
-  return parseGeometry(loader, data.buffer, {soloV101});
+  return parseGeometry(loader, data.buffer, {soloMap});
 }
 
-// One walnut board of v101 was exported with a texture but no UV set, so its
+// One walnut board of v107 was exported with a texture but no UV set, so its
 // shader never linked and the board stayed invisible. It samples one point.
 export function giveMissingUV(scene) {
   scene.traverse(({isMesh, geometry, material}) => {
@@ -85,7 +85,7 @@ export function giveMissingUV(scene) {
   });
 }
 
-export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
+export async function parseGeometry(loader, bytes, {soloMap = false} = {}) {
   // Both the full asset and the verified streaming core are self-contained.
   // Use img for object URLs: the isolated CSP forbids fetch(blob:).
   let failed = false;
@@ -100,7 +100,7 @@ export async function parseGeometry(loader, bytes, {soloV101 = false} = {}) {
   const gltf = await loader.parseAsync(bytes, 'maps/');
   if (failed) throw Error('RC07 image decode failed');
   // Before collision trees and static physics so raycasts match the visible fixtures.
-  if (!soloV101) {
+  if (!soloMap) {
     repairRC07Fixtures(gltf.scene);
     restoreOralHall(gltf.scene);
   } else {

@@ -43,7 +43,8 @@ def configure_night(bpy, output):
             continue
         materials = [slot.material.name if slot.material else "" for slot in obj.material_slots]
         fixtures = {i for i, name in enumerate(materials)
-                    if name.startswith(("led_panel", "led_off", "fluor_tube", "Panel diffuser", "kz_led_panel_600_"))}
+                    if name.startswith(("led_panel", "led_off", "fluor_tube", "Panel diffuser", "kz_led_panel_600_",
+                                        "NIS2  |  lampglass", "A • Линейная лампа", "V104 • Лампа холл"))}
         if not fixtures:
             continue
         evaluated = obj.evaluated_get(depsgraph)

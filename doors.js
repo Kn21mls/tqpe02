@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
 
-import {fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
+import {isInsert, roomInsert, fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
@@ -88,20 +88,25 @@ function fitPairedAtriumAssembly(model, leaves) {
   atriumLeaves.add(b);
 }
 
-export function installDoors(model, {extended = false, room305 = false} = {}) {
-  const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name));
-  const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle');
+// `shut` lists the middles of drawn doors that have only a wall behind them.
+export function installDoors(model, {extended = false, room305 = false, shut = []} = {}) {
+  // The v107 school names its new leaves and their hardware (tools/export-v107.py).
+  const isFitting = name => room305 && name.startsWith('door_fit_107 · ');
+  const isNamed = name => room305 && name.startsWith('door_107 · ');
+  const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name)) || isNamed(name);
+  const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle') || isFitting(name);
   const isPane = name => name === 'door_glass' || (room305 && (name === 'door_glass_insert' || name === 'glass' || name === 'f3 • f3_door_poster'));
   model.updateMatrixWorld(true);
   const sources = [];
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
         (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name)
+         || (room305 && isInsert(mesh.material.name))
          || (room305 && ['paper_notice', 'V54 • Печать на памятках'].includes(mesh.material.name)))) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
   const doors = new Map();
-  const leaves = [], frames = [], faces = [];
+  const leaves = [], frames = [], faces = [], attachments = [];
   for (const part of parts) {
     if (!isLeaf(part.mesh.material.name)) continue;
     const height = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).getSize(new Vector3()).y;
@@ -113,9 +118,22 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     if (room305) {
       const frame = roomFrame(part, world);
       if (frame) frames.push(frame);
-      if (!isRoomLeaf(world)) {
+      if (!isRoomLeaf(world, isNamed(part.mesh.material.name))) {
         if (part.points.length === 4) faces.push({part, world});
         continue;
+      }
+      // Faces and edges of one new leaf may wear two materials: still one door.
+      const twin = isNamed(part.mesh.material.name) && leaves.find(leaf => isNamed(leaf.part.mesh.material.name)
+        && Math.abs(leaf.world.bounds.max.x - leaf.world.bounds.min.x - width) < .06
+        && leaf.part.bounds.clone().applyMatrix4(leaf.part.mesh.matrixWorld).getCenter(new Vector3())
+          .distanceTo(part.bounds.clone().applyMatrix4(part.mesh.matrixWorld).getCenter(new Vector3())) < .1);
+      if (twin) {
+        attachments.push({part, leaf:twin});
+        continue;
+      }
+      if (shut.length && isNamed(part.mesh.material.name)) {
+        const middle = part.bounds.getCenter(new Vector3()).applyMatrix4(part.mesh.matrixWorld);
+        if (shut.some(([x, y, z]) => Math.hypot(middle.x - x, middle.y - y, middle.z - z) < .15)) continue;
       }
     } else if (oak ? Math.abs(height - 2.05) > .02
       : height < 1.8 || height > 2.26 || width < .53 || width > 1.8 || depth > .28) continue;
@@ -131,7 +149,6 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     leaves.push({ part, hinge, world });
   }
   const projected = new Vector3();
-  const attachments = [];
   for (const part of parts) {
     let leaf = room305 && isPane(part.mesh.material.name) ? roomAttachment(part, leaves) : leaves.find(({ part: panel }) => panel === part ||
       (part.mesh.material.name === 'door_glass' &&
@@ -140,7 +157,14 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     if (isHandle(part.mesh.material.name)) {
       const bounds = part.bounds.clone().applyMatrix4(part.mesh.matrixWorld);
       const {x, y, z} = bounds.getSize(new Vector3());
-      if (Math.max(x, z) > (extended ? .29 : .23) || y > (extended ? .22 : .13)) continue;
+      if (Math.max(x, z) > (extended ? .29 : .23) || y > (extended ? .22 : .13)) {
+        // Closers, kick plates and notices travel with the leaf they are screwed to.
+        if (isFitting(part.mesh.material.name) && (leaf = roomAttachment(part, leaves, .16))) {
+          part.plate = true;
+          attachments.push({part, leaf});
+        }
+        continue;
+      }
       const center = bounds.getCenter(new Vector3());
       let bestDistance = extended ? .17 : .2;
       for (const candidate of leaves) {
@@ -157,7 +181,15 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
         bestDistance = distance;
         leaf = candidate;
       }
+      // Hinges and plates of the new doors must not decide which side the lever is on.
+      if (isFitting(part.mesh.material.name)) {
+        part.plate = !leaf || Math.max(x, z) < .07 || y > .1;
+        leaf ??= roomAttachment(part, leaves, .16);
+      }
     }
+    if (!leaf && room305 && isInsert(part.mesh.material.name)) leaf = roomInsert(part, leaves);
+    // Rails and edge strips of a new leaf are not panels themselves.
+    if (!leaf && isNamed(part.mesh.material.name) && !attachments.some(entry => entry.part === part)) leaf = roomAttachment(part, leaves, .1);
     if (leaf) attachments.push({part, leaf});
   }
 
@@ -167,7 +199,7 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   }
   const align = [];
   for (const leaf of leaves) {
-    const handle = attachments.find(entry => entry.leaf === leaf && isHandle(entry.part.mesh.material.name));
+    const handle = attachments.find(entry => entry.leaf === leaf && !entry.part.plate && isHandle(entry.part.mesh.material.name));
     if (room305) {
       align.push(fitRoomLeaf(leaf, frames, handle?.part));
       continue;
@@ -211,7 +243,19 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
     doors.set(mesh, leaf.hinge);
     part.moved = true;
   }
-  for (const entry of attachments) attach(entry);
+  // Thirty screws and plates of one door are one draw, not thirty.
+  const sets = new Map();
+  for (const entry of attachments) {
+    if (!isFitting(entry.part.mesh.material.name)) { attach(entry); continue; }
+    const key = entry.part.mesh.uuid + entry.leaf.hinge.uuid;
+    if (!sets.has(key)) sets.set(key, []);
+    sets.get(key).push(entry);
+  }
+  for (const entries of sets.values()) {
+    const [{part, leaf}] = entries, bounds = new Box3();
+    for (const entry of entries) { bounds.union(entry.part.bounds); entry.part.moved = true; }
+    attach({leaf, part:{mesh:part.mesh, bounds, triangles:entries.flatMap(entry => entry.part.triangles)}});
+  }
   for (const close of align) close();
   if (room305) {
     model.updateMatrixWorld(true);

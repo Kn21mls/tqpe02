@@ -33,12 +33,16 @@ export function validateSchoolMap(map) {
   const ids = validateSpawns(map.spawns);
   if (!ids.has(map.defaultSpawnId)) throw new Error('Missing default map spawn: ' + map.defaultSpawnId);
   if (Object.hasOwn(map, 'operatorsReview')) validateOperatorsReview(map.operatorsReview);
+  if (Object.hasOwn(map, 'shutDoors') && !(Array.isArray(map.shutDoors)
+      && map.shutDoors.every(at => Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)))) throw new Error('Invalid shut doors');
   return map;
 }
 
 const pending = new Map();
-export function loadSchoolMap({soloV101 = false} = {}) {
-  const url = soloV101 ? 'school-v101.json' : 'school-map.json';
+// Free Play has a school and a light of its own; every room keeps the shared ones.
+export const soloLight = 'v107/';
+export function loadSchoolMap({soloMap = false} = {}) {
+  const url = soloMap ? 'school-v107.json' : 'school-map.json';
   if (!pending.has(url)) {
     pending.set(url, fetch(url, {cache: 'no-cache'}).then(response => {
       if (!response.ok) throw new Error('School map request failed: ' + response.status);
