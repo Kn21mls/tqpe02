@@ -11,7 +11,7 @@ const detailRadius = 20;
 const rc07Source = 'dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da';
 const rc07Index = 'a8a621e0f44f1bb8e51ed78e8a7fa866f5f2a46ad017f65d7b4d43017ea56269';
 const soloSource = 'e882bb31e690fcdca8b174a3c1261b044cf476b5ca018541b3010e917eabb117';
-const soloIndex = 'bed81f5ce62d7a4920605d716cde39294b6e93bd09152a24620574b67b245d70';
+const soloIndex = 'c50350eb4505ba2a724db6864ac6618ae0419c82881dd6b019a628915d8cd1ce';
 export const schoolStreamIndex = hash => hash === soloSource ? soloIndex : hash === rc07Source ? rc07Index : null;
 export const lightFiles = hash => {
   const folder = hash === soloSource ? soloLight : '';

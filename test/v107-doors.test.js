@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
-import {installDoors} from '../doors.js';
+import {Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
+import {installDoors, splitParts} from '../doors.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 const piece = (name, size, at) => {
@@ -27,16 +27,39 @@ test('a new leaf takes its edge strip, lever and closer along, and stays one doo
   assert.ok(hinge.getWorldPosition(new Vector3()).x < -.4);
 });
 
-test('every door drawn into the v107 school opens as a whole', async () => {
+test('the window of a new leaf swings with it, and the frame around the leaf stays', () => {
+  const model = new Group(), bead = 'V104 • Дуб холл рама';
+  model.add(
+    piece('door_107 · Дуб', [.9, 2, .04], [0, 1, 0]),
+    piece(bead, [.14, .9, .05], [.2, 1.3, 0]),
+    piece('glass', [.1, .86, .01], [.2, 1.3, 0]),
+    piece(bead, [.02, 2, .06], [.46, 1, 0]),
+    piece('glass', [.4, .4, .01], [0, 1.3, .6]));
+  const doors = installDoors(model, {extended: true, room305: true}), [hinge] = new Set(doors.values());
+  assert.equal(hinge.children.filter(mesh => mesh.isMesh).length, 3);
+});
+
+test('a door drawn on a wall stays shut', () => {
+  const model = new Group();
+  model.add(piece('door_107 · Дуб', [.9, 2, .04], [0, 1, 0]), piece('door_107 · Дуб', [.9, 2, .04], [4, 1, 0]));
+  assert.equal(new Set(installDoors(model, {extended: true, room305: true, shut: [[4, 1, 0]]}).values()).size, 1);
+});
+
+test('every door drawn into the v107 school opens as a whole, except those with a wall behind', async () => {
   const data = new URL('../dist/room-305/', import.meta.url);
-  const {geometry} = JSON.parse(await readFile(new URL('school-v107.json', data)));
+  const {geometry, shutDoors} = JSON.parse(await readFile(new URL('school-v107.json', data)));
   const scene = await loadMapScene(await readFile(new URL(geometry.url, data)));
-  const doors = installDoors(scene, {extended: true, room305: true}), fresh = new Set();
+  const doors = installDoors(scene, {extended: true, room305: true, shut: shutDoors}), fresh = new Set();
   for (const [mesh, hinge] of doors) if (mesh.material.name.startsWith('door_107 · ')) fresh.add(hinge);
-  assert.ok(fresh.size >= 40, fresh.size + ' new doors');
-  const left = [];
+  assert.equal(shutDoors.length, 12);
+  assert.ok(fresh.size >= 30, fresh.size + ' new doors');
+  const left = [], box = new Box3();
   scene.traverse(mesh => {
-    if (mesh.isMesh && mesh.material.name.startsWith('door_107 · ') && !doors.has(mesh) && mesh.geometry.index.count) left.push(mesh.material.name);
+    if (!mesh.isMesh || !mesh.material.name.startsWith('door_107 · ') || doors.has(mesh)) return;
+    for (const part of splitParts(mesh)) {
+      const middle = box.copy(part.bounds).applyMatrix4(mesh.matrixWorld).getCenter(new Vector3());
+      if (!shutDoors.some(at => middle.distanceTo(new Vector3(...at)) < 1.2)) left.push(middle.toArray().map(value => +value.toFixed(1)).join());
+    }
   });
   assert.deepEqual(left, []);
 });

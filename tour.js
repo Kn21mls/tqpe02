@@ -1088,7 +1088,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
   panes.push(pane);
   applyGlass();
   await rest();
-  const hinges = complete ? installDoors(model, {extended:true, room305:true}) : new Map();
+  const hinges = complete ? installDoors(model, {extended:true, room305:true, shut:map.shutDoors}) : new Map();
   model.updateMatrixWorld(true);
   await rest();
   const parts = [];
@@ -1648,7 +1648,7 @@ async function load(state, network, {soloMap = false} = {}){
   roundGlass = Boolean(network);
   panes = [createLightGlass(g.scene)];
   applyGlass();
-  const hinges = installDoors(g.scene, {extended: true, room305: rc07});
+  const hinges = installDoors(g.scene, {extended: true, room305: rc07, shut: map.shutDoors});
   if (!network && adapter && !soloMap) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07 && !soloMap) {
     recessLk3Entrance(g.scene, hinges, {preserveStair: !network});

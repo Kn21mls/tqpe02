@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
 
-import {fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
+import {isInsert, roomInsert, fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
@@ -88,7 +88,8 @@ function fitPairedAtriumAssembly(model, leaves) {
   atriumLeaves.add(b);
 }
 
-export function installDoors(model, {extended = false, room305 = false} = {}) {
+// `shut` lists the middles of drawn doors that have only a wall behind them.
+export function installDoors(model, {extended = false, room305 = false, shut = []} = {}) {
   // The v107 school names its new leaves and their hardware (tools/export-v107.py).
   const isFitting = name => room305 && name.startsWith('door_fit_107 · ');
   const isNamed = name => room305 && name.startsWith('door_107 · ');
@@ -100,6 +101,7 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
   model.traverse(mesh => {
     if (mesh.isMesh && mesh.geometry.index &&
         (isLeaf(mesh.material.name) || isHandle(mesh.material.name) || isPane(mesh.material.name)
+         || (room305 && isInsert(mesh.material.name))
          || (room305 && ['paper_notice', 'V54 • Печать на памятках'].includes(mesh.material.name)))) sources.push(mesh);
   });
   const parts = sources.flatMap(splitParts);
@@ -128,6 +130,10 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
       if (twin) {
         attachments.push({part, leaf:twin});
         continue;
+      }
+      if (shut.length && isNamed(part.mesh.material.name)) {
+        const middle = part.bounds.getCenter(new Vector3()).applyMatrix4(part.mesh.matrixWorld);
+        if (shut.some(([x, y, z]) => Math.hypot(middle.x - x, middle.y - y, middle.z - z) < .15)) continue;
       }
     } else if (oak ? Math.abs(height - 2.05) > .02
       : height < 1.8 || height > 2.26 || width < .53 || width > 1.8 || depth > .28) continue;
@@ -181,6 +187,7 @@ export function installDoors(model, {extended = false, room305 = false} = {}) {
         leaf ??= roomAttachment(part, leaves, .16);
       }
     }
+    if (!leaf && room305 && isInsert(part.mesh.material.name)) leaf = roomInsert(part, leaves);
     // Rails and edge strips of a new leaf are not panels themselves.
     if (!leaf && isNamed(part.mesh.material.name) && !attachments.some(entry => entry.part === part)) leaf = roomAttachment(part, leaves, .1);
     if (leaf) attachments.push({part, leaf});

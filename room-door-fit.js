@@ -45,6 +45,21 @@ export function roomAttachment(part, leaves, reach = .065) {
   return owner;
 }
 
+// The little window of a new leaf: its beads, its pane and what glows behind it.
+// They wear materials that frames and windows use too, so only a piece that
+// lies inside the leaf, clear of its edges, belongs to it.
+export const isInsert = name => /^(glass$|V104 • (Дуб (холл|светлый) рама|Свет за дверью))/.test(name);
+export function roomInsert(part, leaves) {
+  const point = new Vector3();
+  return leaves.find(({part: panel, world: {axis, normal, bounds}}) => panel.mesh.material.name.startsWith('door_107 · ')
+    && part.points.every(vertex => {
+      point.copy(vertex).applyMatrix4(part.mesh.matrixWorld);
+      const along = point.dot(axis), across = point.dot(normal);
+      return along > bounds.min.x + .04 && along < bounds.max.x - .04 && point.y > bounds.min.y + .04 && point.y < bounds.max.y - .04
+        && across > bounds.min.z - .05 && across < bounds.max.z + .05;
+    }));
+}
+
 // Return the closed pose of the frame, keeping a separate dynamic hinge with
 // an exact zero resting angle. Its +X runs to the latch. This same frame
 // serves Three's raycasts, the player capsule, and the Rapier furniture test.

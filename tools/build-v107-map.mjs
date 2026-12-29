@@ -1,8 +1,11 @@
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {DoubleSide, Raycaster, Vector3} from 'three';
+import {acceleratedRaycast, computeBoundsTree} from 'three-mesh-bvh';
+import {installDoors} from '../doors.js';
 import {validateSchoolMap} from '../school-map.js';
-import {checkSpawnGeometry, readPackedMapJSON} from './check_map_geometry.js';
+import {checkSpawnGeometry, loadMapScene, readPackedMapJSON} from './check_map_geometry.js';
 import {partBytes} from '../rc07-transfer.js';
 import {readStreamGlb, writeGlb} from './build-map-stream.mjs';
 
@@ -44,12 +47,46 @@ function plainMap(bytes) {
   return writeGlb(gltf, bin);
 }
 
+// Doors drawn on a wall: something solid across most of the way within a step of
+// the leaf. They stay shut, a player must not open one and face plaster.
+async function blindDoors(bytes) {
+  const scene = await loadMapScene(bytes), ray = new Raycaster(), solid = [];
+  const hinges = new Set(installDoors(scene, {extended: true, room305: true}).values());
+  scene.updateMatrixWorld(true);
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    mesh.material.side = DoubleSide;
+    if (!mesh.isInstancedMesh && mesh.geometry.index?.count) {
+      computeBoundsTree.call(mesh.geometry);
+      mesh.raycast = acceleratedRaycast;
+    }
+    solid.push(mesh);
+  });
+  ray.far = .35;
+  return [...hinges].flatMap(hinge => {
+    const leaf = hinge.children.find(mesh => mesh.material?.name.startsWith('door_107 · '));
+    if (!leaf) return [];
+    const middle = hinge.userData.leafBounds.getCenter(new Vector3()).applyMatrix4(hinge.matrixWorld);
+    const along = middle.clone().sub(hinge.getWorldPosition(new Vector3())).setY(0).normalize();
+    const own = new Set(hinge.children), blocked = [1, -1].some(side => {
+      const across = new Vector3(-along.z * side, 0, along.x * side);
+      let hits = 0;
+      for (const up of [-.6, -.2, .2, .6]) for (const aside of [-.2, 0, .2]) {
+        ray.set(middle.clone().addScaledVector(along, aside).setY(middle.y + up), across);
+        if (ray.intersectObjects(solid, false).some(({object}) => !own.has(object))) hits++;
+      }
+      return hits > 7;
+    });
+    return blocked ? [middle.toArray().map(value => +value.toFixed(2))] : [];
+  });
+}
+
 function makeMap(bytes, reference) {
-  const {schemaVersion, coordinateSystem, defaultSpawnId, spawns, operatorsReview} = reference;
+  const {schemaVersion, coordinateSystem, defaultSpawnId, spawns, operatorsReview, shutDoors} = reference;
   const sha256 = sha(bytes);
   const map = {schemaVersion, coordinateSystem,
     geometry: {url: 'maps/school-' + sha256.slice(0, 16) + '.glb', sha256, bytes: bytes.length},
-    defaultSpawnId, spawns, operatorsReview};
+    defaultSpawnId, spawns, operatorsReview, shutDoors};
   return validateSchoolMap({...map, version: sha(JSON.stringify(map))});
 }
 
@@ -89,6 +126,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     // Room 305 has its real desks now, one of them at the old entry.
     reference.operatorsReview.entry.position = [39.2, 9.27, 38.9];
     reference.spawns = reference.spawns.map(spawn => ({...spawn, ...moved[spawn.id]}));
+    reference.shutDoors = await blindDoors(bytes);
+    console.log('Doors drawn on a wall stay shut:', JSON.stringify(reference.shutDoors));
     const map = makeMap(bytes, reference);
     await checkSpawnGeometry(bytes, map.spawns, map.defaultSpawnId, map.operatorsReview?.entry);
     await mkdir(inputs, {recursive:true});

@@ -18,7 +18,7 @@ const packs = 3;
 
 // Everything a player can fall through, bump into while walking or see as a hole,
 // plus the materials that installDoors reads as one set.
-const building = /^(floor|room_|wall_|ceiling|stair|courtyard|granite|door|kz_door|stainless$|f3_brass_handle|window|glass$|rail|roof|plenum|grid_bronze|f3_lino|f3 • f3_door_poster|paper_notice|fluor_tube|led_|kz_led|drop_|sign_|ic_sign|tactile|blind|roller|vertical_blind|stair_blind|hall_maple|values_panel|column|bitumen|slab|concrete|V54 • |V74 • |V77 · |78 · (Серый|Светл|Минер|Штук)|85 · Керамика|90 · |7[79] · (Керамика|Серая|Тёплое|Потол|Стен|Плит))/;
+const building = /^(floor|room_|wall_|ceiling|stair|courtyard|granite|door|kz_door|stainless$|f3_brass_handle|window|glass$|rail|roof|plenum|grid_bronze|f3_lino|f3 • f3_door_poster|paper_notice|fluor_tube|led_|kz_led|drop_|sign_|ic_sign|tactile|blind|roller|vertical_blind|stair_blind|hall_maple|values_panel|V104 • (Дуб (холл|светлый) рама|Свет за дверью)|column|bitumen|slab|concrete|V54 • |V74 • |V77 · |78 · (Серый|Светл|Минер|Штук)|85 · Керамика|90 · |7[79] · (Керамика|Серая|Тёплое|Потол|Стен|Плит))/;
 // The outside of the building is only seen through night windows, and the metal
 // grid between the ceiling tiles weighs as much as all the walls together.
 const outside = /^(wall_ext|wall_facade|skirting|ceiling_107 · V104 • Т профиль)/;
