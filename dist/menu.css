@@ -106,7 +106,14 @@ body:has(#game-lobby:not([hidden])){overflow:hidden}
 #room-invite:has(#room-qr:not([hidden])) :is(#room-invite-code,#copy-room,#room-invite-link,#room-roster){grid-column:1}
 #room-invite:has(#room-qr:not([hidden])) #copy-room{justify-self:start}
 #room-qr{grid-column:2;grid-row:1/span 4;align-self:start;width:128px;height:128px;border-radius:2px}
-#room-invite #enter-lan{margin-top:6px}
+/* A room exists: the start button takes the first place, the way out the last. */
+.stage #screen-room .sheet:has(#room-invite:not([hidden])){display:flex;flex-direction:column}
+#screen-room .sheet:has(#room-invite:not([hidden])) :is(.tabs,#create-room){display:none}
+#screen-room .sheet:has(#room-invite:not([hidden])) .pane{order:3}
+#screen-room .sheet:has(#room-invite:not([hidden])) .room-status{order:1}
+#screen-room .sheet:has(#room-invite:not([hidden])) .room-invite{order:2}
+#room-invite #enter-lan{order:-1;margin:0 0 6px}
+#room-invite:has(#room-qr:not([hidden])):has(#enter-lan:not([hidden])) #room-qr{grid-row:2/span 4}
 
 /* ---------------------------------------------------------------- people */
 #contacts-title{margin:0;color:var(--lamp);font:600 16px/1.3 var(--f-text);letter-spacing:0;text-transform:none}
