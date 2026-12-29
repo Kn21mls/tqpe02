@@ -90,17 +90,21 @@ function makeMap(bytes, reference) {
   return validateSchoolMap({...map, version: sha(JSON.stringify(map))});
 }
 
-export async function buildV107Map({check = false} = {}) {
-  const map = validateSchoolMap(JSON.parse(await readFile(manifest, 'utf8')));
-  const count = Math.ceil(map.geometry.bytes / partBytes);
+export async function readV107MapSource(geometry) {
+  const count = Math.ceil(geometry.bytes / partBytes);
   const parts = await Promise.all(Array.from({length: count}, (_, i) => readFile(partUrl(i))));
   const bytes = Buffer.concat(parts);
-  const expected = makeMap(bytes, map);
-  if (map.version !== expected.version || map.geometry.sha256 !== expected.geometry.sha256 ||
-      map.geometry.bytes !== bytes.length ||
+  if (geometry.bytes !== bytes.length || geometry.sha256 !== sha(bytes) ||
       parts.some((part, i) => part.length !== Math.min(partBytes, bytes.length - i * partBytes))) {
-    throw Error('v107 map parts or manifest are stale');
+    throw Error('v107 map source parts do not match the manifest');
   }
+  return bytes;
+}
+
+export async function buildV107Map({check = false} = {}) {
+  const map = validateSchoolMap(JSON.parse(await readFile(manifest, 'utf8')));
+  const bytes = await readV107MapSource(map.geometry);
+  if (map.version !== makeMap(bytes, map).version) throw Error('v107 map manifest is stale');
   if (check) await checkSpawnGeometry(bytes, map.spawns, map.defaultSpawnId, map.operatorsReview?.entry);
   const emit = async (name, expectedBytes) => {
     const path = new URL(name, site);

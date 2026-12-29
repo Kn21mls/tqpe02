@@ -4,6 +4,7 @@ import test from 'node:test';
 import {Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3} from 'three';
 import {installDoors, splitParts} from '../doors.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
+import {readV107MapSource} from '../tools/build-v107-map.mjs';
 
 const piece = (name, size, at) => {
   const mesh = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial({name}));
@@ -48,7 +49,7 @@ test('a door drawn on a wall stays shut', () => {
 test('every door drawn into the v107 school opens as a whole, except those with a wall behind', async () => {
   const data = new URL('../dist/room-305/', import.meta.url);
   const {geometry, shutDoors} = JSON.parse(await readFile(new URL('school-v107.json', data)));
-  const scene = await loadMapScene(await readFile(new URL(geometry.url, data)));
+  const scene = await loadMapScene(await readV107MapSource(geometry));
   const doors = installDoors(scene, {extended: true, room305: true, shut: shutDoors}), fresh = new Set();
   for (const [mesh, hinge] of doors) if (mesh.material.name.startsWith('door_107 · ')) fresh.add(hinge);
   assert.equal(shutDoors.length, 12);
