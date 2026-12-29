@@ -4575,7 +4575,7 @@ function frame(time) {
     const source = readMoveInput();
     const beforeX = camera.position.x, beforeZ = camera.position.z;
     const oldFootY=camera.position.y-eye, onFloor=grounded;
-    updateMovement(dt, source, gripFurniture());
+    nearestMeshHit.whileStill(() => updateMovement(dt, source, gripFurniture()));
     if (strideAllowed()) {
       const dx=camera.position.x-beforeX, dz=camera.position.z-beforeZ;
       if (strideCamera.update(dt, Math.hypot(dx,dz), camera.position.y-eye-oldFootY,
