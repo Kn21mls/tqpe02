@@ -226,6 +226,8 @@ export function createRemoteStudents(scene, makeMonster, studentModel = null, gr
           // Preserve per-frame network interpolation, but sample distant skeletons
           // at up to 15 Hz. Hysteresis prevents jitter around the distance cutoff.
           const viewDistance = hasViewer ? viewer.distanceToSquared(root.position) : 0;
+          // Two people on one spot: never show the inside of the other one's head.
+          root.visible = !hasViewer || down || viewDistance >= (root.visible ? .30 : .36) ** 2;
           actor.farAnimation = hasViewer && viewDistance >= (actor.farAnimation ? 20 : 24) ** 2;
           const holdingPeer = Boolean(body & poseCarryingPeer);
           actor.crouched = Boolean(body & poseCrouched);

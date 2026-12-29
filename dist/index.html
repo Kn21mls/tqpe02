@@ -132,7 +132,7 @@
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
         <div class="code-row">
-          <input id="room-code" maxlength="10" pattern="[a-fA-F0-9]{10}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
+          <input id="room-code" maxlength="11" pattern="[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
           <button class="go" id="join-room-submit">Подключиться</button>
         </div>
       </form>
@@ -312,6 +312,7 @@
         <label class="check"><span data-setting-copy="counter">Показывать FPS</span><input id="counter" type="checkbox"></label>
       </fieldset>
       <fieldset><legend data-setting-copy="control">Управление</legend>
+        <label class="setting-select"><span>Язык / Language</span><select id="settings-language"><option value="ru">Русский</option><option value="en">English</option></select></label>
         <label class="range"><span data-setting-copy="mouse">Чувствительность мыши</span><output id="sensitivity-value" for="sensitivity"></output><input id="sensitivity" type="range" min="25" max="250" step="5"></label>
         <label class="range"><span data-setting-copy="touch">Чувствительность касаний</span><output id="touch-sensitivity-value" for="touch-sensitivity"></output><input id="touch-sensitivity" type="range" min="25" max="250" step="5"></label>
         <button id="sensitivity-reset" class="ghost" type="button" data-setting-copy="sensitivityReset">Сбросить чувствительность</button>

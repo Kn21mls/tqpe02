@@ -73,7 +73,7 @@ export async function supportsOperators(service, request = fetch) {
 // only a source of a code: its host never chooses the room service.
 export function readRoomCode(value) {
   const input = String(value ?? '').trim();
-  let code = input;
+  let code = input.replace(/[\s-]+/g, ''); // Shown and read aloud as two groups.
   if (/^https?:\/\//i.test(input)) {
     try { code = new URL(input).searchParams.get('room') ?? ''; }
     catch { return ''; }

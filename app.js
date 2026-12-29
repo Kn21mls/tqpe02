@@ -173,7 +173,7 @@ function renderRoom() {
   const networkMode = roomMode ?? selectedMode;
   const available = roomService ? roomModeAvailable(networkMode, roomService.modes) : networkMode === 'free' && serviceState !== 'checking';
   const details = roomSnapshot ? copy.lanHeads + ' ' + roomSnapshot.players.length + '/' + roomMax
-    + (roomLatency != null ? ' · ' + roomLatency + ' ms' : '') : '';
+    + (roomLatency != null ? ' · ' + roomLatency + (gameLanguage === 'en' ? ' ms' : ' мс') : '') : '';
   const online = roomService?.kind === 'online';
   $('room-title').textContent = online ? (roomService.localPreview ? copy.localRoomTitle : copy.onlineRoomTitle)
     : roomService ? copy.lanTitle : copy.roomTitle;
@@ -347,7 +347,12 @@ async function startRoom(code, transferred = false) {
       selectedMode = mode;
       updateModeCard();
     }
-    $('room-invite-code').textContent = invite;
+    // Two groups of five are easier to read aloud; the text itself stays whole.
+    $('room-invite-code').replaceChildren(...[invite.slice(0, 5), invite.slice(5)].map(part => {
+      const group = document.createElement('span');
+      group.textContent = part;
+      return group;
+    }));
     if (link) {
       for (const id of ['room-invite-link','game-invite-link']) {
         $(id).href = link;
@@ -604,7 +609,7 @@ function updateModeCard() {
   $('mode-opposition').hidden = selectedMode !== 'hunt';
   $('mode-player-count').textContent = count === '1' ? copy.factPlayers : copy.lanHeads + ' ' + count;
   $('selected-mode-time').textContent = selectedMode === 'chaos' && roomService?.chaosCircuit
-    ? '2 × 45 ' + copy.huntSeconds : card.duration ? copy[card.duration] : card.seconds ? card.seconds + ' s' : '';
+    ? '2 × 45 ' + copy.huntSeconds : card.duration ? copy[card.duration] : card.seconds ? card.seconds + (gameLanguage === 'en' ? ' s' : ' с') : '';
   $('start-solo').hidden = !card.solo;
   $('start-room').hidden = !network;
   $('start-room').textContent = copy.lanCreate;
@@ -829,7 +834,7 @@ function applyLanguage() {
     if (typeof text === 'string') element.textContent = text;
   }
   renderRoom();
-  $('game-language').value = gameLanguage;
+  $('game-language').value = $('settings-language').value = gameLanguage;
   localizeSettings($('options'), language);
   localizeHudPreferences(language);
   localizeSoundMix(language);
@@ -844,10 +849,13 @@ function applyLanguage() {
   if (area === 'hunt') $('tour').setAttribute('aria-label', copy.modeHunt);
   updateGameProfile();
 }
-$('game-language').onchange = () => {
-  gameLanguage = $('game-language').value;
+for (const field of [$('game-language'), $('settings-language')]) field.onchange = () => {
+  gameLanguage = field.value;
   try { localStorage.setItem('nisLanguage', gameLanguage); } catch {}
   applyLanguage();
+  huntHud?.setLanguage(gameLanguage);
+  applySettings();
+  if (!$('options').hidden) $('panelTitle').textContent = tapeLabels[gameLanguage].settings;
 };
 
 // A flight is an event, not a permanent statistics panel. Keep the final

@@ -717,6 +717,10 @@ export function configure(settings){
     qualitySampling = false;
     adaptiveCpuMs = undefined;
   }
+  if (active && settings.language && settings.language !== language) {
+    language = settings.language;
+    syncMouseCapture();
+  }
   const qualityChanged = prefs?.quality !== settings.quality;
   prefs=settings;
   if (qualityChanged) refreshTextureFiltering?.(prefs.quality);
