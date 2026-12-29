@@ -97,6 +97,7 @@ import {createNearestHit} from './nearest-hit.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import {finishBoundsTrees, postponeBoundsTrees} from './late-bounds.js';
 import {buildMapBoundsTrees} from './map-load-queue.js';
 T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
@@ -1143,6 +1144,33 @@ function arrivalLabel() {
   return label;
 }
 
+// Link every surface a few at a time, for the exact target the game draws to.
+async function warmSchool(model, {share, rest}) {
+  const seen = new Set(), queue = [], batch = new T.Group();
+  model.traverse(mesh => {
+    const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    queue.push(mesh);
+  });
+  const spread = async task => {
+    for (let i = 0; i < queue.length && active; i += 3) {
+      await share();
+      task(queue.slice(i, i + 3));
+    }
+  };
+  await spread(some => {
+    batch.children = some; // Borrowed for traversal, never reparented.
+    nightOutput.warmScene(batch, camera, scene);
+    batch.children = [];
+  });
+  // The driver links on its own threads; drawing sooner would wait for it.
+  for (const limit = performance.now() + 4000; active && performance.now() < limit; await rest()) {
+    if (renderer.info.programs.every(program => program.isReady?.() ?? true)) break;
+  }
+  await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
+}
+
 // The last megabytes are only sharper pictures, one short upload at a time.
 async function sharpenSchool({start, look, signs, pictures, soloV101}, rest) {
   const swap = async (texture, image) => { await rest(); start.sharpen(texture, image, renderer); dirty = true; };
@@ -1255,7 +1283,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   async function complete() {
     const chairs = await furniture;
     const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget});
-    await warm(decorated.model);
+    await warmSchool(decorated.model, {share, rest});
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
     standIns.push(decorated.model);
@@ -1277,7 +1305,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     look.bake.albedo = {...look.albedo};
     const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget});
     await stream.finish(look.bake, currentSchoolField());
-    await warm(whole.model);
+    await warmSchool(whole.model, {share, rest});
     for (const mesh of whole.parts) {
       await share();
       splitSchoolProp(mesh);
@@ -1331,33 +1359,6 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     }
     if (equip && solo === session) $('item-select').hidden = !sandbox;
     dirty = true;
-  }
-
-  // Link every surface a few at a time, for the exact target the game draws to.
-  async function warm(model) {
-    const seen = new Set(), queue = [], batch = new T.Group();
-    model.traverse(mesh => {
-      const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      queue.push(mesh);
-    });
-    const spread = async task => {
-      for (let i = 0; i < queue.length && active; i += 3) {
-        await share();
-        task(queue.slice(i, i + 3));
-      }
-    };
-    await spread(some => {
-      batch.children = some; // Borrowed for traversal, never reparented.
-      nightOutput.warmScene(batch, camera, scene);
-      batch.children = [];
-    });
-    // The driver links on its own threads; drawing sooner would wait for it.
-    for (const limit = performance.now() + 4000; active && performance.now() < limit; await rest()) {
-      if (renderer.info.programs.every(program => program.isReady?.() ?? true)) break;
-    }
-    await spread(some => { nightOutput.rehearse(some, camera, scene); dirty = true; });
   }
 
   async function refine(signs) {
@@ -1483,8 +1484,8 @@ async function openRound(spawnId, network) {
   const arrived = {...round.openRound(pack), look, async signs(gltf) { arrived.pictures = await start.authoredTextures(gltf, round.authored); }};
   const state = {signal:controller.signal, spawnId, arrived};
   try {
-    await load(state, network);
-    roundPictures = {start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
+    const model = await load(state, network);
+    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
     round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
@@ -1628,7 +1629,8 @@ async function load(state, network, {soloV101 = false} = {}){
   const stream = state?.stream;
   const yieldFrame = stream && streamRender && renderer.extensions.has('KHR_parallel_shader_compile')
     ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
-  await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
+  if (arrived) postponeBoundsTrees(collisionMeshes);
+  else await buildMapBoundsTrees(collisionMeshes, computeBoundsTree, {yieldFrame});
   state?.signal.throwIfAborted();
   if (stream) {
     performance.mark('nis-stream:bvh');
@@ -1663,6 +1665,7 @@ async function load(state, network, {soloV101 = false} = {}){
     // scene here stalls some Safari/Metal drivers.
   }
   if (lightLabRequest && map.geometry.sha256 === lightLabMap) lightLab = createSchoolLightLab(g.scene, renderer, scene, {baked:lightLabRequest === 'baked',locker:lightLabRequest === 'locker-baked'});
+  return g.scene;
 }
 export function throwPlane() {
   if (!active || paused || !solo) return;
@@ -3732,9 +3735,11 @@ export async function firstSoloFrame() {
     quickStart?.begin();
     if (foyer?.walking) foyer.label.hidden = false;
     if (roundPictures) {
-      const late = roundPictures;
+      const late = roundPictures, turns = takeTurns();
       roundPictures = null;
-      sharpenSchool(late, takeTurns().rest).then(() => performance.mark('nis-round:refined'))
+      // First what the player will meet round the corner, then sharper pictures.
+      warmSchool(late.model, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
+        .then(() => { performance.mark('nis-round:whole'); return sharpenSchool(late, turns.rest); }).then(() => performance.mark('nis-round:refined'))
         .catch(error => console.warn('Keeping the small pictures', error));
     }
   }
