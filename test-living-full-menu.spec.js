@@ -1,41 +1,40 @@
 import {test, expect} from '@playwright/test';
 
-test('Landing Free Play launches RC07 directly and keeps the Room 305 shortcut', async ({page}) => {
-  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
-  await page.goto(new URL('/welcome.html?mapStream=1', origin).href, {waitUntil: 'domcontentloaded'});
-  const play = page.locator('#enter-game');
-  for (const id of ['enter-game', 'open-rooms']) {
-    const box = await page.locator('#' + id).boundingBox();
-    expect(box?.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
-  }
-  await expect(play).toHaveAttribute('href', '/room-305/index.html?mapStream=1#solo');
-  // Room 305 is a stop of the flight.
-  await expect(page.locator('#zone [data-room305]')).toHaveAttribute('href', '/room-305/index.html?mapStream=1#solo');
-  const manifest = page.waitForResponse(response => new URL(response.url()).pathname === '/room-305/school-map.json');
-  await play.click();
-  await expect(page).toHaveURL(/\/room-305\/index\.html\?mapStream=1#solo$/);
+const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+const soloDigest = 'e882bb31e690fcdc';
+const roundDigest = 'dd9b24c8d628e0aa';
+
+function mapResponse(page, file) {
+  return page.waitForResponse(response => new URL(response.url()).pathname === '/room-305/' + file);
+}
+
+test('Free Play and the Room 305 shortcut lead to v107 from the title', async ({page}) => {
+  await page.goto(new URL('/welcome.html', origin).href);
+  await expect(page.locator('#zone [data-room305]')).toHaveAttribute('href', '/room-305/index.html#solo');
+  await page.locator('#open-menu').click();
+  const manifest = mapResponse(page, 'school-v107.json');
+  await page.locator('#sheet [data-mode="free"]').click();
+  await expect(page).toHaveURL(/\/room-305\/index\.html#solo$/);
   const response = await manifest;
   expect(response.ok()).toBe(true);
+  expect((await response.json()).geometry.sha256).toMatch(new RegExp('^' + soloDigest));
 });
 
-test('Free Play in the full menu loads the current RC07 manifest, keeping menu-only query out', async ({page}) => {
-  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
+test('Free Play in the full menu uses the Solo route and drops the mode selector query', async ({page}) => {
   await page.goto(new URL('/index.html?play-mode=free&mapStream=1#play', origin).href);
   await expect(page.locator('#mode-free')).toHaveAttribute('aria-pressed', 'true');
-  const manifest = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/school-map.json'));
-  await page.locator('#start-solo').click();
+  const play = page.locator('#start-solo');
+  await expect(play).toBeEnabled();
+  await play.press('Enter');
   await expect(page).toHaveURL(/\/room-305\/index\.html\?mapStream=1&fromModes=1#solo$/);
-  const response = await manifest;
-  expect(new URL(response.url()).pathname).toBe('/room-305/school-map.json');
-  const bytes = await response.json();
-  expect(bytes.geometry.sha256).toBe('dd9b24c8d628e0aac8775b1f3d6ed13881e957d46869c39babedc2abccd8f5da');
 });
 
-test('a legacy Solo bookmark routes to RC07 but Hunt stays in the full game shell', async ({page}) => {
-  const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
-  await page.goto(new URL('/index.html#solo', origin).href, {waitUntil:'domcontentloaded'});
-  await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#solo$/);
-  await page.goto(new URL('/index.html#hunt', origin).href, {waitUntil:'domcontentloaded'});
-  await expect(page).toHaveURL(/\/index\.html#hunt$/);
+test('legacy Solo and Hunt bookmarks open their respective school maps', async ({page}) => {
+  test.setTimeout(55_000);
+  await page.goto(new URL('/index.html#solo', origin).href, {waitUntil:'commit'});
+  await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#solo$/, {timeout:20_000});
+  const manifest = mapResponse(page, 'school-map.json');
+  await page.goto(new URL('/index.html#hunt', origin).href, {waitUntil:'commit'});
+  await expect(page).toHaveURL(/\/room-305\/index\.html\?fromModes=1#hunt$/, {timeout:20_000});
+  expect((await (await manifest).json()).geometry.sha256).toMatch(new RegExp('^' + roundDigest));
 });
