@@ -86,6 +86,7 @@ function certify(first, sites, sweep) {
     if (blocked.size === before) break;
   }
   const approved = sites.filter(site => checked.has(site.approach));
+  const rejoin = wayBack(checked, blocked);
   for (const site of approved) {
     const trail = [site.approach];
     for (let last = site.approach; last !== first;) {
@@ -93,10 +94,31 @@ function certify(first, sites, sweep) {
       trail.push(last);
     }
     site.backtrack = checked;
+    site.rejoin = rejoin;
     site.trail = trail;
     site.metres = trail.slice(1).reduce((sum, n, i) => sum + n.position.distanceTo(trail[i].position), 0);
   }
   return approved.sort((a, b) => a.metres - b.metres);
+}
+
+// Players wander off the certified paths and still need an arrow. From any
+// other walkable tile it leads to the nearest certified one, along the same
+// links the Monitor walks. Tiles that failed the sweep and tall stair corners
+// are crossed only when there is no other way.
+function wayBack(checked, blocked) {
+  const back = new Map(), queue = [...checked.keys()], doubtful = [];
+  for (const pass of [queue, doubtful]) {
+    for (const from of pass) for (const to of from.links) {
+      if (checked.has(to) || back.has(to) || !to.links.includes(from)) continue;
+      if (pass === queue && (blocked.has(to) || Math.abs(to.position.y - from.position.y) > maxStep)) {
+        doubtful.push(from);
+        continue;
+      }
+      back.set(to, from);
+      pass.push(to);
+    }
+  }
+  return back;
 }
 
 export function findSchoolPanelSites(arena, hit, sweep) {
@@ -126,11 +148,12 @@ function nearby(approach) {
   return hops;
 }
 
-function withGuidance({trail, backtrack, ...station}) {
-  // Follow the shared, certified tree back to the first common junction, then
-  // forward to the chosen station. Never suggest a shortcut via an unchecked link.
-  const next = new Map(backtrack);
+function withGuidance({trail, backtrack, rejoin, ...station}) {
+  // Return to the certified tree first, follow it back to the common junction,
+  // then forward to the chosen station. Its approach faces the panel itself.
+  const next = new Map([...(rejoin ?? []), ...backtrack]);
   for (const [i, node] of trail.entries()) next.set(node, trail[i - 1]);
+  next.set(station.approach, {position: station.position});
   return {...station, toward: node => next.get(node)};
 }
 

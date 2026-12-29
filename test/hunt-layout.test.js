@@ -115,13 +115,30 @@ for (const rc07 of [true, false]) {
         session.dispose();
         const metres = walk(arena.first, site);
         if (i === 0) assert.ok(metres <= 14);
-        assert.equal(site.toward(site.approach), undefined);
-        const outside = arena.nodes.find(n => !sites[0].backtrack.has(n));
-        assert.ok(outside);
-        assert.equal(site.toward(outside), undefined, 'no route claim through unchecked geometry');
+        assert.equal(site.toward(site.approach).position, site.position, 'the approach points at the panel');
       }
     }
     assert.ok(seen.size >= 5);
+    // Off the certified paths the arrow leads back to them, never nowhere.
+    const [site] = pickSchoolPanels(sites, 0), certified = sites[0].backtrack;
+    let clear = 0, outside = 0;
+    for (const node of arena.nodes) {
+      let steps = 0, at = node;
+      while (!certified.has(at)) {
+        const next = site.toward(at);
+        if (!next) break;
+        assert.ok(at.links.includes(next) && ++steps < arena.nodes.length);
+        if (at === node) {
+          const d = next.position.clone().sub(at.position);
+          outside++;
+          if (sweep(standing(at), 1.62, d.x, d.y, d.z) === 1) clear++;
+        }
+        at = next;
+      }
+      if (!certified.has(at)) assert.equal(arena.route(node, arena.first).length, 0, 'only cut-off floor has no arrow');
+    }
+    assert.ok(outside > 0);
+    t.diagnostic(`${clear} of ${outside} steps back to a path are wide enough for the whole body`);
     t.diagnostic(`${sites.length} valid sockets, ${checked.size} used, ${seen.size} distinct sets across 100 seeds`);
   });
 }
