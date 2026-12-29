@@ -1,72 +1,18 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {Group, Raycaster, Scene, Vector3} from 'three';
-import {acceleratedRaycast, computeBoundsTree} from 'three-mesh-bvh';
-import {navigationURL, readArenaNavigation} from '../arena-navigation.js';
-import {installDoors} from '../doors.js';
+import {Group, Scene, Vector3} from 'three';
 import {createHuntSession} from '../hunt.js';
-import {createArenaRaycast} from '../hunt-arena.js';
-import {findSchoolPanelSites, pickSchoolPanels} from '../hunt-layout.js';
+import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from '../hunt-layout.js';
 import {huntNights} from '../hunt-nights.js';
-import {recessLk3Entrance} from '../lk3-recess.js';
-import {createNearestHit} from '../nearest-hit.js';
-import {fitLibraryEntrance, registerLibraryDoors} from '../structural-library.js';
-import {clearF2CorridorBlocker} from '../structural-corridor-f2.js';
-import {closeInfoCenterFascia} from '../structural-infocenter-fascia.js';
-import {restoreLoungeF2} from '../structural-lounge-f2.js';
-import {removeMarkedLoungeLockerBank} from '../lounge-end-locker-bank.js';
-import {applyGroundFloorReview, restoreOralHall} from '../oral-hall.js';
-import {makeFlightMeshSweep} from '../player-clearance.js';
-import {repairRC07Fixtures} from '../rc07-fixtures.js';
-import {repairStairEntry} from '../stair-entry.js';
-import {loadMapScene} from '../tools/check_map_geometry.js';
+import panelSites from '../hunt-panel-sites.json' with {type:'json'};
+import {soloHuntSchool} from '../tools/solo-hunt-school.mjs';
 
-const read = name => readFileSync(new URL('../' + name, import.meta.url));
 const ids = stations => stations.map(site => site.id).join('/');
 const standing = node => node.position.clone().add(new Vector3(0, 1.62, 0));
 
-// Reuse the shipping collision primitives and Solo preparation, not the online authority's door state.
-async function solo(rc07) {
-  const root = rc07 ? 'dist/room-305/' : 'dist/';
-  const map = JSON.parse(read(root + 'school-map.json'));
-  const bytes = rc07 ? Buffer.concat([0,1].map(i => read('preview-assets/room-305/school.glb.part' + i)))
-    : read(root + map.geometry.url);
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), map.geometry.sha256);
-  const scene = await loadMapScene(bytes);
-  repairStairEntry(scene, map.geometry.sha256);
-  if (rc07) {
-    clearF2CorridorBlocker(scene);
-    applyGroundFloorReview(scene);
-    restoreLoungeF2(scene);
-    repairRC07Fixtures(scene);
-    restoreOralHall(scene);
-    closeInfoCenterFascia(scene);
-    removeMarkedLoungeLockerBank(scene);
-  }
-  const doors = installDoors(scene, {extended: true, room305: rc07});
-  if (rc07) {
-    registerLibraryDoors(doors, fitLibraryEntrance(scene));
-    recessLk3Entrance(scene, doors, {preserveStair: true});
-  }
-  for (const hinge of new Set(doors.values())) hinge.rotation.y = hinge.userData.defaultAngle ?? 0;
-  scene.updateMatrixWorld(true);
-  const meshes = scene.getObjectsByProperty('isMesh', true);
-  for (const mesh of meshes) {
-    mesh.geometry.boundsTree ??= computeBoundsTree.call(mesh.geometry);
-    if (!mesh.isInstancedMesh) mesh.raycast = acceleratedRaycast;
-  }
-  const cast = createArenaRaycast(meshes);
-  const arena = readArenaNavigation(JSON.parse(read(root + navigationURL(map))), map, cast);
-  const ray = new Raycaster();
-  ray.firstHitOnly = true;
-  return {arena, cast, hit: createNearestHit(ray, meshes), sweep: makeFlightMeshSweep(meshes, .30)};
-}
-
 for (const rc07 of [true, false]) {
   test((rc07 ? 'RC07' : 'Legacy') + ' Solo Hunt: 100 reproducible rematches, supported wall sockets, walkable routes', async t => {
-    const {arena, cast, hit, sweep} = await solo(rc07);
+    const {arena, cast, hit, sweep} = await soloHuntSchool(rc07);
     const sites = findSchoolPanelSites(arena, cast, sweep);
     const seen = new Set(), pairs = new Set(), checked = new Set();
     function walk(from, target) {
@@ -150,11 +96,31 @@ test('Solo Hunt never silently turns fewer than three connected approaches into 
   assert.throws(() => pickSchoolPanels([site,site,site], 0), {code: 'HUNT_NO_LAYOUT'});
 });
 
+test('ready panel places belong to one map only', async () => {
+  const {map, arena} = await soloHuntSchool();
+  assert.equal(openPanelSites(panelSites, {...map, version: 'other'}, arena, [0, 0]), null);
+  assert.equal(openPanelSites(panelSites, map, {...arena, nodes: arena.nodes.slice(1)}, [0, 0]), null);
+  assert.equal(openPanelSites(panelSites, map, arena, [0, 1]), null, 'a grid no night uses');
+});
+
 test('every night of the solo Hunt hangs its own panels, all reachable and usable', async () => {
-  const {arena, cast, hit, sweep} = await solo(true);
+  const {map, arena, cast, hit, sweep} = await soloHuntSchool();
   const places = new Set();
   for (const [night, {grid, panels}] of huntNights.entries()) {
     const sites = findSchoolPanelSites(arena, cast, sweep, grid);
+    // The game reads the same places from a file instead of searching at the start of a round.
+    const ready = openPanelSites(panelSites, map, arena, grid);
+    assert.deepEqual(ready.map(site => [site.id, site.metres.toFixed(3)]), sites.map(site => [site.id, site.metres.toFixed(3)]),
+      'run tools/build-hunt-sites.mjs');
+    for (const seed of [0, 37, 71]) {
+      const [a, b] = [ready, sites].map(list => pickSchoolPanels(list, seed, panels));
+      assert.equal(ids(a), ids(b));
+      for (const [i, site] of a.entries()) {
+        assert.ok(site.position.distanceTo(b[i].position) < .001 && Math.abs(site.yaw - b[i].yaw) < .001);
+        for (const node of arena.nodes) assert.equal(site.toward(node), b[i].toward(node) === undefined ? undefined
+          : node === site.approach ? site.toward(node) : b[i].toward(node));
+      }
+    }
     for (let seed = 0; seed < 100; seed += 9) {
       const layout = pickSchoolPanels(sites, seed, panels);
       assert.equal(layout.length, panels, 'night ' + (night + 1) + ', seed ' + seed);

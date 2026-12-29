@@ -85,6 +85,10 @@ function certify(first, sites, sweep) {
     }
     if (blocked.size === before) break;
   }
+  return guide(first, sites, checked, blocked);
+}
+
+function guide(first, sites, checked, blocked) {
   const approved = sites.filter(site => checked.has(site.approach));
   const rejoin = wayBack(checked, blocked);
   for (const site of approved) {
@@ -94,6 +98,7 @@ function certify(first, sites, sweep) {
       trail.push(last);
     }
     site.backtrack = checked;
+    site.blocked = blocked;
     site.rejoin = rejoin;
     site.trail = trail;
     site.metres = trail.slice(1).reduce((sum, n, i) => sum + n.position.distanceTo(trail[i].position), 0);
@@ -140,6 +145,31 @@ export function findSchoolPanelSites(arena, hit, sweep, [gridX, gridZ] = [0, 0])
   return certify(arena.first, sites, sweep);
 }
 
+// The search above takes a third of a second on a good computer, right when the
+// round should begin. Its result for the published map is kept in a file, written
+// by tools/build-hunt-sites.mjs; any other map is searched as before.
+const gridName = grid => grid.join('-');
+export function packPanelSites(map, arena, grids, search) {
+  const index = new Map(arena.nodes.map((node, i) => [node, i]));
+  return {map: map.version, nodes: arena.nodes.length, grids: Object.fromEntries(grids.map(grid => {
+    const sites = search(grid), {backtrack, blocked} = sites[0];
+    return [gridName(grid), {
+      sites: sites.map(({id, position, yaw}) => [id, ...position.toArray(), yaw].map(value => typeof value === 'number' ? +value.toFixed(5) : value)),
+      paths: [...backtrack].slice(1).flatMap(([node, last]) => [index.get(node), index.get(last)]),
+      blocked: [...blocked].map(node => index.get(node)),
+    }];
+  }))};
+}
+export function openPanelSites(data, map, arena, grid) {
+  const found = data.map === map.version && data.nodes === arena.nodes.length && data.grids[gridName(grid)];
+  if (!found) return null;
+  const {nodes, first} = arena, checked = new Map([[first, null]]);
+  for (let i = 0; i < found.paths.length; i += 2) checked.set(nodes[found.paths[i]], nodes[found.paths[i + 1]]);
+  const sites = found.sites.map(([id, x, y, z, yaw]) =>
+    ({position: new Vector3(x, y, z), yaw, mounted: true, id, approach: nodes[parseInt(id)]}));
+  return guide(first, sites, checked, new Set(found.blocked.map(i => nodes[i])));
+}
+
 // Use a conservative lower bound on path spacing: each link spans at least one tile.
 function nearby(approach) {
   const hops = new Map([[approach, 0]]);
@@ -150,7 +180,7 @@ function nearby(approach) {
   return hops;
 }
 
-function withGuidance({trail, backtrack, rejoin, ...station}) {
+function withGuidance({trail, backtrack, blocked, rejoin, ...station}) {
   // Return to the certified tree first, follow it back to the common junction,
   // then forward to the chosen station. Its approach faces the panel itself.
   const next = new Map([...(rejoin ?? []), ...backtrack]);

@@ -20,6 +20,7 @@ import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
 import {createLightGlass, useLightGlass} from './light-glass.js';
 import {createFarDetails} from './far-details.js';
+import {linkFirstView} from './first-view.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
@@ -38,7 +39,8 @@ import {createSoloSession, directorMode} from './solo.js';
 import {createBasketRecord} from './basket-record.js';
 import {createLocalAchievements, nextBinPrecisionTarget} from './local-achievements.js';
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
-import {findSchoolPanelSites, pickSchoolPanels} from './hunt-layout.js';
+import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-layout.js';
+import panelSites from './hunt-panel-sites.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
@@ -1058,7 +1060,7 @@ function startsFast() {
 }
 
 // The passes every part of the v101 school goes through, in the order of load().
-async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {}, budget} = {}) {
+async function raiseSchool(gltf, look, adapter, {complete = true, first = false, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
   adapter.restore(gltf, finishes, bake, {soloV101:true});
@@ -1085,6 +1087,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, rest = () => {
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) parts.push(mesh);
   });
+  if (first) linkView(model);
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
   return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
 }
@@ -1216,7 +1219,7 @@ async function raiseBuilding({start, adapter, parse, building, field, look}) {
     loading('scene');
     await afterPaint();
     wearStudentBody();
-    const raised = await raiseSchool(gltf, look, adapter);
+    const raised = await raiseSchool(gltf, look, adapter, {first:true});
     signal.throwIfAborted();
     publishSchool(raised);
     return raised;
@@ -1522,6 +1525,14 @@ function clearPlayer() {
   }
 }
 
+// Only for drivers that link in parallel: elsewhere this would be the same wait, earlier.
+function linkView(model, spawnId = map.defaultSpawnId) {
+  const spawn = map.spawns.find(item => item.id === spawnId);
+  if (!spawn || !renderer.extensions.has('KHR_parallel_shader_compile')) return;
+  linkFirstView(model, camera, spawn, (batch, view) => nightOutput.warmScene(batch, view, scene));
+  performance.mark('nis-start:linking');
+}
+
 async function load(state, network, {soloV101 = false} = {}){
   prepareRenderer();
   const [school,adapter,runtime] = await Promise.all([
@@ -1613,6 +1624,7 @@ async function load(state, network, {soloV101 = false} = {}){
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) collisionMeshes.push(mesh);
   });
+  if (arrived) linkView(g.scene, state.spawnId);
   const stream = state?.stream;
   const yieldFrame = stream && streamRender && renderer.extensions.has('KHR_parallel_shader_compile')
     ? stream.warmup(camera, (batch, view) => nightOutput.warmScene(batch, view, scene)) : undefined;
@@ -3648,7 +3660,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
       const night = huntNights[options.night] ?? huntNights[0];
       if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
-        findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+        openPanelSites(panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
       const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
