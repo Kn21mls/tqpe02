@@ -27,3 +27,19 @@ export function useNightGrade(renderer, night) {
   const wanted = night ? T.CustomToneMapping : T.AgXToneMapping;
   if (renderer.toneMapping !== wanted) renderer.toneMapping = wanted;
 }
+
+// Eyes get used to a shut locker in two seconds; the corridor dazzles for a
+// moment when its door opens again.
+export function createDarkSight(most = 2.4) {
+  let used = 0, shut = false;
+  return {
+    update(dt, enclosed) {
+      shut = enclosed;
+      const goal = enclosed ? 1 : 0;
+      if (used === goal) return false;
+      used = enclosed ? Math.min(1, used + dt / 2) : Math.max(0, used - dt / .45);
+      return true;
+    },
+    exposure(night = true) { return (shut ? .77 : 1) * (night ? 1 + (most - 1) * used * used * (3 - 2 * used) : 1); },
+  };
+}

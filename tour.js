@@ -94,6 +94,7 @@ import {syncRenderViewport} from './render-viewport.js';
 import {createAdaptiveResolution} from './adaptive-resolution.js';
 import {bindable, bindingLabel, keyHint, resolve as boundKey} from './key-bindings.js';
 import {createNearestHit} from './nearest-hit.js';
+import {createDarkSight} from './night-grade.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -103,6 +104,7 @@ T.Mesh.prototype.raycast=acceleratedRaycast;
 const $=id=>document.getElementById(id);
 let player, emoteCamera, studentModel = null, unknownStudentModel = null;
 let nightOutput, surfaceFinish;
+const darkSight = createDarkSight();
 let renderer,camera,scene,map,pending,active=false,paused=false,selected,drag=null;
 import {createOperatorsWorldReplay} from './operators-world-replay.js';
 import {operatorsRules} from './operators-round.js';
@@ -2900,7 +2902,7 @@ function renderFrame() {
     monitor.withCaptureFraming(emoteCamera.position, () => {
       // Keep the player's gaze at contact. The existing close-range body
       // mask prevents clipping without turning the lens toward the actor.
-      renderSchoolView(emoteCamera, shot.gentle ? 1 : camera.near < .05 ? .77 : 1);
+      renderSchoolView(emoteCamera, shot.gentle ? 1 : darkSight.exposure(multiplayer?.mode !== 'chaos'));
     });
     return;
   }
@@ -2930,8 +2932,8 @@ function renderFrame() {
       } else nameplates?.hide();
       if (riseOffset.x !== 0 || riseOffset.z !== 0) {
         withFirstPersonRecoveryAnchor(player.root, riseOffset, () =>
-          renderSchoolView(camera, camera.near < .05 ? .77 : 1));
-      } else renderSchoolView(camera, camera.near < .05 ? .77 : 1);
+          renderSchoolView(camera, darkSight.exposure(multiplayer?.mode !== 'chaos')));
+      } else renderSchoolView(camera, darkSight.exposure(multiplayer?.mode !== 'chaos'));
       if (multiplayer?.phone && !paused && !document.hidden) {
         multiplayer.phone.render(renderer, camera, nightOutput.sceneColor, {
           quality: prefs?.quality, touch, slow: Number.isFinite(adaptiveCpuMs) && adaptiveCpuMs > 30,
@@ -4581,6 +4583,7 @@ function frame(time) {
   // Use the same capped simulation dt as the local gait. An over-budget
   // frame is not a camera cut; regularly slow devices still need full motion.
   if (!strideAllowed() && strideCamera.reset()) dirty=true;
+  if (darkSight.update(paused ? 0 : dt, camera.near < .05) && !paused) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
