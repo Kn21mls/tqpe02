@@ -128,9 +128,10 @@ test('every night of the solo Hunt hangs its own panels, all reachable and usabl
         position.z + Math.cos(yaw) * far - Math.sin(yaw) * side), 1.62)));
       assert.ok(free, 'furniture in front of ' + id);
     }
-    for (let seed = 0; seed < 100; seed += 9) {
+    for (let seed = 0; seed < 100; seed++) {
       const layout = pickSchoolPanels(sites, seed, panels);
       assert.equal(layout.length, panels, 'night ' + (night + 1) + ', seed ' + seed);
+      if (seed % 9) continue;
       for (const [i, site] of layout.entries()) {
         places.add(site.position.toArray().map(v => v.toFixed(1)).join());
         for (const other of layout.slice(i + 1)) assert.ok(site.position.distanceTo(other.position) >= 6);
