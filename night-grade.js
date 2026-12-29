@@ -33,11 +33,12 @@ export function useNightGrade(renderer, night) {
 export function createDarkSight(most = 2.4) {
   let used = 0, shut = false;
   return {
-    update(dt, enclosed) {
-      shut = enclosed;
-      const goal = enclosed ? 1 : 0;
+    // Under a desk the eye is just as near to things, but it looks out into the room.
+    update(dt, near, dark = near) {
+      shut = near;
+      const goal = dark ? 1 : 0;
       if (used === goal) return false;
-      used = enclosed ? Math.min(1, used + dt / 2) : Math.max(0, used - dt / .45);
+      used = dark ? Math.min(1, used + dt / 2) : Math.max(0, used - dt / .45);
       return true;
     },
     exposure(night = true) { return (shut ? .77 : 1) * (night ? 1 + (most - 1) * used * used * (3 - 2 * used) : 1); },

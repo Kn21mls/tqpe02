@@ -30,4 +30,6 @@ test('eyes get used to a shut locker, the corridor dazzles for a moment after it
   assert.ok(sight.exposure() > 2);
   pass(.6, false);
   assert.equal(sight.exposure(), 1);
+  for (let i = 0; i < 60; i++) assert.equal(sight.update(.05, true, false), false);
+  assert.equal(sight.exposure(), .77, 'a desk stays as dark as it was');
 });

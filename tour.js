@@ -4615,7 +4615,7 @@ function frame(time) {
   // Use the same capped simulation dt as the local gait. An over-budget
   // frame is not a camera cut; regularly slow devices still need full motion.
   if (!strideAllowed() && strideCamera.reset()) dirty=true;
-  if (darkSight.update(paused ? 0 : dt, camera.near < .05) && !paused) dirty = true;
+  if (darkSight.update(paused ? 0 : dt, camera.near < .05, camera.near < .05 && cover?.type !== 'desk' && !captureView) && !paused) dirty = true;
   if (multiplayer?.mimic?.update(time, dt)) dirty = true;
   prev = time;
   if (lookStick.active && active && !paused) {
