@@ -113,7 +113,7 @@ export async function buildV107Map({check = false} = {}) {
     } else await writeFile(path, expectedBytes);
   };
   await emit(map.geometry.url, bytes);
-  await Promise.all(parts.map((part, i) => emit(map.geometry.url + '.part' + i, part)));
+  await Promise.all(chunks(bytes).map((part, i) => emit(map.geometry.url + '.part' + i, part)));
   console.log('Validated v107 Solo map ' + map.geometry.sha256.slice(0, 16));
   return {map, source:bytes};
 }
