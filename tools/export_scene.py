@@ -39,6 +39,8 @@ def uv_mapped(tex):
     vec = tex.inputs.get("Vector")
     if not vec or not vec.is_linked:
         return True
+    if any(l.from_node.bl_idname == "ShaderNodeTexCoord" and l.from_socket.name == "UV" for l in vec.links):
+        return True
     feeds = upstream_types(vec)
     return "ShaderNodeUVMap" in feeds or not ({"ShaderNodeNewGeometry", "ShaderNodeTexCoord"} & feeds)
 

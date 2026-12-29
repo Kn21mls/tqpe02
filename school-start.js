@@ -1,5 +1,5 @@
 // A light, complete building to walk in while the rest of the school arrives.
-// tools/build-v101-start.mjs authors the packs; school-start.json pins them.
+// tools/build-v107-start.mjs authors the packs; school-start.json pins them.
 import {Source, Texture} from 'three';
 import plan from './school-start.json' with {type:'json'};
 import {canUnzip, download, unzip} from './rc07-transfer.js';
@@ -81,9 +81,9 @@ export function packLook(pack) {
   return {
     finish:texture,
     lighting:{
-      texture:url => texture(url.replace('.png', '.webp')),
+      texture:url => texture(url.split('/').pop().replace('.png', '.webp')),
       albedo:name => texture('albedo-' + name + '.webp'),
-      metadata:async url => JSON.parse(new TextDecoder().decode(pack.get(url))),
+      metadata:async url => JSON.parse(new TextDecoder().decode(pack.get(url.split('/').pop()))),
     },
     field:() => fieldOf(pack.get('field')),
   };

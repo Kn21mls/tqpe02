@@ -30,7 +30,7 @@ import {createPerfRoute} from './perf-route.js';
 import {scanSchoolProps, splitSchoolProp} from './school-props.js';
 import {loadArenaNavigation, loadZoneNavigation} from './arena-navigation.js';
 import * as T from 'three';
-import {loadSchoolMap, takeWarmSchoolGeometry} from './school-map.js';
+import {loadSchoolMap, soloLight, takeWarmSchoolGeometry} from './school-map.js';
 import {createRemoteStudents} from './remote-students.js';
 import {createMimicActor} from './mimic-actor.js';
 import {createPlayerNameplates} from './player-nameplates.js';
@@ -876,11 +876,11 @@ let roomStream, streamLoad;
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
 async function coldLoad(spawnId, network, soloMode) {
-  const soloV101 = rc07 && !network && soloMode && document.body.dataset.rc07Solo === 'true';
-  const mode = soloV101 && streamingCapability && streamQuery.get('mapStream') !== '0'
-    ? 'automatic' : soloV101 ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
+  const soloMap = rc07 && !network && soloMode && document.body.dataset.rc07Solo === 'true';
+  const mode = soloMap && streamingCapability && streamQuery.get('mapStream') !== '0'
+    ? 'automatic' : soloMap ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
-  if (mode !== 'full' && soloV101 && await startsFast()) {
+  if (mode !== 'full' && soloMap && await startsFast()) {
     try { return await openBuilding(); }
     catch (error) {
       if (error?.name === 'AbortError' || renderer?.getContext().isContextLost()) throw error;
@@ -888,7 +888,7 @@ async function coldLoad(spawnId, network, soloMode) {
       performance.mark('nis-start:fallback');
     }
   }
-  if (foyer?.pack && !soloV101) {
+  if (foyer?.pack && !soloMap) {
     try { return await openRound(spawnId, network); }
     catch (error) {
       if (error?.name === 'AbortError' || renderer?.getContext().isContextLost() || !foyer) throw error;
@@ -897,15 +897,15 @@ async function coldLoad(spawnId, network, soloMode) {
     }
   }
   retireFoyer();
-  if (mode === 'full' || network) return load(undefined, network, {soloV101});
+  if (mode === 'full' || network) return load(undefined, network, {soloMap});
   const controller = new AbortController();
   streamLoad = controller;
   const state = {signal:controller.signal, spawnId,
     geometryPilot: soloMode && mode === 'explicit' && !streamRender &&
       document.body.dataset.rc07Solo === 'true' && streamQuery.get('mapGeometry') === '1'};
-  const timeout = soloV101 ? undefined : setTimeout(() => controller.abort(), 120000);
+  const timeout = soloMap ? undefined : setTimeout(() => controller.abort(), 120000);
   try {
-    await Promise.race([load(state, network, {soloV101}), new Promise((_, reject) => {
+    await Promise.race([load(state, network, {soloMap}), new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new DOMException('Map load interrupted', 'AbortError')), {once:true});
     })]);
   } catch (error) {
@@ -915,7 +915,7 @@ async function coldLoad(spawnId, network, soloMode) {
     state.stream?.session.dispose();
     if (retry) {
       performance.mark('nis-stream:fallback');
-      return load(undefined, network, {soloV101});
+      return load(undefined, network, {soloMap});
     }
     throw error;
   } finally {
@@ -1064,15 +1064,15 @@ let quickStart = null, equipSession = null;
 let fastStart;
 function startsFast() {
   if (!streamingCapability || streamQuery.get('fastStart') === '0') return Promise.resolve(false);
-  return fastStart ??= Promise.all([import('./school-start.js'), loadSchoolMap({soloV101:true})])
+  return fastStart ??= Promise.all([import('./school-start.js'), loadSchoolMap({soloMap:true})])
     .then(([start, school]) => start.canStartFast(school.geometry.sha256)).catch(() => false);
 }
 
-// The passes every part of the v101 school goes through, in the order of load().
+// The passes every part of the v107 school goes through, in the order of load().
 async function raiseSchool(gltf, look, adapter, {complete = true, first = false, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
-  adapter.restore(gltf, finishes, bake, {soloV101:true});
+  adapter.restore(gltf, finishes, bake, {soloMap:true});
   await rest();
   const eveningField = complete ? buildEveningField(model) : null;
   if (eveningField) installEveningField(eveningField);
@@ -1205,16 +1205,17 @@ async function warmSchool(model, {share, rest}) {
 }
 
 // The last megabytes are only sharper pictures, one short upload at a time.
-async function sharpenSchool({start, look, signs, pictures, soloV101}, rest) {
+async function sharpenSchool({start, look, signs, pictures, soloMap}, rest) {
+  const folder = soloMap ? soloLight : '';
   const swap = async (texture, image) => { await rest(); start.sharpen(texture, image, renderer); dirty = true; };
   const plain = async url => start.decodeImage(await download(url, {priority:'low'}), url.endsWith('.webp') ? 'image/webp' : url.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
-  const field = await loadSchoolField(map.geometry.sha256, url => fetch(url, {priority:'low'}), {soloV101});
+  const field = await loadSchoolField(map.geometry.sha256, url => fetch(url, {priority:'low'}), {soloMap});
   if (field) dirty = true;
   for (const [file, texture] of look.finishes) await swap(texture, await plain('v91/' + file));
   const {bake} = look;
   for (const [name, {map:texture}] of Object.entries(bake.albedo)) await swap(texture, await plain('albedo-' + name + '.jpg'));
-  for (const level of [1, 2, 3]) await swap(bake['light' + level], await plain('floor-light-f' + level + '.png'));
-  const panels = await plain('night-panels.png');
+  for (const level of [1, 2, 3]) await swap(bake['light' + level], await plain(folder + 'floor-light-f' + level + '.png'));
+  const panels = await plain(folder + 'night-panels.png');
   await swap(bake.panelAtlas, panels);
   await swap(bake.panelPool, panels);
   for (const [key, data] of await pictures()) {
@@ -1258,9 +1259,9 @@ async function readBuilding(share = 1) {
       }}),
       prepareStudentModel().then(gltf => { studentModel = gltf; }).catch(() => {}),
     ]);
-    const parse = bytes => adapter.parseGeometry(new GLTFLoader(new T.LoadingManager()).setMeshoptDecoder(MeshoptDecoder), bytes, {soloV101:true});
+    const parse = bytes => adapter.parseGeometry(new GLTFLoader(new T.LoadingManager()).setMeshoptDecoder(MeshoptDecoder), bytes, {soloMap:true});
     const source = start.packLook(pack);
-    const [bake, finishes] = await Promise.all([loadSurfaceTextures(renderer, source.lighting), adapter.loadFinishes(source.finish)]);
+    const [bake, finishes] = await Promise.all([loadSurfaceTextures(renderer, source.lighting, soloLight), adapter.loadFinishes(source.finish)]);
     signal.throwIfAborted();
     return {start, adapter, parse, building:pack, field:source.field, look:{bake, finishes, albedo:{...bake.albedo}}};
   } finally {
@@ -1272,7 +1273,7 @@ async function raiseBuilding({start, adapter, parse, building, field, look}) {
   const controller = new AbortController(), {signal} = controller;
   streamLoad = controller;
   try {
-    map = await loadSchoolMap({soloV101:true});
+    map = await loadSchoolMap({soloMap:true});
     loading('decode');
     const gltf = await parse(start.packModel(building));
     installSchoolField(...field());
@@ -1398,7 +1399,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   async function refine(signs) {
     await loadWatcher();
     solo?.meetWitness(unknownStudentModel, (performance.now() - entered) / 1000);
-    await sharpenSchool({start, look, signs, pictures:() => start.readPack(start.authoredImages), soloV101:true}, rest);
+    await sharpenSchool({start, look, signs, pictures:() => start.readPack(start.authoredImages), soloMap:true}, rest);
   }
 
   return {
@@ -1519,7 +1520,7 @@ async function openRound(spawnId, network) {
   const state = {signal:controller.signal, spawnId, arrived};
   try {
     const model = await load(state, network);
-    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloV101:false};
+    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloMap:false};
     round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
@@ -1568,10 +1569,10 @@ function linkView(model, spawnId = map.defaultSpawnId) {
   performance.mark('nis-start:linking');
 }
 
-async function load(state, network, {soloV101 = false} = {}){
+async function load(state, network, {soloMap = false} = {}){
   prepareRenderer();
   const [school,adapter,runtime] = await Promise.all([
-    loadSchoolMap({soloV101}),
+    loadSchoolMap({soloMap}),
     rc07 ? import('./rc07.js') : null,
     state ? import('./room-stream.js') : null,
   ]);
@@ -1589,10 +1590,10 @@ async function load(state, network, {soloV101 = false} = {}){
   async function loadGeometry() {
     if (state && adapter) {
       state.stream = await runtime.loadRoomStream({
-        geometryPilot:state.geometryPilot, deferDetail:soloV101 || Boolean(arrived), core:arrived?.core,
+        geometryPilot:state.geometryPilot, deferDetail:soloMap || Boolean(arrived), core:arrived?.core,
         map, spawn:state.spawnId ?? map.defaultSpawnId, report:updateProgress, renderer, camera,
         parse:async bytes => {
-          const gltf = await adapter.parseGeometry(loader, bytes, {soloV101});
+          const gltf = await adapter.parseGeometry(loader, bytes, {soloMap});
           await arrived?.signs(gltf);
           return gltf;
         },
@@ -1601,7 +1602,7 @@ async function load(state, network, {soloV101 = false} = {}){
       if (state.stream) return state.stream.gltf;
       if (arrived) throw Error('Network map texture index unavailable');
     }
-    if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress, {soloV101});
+    if (adapter) return adapter.readGeometry(loader, map.geometry, updateProgress, {soloMap});
     const buffer = await takeWarmSchoolGeometry(map.geometry, updateProgress);
     if (buffer) return loader.parseAsync(buffer, T.LoaderUtils.extractUrlBase(map.geometry.url));
     return loader.loadAsync(map.geometry.url, event => {
@@ -1611,8 +1612,8 @@ async function load(state, network, {soloV101 = false} = {}){
   loading(arrived ? 'decode' : 'geometry');
   const [g,bake,field,,finishes]=await Promise.all([
     loadGeometry(),
-    arrived?.look.bake ?? loadSurfaceTextures(renderer, lighting),
-    arrived ? installSchoolField(...arrived.field) : loadSchoolField(map.geometry.sha256, lighting?.request, {soloV101}),
+    arrived?.look.bake ?? loadSurfaceTextures(renderer, lighting, soloMap ? soloLight : ''),
+    arrived ? installSchoolField(...arrived.field) : loadSchoolField(map.geometry.sha256, lighting?.request, {soloMap}),
     // The skinned student is small (about 70 KB); without it players are drawn as simple shells.
     prepareStudentModel().then(gltf=>{studentModel=gltf;}).catch(()=>{}),
     arrived?.look.finishes ?? adapter?.loadFinishes(),
@@ -1625,17 +1626,17 @@ async function load(state, network, {soloV101 = false} = {}){
   wearStudentBody();
   // The online worker uses the original collision export, not local patches.
   if (!network) repairStairEntry(g.scene, map.geometry.sha256);
-  if (!network && adapter && !soloV101) {
+  if (!network && adapter && !soloMap) {
     clearF2CorridorBlocker(g.scene);
     applyGroundFloorReview(g.scene);
     restoreLoungeF2(g.scene);
   }
-  adapter?.restore(g, finishes, bake, {soloV101});
+  adapter?.restore(g, finishes, bake, {soloMap});
   const eveningField = buildEveningField(g.scene);
   installEveningField(eveningField);
   finishSurfaces(g.scene, renderer, bake);
   adapter?.lightOralHall(g.scene);
-  if (!network && adapter && !soloV101) {
+  if (!network && adapter && !soloMap) {
     closeInfoCenterFascia(g.scene);
     removeMarkedLoungeLockerBank(g.scene);
   }
@@ -1648,8 +1649,8 @@ async function load(state, network, {soloV101 = false} = {}){
   panes = [createLightGlass(g.scene)];
   applyGlass();
   const hinges = installDoors(g.scene, {extended: true, room305: rc07});
-  if (!network && adapter && !soloV101) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
-  if (rc07 && !soloV101) {
+  if (!network && adapter && !soloMap) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
+  if (rc07 && !soloMap) {
     recessLk3Entrance(g.scene, hinges, {preserveStair: !network});
     if (network) closeNetworkRoomDoors(hinges);
   }
@@ -1693,9 +1694,9 @@ async function load(state, network, {soloV101 = false} = {}){
   if (adapter && !stream) {
     loading('upload');
     await afterPaint();
-    // The v101 export has more room textures. Let Three upload them as
+    // The v107 export has more room textures. Let Three upload them as
     // their meshes enter the view instead of uploading the entire school.
-    await adapter.upload(renderer, soloV101 ? null : g.scene, bake, field, afterPaint);
+    await adapter.upload(renderer, soloMap ? null : g.scene, bake, field, afterPaint);
     // Shader compilation runs on the first real frame. Polling the whole
     // scene here stalls some Safari/Metal drivers.
   }

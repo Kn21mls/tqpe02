@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {Box3, Matrix4, Texture} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-import {schoolStreamIndex, validateStreamingPlan} from '../streaming-plan.js';
+import {lightFiles, schoolStreamIndex, validateStreamingPlan} from '../streaming-plan.js';
 import {partBytes} from '../rc07-transfer.js';
 
 const jsonTag = 0x4e4f534a, binTag = 0x004e4942;
@@ -234,9 +234,7 @@ export async function buildSchoolStream(root, {check, map, source, previewRoot})
     await emit(dist(url),asset.data,check);
     chunks.push({url,bytes:asset.data.length,sha256:asset.sha256,mimeType:asset.mimeType,images,bounds:receivers,preview:asset.preview});
   }
-  const pinnedLight=['school-field-'+sourcePin.slice(0,16)+'-r2.bin','floor-light-f1.png','floor-light-f2.png',
-    'floor-light-f3.png','floor-irradiance.json','night-panels.png'];
-  const lighting=await Promise.all(pinnedLight.map(async url=>{
+  const lighting=await Promise.all(lightFiles(sourcePin).map(async url=>{
     const data=await readFile(dist(url));
     return {url,bytes:data.length,sha256:sha(data)};
   }));

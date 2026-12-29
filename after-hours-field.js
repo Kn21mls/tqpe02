@@ -1,5 +1,6 @@
 import {Box3, DataTexture, LinearFilter, Matrix4, Vector3, Vector4} from 'three';
 import {corridorFixtureMaterial} from './corridor-lights.js';
+import {floorKind} from './school-floors.js';
 
 // One RGBA lookup per receiver. R = pools, G = window spill, B = empty
 // classroom coverage, A = static contact. Rebuild from the loaded school,
@@ -31,7 +32,7 @@ const category = (name) => {
   if (corridorFixtureMaterial(name)) return 'panel';
   if (/^room_(lab|class|it|service|admin|305_floor)/.test(name)) return 'room';
   if (
-    /^(roller_blind|vertical_blind|blind_white|stair_blind|curtain_cream|blinds_pink|window_glass|blind$)/.test(
+    /^(roller_blind|vertical_blind|blind_white|stair_blind|curtain_cream|blinds_pink|window_glass|blind$|blind_107)/.test(
       name
     )
   )
@@ -293,7 +294,7 @@ export function eveningReceiver(material) {
   const lamp = corridorFixtureMaterial(material.name);
   const blind = category(material.name) === 'window';
   const pendant = /Тёплая нить|Стекло подвесок/.test(material.name);
-  const floor = /^(room_|floor_|f3_lino|stair$|NiS • InfoCenter|hall_maple|V15 • спортивное)/.test(material.name);
+  const floor = /^(room_|floor_|f3_lino|stair$|stair_107|NiS • InfoCenter|hall_maple|V15 • спортивное)/.test(floorKind(material.name));
   const role = lamp ? 'lamp' : blind ? 'blind' : pendant ? 'pendant' : floor ? 'floor' : 'solid';
   material.customProgramCacheKey = () => key.call(material) + '-eve-' + role;
   material.onBeforeCompile = (shader, r) => {

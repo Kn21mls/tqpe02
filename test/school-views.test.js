@@ -108,10 +108,10 @@ test('refuses a damaged table', () => {
   assert.deepEqual([...readViews(good).places.get('0,0')[0].seen], [5]);
   assert.throws(() => readViews(good.slice(0, -1)), /Incomplete/);
   assert.throws(() => readViews(new Uint8Array(40)), /Unknown/);
-  assert.match(viewsFile('6f2e6200d259b2a0ffff'), /^maps\/views-v1-6f2e6200d259b2a0\.bin\.gz$/);
+  assert.match(viewsFile('e882bb31e690fcdcffff'), /^maps\/views-v1-e882bb31e690fcdc\.bin\.gz$/);
 });
 
-for (const [name, manifest, solo] of [['the round', 'school-map.json', false], ['Free Play', 'school-v101.json', true]]) {
+for (const [name, manifest, solo] of [['the round', 'school-map.json', false], ['Free Play', 'school-v107.json', true]]) {
   test('the table of ' + name + ' belongs to the map in the game and covers it', async () => {
     const data = new URL('../dist/room-305/', import.meta.url);
     const map = JSON.parse(await readFile(new URL(manifest, data)));

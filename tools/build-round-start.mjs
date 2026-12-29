@@ -7,7 +7,7 @@ import {mkdir, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {readStreamGlb, writeGlb} from './build-map-stream.mjs';
-import {halveField, writePack} from './build-v101-start.mjs';
+import {halveField, writePack} from './build-v107-start.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const align = n => (n + 3) & ~3;
@@ -70,10 +70,8 @@ export async function buildRoundStart(root, {check = false} = {}) {
   const core = await readFile(at(base + stream.core.url));
   if (sha(core) !== stream.core.sha256) throw Error('The round pack needs the verified school core');
   const previews = new Map();
-  for (const source of ['v101-start', 'round-start']) {
-    for (const name of await readdir(at('preview-assets/' + source))) {
-      if (name.startsWith('image-')) previews.set(name.slice(6, 30), await readFile(at('preview-assets/' + source + '/' + name)));
-    }
+  for (const name of await readdir(at('preview-assets/round-start'))) {
+    if (name.startsWith('image-')) previews.set(name.slice(6, 30), await readFile(at('preview-assets/round-start/' + name)));
   }
   const {file, authored, gltf} = withPictures(core, data => {
     const small = previews.get(sha(data).slice(0, 24));

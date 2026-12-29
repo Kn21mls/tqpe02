@@ -8,19 +8,19 @@ import {MeshBVH} from 'three-mesh-bvh';
 import {loadMapCollision} from './check_map_geometry.js';
 import {corridorFixtureMaterial} from '../corridor-lights.js';
 
-const v101 = process.argv.includes('--v101');
-const rc07 = v101 || process.argv.includes('--rc07');
+const v107 = process.argv.includes('--v107');
+const rc07 = v107 || process.argv.includes('--rc07');
 const dist = new URL(rc07 ? '../dist/room-305/' : '../dist/', import.meta.url);
-const {geometry} = JSON.parse(await readFile(new URL(v101 ? 'school-v101.json' : 'school-map.json',dist)));
+const {geometry} = JSON.parse(await readFile(new URL(v107 ? 'school-v107.json' : 'school-map.json',dist)));
 const bytes = await readFile(new URL(geometry.url, dist));
 if (createHash('sha256').update(bytes).digest('hex') !== geometry.sha256) throw Error('Unexpected map digest');
 const {meshes} = await loadMapCollision(bytes, {extended:true});
-const fixed = /^(wall_|column_|floor_f|room_|stair$|granite$|brick_nis|ceiling|window_frame|locker_steel|plenum|f3_lino|V74 • Белые стены зала|granite_tile|roof$)/;
+const fixed = /^(wall_|column_|floor_f|room_|stair$|stair_107|granite$|brick_nis|ceiling|window_frame|locker_steel|plenum|f3_lino|V74 • Белые стены зала|granite_tile|roof$)/;
 const positions = [], sources = [];
 for (const {geometry:g, material:m, matrixWorld} of meshes) {
   const lamp = corridorFixtureMaterial(m.name);
-  const v101Wall = v101 && /^101 • (Кремовая штукатурка|Жёлтая стена|Нефрит)$/.test(m.name);
-  if (!lamp && !fixed.test(m.name) && !v101Wall) continue;
+  const soloWall = v107 && /^101 • (Кремовая штукатурка|Жёлтая стена|Нефрит)$/.test(m.name);
+  if (!lamp && !fixed.test(m.name) && !soloWall) continue;
   const pts = Array.from({length:g.attributes.position.count}, (_,i) =>
     new Vector3().fromBufferAttribute(g.attributes.position,i).applyMatrix4(matrixWorld));
   const idx = g.index?.array ?? pts.map((_,i)=>i);

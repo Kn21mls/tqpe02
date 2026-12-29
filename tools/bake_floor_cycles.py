@@ -13,6 +13,7 @@
    patch with Cycles' diffuse colour pass, saved linear for tiling in the shader.
    -> build/albedo-<material>.npy (N, N, 3)
 """
+import json
 import os
 import re
 import sys
@@ -34,7 +35,7 @@ from night_bake import configure_night
 
 configure_night(bpy, out)
 W, H = int(SIZE_X / PX), int(SIZE_Z / PX)
-FLOOR = re.compile(r"^(floor_|room_|courtyard$|stair$)")
+FLOOR = re.compile(r"^(floor_|room_|courtyard$|stair$|stair_107|f3_lino|NIS2  \|  (floor|rose|taupe)$)")  # as school-floors.js
 ALBEDO = {"floor_f2": 4.0, "floor_f1": 3.6, "room_class": 4.0, "room_lab": 4.0, "room_it": 4.0,
           "room_special": 4.0, "room_admin": 4.0, "room_service": 4.0}
 
@@ -42,10 +43,34 @@ scene = bpy.context.scene
 scene.render.engine = "CYCLES"
 scene.cycles.samples = samples
 scene.cycles.use_denoising = True
+if "--lean" in args[1:]:                    # Large maps on a small computer: floors only see blurred pictures anyway.
+    scene.render.use_simplify = True
+    scene.cycles.texture_limit_render = "256"
 scene.cycles.max_bounces = 6
 scene.cycles.sample_clamp_indirect = 10.0   # single bright glossy paths left coloured streaks in the light maps
 scene.render.use_compositing = False
 scene.render.film_transparent = True
+if "--fill-panels" in args[1:]:
+    # The rebuilt wings have glowing panels without a lamp behind them: the floor below stayed black.
+    # Give each of those the lamp its neighbours have.
+    lamps = [o for o in scene.objects if o.type == "LIGHT" and o.data.type == "AREA" and not o.hide_render and o.visible_get()]
+    places = np.array([o.matrix_world.translation[:] for o in lamps])
+    energy = float(np.median([o.data.energy for o in lamps]))
+    panels = np.array([np.mean(polygon, 0) for polygon in json.loads((out / "night-fixtures.json").read_text(encoding="utf-8"))])
+    added = np.empty((0, 3))
+    for place in panels:
+        near = np.concatenate([places, added])
+        gap = np.abs(near - place)
+        if ((np.hypot(gap[:, 0], gap[:, 1]) < 1.3) & (gap[:, 2] < 1)).any():
+            continue
+        data = bpy.data.lights.new("Panel fill", "AREA")
+        data.energy, data.size, data.color = energy, .55, (1, .955, .89)
+        lamp = bpy.data.objects.new("Panel fill", data)
+        lamp.location = (*place[:2], place[2] - .05)
+        scene.collection.objects.link(lamp)
+        added = np.vstack([added, place])
+    levels_added = [int(((added[:, 2] > low) & (added[:, 2] <= high)).sum()) for low, high in ((-9, 3.4), (3.4, 7.2), (7.2, 99))]
+    print(f"panels: {len(lamps)} lamps of {energy:.1f} W, added by floor {levels_added}")
 dg = bpy.context.evaluated_depsgraph_get()
 
 # ---------- receivers
@@ -106,6 +131,9 @@ cam_data.clip_start, cam_data.clip_end = 0.1, 100
 cam = bpy.data.objects.new("Top", cam_data)
 scene.collection.objects.link(cam)
 scene.camera = cam
+scene.timeline_markers.clear()              # A marker can bind another camera, and rendering would switch to it.
+scene.render.use_border = False
+scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1
 cam.location = (X0 + SIZE_X / 2, -SIZE_Z / 2, 40)
 cam.rotation_euler = (0, 0, 0)
 scene.render.resolution_x, scene.render.resolution_y = W, H

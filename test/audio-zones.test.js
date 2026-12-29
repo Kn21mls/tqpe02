@@ -58,21 +58,26 @@ test('white paint needs immediate court support and never changes the collision 
   const marking = floor('court_white');
   const court = 'V15 • спортивное покрытие';
   const line = 'V15 • синяя разметка';
-  for (const [under, expected] of [
+  const cover = floor('краска 107 · 22 · 1-0-3');
+  for (const [under, expected, first = marking] of [
     [[floor(court, .009)], 'gym'],
     [[floor(line, .00055)], 'gym'],
     [[], 'open'],
     [[floor(court, .011)], 'open'],
     [[floor('V15 • графит', .004)], 'open'],
     [[floor('room_floor', .003), floor(court, .009)], 'open'],
+    // The painted cover over the gym of v107, and the same paint elsewhere.
+    [[floor(court, .02)], 'gym', cover],
+    [[floor(court, .05)], 'open', cover],
+    [[floor('room_floor', .01)], 'open', cover],
   ]) {
     const ray = new Raycaster();
     ray.firstHitOnly = true;
-    const hit = createNearestHit(ray, [marking, ...under]);
+    const hit = createNearestHit(ray, [first, ...under]);
     let count = 0;
     const zone = schoolAcousticZone(origin, 1.62, (...args) => { count++; return hit(...args); });
     assert.equal(zone, expected);
     assert.equal(count, expected === 'gym' ? 1 : 6);
-    assert.equal(hit(origin, new Vector3(0, -1, 0), 2).object, marking);
+    assert.equal(hit(origin, new Vector3(0, -1, 0), 2).object, first);
   }
 });

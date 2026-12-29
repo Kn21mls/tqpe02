@@ -1,4 +1,5 @@
 import {Vector3} from 'three';
+import {floorKind} from './school-floors.js';
 
 export const acousticProbeInterval = 500;
 const wallVectors = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
@@ -12,10 +13,12 @@ const getMaterial = contact => {
 function acousticFloor(first, next) {
   // The court markings share a material with raised fixtures. Only accept
   // paint within 1 cm of a known playing surface on this same downward ray.
-  if (getMaterial(first) !== 'court_white' || !next) return first;
+  // The gym of v107 has a new painted cover over the whole old surface.
+  const cover = getMaterial(first).startsWith('краска 107 · ');
+  if (getMaterial(first) !== 'court_white' && !cover || !next) return first;
   const gap = next.distance - first.distance;
   const base = getMaterial(next);
-  return gap > 0 && gap <= .01 &&
+  return gap > 0 && gap <= (cover ? .03 : .01) &&
     (base === 'V15 • спортивное покрытие' || base === 'V15 • синяя разметка') ? next : first;
 }
 
@@ -41,7 +44,7 @@ export function schoolAcousticZone(position, eye, cast) {
   if (stairs >= 2) return 'stairs';
   if (ceiling && ((getMaterial(ceiling) === 'plenum' && open >= 2) || height > 3.9)) return 'atrium';
   if (!ceiling) return walls >= 3 ? 'room' : 'open';
-  if ((open && walls >= 1) || /^floor_f[1-3]$/i.test(material)) return 'corridor';
+  if ((open && walls >= 1) || /^floor_f[1-3]$/i.test(floorKind(material))) return 'corridor';
   return walls >= 3 ? 'room' : 'open';
 }
 

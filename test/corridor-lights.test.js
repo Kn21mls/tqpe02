@@ -102,6 +102,8 @@ test('closing a door during an active cue restores lit panels and cancels pendin
 test('filter authored panel materials and only modify assigned light contributions', () => {
   assert.ok(corridorFixtureMaterial('kz_led_panel_600_off'));
   assert.ok(corridorFixtureMaterial('Panel diffuser'));
+  // The wings rebuilt in v107 have panels of their own.
+  for (const name of ['NIS2  |  lampglass', 'NIS2  |  lamp', 'A • Линейная лампа', 'V104 • Лампа холл выкл']) assert.ok(corridorFixtureMaterial(name), name);
   assert.equal(corridorFixtureMaterial('led_rim'), false);
   assert.equal(corridorFixtureMaterial('drop_light'), false);
   const shader = () => ({uniforms: {}, fragmentShader: '#include <emissivemap_fragment>\n#include <aomap_fragment>'});

@@ -37,8 +37,10 @@ export function validateSchoolMap(map) {
 }
 
 const pending = new Map();
-export function loadSchoolMap({soloV101 = false} = {}) {
-  const url = soloV101 ? 'school-v101.json' : 'school-map.json';
+// Free Play has a school and a light of its own; every room keeps the shared ones.
+export const soloLight = 'v107/';
+export function loadSchoolMap({soloMap = false} = {}) {
+  const url = soloMap ? 'school-v107.json' : 'school-map.json';
   if (!pending.has(url)) {
     pending.set(url, fetch(url, {cache: 'no-cache'}).then(response => {
       if (!response.ok) throw new Error('School map request failed: ' + response.status);
