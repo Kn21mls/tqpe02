@@ -8,7 +8,7 @@ import {repairStairEntry, shortFlight, shortRiser} from './stair-entry.js';
 import {gripAccess} from './grip-access.js';
 import {createSurfaceFinish,surfaceFinishAllowed} from './surface-finish.js';
 import {currentSchoolField, installSchoolField, loadSchoolField} from './school-field.js';
-import {download} from './rc07-transfer.js';
+import {canUnzip, download, unzip} from './rc07-transfer.js';
 import {binPrecisionEnabled, createBinPrecisionRecord} from './bin-precision.js';
 import {createTennisVolley, tennisVolleyGoal} from './tennis-volley.js';
 import {observeTennisCatch} from './tennis-catch-audio.js';
@@ -21,6 +21,7 @@ import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-
 import {createLightGlass, useLightGlass} from './light-glass.js';
 import {createFarDetails} from './far-details.js';
 import {linkFirstView} from './first-view.js';
+import {createSchoolViews, readViews, viewsFile} from './school-views.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
@@ -780,7 +781,7 @@ const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
 const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
 const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
-let panes = [], roundGlass = false, farDetails;
+let panes = [], roundGlass = false, farDetails, schoolViews;
 const applyGlass = () => {
   const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
   for (const pane of panes) pane.setEnabled(light);
@@ -1095,6 +1096,31 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
   return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
 }
 
+// The first building of the quick start is a part of the school: only a whole one has a table.
+function schoolStands(parts) {
+  schoolViews = createSchoolViews(parts, doors);
+  window.nisSchoolStands?.({meshes:parts, doors, map});
+  if (active) learnViews();
+}
+
+// What stands behind walls is not drawn once the table is here. The first frame
+// does not wait for it, and without it the whole school is drawn as before.
+let viewsTable;
+async function learnViews() {
+  const views = schoolViews, geometry = map?.geometry.sha256;
+  if (!rc07 || !canUnzip || !views || views.known) return;
+  if (viewsTable?.geometry !== geometry)
+    viewsTable = {geometry, table:download(viewsFile(geometry), {priority:'low'}).then(unzip).then(readViews)};
+  try {
+    views.learn(await viewsTable.table);
+    performance.mark('nis-views:ready');
+    dirty = true;
+  } catch (error) {
+    viewsTable = null;
+    console.warn('Drawing the whole school', error);
+  }
+}
+
 function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures, pane}) {
   panes = [pane];
   doors = hinges;
@@ -1339,6 +1365,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     meshes.length = 0;
     classroomLight?.reset();
     publishSchool(whole);
+    schoolStands(whole.parts);
     roomStream = stream.session;
     quickStart = null;
     const equip = equipSession;
@@ -1655,6 +1682,7 @@ async function load(state, network, {soloV101 = false} = {}){
   if ((stream && streamRender) || map.geometry.sha256 === profiledMapGeometry) mapRenderRanges = createMapRenderRanges(collisionMeshes, doors, {instanceCulling: !!stream || potatoGeometryProbe});
   potatoGlass = potatoGlassOptIn && map.geometry.sha256 === profiledMapGeometry ? createPotatoGlass(collisionMeshes) : null;
   meshes.push(...collisionMeshes);
+  schoolStands(collisionMeshes);
   if (rc07) farDetails = createFarDetails(collisionMeshes);
   scene.add(g.scene);
   if (adapter && !stream) {
@@ -2810,7 +2838,9 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   const probe = lightLab?.configure(view, inLightLab() ? labCapture?.mode ?? lightLabRequest : 'baseline', labCapture);
   const ranges = ((roomStream && streamRender) || prefs?.quality === 'potato') && !renderer.shadowMap.enabled ? mapRenderRanges : null;
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
+  const views = renderer.shadowMap.enabled ? null : schoolViews;
   try {
+    views?.begin(view);
     ranges?.begin(view);
     glass?.begin();
     farDetails?.begin(view, prefs?.quality, renderer.domElement.clientHeight || 650);
@@ -2819,6 +2849,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
     farDetails?.end();
     glass?.end();
     ranges?.end();
+    views?.end();
   }
   return probe;
 }
@@ -3735,6 +3766,7 @@ export async function firstSoloFrame() {
     renderer.setAnimationLoop(frame);
     roomStream?.start();
     quickStart?.begin();
+    learnViews();
     if (foyer?.walking) foyer.label.hidden = false;
     if (roundPictures) {
       const late = roundPictures, turns = takeTurns();
