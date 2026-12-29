@@ -11,7 +11,7 @@ import {scanSchoolProps} from '../school-props.js';
 test('inventory covers eight directions and all eight items have physical models', () => {
   assert.equal(wheelSelection(4, 4), -1);
   const ids = Object.keys(schoolItems);
-  assert.equal(ids.length, 8);
+  assert.deepEqual(ids, ['flashlight', 'plane', 'apple', 'paper', 'pencil', 'bottle', 'tennis', 'chalk']);
   ids.forEach((id, i) => {
     const angle = i * Math.PI / 4;
     assert.equal(wheelSelection(40 * Math.sin(angle), -40 * Math.cos(angle)), i);
@@ -22,6 +22,34 @@ test('inventory covers eight directions and all eight items have physical models
     mesh.geometry.dispose();
     mesh.material.dispose();
   });
+});
+
+test('flashlight toggles in hand, cannot be thrown, and turns off when put away', async () => {
+  await preparePhysics();
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  const sandbox = createSchoolPhysics({scene, camera, meshes: [], doors: new Map(), hit: () => null});
+  try {
+    assert.equal(sandbox.toggleFlashlight(), false);
+    assert.ok(sandbox.equip('flashlight'));
+    assert.equal(sandbox.heldInfo().flashlightOn, false);
+    assert.equal(sandbox.toggleFlashlight(), true);
+    const beam = scene.children.find(child => child.isSpotLight);
+    assert.equal(beam.visible, true);
+    assert.equal(sandbox.charge(0), false);
+    sandbox.throw(1000);
+    assert.equal(sandbox.heldInfo().name, 'flashlight');
+    assert.equal(sandbox.spawnItem('flashlight', camera.position), null);
+    assert.ok(sandbox.toggleFlashlight());
+    assert.equal(beam.visible, false);
+    assert.ok(sandbox.toggleFlashlight());
+    sandbox.drop();
+    assert.equal(sandbox.heldInfo(), null);
+    assert.equal(beam.visible, false);
+  } finally {
+    sandbox.dispose();
+  }
+  assert.equal(scene.children.some(child => child.isSpotLight), false);
 });
 
 test('a portable item leaves the hand and collides with school geometry away from the spawn', async () => {

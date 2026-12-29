@@ -1,3 +1,4 @@
+import {isV107RoomPage, v107RoomMap} from './room-map-version.js';
 import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
@@ -42,6 +43,7 @@ import {createLocalAchievements, nextBinPrecisionTarget} from './local-achieveme
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import panelSites from './hunt-panel-sites.json' with {type:'json'};
+import panelSitesV107 from './hunt-panel-sites-v107.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
@@ -875,12 +877,20 @@ let roomStream, streamLoad;
 
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
-async function coldLoad(spawnId, network, soloMode) {
-  const soloMap = rc07 && !network && soloMode && document.body.dataset.rc07Solo === 'true';
+function usesV107School(mode) {
+  if (!rc07) return false;
+  if (mode === 'multiplayer') return isV107RoomPage();
+  return (mode === 'solo' || mode === 'hunt') && document.body.dataset.rc07Solo === 'true';
+}
+
+async function coldLoad(spawnId, gameMode) {
+  const network = gameMode === 'multiplayer';
+  const soloMode = gameMode === 'solo';
+  const soloMap = usesV107School(gameMode);
   const mode = soloMap && streamingCapability && streamQuery.get('mapStream') !== '0'
     ? 'automatic' : soloMap ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
-  if (mode !== 'full' && soloMap && await startsFast()) {
+  if (mode !== 'full' && soloMap && soloMode && await startsFast()) {
     try { return await openBuilding(); }
     catch (error) {
       if (error?.name === 'AbortError' || renderer?.getContext().isContextLost()) throw error;
@@ -888,8 +898,8 @@ async function coldLoad(spawnId, network, soloMode) {
       performance.mark('nis-start:fallback');
     }
   }
-  if (foyer?.pack && !soloMap) {
-    try { return await openRound(spawnId, network); }
+  if (foyer?.pack) {
+    try { return await openRound(spawnId, network, soloMap); }
     catch (error) {
       if (error?.name === 'AbortError' || renderer?.getContext().isContextLost() || !foyer) throw error;
       console.warn('The light network map is unavailable, loading the complete one', error);
@@ -897,7 +907,7 @@ async function coldLoad(spawnId, network, soloMode) {
     }
   }
   retireFoyer();
-  if (mode === 'full' || network) return load(undefined, network, {soloMap});
+  if (mode === 'full' || (network && !soloMap)) return load(undefined, network, {soloMap});
   const controller = new AbortController();
   streamLoad = controller;
   const state = {signal:controller.signal, spawnId,
@@ -945,7 +955,7 @@ export async function prepare(options = {}) {
   perfDiagnostics?.beginLoad();
   const reenter = Boolean(pending);
   if (!pending) {
-    const work = pending = coldLoad(options.spawnId, options.mode === 'multiplayer', options.mode === 'solo');
+    const work = pending = coldLoad(options.spawnId, options.mode);
     work.catch(() => { if (pending === work) pending = null; });
   }
   const quick = options.mode === 'solo' && document.body.dataset.rc07Solo === 'true' && (quickStart || !reenter) && await startsFast();
@@ -964,17 +974,18 @@ export async function prepare(options = {}) {
   if ((options.mode === 'solo' && !quick) || needs.physics) assets.push(loadPhysics());
   if (needs.monitor) assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
+  const soloMap = usesV107School(options.mode);
   const zone = arenaMode && options.zoneRevision;
   if (zone && zonedArena?.revision !== zone) {
     // A selected LAN profile is mandatory. Do not join with the classic
     // boundary or let a stale network graph leak into Solo on re-entry.
-    assets.push(loadSchoolMap().then(async map => {
+    assets.push(loadSchoolMap({soloMap}).then(async map => {
       const arena = await loadZoneNavigation(map, cachedArenaRaycast, zone);
       zonedArena = {revision: zone, arena};
     }));
   }
   const navigation = !zone && !huntArena && (options.mode === 'hunt' || arenaMode)
-    ? loadSchoolMap().then(map => loadArenaNavigation(map, cachedArenaRaycast, {currentRoom: rc07 && arenaMode})).catch(() => null)
+    ? loadSchoolMap({soloMap}).then(map => loadArenaNavigation(map, cachedArenaRaycast, {currentRoom: rc07 && (arenaMode || soloMap)})).catch(() => null)
     : null;
   if (rc07) pending.then(() => { if (!schoolPhysics && !quickStart) loading('physics'); }, () => {});
   await Promise.all(assets);
@@ -1013,7 +1024,7 @@ function withClosedArenaDoors(build) {
 
 function prepareArena(currentRoom = false) {
   const build = () => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
-  return withClosedArenaDoors(() => currentRoom ? withRC07PortalOpen(doors, build) : build());
+  return withClosedArenaDoors(() => currentRoom && map.version !== v107RoomMap ? withRC07PortalOpen(doors, build) : build());
 }
 
 let cachedArenaHit, zonedArena;
@@ -1424,9 +1435,9 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 // nobody meets furniture the server knows and they do not see. Until its light
 // copy arrives the player walks in the same bare building as Free Play.
 let foyer = null, roundStart, roundPictures = null;
-function roundStartsFast() {
+function roundStartsFast(soloMap) {
   if (!rc07 || streamQuery.get('mapStream') !== null) return Promise.resolve(null);
-  return roundStart ??= Promise.all([import('./round-start.js'), loadSchoolMap(), startsFast()])
+  return roundStart ??= Promise.all([soloMap ? import('./round-start-v107.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
     .then(([round, school, building]) => building && round.canStartRound(school.geometry.sha256) ? round : null)
     .catch(() => { roundStart = undefined; return null; });
 }
@@ -1438,7 +1449,7 @@ export async function openFoyer(options) {
   loadingObserver = options.onLoading;
   if (foyer) return foyer;
   if (pending) return null;
-  const round = await roundStartsFast();
+  const round = await roundStartsFast(usesV107School(options.mode));
   if (!round) return null;
   try {
     const start = await import('./school-start.js'), needs = roundNeeds(options);
@@ -1512,15 +1523,15 @@ function retireFoyer() {
   disposeStandIn(raised.model, look);
 }
 
-async function openRound(spawnId, network) {
+async function openRound(spawnId, network, soloMap) {
   const {round, start, look, pack} = foyer, controller = new AbortController();
   streamLoad = controller;
   look.bake.albedo = {...look.albedo};
   const arrived = {...round.openRound(pack), look, async signs(gltf) { arrived.pictures = await start.authoredTextures(gltf, round.authored); }};
   const state = {signal:controller.signal, spawnId, arrived};
   try {
-    const model = await load(state, network);
-    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloMap:false};
+    const model = await load(state, network, {soloMap});
+    roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloMap};
     round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
@@ -2337,6 +2348,8 @@ function interactPrompt(shoveTarget) {
   if (seekOnly()) return null;
   const primary = touch ? '' : say('ЛКМ', 'LMB');
   if (info) {
+    if (info.name === 'flashlight') return {kind:'item', key:primary, action:info.flashlightOn
+      ? say('Выключить фонарик', 'Turn flashlight off') : say('Включить фонарик', 'Turn flashlight on')};
     if ((multiplayer?.game?.chaosCircuit && Object.values(deliveryCrates).includes(info.name)) ||
         (!info.charging && info.name === deliveryCrates[multiplayer?.game?.team])) {
       const guide = chaosObjective(info);
@@ -2348,8 +2361,8 @@ function interactPrompt(shoveTarget) {
       return {kind:'activity', key:primary,action:(guide ? guide.action + ' · ' : '') + say('Удерживай для броска по дуге','Hold to line up a shot')};
     }
     if (info.furniture && !info.charging && !touch) return {kind:'item', key:'R', action:say('Поверни · колесо меняет расстояние · удерживай ЛКМ для броска', 'Rotate · scroll to adjust reach · hold LMB to throw')};
-    if (sandbox.canDraw()) return {kind:'activity', key: primary, action: say('Рисовать мелом', 'Draw with chalk')};
-    if (sandbox.canErase()) return {kind:'activity', key: primary, action: say('Стереть мел', 'Erase chalk')};
+    if (sandbox.canDraw()) return {kind:'activity', key: primary, action: touch ? say('Рисовать мелом', 'Draw with chalk')
+      : say('Рисовать мелом · Shift + ЛКМ стереть', 'Draw with chalk · Shift + LMB to erase')};
     if (tennisVolley && info.name === 'tennis') return {kind:'activity', key:primary, action:info.charging
       ? say('Отпусти и нажми ещё раз, чтобы поймать', 'Release and press again to catch')
       : say('Встань в двух шагах от стены и брось сильно', 'Stand two steps from a wall and throw hard')};
@@ -3703,7 +3716,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
       const night = huntNights[options.night] ?? huntNights[0];
       if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
-        openPanelSites(panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+        openPanelSites(map.version === v107RoomMap ? panelSitesV107 : panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
       const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
@@ -4061,6 +4074,11 @@ function startItemAction(event) {
   if (seekOnly()) return;
   if (cover || paused || wheel.open || !sandbox || itemAction || ragdollActive() || networkStopped()) return;
   const held = sandbox.heldInfo();
+  if (held?.name === 'flashlight' && sandbox.toggleFlashlight()) {
+    dirty = true;
+    event.preventDefault();
+    return true;
+  }
   const aim = !held && sandbox.aim();
   if (!held && (!aim || event.currentTarget.id === 'item-use') && sandbox.reachForBall()) {
     bodyGraph.reach();
@@ -4081,8 +4099,8 @@ function startItemAction(event) {
     // This release belongs to the grab. Only another press can begin a throw.
     if (sandbox.heldInfo()?.heavy) kind = 'furniture';
   } else if (held.heavy) kind = 'furniture';
+  else if (event.shiftKey && sandbox.canErase()) kind = 'erase';
   else if (sandbox.canDraw()) kind = 'draw';
-  else if (sandbox.canErase()) kind = 'erase';
   else if (event.currentTarget.id !== 'item-use') kind = 'hold';
   else if (sandbox.charge(at)) kind = 'throw';
   else return;
@@ -4720,7 +4738,7 @@ function frame(time) {
         if (!itemUseHold.active) showTouchControl(touchItem, itemVisible,
           refill ? say('Ещё бутылку', 'Next bottle') : catching ? say('Лови','Catch') :
           held?.heavy ? say('Повернуть', 'Turn') : sandbox.canDraw() ? say('Рисовать', 'Draw') :
-          sandbox.canErase() ? say('Стереть', 'Erase') :
+          held?.name === 'flashlight' ? say('Свет', 'Light') :
           held?.bottleFlip ? say('Подбросить', 'Flip') : say('Бросок', 'Throw'));
       }
     }

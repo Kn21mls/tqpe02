@@ -67,7 +67,7 @@ jobs:
           retention-days: 7
   worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,8 +76,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:arena
-      - run: git diff --exit-code -- internet/assets/pin.json
+      - run: git diff --exit-code -- internet/assets/pin.json internet/assets/pin-rc07.json internet/assets/pin-v107.json dist/room-305/maps
       - run: node tools/check_arena_collision.js
+      - run: node tools/check_arena_collision.js --v107
       - name: Verify local Workers authority
         run: |
           set -euo pipefail
@@ -89,6 +90,7 @@ jobs:
           for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:4691/api/lan/config >/dev/null 2>&1 && curl -sS http://127.0.0.1:4692/ >/dev/null 2>&1; then
               node internet/probe.mjs
+              node internet/probe-rc07.mjs --v107
               exit 0
             fi
             sleep 1
@@ -129,7 +131,7 @@ jobs:
       - if: steps.credentials.outputs.configured == 'true'
         run: |
           npm run build:arena
-          git diff --exit-code -- internet/assets/pin.json
+          git diff --exit-code -- internet/assets/pin.json internet/assets/pin-rc07.json internet/assets/pin-v107.json dist/room-305/maps
       - if: steps.credentials.outputs.configured == 'true'
         run: npm run build && npm run check:dist
       - name: Wait for the matching Vercel release

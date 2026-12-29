@@ -1,3 +1,4 @@
+import {isV107RoomPage} from './room-map-version.js';
 import {validateOperatorsReview} from './school-review.js';
 
 export const requiredSpawnIds = ['atrium', 'glass-gallery', 'information-centre'];
@@ -39,9 +40,9 @@ export function validateSchoolMap(map) {
 }
 
 const pending = new Map();
-// Free Play has a school and a light of its own; every room keeps the shared ones.
+// v107 has its own signed lighting assets.
 export const soloLight = 'v107/';
-export function loadSchoolMap({soloMap = false} = {}) {
+export function loadSchoolMap({soloMap = isV107RoomPage()} = {}) {
   const url = soloMap ? 'school-v107.json' : 'school-map.json';
   if (!pending.has(url)) {
     pending.set(url, fetch(url, {cache: 'no-cache'}).then(response => {

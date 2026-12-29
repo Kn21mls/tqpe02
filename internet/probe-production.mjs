@@ -84,3 +84,8 @@ const rc07Required = /^RC07_ROOMS\s*=\s*"1"\s*$/m.test(workerConfig);
 const tested = await probeRC07({origin:origins[0], endpoint:socketURL,
   skipDisabled:!rc07Required, allModes:rc07Required});
 if (!tested) console.log('RC07 authority capability is disabled; only legacy production room admission verified.');
+
+if (/^V107_ROOMS\s*=\s*"1"\s*$/m.test(workerConfig)) {
+  const {version} = JSON.parse(await readFile(new URL('./assets/pin-v107.json', import.meta.url)));
+  await probeRC07({origin:origins[0], endpoint:socketURL, map:version});
+}

@@ -15,7 +15,12 @@ export async function releaseFingerprints(sha) {
   if (!/^[a-f0-9]{64}$/.test(version)) throw new Error('Invalid RC07 manifest version.');
   const staticFiles = ['index.html', 'school-map.json', 'room-service.json',
     'room-305/online.html', currentMapPath, `room-305/maps/nav-network-v1-${version}.json`];
-  // Same RC07 build drives solo and negotiated network play. Probe the exact
+  const v107MapPath = 'room-305/school-v107.json';
+  const v107 = JSON.parse(await readFile('dist/' + v107MapPath, 'utf8'));
+  if (!/^[a-f0-9]{64}$/.test(v107.version)) throw new Error('Invalid v107 manifest version.');
+  staticFiles.push(v107MapPath, `room-305/maps/nav-network-v1-${v107.version}.json`,
+    `room-305/maps/interactions-v1-${v107.version}.json`);
+  // Same school build drives solo and negotiated network play. Probe the exact
   // public entry and all its immutable imports before announcing the map.
   const current = 'room-305/_solo/';
   const seen = new Set();

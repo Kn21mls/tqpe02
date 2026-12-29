@@ -16,16 +16,20 @@ export function withRC07PortalOpen(doors, build) {
   if (leaves.length !== 2 || pairedRoomLeaf(leaves[0]) !== leaves[1]) {
     throw new Error('RC07 paired navigation portal is missing');
   }
-  const angles = leaves.map(hinge => hinge.rotation.y);
+  return withOpenNavigationDoors(leaves.map((hinge, index) => [hinge, index ? -1 : 1]), build);
+}
+
+export function withOpenNavigationDoors(leaves, build) {
+  const angles = leaves.map(([hinge]) => hinge.rotation.y);
   try {
-    leaves.forEach((hinge,index) => {
-      hinge.rotation.y = (index ? -1 : 1) * Math.PI / 2;
+    leaves.forEach(([hinge, side]) => {
+      hinge.rotation.y = side * Math.PI / 2;
       hinge.updateMatrix();
       hinge.updateMatrixWorld(true);
     });
     return build();
   } finally {
-    leaves.forEach((hinge,index) => {
+    leaves.forEach(([hinge], index) => {
       hinge.rotation.y = angles[index];
       hinge.updateMatrix();
       hinge.updateMatrixWorld(true);

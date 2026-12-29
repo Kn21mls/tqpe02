@@ -6,10 +6,10 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Metres, kilograms, and Rapier damping. These are the eight objects available in Free Play.
 export const schoolItems = {
+  flashlight: {ru: 'Фонарик', en: 'Flashlight', size: [.064, .064, .2], mass: .21, drag: .3, bounce: 0, throwable: false},
   plane: {sound: 'paper', ru: 'Бумажный самолётик', en: 'Paper plane', size: [.28, .045, .32], mass: .005, drag: .38, bounce: .05, speed: 7.8, tone: [530, 1700]},
   apple: {sound: 'thump', ru: 'Откусанное яблоко', en: 'Bitten apple', size: [.082, .076, .082], mass: .125, drag: .22, bounce: .24, speed: 8.6, tone: [158, 980]},
   paper: {sound: 'paper', ru: 'Скомканная бумага', en: 'Paper ball', size: [.073, .071, .075], mass: .013, drag: 1.45, bounce: .16, speed: 5.8, tone: [390, 2100]},
-  eraser: {sound: 'thump', ru: 'Ластик', en: 'Eraser', size: [.064, .025, .036], mass: .026, drag: .28, bounce: .19, speed: 7.4, tone: [195, 700]},
   pencil: {sound: 'tap', ru: 'Карандаш', en: 'Pencil', size: [.009, .177, .009], mass: .007, drag: .58, bounce: .30, speed: 7.1, tone: [790, 2900]},
   bottle: {sound: 'tin', ru: 'Пустая бутылка', en: 'Empty bottle', size: [.067, .211, .067], mass: .024, drag: .92, bounce: .37, speed: 6.8, tone: [290, 1750]},
   tennis: {ru: 'Теннисный мяч', en: 'Tennis ball', size: [.067, .067, .067], mass: .058, drag: .31, bounce: .79, speed: 10.1, tone: [230, 1240]},
@@ -73,9 +73,12 @@ export function createItemMesh(id) {
     }
     paper.computeVertexNormals();
   }
-  if (id === 'eraser') {
-    box(.064, .025, .034, 0, 0xca7779);
-    box(.028, .026, .035, -.008, 0x384d73);
+  if (id === 'flashlight') {
+    tube(.021, .021, .138, 12, -.029, 0x272e30).rotateX(-Math.PI / 2);
+    tube(.031, .021, .034, 12, .057, 0x3a4346).rotateX(-Math.PI / 2);
+    tube(.032, .032, .019, 12, .081, 0x222729).rotateX(-Math.PI / 2);
+    tube(.026, .026, .003, 12, .091, 0xd2ccb7).rotateX(-Math.PI / 2);
+    tube(.009, .009, .006, 10, .022, 0x566657).translate(0, 0, -.045);
   }
   if (id === 'pencil') {
     tube(.0043, .0043, .146, 6, -.006, 0xdb9e39);

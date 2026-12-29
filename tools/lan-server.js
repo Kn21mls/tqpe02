@@ -27,7 +27,9 @@ import {buildSite} from './build-site.mjs';
 import {buildLivingLanding} from './build-living-landing.mjs';
 import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
-const rc07 = process.argv.includes('--rc07');
+const v107 = process.argv.includes('--v107');
+const rc07 = process.argv.includes('--rc07') && !v107;
+const currentSchool = rc07 || v107;
 const zones = process.argv.includes('--zones');
 if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
@@ -35,7 +37,7 @@ const playtestCircuit = loopback && !process.env.NIS_DEV_ROOM_SOCKET_URL &&
   process.env.NIS_PLAYTEST_RECOVERY_W4 === '1';
 const playtestAssignment = playtestCircuit && rc07;
 await buildSite();
-if (rc07) {
+if (currentSchool) {
   await import('./build-room305-preview.mjs');
   // The game landing links directly to the current map; serve it only when
   // the corresponding RC07 entry was actually built. Keep the LAN root and
@@ -46,19 +48,20 @@ if (rc07) {
 // Drop the trailing separator on both Windows (\) and POSIX (/): the path check below adds its own.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url)).replace(/[\\/]$/, '');
 const {map, hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap();
-const geometryPath = resolve(dist, rc07 ? 'room-305' : '.', map.geometry.url);
+const geometryPath = resolve(dist, currentSchool ? 'room-305' : '.', map.geometry.url);
 
 async function prepareMap() {
-  const {map, bytes} = await readArenaMap(rc07);
-  return {map, ...await loadMapCollision(bytes, {extended:true,room305:rc07,rc07}), compressedMap: gzipSync(bytes, {level:2})};
+  const {map, bytes} = await readArenaMap(rc07, v107);
+  return {map, ...await loadMapCollision(bytes, {extended:true,room305:currentSchool,rc07,shut:map.shutDoors}), compressedMap: gzipSync(bytes, {level:2})};
 }
 let indexedHit;
 const navigationHit = (...ray) => (indexedHit ??= createArenaRaycast(meshes))(...ray);
-const [cachedArena, cachedInteractions] = rc07 ? [] : await Promise.all([
+const [cachedArena, cachedInteractions] = currentSchool ? [] : await Promise.all([
   readOptionalMapCache(resolve(dist, navigationURL(map)), data => readArenaNavigation(data, map, navigationHit)),
   readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
 ]);
-const classicArena = cachedArena ?? (rc07 ? buildAuthorityNavigation(map,{meshes,doors},true).arena : buildSchoolHuntArena(map,navigationHit).arena);
+const classicArena = cachedArena ?? (currentSchool
+  ? buildAuthorityNavigation(map,{meshes,doors},rc07,v107).arena : buildSchoolHuntArena(map,navigationHit).arena);
 const arena = zones ? buildZoneArena(map, classicArena, meshes, doors) : classicArena;
 // A LAN-only, content-addressed graph. Never replace the public map, pre-built
 // browser sidecars, clipped Worker collision or the solo navigation profile.

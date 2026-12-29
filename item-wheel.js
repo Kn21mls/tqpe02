@@ -2,10 +2,10 @@ import {keyHint, resolve} from './key-bindings.js';
 import {schoolItems} from './school-items.js';
 
 const icons = {
+  flashlight: 'M5 25l1-4 9-9 1-5 3-3 9 9-3 3-5 1-9 9-4 1-2-2Zm10-13 5 5m-9 2 2 2M23 3l-1 3m6 3 3-1M26 6l3-3',
   plane: 'M3 10 29 3 19 29l-5-11-11-8Zm11 8L29 3M14 18l-3 7-1-10',
   apple: 'M16 10c-5-6-13-2-13 6 0 6 5 13 9 13 2 0 3-1 4-1s2 1 4 1c5 0 8-7 8-11-4 0-6-2-6-5 0-2 1-3 2-4-3-1-5-1-8 1Zm0 0c0-4 0-6 4-7M14 7c-3 0-5-1-6-4 4 0 6 1 6 4Z',
   paper: 'm6 8 6-6 10 3 6 8 1 8-7 7-11 1-8-6-1-9 4-6Zm0 0 8 3 5-4 6 7-4 4 4 5M3 23l9-4 5 6 5 3M14 11l-2 8m7-12 2 11m-2 6 2-6',
-  eraser: 'm3 21 13-16a3 3 0 0 1 4 0l8 7a3 3 0 0 1 0 4L18 28H9l-6-5a2 2 0 0 1 0-2Zm8-10 13 11M18 28h12',
   pencil: 'm4 28 2-9L22 3a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3L13 26l-9 2Zm2-9 7 7M20 5l7 7M9 22 23 8M4 28l5-1-4-4',
   bottle: 'M13 3h6v5l4 4v2l-1 2 1 2v9c0 2-2 3-3 3h-8c-2 0-3-1-3-3v-9l1-2-1-2v-2l4-4V3Zm0 4h6M9 14h14M9 22h14m-14 3h14',
   tennis: 'M16 2a14 14 0 1 0 0 28 14 14 0 0 0 0-28ZM6 6c8 4 9 11 6 23M26 6c-8 4-9 11-6 23',
@@ -53,8 +53,10 @@ export function createItemWheel(root, onSelect) {
         : say('Мышь для выбора · Esc отменить', 'Move to choose · Esc to cancel'));
     if (practice && id === 'tennis') return say('Отойди на два шага от стены и лови мяч после отскока.', 'Stand two steps from a wall and catch the return.');
     if (practice && id === 'bottle') return say('Целься в ровный пол и отпусти на отметке.', 'Aim for level ground and release in the marked zone.');
-    if (id === 'chalk') return say('Подойди к доске, чтобы рисовать.', 'Get close to a board to draw.');
-    if (id === 'eraser') return say('Подойди к доске, чтобы стереть мел.', 'Get close to a board to erase chalk.');
+    if (id === 'chalk') return viaTouch ? say('Подойди к доске, чтобы рисовать.', 'Get close to a board to draw.')
+      : say('ЛКМ — рисовать · Shift + ЛКМ — стереть', 'LMB to draw · Shift + LMB to erase');
+    if (id === 'flashlight') return viaTouch ? say('Кнопка «Свет» включает и выключает фонарик.', 'Use the Light button to toggle the flashlight.')
+      : say('ЛКМ — включить или выключить · ПКМ убрать', 'LMB to toggle · RMB to put away');
     return viaTouch ? say('Удерживай «Бросок» для замаха.', 'Hold Throw to wind up.')
       : say('Держи ЛКМ для броска · ПКМ отпустить', 'Hold LMB to throw · RMB to drop');
   }

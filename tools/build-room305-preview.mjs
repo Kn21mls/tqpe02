@@ -135,7 +135,8 @@ const {buildV107Start} = await import('./build-v107-start.mjs');
 await buildV107Start(fileURLToPath(root), {check});
 // Hunt and rooms keep the pinned network map; its light copy opens a round sooner.
 const {buildRoundStart} = await import('./build-round-start.mjs');
-const round = await buildRoundStart(fileURLToPath(root), {check});
+await buildRoundStart(fileURLToPath(root), {check});
+const round = await buildRoundStart(fileURLToPath(root), {check, v107:true});
 
 // What a first visit to Free Play needs before control, in order. The welcome
 // page asks for it quietly while the visitor is still reading.
@@ -156,14 +157,13 @@ await emit(at(mapDir + 'early.json'), Buffer.from(JSON.stringify([
 ])));
 // A Hunt goes on with the round, the physics and the Hall Monitor.
 early.clear();
-for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-start.js', 'school-physics.js', 'room-stream.js']) {
+for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-start-v107.js', 'school-physics.js', 'room-stream.js']) {
   follow(Object.keys(outputs).find(path => outputs[path].entryPoint === entry));
 }
-const roundPlan = JSON.parse(await readFile(at('round-start.json'), 'utf8'));
 await emit(at(mapDir + 'early-hunt.json'), Buffer.from(JSON.stringify([
   ...[...early].map(path => '/' + path.replace('dist/', '')),
   ...['characters/student-v3.glb.gz', start.files[0].url,
     ...Array.from({length:Math.ceil(wasm.length / partBytes)}, (_, i) => wasmUrl + '.part' + i + '.gz'),
     // The largest last: a player who leaves the menu halfway loses only that one.
-    'characters/hall-monitor-v1.glb.gz', roundPlan.files[0].url].map(url => '/' + mapDir.replace('dist/', '') + url),
+    'characters/hall-monitor-v1.glb.gz', round.files[0].url].map(url => '/' + mapDir.replace('dist/', '') + url),
 ])));

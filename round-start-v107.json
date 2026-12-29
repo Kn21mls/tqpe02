@@ -1,0 +1,19 @@
+{
+  "geometry": "e882bb31e690fcdca8b174a3c1261b044cf476b5ca018541b3010e917eabb117",
+  "core": "a1d78698e5236c1f6b956e5e1da1f0d2a12766f3472e9212179d5576a748d8b2",
+  "authored": [],
+  "files": [
+    {
+      "url": "maps/round-e882bb31e690fcdc/round-379dd4778e9ad5be70290676.bin",
+      "sha256": "379dd4778e9ad5be7029067609fd92ed65f63c2904a461526511db16c0564bbe",
+      "bytes": 24020871,
+      "transfer": 11958620
+    },
+    {
+      "url": "maps/round-e882bb31e690fcdc/images-3c5376abc04d2ff02af5b89e.bin",
+      "sha256": "3c5376abc04d2ff02af5b89e190399da78613db7c9bb8df5a3f6950eb373d2f5",
+      "bytes": 6,
+      "transfer": 26
+    }
+  ]
+}
