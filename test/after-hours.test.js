@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {MeshStandardMaterial, ShaderLib, Vector3} from 'three';
 import {createAfterHours, eveningZone, takeLight} from '../after-hours.js';
 import {lampOut, buildEveningField, eveningReceiver} from '../after-hours-field.js';
+import {createEveningSky, horizonLight, openAir} from '../evening-sky.js';
 import {loadMapScene} from '../tools/check_map_geometry.js';
 
 const point = new Vector3(1, 5, 6);
@@ -89,6 +90,17 @@ test('shader wrapper preserves upstream compile, bindings and output, excludes g
   const raw = glass.onBeforeCompile;
   eveningReceiver(glass);
   assert.equal(glass.onBeforeCompile, raw);
+});
+test('no lamp light runs on past the plan, and the far end of the street sinks into the sky behind it', () => {
+  const wall = new MeshStandardMaterial({name: 'brick_nis_yellow'}), shader = {...ShaderLib.standard, uniforms: {}};
+  eveningReceiver(wall);
+  wall.onBeforeCompile(shader, 1);
+  const text = shader.fragmentShader;
+  assert.equal(shader.uniforms.openAir, openAir);
+  assert.match(text, /texture2D\(eveningSheet, vec2\(uv\.x, \(uv\.y\+level\)\/6\.\)\) \* \(1\.-smoothstep\(0\.,3\.,pastPlan\(p\)\)\)/);
+  assert.match(text, /if \(sky > 0\.\) \{[^}]+vec3 air = \(horizon\+afterglow\(ray\)\)[^}]+mix\(outgoingLight, air, [^;]+\*sky\);\s+\}/);
+  assert.equal(text.split(horizonLight).length, 2, 'the light of the horizon is told once');
+  assert.ok(createEveningSky().material.fragmentShader.includes(horizonLight), 'and the sky has the same one');
 });
 test('the same lamps are out for everyone, on every storey', () => {
   const out = (x, y, z) => lampOut(new Vector3(x, y, z));

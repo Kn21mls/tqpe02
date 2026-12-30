@@ -1,7 +1,7 @@
 import {Box3, DataTexture, LinearFilter, Matrix4, Vector3, Vector4} from 'three';
 import {corridorFixtureMaterial} from './corridor-lights.js';
 import {floorKind} from './school-floors.js';
-import {openAir} from './evening-sky.js';
+import {horizonLight, openAir} from './evening-sky.js';
 
 // One RGBA lookup per receiver. R = pools, G = window spill, B = empty
 // classroom coverage, A = static contact. Rebuild from the loaded school,
@@ -293,13 +293,18 @@ export function addEveningLookup(shader) {
   shader.fragmentShader = eveningLookup + shader.fragmentShader.replace(eveningLookup, '');
 }
 const declarations = `
+  uniform float openAir;
   uniform float eveningTime;
   uniform vec4 eveningLoss;
   uniform vec4 eveningDoor;
+  ${horizonLight}
+  // Metres past the edges of the plan. The sheet knows nothing there, and its
+  // last row would run on across the street as bands of light.
+  float pastPlan(vec3 p) { return max(max(-p.x,-p.z), max(p.x-140.,p.z-98.)); }
   vec4 eveningAt(vec3 p) {
     float level = p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.);
     vec2 uv = clamp(p.xz / vec2(140.,98.),vec2(.0015),vec2(.9985));
-    vec4 field = texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.));
+    vec4 field = texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.)) * (1.-smoothstep(0.,3.,pastPlan(p)));
     field.r *= huntLit(p.xz, level);
     return field;
   }
@@ -307,7 +312,7 @@ const declarations = `
   // left of it under a canopy, none in a room.
   vec4 skyPlan(vec3 p) {
     // Past the edges of the plan there is only the street.
-    if (max(max(-p.x,-p.z), max(p.x-140.,p.z-98.)) > 2.) return vec4(0.,0.,1.,1.);
+    if (pastPlan(p) > 2.) return vec4(0.,1.-openAir,openAir,openAir);
     vec2 uv = clamp(p.xz / vec2(140.,98.),vec2(.0015),vec2(.9985));
     return texture2D(eveningSheet, vec2(uv.x, (uv.y+3.)/6.));
   }
@@ -337,6 +342,7 @@ export function eveningReceiver(material) {
   material.onBeforeCompile = (shader, r) => {
     compile.call(material, shader, r);
     Object.assign(shader.uniforms, {
+      openAir,
       eveningTime: dusk,
       eveningLoss: disturbance,
       eveningDoor: threshold,
@@ -361,12 +367,17 @@ export function eveningReceiver(material) {
               ? `outgoingLight *= vec3(2.25,1.65,1.15);`
               : `
           vec3 nw = inverseTransformDirection(normal, viewMatrix);
+          float up = max(0.,nw.y);
+          // Out of doors the last blue of the evening is left. Asked an arm's
+          // length away, past the overhang of the roof.
+          float sky = ${ground ? 'skyPlan(p).a' : 'eveningSky(p + nw*1.1)'};
+          // The lamps of the rooms do not light the roof above them.
+          field.rgb *= 1.-step(3.35,p.y)*sky*up;
           // Group the fittings in service bays. Keep the interrupted rhythm
           // stable in world space as the player turns.
           float bay = smoothstep(-.78,.65,sin(p.z*.62 + p.x*.34));
           float pool = field.r * (1.-field.b*.87)*(.55+.53*bay);
           float door = eveningDoor.w * (1.-smoothstep(.45,3.15,distance(p,eveningDoor.xyz)));
-          float up = max(0.,nw.y);
           float room = field.b;
           vec3 indirect = mix(vec3(.186,.166,.124),vec3(.118,.104,.078),room) * mix(.88,1.,smoothstep(.04,.62,field.r));
           vec3 white = mix(vec3(1.17,1.09,.84),vec3(1.28,1.06,.72),.5+.5*sin(.46*p.x+.32*p.z));
@@ -382,12 +393,12 @@ export function eveningReceiver(material) {
             float beam = field.g*room*aperture*bars*(1.-smoothstep(.18,.64,widthSash));
             wash += vec3(.50,.43,.30)*beam*(.14+up);
           }
-          if (p.z>74.8 && p.x>117.45 && p.y<7.3) {
+          if (sky<.5 && p.z>74.8 && p.x>117.45 && p.y<7.3) {
             // Closed auditorium. The stage work light falls short of the first rows.
             vec2 stage=(p.xz-vec2(120.7,83.85))*vec2(.33,.187);
             wash = wash*vec3(.66,.61,.52)+vec3(1.78,1.08,.48)*exp2(-dot(stage,stage)*1.65)*(.16+.84*up)+vec3(.050,.046,.038);
           }
-          if (p.z>70. && p.x<35.55 && p.y<7.3) {
+          if (sky<.5 && p.z>70. && p.x<35.55 && p.y<7.3) {
             wash *= vec3(1.0,.95,.80);
             wash += vec3(.122,.110,.082)*(1.-smoothstep(70.,83.,p.z));
           }
@@ -414,12 +425,16 @@ export function eveningReceiver(material) {
           // What bounces off the walls goes with the lamps.
           wash *= .36+.64*huntLit(p.xz, p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.));
           outgoingLight *= wash * (1.-.74*lampLoss);
-          // Out of doors the last blue of the evening is left, and panes glow from inside.
-          // Asked an arm's length away, past the overhang of the roof.
-          float sky = ${ground ? 'skyPlan(p).a' : 'eveningSky(p + nw*1.1)'};
           if (sky > 0.) {
             outgoingLight += material.diffuseColor*mix(vec3(.040,.045,.056),vec3(.105,.130,.178),.5+.5*nw.y)*sky;
+            // Panes glow from inside.
             outgoingLight += totalEmissiveRadiance*(1.-min(wash,vec3(1.)))*sky;
+            // Evening air. Nothing of it shows across the yard; houses down the street
+            // are shapes against the sky, and the end of the ground is lost in it.
+            vec3 ray = p-cameraPosition;
+            float haze = dot(ray,ray);
+            vec3 air = (horizon+afterglow(ray)) * mix(.62,1.,smoothstep(102400.,490000.,haze));
+            outgoingLight = mix(outgoingLight, air, (1.-exp2(-haze/48400.))*sky);
           }
           // Traces of night sky pick out silhouettes even on dark furniture.
           outgoingLight += material.diffuseColor*vec3(.015,.013,.010)*room*(.35+up);
