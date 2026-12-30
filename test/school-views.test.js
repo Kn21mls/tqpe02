@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {gunzipSync} from 'node:zlib';
 import {BoxGeometry, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera} from 'three';
-import {createSchoolViews, packViews, readViews, viewKey, viewsFile} from '../school-views.js';
+import {beyond, createSchoolViews, packViews, readViews, viewKey, viewsFile} from '../school-views.js';
 
 function school() {
   const model = new Group(), doors = new Map();
@@ -31,11 +31,13 @@ function school() {
 // Places by hand: which of the things in `order` can be seen from there.
 function table({meshes, doors}, places) {
   const keys = meshes.map(mesh => viewKey(mesh, doors.get(mesh)));
-  return readViews(packViews(keys, places.map(({sees, ...place}) => {
+  const bits = sees => {
     const seen = new Uint8Array(Math.ceil(keys.length / 8));
     for (const mesh of sees) { const i = meshes.indexOf(mesh); seen[i >> 3] |= 1 << (i & 7); }
-    return {...place, seen};
-  })));
+    return seen;
+  };
+  return readViews(packViews(keys, places.map(({sees, seesShut, ...place}) =>
+    ({...place, seen: bits(sees), ...(seesShut && {shut: bits(seesShut)})}))));
 }
 function look(views, x, y, z) {
   const camera = new PerspectiveCamera();
@@ -96,6 +98,41 @@ test('knows a door however far it stands open, and furniture that gave away a pa
   look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), ''); views.end();
 });
 
+test('a shut door hides the room behind it, an open one in sight brings it back', () => {
+  const s = school(), {parts, hinge} = s, views = createSchoolViews(s.meshes, s.doors);
+  views.learn(table(s, [
+    {x: 5, z: 2, low: .3, high: 2.8, sees: [parts.wall, parts.door, parts.lamp, parts.chairs], seesShut: [parts.wall, parts.door]},
+    {x: 8, z: 2, low: .3, high: 2.8, sees: [parts.wall, parts.door, parts.lamp], seesShut: [parts.wall]},
+  ]));
+  look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), 'wall,door'); views.end();
+  hinge.rotation.y = .02;
+  look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), 'wall,lamp,door,chairs', 'the first crack is enough'); views.end();
+  look(views, 8.5, 1.6, 2.5); assert.equal(drawn(s), 'wall', 'a door out of sight changes nothing'); views.end();
+  hinge.rotation.y = 0;
+  look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), 'wall,door', 'and shut again'); views.end();
+});
+
+test('who flies is looked up above the heads, or in the street under the open sky', () => {
+  const s = school(), {parts} = s, sky = [];
+  const views = createSchoolViews(s.meshes, s.doors, ({x, y, z}) => { sky.push([x, y, z]); return x > 8; });
+  const same = sees => ({sees, seesShut: sees});
+  views.learn(table(s, [
+    {x: 5, z: 2, low: .3, high: 2.8, ...same([parts.wall])},
+    {kind: 1, x: 1, z: 0, low: 2.8, high: 6, ...same([parts.lamp])},
+    {kind: 2, x: 0, z: 0, low: -1, high: 3.5, ...same([parts.poster])},
+    {kind: 2, x: beyond, z: beyond, low: -50, high: 500, ...same([parts.wall, parts.poster])},
+  ]));
+  look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), 'wall'); views.end();
+  assert.equal(sky.length, 0, 'on the floor nobody asks for the sky');
+  look(views, 5.5, 4, 2.5); assert.equal(drawn(s), 'lamp'); views.end();
+  look(views, 5.6, 4.1, 2.4); views.end();
+  assert.equal(sky.length, 1, 'one look up a metre');
+  look(views, 5.5, 7, 2.5); assert.equal(drawn(s), all, 'nobody has looked from there'); views.end();
+  look(views, 9.5, 1.6, 2.5); assert.equal(drawn(s), 'poster'); views.end();
+  look(views, 9.5, 9, 2.5); assert.equal(drawn(s), 'wall,poster', 'the rest of the street has one list'); views.end();
+  look(views, 300, 1.6, 2.5); assert.equal(drawn(s), 'wall,poster'); views.end();
+});
+
 test('a mesh that carries other meshes is never taken away with them', () => {
   const s = school(), views = createSchoolViews(s.meshes, s.doors);
   views.learn(table(s, [{x: 5, z: 2, low: .3, high: 2.8, sees: []}]));
@@ -111,7 +148,7 @@ test('refuses a damaged table', () => {
   assert.match(viewsFile('e882bb31e690fcdcffff'), /^maps\/views-v1-e882bb31e690fcdc\.bin\.gz$/);
 });
 
-for (const [name, manifest, solo] of [['the round', 'school-map.json', false], ['Free Play', 'school-v107.json', true]]) {
+for (const [name, manifest, solo] of [['the round', 'school-map.json', false], ['Free Play', 'school-v108.json', true]]) {
   test('the table of ' + name + ' belongs to the map in the game and covers it', async () => {
     const data = new URL('../dist/room-305/', import.meta.url);
     const map = JSON.parse(await readFile(new URL(manifest, data)));

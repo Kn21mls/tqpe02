@@ -1114,7 +1114,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
 
 // The first building of the quick start is a part of the school: only a whole one has a table.
 function schoolStands(parts) {
-  schoolViews = createSchoolViews(parts, doors);
+  schoolViews = createSchoolViews(parts, doors, point => !hit(point, up, 120));
   window.nisSchoolStands?.({meshes:parts, doors, map});
   if (active) learnViews();
 }
