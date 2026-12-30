@@ -1,10 +1,10 @@
 export const currentRoomMap = '93dc77f6a176cd26f91ac7544fde2fa4b365791fca557e3a5283ac6f12d108d6';
 
-export const v107RoomMap = '6d029732ec5ef4682d5446a094cf1d1b9841a365f8ccf3235e574dfb8e1ff2aa';
+export const v108RoomMap = 'f7664e729835e8529f33b0116fa78d669b079011f05a184419979deeffd68898';
 
-export function isV107RoomPage() {
+export function isV108RoomPage() {
   return globalThis.document?.body?.dataset.roomMap === 'current'
-    && new URLSearchParams(globalThis.location?.search).get('school') === 'v107';
+    && new URLSearchParams(globalThis.location?.search).get('school') === 'v108';
 }
 
 // A static site release cannot establish which map its live authority uses.
@@ -27,7 +27,7 @@ export async function selectRoomMap(service, code, request = fetch) {
       const data = await response.json();
       const versions = code ? [data?.roomMapVersion]
         : [data?.mapVersion, ...(Array.isArray(data?.mapVersions) ? data.mapVersions : [])];
-      if (versions.includes(v107RoomMap)) return 'v107';
+      if (versions.includes(v108RoomMap)) return 'v108';
       if (versions.includes(currentRoomMap)) return 'rc07';
       return 'legacy';
     } catch {}

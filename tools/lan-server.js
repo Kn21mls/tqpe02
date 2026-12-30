@@ -27,9 +27,9 @@ import {buildSite} from './build-site.mjs';
 import {buildLivingLanding} from './build-living-landing.mjs';
 import {isPrivateIPv4, lanPerfDocument, lanPerfMeta, perfAccess} from '../perf-access.js';
 
-const v107 = process.argv.includes('--v107');
-const rc07 = process.argv.includes('--rc07') && !v107;
-const currentSchool = rc07 || v107;
+const v108 = process.argv.includes('--v108');
+const rc07 = process.argv.includes('--rc07') && !v108;
+const currentSchool = rc07 || v108;
 const zones = process.argv.includes('--zones');
 if (zones && process.env.NIS_DEV_ROOM_SOCKET_URL) throw Error('--zones requires the local full-collision server');
 const loopback = process.argv.includes('--loopback');
@@ -51,7 +51,7 @@ const {map, hit, meshes, doors, sourceMeshes, compressedMap} = await prepareMap(
 const geometryPath = resolve(dist, currentSchool ? 'room-305' : '.', map.geometry.url);
 
 async function prepareMap() {
-  const {map, bytes} = await readArenaMap(rc07, v107);
+  const {map, bytes} = await readArenaMap(rc07, v108);
   return {map, ...await loadMapCollision(bytes, {extended:true,room305:currentSchool,rc07,shut:map.shutDoors}), compressedMap: gzipSync(bytes, {level:2})};
 }
 let indexedHit;
@@ -61,7 +61,7 @@ const [cachedArena, cachedInteractions] = currentSchool ? [] : await Promise.all
   readOptionalMapCache(resolve(dist, schoolInteractionsURL(map)), data => readSchoolInteractions(data, map)),
 ]);
 const classicArena = cachedArena ?? (currentSchool
-  ? buildAuthorityNavigation(map,{meshes,doors},rc07,v107).arena : buildSchoolHuntArena(map,navigationHit).arena);
+  ? buildAuthorityNavigation(map,{meshes,doors},rc07,v108).arena : buildSchoolHuntArena(map,navigationHit).arena);
 const arena = zones ? buildZoneArena(map, classicArena, meshes, doors) : classicArena;
 // A LAN-only, content-addressed graph. Never replace the public map, pre-built
 // browser sidecars, clipped Worker collision or the solo navigation profile.

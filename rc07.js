@@ -75,7 +75,7 @@ export async function readGeometry(loader, geometry, report, {soloMap = false} =
   return parseGeometry(loader, data.buffer, {soloMap});
 }
 
-// One walnut board of v107 was exported with a texture but no UV set, so its
+// One walnut board of v108 was exported with a texture but no UV set, so its
 // shader never linked and the board stayed invisible. It samples one point.
 export function giveMissingUV(scene) {
   scene.traverse(({isMesh, geometry, material}) => {

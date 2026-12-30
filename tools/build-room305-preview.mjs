@@ -127,16 +127,16 @@ if (process.env.NIS_GEOMETRY_PILOT === '1') {
     throw Error('RC07 geometry manifest does not match the runtime pin');
 }
 
-const {buildV107Map} = await import('./build-v107-map.mjs');
-const v107 = await buildV107Map({check});
-await buildSchoolStream(fileURLToPath(root), {...v107, check, previewRoot:'preview-assets/v107-stream/'});
+const {buildV108Map} = await import('./build-v108-map.mjs');
+const v108 = await buildV108Map({check});
+await buildSchoolStream(fileURLToPath(root), {...v108, check, previewRoot:'preview-assets/v108-stream/'});
 // The same core by importance: the building first, then furniture and decor.
-const {buildV107Start} = await import('./build-v107-start.mjs');
-await buildV107Start(fileURLToPath(root), {check});
+const {buildV108Start} = await import('./build-v108-start.mjs');
+await buildV108Start(fileURLToPath(root), {check});
 // Hunt and rooms keep the pinned network map; its light copy opens a round sooner.
 const {buildRoundStart} = await import('./build-round-start.mjs');
 await buildRoundStart(fileURLToPath(root), {check});
-const round = await buildRoundStart(fileURLToPath(root), {check, v107:true});
+const round = await buildRoundStart(fileURLToPath(root), {check, v108:true});
 
 // What a first visit to Free Play needs before control, in order. The welcome
 // page asks for it quietly while the visitor is still reading.
@@ -157,7 +157,7 @@ await emit(at(mapDir + 'early.json'), Buffer.from(JSON.stringify([
 ])));
 // A Hunt goes on with the round, the physics and the Hall Monitor.
 early.clear();
-for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-start-v107.js', 'school-physics.js', 'room-stream.js']) {
+for (const entry of ['app.js', 'tour.js', 'rc07.js', 'school-start.js', 'round-start-v108.js', 'school-physics.js', 'room-stream.js']) {
   follow(Object.keys(outputs).find(path => outputs[path].entryPoint === entry));
 }
 await emit(at(mapDir + 'early-hunt.json'), Buffer.from(JSON.stringify([

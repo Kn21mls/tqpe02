@@ -1,4 +1,4 @@
-import {isV107RoomPage, v107RoomMap} from './room-map-version.js';
+import {isV108RoomPage, v108RoomMap} from './room-map-version.js';
 import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
@@ -44,7 +44,7 @@ import {createLocalAchievements, nextBinPrecisionTarget} from './local-achieveme
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import panelSites from './hunt-panel-sites.json' with {type:'json'};
-import panelSitesV107 from './hunt-panel-sites-v107.json' with {type:'json'};
+import panelSitesV108 from './hunt-panel-sites-v108.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
@@ -878,16 +878,16 @@ let roomStream, streamLoad;
 
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
-function usesV107School(mode) {
+function usesV108School(mode) {
   if (!rc07) return false;
-  if (mode === 'multiplayer') return isV107RoomPage();
+  if (mode === 'multiplayer') return isV108RoomPage();
   return (mode === 'solo' || mode === 'hunt') && document.body.dataset.rc07Solo === 'true';
 }
 
 async function coldLoad(spawnId, gameMode) {
   const network = gameMode === 'multiplayer';
   const soloMode = gameMode === 'solo';
-  const soloMap = usesV107School(gameMode);
+  const soloMap = usesV108School(gameMode);
   const mode = soloMap && streamingCapability && streamQuery.get('mapStream') !== '0'
     ? 'automatic' : soloMap ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
@@ -975,7 +975,7 @@ export async function prepare(options = {}) {
   if ((options.mode === 'solo' && !quick) || needs.physics) assets.push(loadPhysics());
   if (needs.monitor) assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
-  const soloMap = usesV107School(options.mode);
+  const soloMap = usesV108School(options.mode);
   const zone = arenaMode && options.zoneRevision;
   if (zone && zonedArena?.revision !== zone) {
     // A selected LAN profile is mandatory. Do not join with the classic
@@ -1000,7 +1000,7 @@ export async function prepare(options = {}) {
     if ((!zone && !huntArena) || !schoolCovers) {
       await afterPaint();
       if (!zone) huntArena ??= prepareArena(rc07 && arenaMode);
-      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
+      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, narrowest: narrowestLocker(), props: scanSchoolProps(meshes).entries});
     }
   }
 }
@@ -1025,7 +1025,7 @@ function withClosedArenaDoors(build) {
 
 function prepareArena(currentRoom = false) {
   const build = () => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
-  return withClosedArenaDoors(() => currentRoom && map.version !== v107RoomMap ? withRC07PortalOpen(doors, build) : build());
+  return withClosedArenaDoors(() => currentRoom && map.version !== v108RoomMap ? withRC07PortalOpen(doors, build) : build());
 }
 
 let cachedArenaHit, zonedArena;
@@ -1080,7 +1080,7 @@ function startsFast() {
     .then(([start, school]) => start.canStartFast(school.geometry.sha256)).catch(() => false);
 }
 
-// The passes every part of the v107 school goes through, in the order of load().
+// The passes every part of the v108 school goes through, in the order of load().
 async function raiseSchool(gltf, look, adapter, {complete = true, first = false, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
@@ -1440,7 +1440,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 let foyer = null, roundStart, roundPictures = null;
 function roundStartsFast(soloMap) {
   if (!rc07 || streamQuery.get('mapStream') !== null) return Promise.resolve(null);
-  return roundStart ??= Promise.all([soloMap ? import('./round-start-v107.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
+  return roundStart ??= Promise.all([soloMap ? import('./round-start-v108.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
     .then(([round, school, building]) => building && round.canStartRound(school.geometry.sha256) ? round : null)
     .catch(() => { roundStart = undefined; return null; });
 }
@@ -1452,7 +1452,7 @@ export async function openFoyer(options) {
   loadingObserver = options.onLoading;
   if (foyer) return foyer;
   if (pending) return null;
-  const round = await roundStartsFast(usesV107School(options.mode));
+  const round = await roundStartsFast(usesV108School(options.mode));
   if (!round) return null;
   try {
     const start = await import('./school-start.js'), needs = roundNeeds(options);
@@ -1710,7 +1710,7 @@ async function load(state, network, {soloMap = false} = {}){
   if (adapter && !stream) {
     loading('upload');
     await afterPaint();
-    // The v107 export has more room textures. Let Three upload them as
+    // The v108 export has more room textures. Let Three upload them as
     // their meshes enter the view instead of uploading the entire school.
     await adapter.upload(renderer, soloMap ? null : g.scene, bake, field, afterPaint);
     // Shader compilation runs on the first real frame. Polling the whole
@@ -2109,7 +2109,10 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   }
 }
 function hit(p,d,far){return nearestMeshHit(p,d,far);}
-const standingEye = 1.62;
+// Rooms, covers and arenas are measured for an eye at 1.62 m. Alone in Free Play
+// a student stands taller: doors and lockers have their real size here.
+const ruleEye = 1.62, freeEye = 1.68;
+let standingEye = ruleEye;
 const crouchingEye = 0.92;
 let eye = standingEye;
 const feetNow = new T.Vector3();
@@ -2421,8 +2424,11 @@ function coverAhead() {
   return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
 
+// The measured school has lockers 30 cm wide with a leaf of 24.
+function narrowestLocker() { return map.version === v108RoomMap ? .22 : undefined; }
+
 function prepareSchoolCovers(reviewedGreyLockers = false) {
-  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, reviewedGreyLockers, props: scanSchoolProps(meshes).entries});
+  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, reviewedGreyLockers, narrowest: narrowestLocker(), props: scanSchoolProps(meshes).entries});
   coverIndex = schoolCovers;
   physicsDoors ??= new Map(doors);
 }
@@ -2588,7 +2594,7 @@ function advanceCover(dt, now) {
   const near = enclosed ? .035 : .1;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
   if (progress === 1) {
-    if (motion.leaving) clearCover();
+    if (motion.leaving) { clearCover(); eye = Math.min(eye, ruleEye); }   // the way out ends at that height; straighten up from there
     else { yaw = cover.yaw; pitch = reviewedGreyLockerPeekPitch(cover) ?? -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
@@ -3496,6 +3502,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   language = options.language || prefs?.language || 'ru';
   selected = map.spawns.find(spawn => spawn.id === spawnId);
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
+  standingEye = rc07 && options.mode === 'solo' ? freeEye : ruleEye;
   resize();
   if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
   if (options.mode === 'solo' || options.networkMode === 'free' || options.schoolLobby) {
@@ -3721,7 +3728,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
       const night = huntNights[options.night] ?? huntNights[0];
       if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
-        openPanelSites(map.version === v107RoomMap ? panelSitesV107 : panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+        openPanelSites(map.version === v108RoomMap ? panelSitesV108 : panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
       const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({

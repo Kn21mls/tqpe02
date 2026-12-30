@@ -6,7 +6,7 @@ import {Box3, CylinderGeometry, Group, Mesh, Vector3} from 'three';
 export function isRoomLeaf({bounds}, named = false) {
   const {x:width, y:height, z:depth} = bounds.getSize(new Vector3());
   // A leaf the export already names needs no guess, only a plausible panel.
-  if (named) return width >= .3 && width <= 1.5 && depth <= .09 && height >= 1.8 && height <= 2.2;
+  if (named) return width >= .3 && width <= 1.5 && depth <= .09 && height >= 1.8 && height <= 2.35;
   return width >= .5 && width <= 1.4 && depth >= .025 && depth <= .075 &&
     ((height >= 1.95 && height <= 2.06) || Math.abs(height - 2.80) < .015);
 }
@@ -51,7 +51,7 @@ export function roomAttachment(part, leaves, reach = .065) {
 export const isInsert = name => /^(glass$|V104 • (Дуб (холл|светлый) рама|Свет за дверью))/.test(name);
 export function roomInsert(part, leaves) {
   const point = new Vector3();
-  return leaves.find(({part: panel, world: {axis, normal, bounds}}) => panel.mesh.material.name.startsWith('door_107 · ')
+  return leaves.find(({part: panel, world: {axis, normal, bounds}}) => panel.mesh.material.name.startsWith('door_108 · ')
     && part.points.every(vertex => {
       point.copy(vertex).applyMatrix4(part.mesh.matrixWorld);
       const along = point.dot(axis), across = point.dot(normal);
@@ -60,15 +60,35 @@ export function roomInsert(part, leaves) {
     }));
 }
 
+// Glass doors have push bars and tall grips, not levers. The other leaf of a
+// closed pair tells which end of a new leaf opens, or else its grip does.
+export function latchOf(leaf, leaves, attachments) {
+  const {part, world: {axis, normal, bounds}} = leaf;
+  if (!part.mesh.material.name.startsWith('door_108 · ')) return 0;
+  const centre = worldCentre(leaf.world), width = bounds.max.x - bounds.min.x;
+  for (const {world} of leaves) {
+    const way = worldCentre(world).sub(centre), along = way.dot(axis);
+    const gap = Math.abs(along) - (width + world.bounds.max.x - world.bounds.min.x) / 2;
+    if (Math.abs(gap) < .05 && Math.abs(way.y) < .05 && Math.abs(way.dot(normal)) < .05 && Math.abs(world.axis.dot(axis)) > .98) return Math.sign(along);
+  }
+  for (const {part: piece, leaf: owner} of attachments) {
+    if (owner !== leaf || !piece.plate) continue;
+    const box = piece.bounds.clone().applyMatrix4(piece.mesh.matrixWorld), height = box.max.y - box.min.y;
+    const along = box.getCenter(new Vector3()).sub(centre).dot(axis);
+    if (height > .24 && height < .6 && Math.abs(along) > width * .25) return Math.sign(along);
+  }
+  return 0;
+}
+
 // Return the closed pose of the frame, keeping a separate dynamic hinge with
 // an exact zero resting angle. Its +X runs to the latch. This same frame
 // serves Three's raycasts, the player capsule, and the Rapier furniture test.
-export function fitRoomLeaf(leaf, frames, handle) {
+export function fitRoomLeaf(leaf, frames, handle, latchSide = 0) {
   const {hinge, part, world} = leaf;
   const {axis, bounds} = world;
   const width = bounds.max.x - bounds.min.x;
   const centre = worldCentre(world).setY(bounds.min.y);
-  const handleAlong = handle && handle.bounds.getCenter(new Vector3())
+  const handleAlong = latchSide || handle && handle.bounds.getCenter(new Vector3())
     .applyMatrix4(handle.mesh.matrixWorld).sub(centre).dot(axis);
   let best = Infinity, end = handleAlong < 0 ? -1 : 1, match;
   // Find the jamb the hinge is on, including the two leaves of double doors.

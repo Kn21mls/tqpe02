@@ -35,7 +35,7 @@ from night_bake import configure_night
 
 configure_night(bpy, out)
 W, H = int(SIZE_X / PX), int(SIZE_Z / PX)
-FLOOR = re.compile(r"^(floor_|room_|courtyard$|stair$|stair_107|f3_lino|NIS2  \|  (floor|rose|taupe)$)")  # as school-floors.js
+FLOOR = re.compile(r"^(floor_|room_|courtyard$|stair$|stair_108|f3_lino|NIS2  \|  (floor|rose|taupe)$)")  # as school-floors.js
 ALBEDO = {"floor_f2": 4.0, "floor_f1": 3.6, "room_class": 4.0, "room_lab": 4.0, "room_it": 4.0,
           "room_special": 4.0, "room_admin": 4.0, "room_service": 4.0}
 

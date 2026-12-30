@@ -35,7 +35,7 @@ const category = (name) => {
   if (corridorFixtureMaterial(name)) return 'panel';
   if (/^room_(lab|class|it|service|admin|305_floor)/.test(name)) return 'room';
   if (
-    /^(roller_blind|vertical_blind|blind_white|stair_blind|curtain_cream|blinds_pink|window_glass|blind$|blind_107)/.test(
+    /^(roller_blind|vertical_blind|blind_white|stair_blind|curtain_cream|blinds_pink|window_glass|blind$|blind_108)/.test(
       name
     )
   )
@@ -330,8 +330,9 @@ export function eveningReceiver(material) {
   const lamp = corridorFixtureMaterial(material.name);
   const blind = category(material.name) === 'window';
   const pendant = /Тёплая нить|Стекло подвесок/.test(material.name);
-  const floor = /^(room_|floor_|f3_lino|stair$|stair_107|NiS • InfoCenter|hall_maple|V15 • спортивное)/.test(floorKind(material.name));
-  const role = lamp ? 'lamp' : blind ? 'blind' : pendant ? 'pendant' : floor ? 'floor' : 'solid';
+  const floor = /^(room_|floor_|f3_lino|stair$|stair_108|NiS • InfoCenter|hall_maple|V15 • спортивное)/.test(floorKind(material.name));
+  const ground = /^(paving_|lawn_|soil_nis|courtyard$|V73 • Бетон крыльца|V74 • (Матовый асфальт|Осенняя почва))/.test(material.name);
+  const role = lamp ? 'lamp' : blind ? 'blind' : pendant ? 'pendant' : floor ? 'floor' : ground ? 'ground' : 'solid';
   material.customProgramCacheKey = () => key.call(material) + '-eve-' + role;
   material.onBeforeCompile = (shader, r) => {
     compile.call(material, shader, r);

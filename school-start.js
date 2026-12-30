@@ -1,5 +1,5 @@
 // A light, complete building to walk in while the rest of the school arrives.
-// tools/build-v107-start.mjs authors the packs; school-start.json pins them.
+// tools/build-v108-start.mjs authors the packs; school-start.json pins them.
 import {Source, Texture} from 'three';
 import plan from './school-start.json' with {type:'json'};
 import {canUnzip, download, unzip} from './rc07-transfer.js';

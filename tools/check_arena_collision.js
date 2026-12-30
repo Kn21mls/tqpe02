@@ -8,13 +8,13 @@ import {artifactDirectory, prepareSourceArena} from './export_arena_collision.js
 import {createSchoolInteractions} from '../room-school.js';
 
 const rc07 = process.argv.includes('--rc07');
-const v107 = process.argv.includes('--v107');
-const suffix = v107 ? '-v107' : rc07 ? '-rc07' : '';
+const v108 = process.argv.includes('--v108');
+const suffix = v108 ? '-v108' : rc07 ? '-rc07' : '';
 const pin = JSON.parse(await readFile(new URL('pin' + suffix + '.json', artifactDirectory)));
 const bytes = gunzipSync(await readFile(new URL('arena' + suffix + '.bin.gz', artifactDirectory)));
 assert.equal(bytes.length, pin.bytes);
 assert.equal(createHash('sha256').update(bytes).digest('hex'), pin.sha256);
-const source = await prepareSourceArena(rc07, v107);
+const source = await prepareSourceArena(rc07, v108);
 assert.equal(pin.version, source.map.version);
 assert.equal(pin.geometrySha256, source.map.geometry.sha256);
 const packed = Uint8Array.from(bytes).buffer;

@@ -431,7 +431,7 @@ export function finishSurfaces(model, renderer, bake) {
     if (material.name === 'ceiling' || material.name === 'ceiling_diag') gridCeiling(material);
     // Thin details that sit millimetres off a wall, floor or ceiling: pull them forward in depth
     // so they never fight with the surface behind them (flicker at a distance).
-    if (/^(листы 107|tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
+    if (/^(листы 108|tactile|portrait|frame_gold|values_panel|ornament|led_panel|led_off|kz_led_panel_600_|led_rim|fluor_tube|drop_light|ic_sign|sign_|tv_screen|laptop_screen|interactive_panel|chalkboard|blind|roller_blind|vertical_blind|stair_strip|skirting|locker_door|locker_inside|cabinet_oak|door_oak|radiator_white|cooler_white)/.test(material.name)) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = -1;
       material.polygonOffsetUnits = -4;
@@ -454,7 +454,7 @@ export function finishSurfaces(model, renderer, bake) {
     // Broad fabric highlights and tighter varnish reflections.
     if (/^(hall_fabric|curtain_cream|bag_navy|bag_black)$/.test(material.name)) material.roughness = 0.94;
     if (/^leather_/.test(material.name)) material.roughness = 0.56;
-    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$|^door_107 · /.test(material.name)) material.roughness = 0.43;
+    if (/^(hall_maple|desk_laminate|cabinet_oak|door_oak|chair_beech)(?:\.\d+)?$|^door_108 · /.test(material.name)) material.roughness = 0.43;
     // Foliage and lacquered surfaces: matte under neutral bounce.
     if (/^(leaf_|plant_)/.test(material.name)) material.roughness = .78;
     // Light sources and screens keep their own look; backlit blinds are lit like walls.

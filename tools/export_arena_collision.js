@@ -13,7 +13,7 @@ import {arenaMagic} from '../arena-collision.js';
 import {makeArenaNavigation, serializeArenaNavigation} from '../arena-navigation.js';
 import {buildSchoolHuntArena, createArenaRaycast} from '../hunt-arena.js';
 import {validateSchoolMap} from '../school-map.js';
-import {readV107MapSource} from './build-v107-map.mjs';
+import {readV108MapSource} from './build-v108-map.mjs';
 import {loadMapCollision} from './check_map_geometry.js';
 import {packSchoolInteractions, schoolInteractionsURL} from './school-map-cache.js';
 
@@ -23,46 +23,46 @@ export const artifactDirectory = new URL('../internet/assets/', import.meta.url)
 
 // Read the exact source used by the browser build rather than an exported
 // Blender file or a potentially stale generated dist copy.
-export async function readArenaMap(rc07 = false, v107 = false) {
+export async function readArenaMap(rc07 = false, v108 = false) {
   const root = new URL('../', import.meta.url);
-  const dist = new URL((rc07 || v107) ? 'dist/room-305/' : 'dist/', root);
-  const map = validateSchoolMap(JSON.parse(await readFile(new URL(v107 ? 'school-v107.json' : 'school-map.json', dist))));
-  const bytes = v107 ? await readV107MapSource(map.geometry) : rc07 ? Buffer.concat(await Promise.all([0,1].map(i =>
+  const dist = new URL((rc07 || v108) ? 'dist/room-305/' : 'dist/', root);
+  const map = validateSchoolMap(JSON.parse(await readFile(new URL(v108 ? 'school-v108.json' : 'school-map.json', dist))));
+  const bytes = v108 ? await readV108MapSource(map.geometry) : rc07 ? Buffer.concat(await Promise.all([0,1].map(i =>
     readFile(new URL('preview-assets/room-305/school.glb.part' + i, root)))))
     : await readFile(new URL(map.geometry.url, dist));
   if (bytes.length !== map.geometry.bytes || sha256(bytes) !== map.geometry.sha256) throw new Error('Source geometry mismatch');
   return {map, bytes};
 }
 
-export async function prepareSourceArena(rc07 = false, v107 = false) {
-  const {map, bytes} = await readArenaMap(rc07, v107);
-  const {meshes, hit, doors, sourceMeshes, packedSources} = await loadMapCollision(bytes, {extended:true, room305:rc07 || v107, rc07, shut:map.shutDoors});
-  const {origin, arena} = buildAuthorityNavigation(map, {meshes,doors}, rc07, v107);
+export async function prepareSourceArena(rc07 = false, v108 = false) {
+  const {map, bytes} = await readArenaMap(rc07, v108);
+  const {meshes, hit, doors, sourceMeshes, packedSources} = await loadMapCollision(bytes, {extended:true, room305:rc07 || v108, rc07, shut:map.shutDoors});
+  const {origin, arena} = buildAuthorityNavigation(map, {meshes,doors}, rc07, v108);
   const propEntries = scanSchoolProps(sourceMeshes).entries;
-  return {map, arena, origin, hit, meshes, propEntries, packedSources, stableCoordinates:v107,
-    interactions: describeSchool({meshes, hit, doors, propEntries, stableCoordinates:v107})};
+  return {map, arena, origin, hit, meshes, propEntries, packedSources, stableCoordinates:v108,
+    interactions: describeSchool({meshes, hit, doors, propEntries, stableCoordinates:v108, narrowest: v108 ? .22 : undefined})};
 }
 
-export const v107StairDoorKeys = ['5921:361:3422', '5824:1:3477'];
+export const v108StairDoorKeys = ['5921:361:3422', '5824:1:3477'];
 
-export function buildAuthorityNavigation(map, {meshes, doors}, rc07, v107 = false) {
+export function buildAuthorityNavigation(map, {meshes, doors}, rc07, v108 = false) {
   const build = () => buildSchoolHuntArena(map, createArenaRaycast(meshes));
-  if (v107) {
+  if (v108) {
     // The two actual stair doors connect both floors while open. Restore them
     // before packing any collision triangles or describing their closed pose.
     const byKey = roomDoorKeys(doors);
-    const hinges = v107StairDoorKeys.map(key => byKey.get(key));
-    if (hinges.some(hinge => !hinge)) throw Error('Missing v107 staircase door');
+    const hinges = v108StairDoorKeys.map(key => byKey.get(key));
+    if (hinges.some(hinge => !hinge)) throw Error('Missing v108 staircase door');
     return withOpenNavigationDoors(hinges.map(hinge => [hinge, 1]), build);
   }
   return rc07 ? withRC07PortalOpen(doors, build) : build();
 }
 
-export function describeSchool({meshes, hit, doors, sourceMeshes, propEntries, stableCoordinates = false}) {
+export function describeSchool({meshes, hit, doors, sourceMeshes, propEntries, stableCoordinates = false, narrowest}) {
   const keys = roomDoorKeys(doors);
   const toKey = new Map([...keys].map(([key, hinge]) => [hinge, key]));
   return {
-    covers: findCoverSpots({meshes, hit, requireShell: true, props: propEntries ?? scanSchoolProps(sourceMeshes ?? meshes).entries})
+    covers: findCoverSpots({meshes, hit, requireShell: true, narrowest, props: propEntries ?? scanSchoolProps(sourceMeshes ?? meshes).entries})
       .map(({id, entry, threshold, prop}) => ({id, ...(prop ? {prop} : {}), entry: entry.toArray(), threshold: threshold.toArray()}))
       .sort((a, b) => a.id.localeCompare(b.id, 'en')),
     doors: [...keys].flatMap(([key, hinge]) => {
@@ -179,11 +179,11 @@ export function encodeArenaCollision({map, arena, origin, meshes, sourceMeshes, 
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   await mkdir(artifactDirectory, {recursive: true});
-  const variants = process.argv.includes('--v107') ? ['v107'] : process.argv.includes('--rc07') ? ['rc07']
-    : process.argv.includes('--legacy') ? ['legacy'] : ['legacy', 'rc07', 'v107'];
+  const variants = process.argv.includes('--v108') ? ['v108'] : process.argv.includes('--rc07') ? ['rc07']
+    : process.argv.includes('--legacy') ? ['legacy'] : ['legacy', 'rc07', 'v108'];
   for (const variant of variants) {
     const suffix = variant === 'legacy' ? '' : '-' + variant;
-    const source = await prepareSourceArena(variant === 'rc07', variant === 'v107');
+    const source = await prepareSourceArena(variant === 'rc07', variant === 'v108');
     const {binary, pin} = encodeArenaCollision(source);
     const compressed = gzipSync(binary, {level: 6});
     if (compressed.length > 25 * 1024 * 1024) throw Error('Arena exceeds the 25 MiB Worker individual asset limit');
@@ -194,7 +194,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       const url = new URL('../dist/room-305/maps/nav-network-v1-' + pin.version + '.json', import.meta.url);
       await writeFile(url, JSON.stringify(nav) + '\n');
     }
-    if (variant === 'v107') {
+    if (variant === 'v108') {
       const url = new URL('../dist/room-305/' + schoolInteractionsURL(source.map), import.meta.url);
       await writeFile(url, JSON.stringify(packSchoolInteractions(source.map, source.interactions)) + '\n');
     }

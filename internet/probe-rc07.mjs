@@ -86,7 +86,7 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
       }
       await until(() => peers.every(peer => peer.snapshot?.game.phase === 'round'), mode + ' opening round');
       await Promise.all(peers.map(finish));
-      console.log((lan ? 'LAN' : 'Worker') + ': ' + (map === rc07 ? 'RC07' : 'v107') + ' ' + mode + ' admitted both clients and started a round.');
+      console.log((lan ? 'LAN' : 'Worker') + ': ' + (map === rc07 ? 'RC07' : 'v108') + ' ' + mode + ' admitted both clients and started a round.');
     }
     if (old) {
       const joinOld = await enter({code:old.welcome.code,version:legacy});
@@ -104,8 +104,8 @@ export async function probeRC07({origin, endpoint, lan = false, skipDisabled = f
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const v107 = process.argv.includes('--v107');
-  const map = v107 ? JSON.parse(await readFile(new URL('./assets/pin-v107.json',import.meta.url))).version : rc07;
-  const [origin = 'http://127.0.0.1:4691', endpoint = 'ws://127.0.0.1:4692/socket'] = process.argv.slice(2).filter(arg => arg !== '--v107');
+  const v108 = process.argv.includes('--v108');
+  const map = v108 ? JSON.parse(await readFile(new URL('./assets/pin-v108.json',import.meta.url))).version : rc07;
+  const [origin = 'http://127.0.0.1:4691', endpoint = 'ws://127.0.0.1:4692/socket'] = process.argv.slice(2).filter(arg => arg !== '--v108');
   await probeRC07({origin, endpoint, map, lan:new URL(endpoint).pathname === '/api/lan/socket'});
 }

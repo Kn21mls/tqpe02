@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
 
-import {isInsert, roomInsert, fitRoomLeaf, isRoomLeaf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
+import {isInsert, roomInsert, fitRoomLeaf, isRoomLeaf, latchOf, roomAttachment, roomFrame, roomDoorFace, seedRoomDoors, mountRoomHandles} from './room-door-fit.js';
 
 // The packed scene merges objects by material. Recover separate parts by
 // joining triangles at equal positions, including across normal seams.
@@ -88,11 +88,11 @@ function fitPairedAtriumAssembly(model, leaves) {
   atriumLeaves.add(b);
 }
 
-// `shut` lists the middles of drawn doors that have only a wall behind them.
+// `shut` lists the middles of doors that have a wall, the street or nothing behind them.
 export function installDoors(model, {extended = false, room305 = false, shut = []} = {}) {
-  // The v107 school names its new leaves and their hardware (tools/export-v107.py).
-  const isFitting = name => room305 && name.startsWith('door_fit_107 · ');
-  const isNamed = name => room305 && name.startsWith('door_107 · ');
+  // The v108 school names its new leaves and their hardware (tools/export-v108.py).
+  const isFitting = name => room305 && name.startsWith('door_fit_108 · ');
+  const isNamed = name => room305 && name.startsWith('door_108 · ');
   const isLeaf = name => name === 'door_oak' || (extended && ['kz_door_light', 'kz_door_wc'].includes(name)) || isNamed(name);
   const isHandle = name => name === 'stainless' || (extended && name === 'f3_brass_handle') || isFitting(name);
   const isPane = name => name === 'door_glass' || (room305 && (name === 'door_glass_insert' || name === 'glass' || name === 'f3 • f3_door_poster'));
@@ -131,7 +131,7 @@ export function installDoors(model, {extended = false, room305 = false, shut = [
         attachments.push({part, leaf:twin});
         continue;
       }
-      if (shut.length && isNamed(part.mesh.material.name)) {
+      if (shut.length) {
         const middle = part.bounds.getCenter(new Vector3()).applyMatrix4(part.mesh.matrixWorld);
         if (shut.some(([x, y, z]) => Math.hypot(middle.x - x, middle.y - y, middle.z - z) < .15)) continue;
       }
@@ -201,7 +201,7 @@ export function installDoors(model, {extended = false, room305 = false, shut = [
   for (const leaf of leaves) {
     const handle = attachments.find(entry => entry.leaf === leaf && !entry.part.plate && isHandle(entry.part.mesh.material.name));
     if (room305) {
-      align.push(fitRoomLeaf(leaf, frames, handle?.part));
+      align.push(fitRoomLeaf(leaf, frames, handle?.part, latchOf(leaf, leaves, attachments)));
       continue;
     }
     if (!handle) continue;
