@@ -1,5 +1,6 @@
 import {eveningReceiver} from './after-hours-field.js';
 import {lightSchoolMaterial, rc07Lighting} from './school-field.js';
+import {createEveningSky} from './evening-sky.js';
 import {lightStairLanding} from './stair-daylight.js';
 import * as T from 'three';
 import { reflectCeilingPanels } from './night-output.js';
@@ -35,6 +36,7 @@ export function lightInterior(renderer, scene) {
   renderer.toneMapping = T.AgXToneMapping;
   renderer.toneMappingExposure = 1.14;
   scene.background = new T.Color(0x14191d);
+  if (rc07Lighting) scene.add(createEveningSky());
   // Use soft neutral bounce, not camera-distance darkening or a new light pass.
   scene.add(new T.HemisphereLight(0xe4ded4, 0x8b7b6c, .22));
 }

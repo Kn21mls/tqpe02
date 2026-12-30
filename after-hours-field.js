@@ -1,6 +1,7 @@
 import {Box3, DataTexture, LinearFilter, Matrix4, Vector3, Vector4} from 'three';
 import {corridorFixtureMaterial} from './corridor-lights.js';
 import {floorKind} from './school-floors.js';
+import {openAir} from './evening-sky.js';
 
 // One RGBA lookup per receiver. R = pools, G = window spill, B = empty
 // classroom coverage, A = static contact. Rebuild from the loaded school,
@@ -8,6 +9,8 @@ import {floorKind} from './school-floors.js';
 const width = 560,
   rows = 392,
   scale = 4;
+// The plan of the open sky: the roof over a spot, the sky under it, the ground outside.
+export const skySheet = {width, rows, scale, layers: 3};
 const dusk = {value: 0};
 const threshold = {value: new Vector4()};
 export const disturbance = {value: new Vector4()};
@@ -15,7 +18,7 @@ export const disturbance = {value: new Vector4()};
 export const eveningSheet = {value: null}, eveningReady = {value: 0};
 // Where the Hall Monitor puts the lamps out: x, z, storey + .5 ± shiver, strength.
 export const huntShade = {value: new Vector4(0, 0, -1, 0)};
-let current = null, everyLamp = false;
+let current = null, everyLamp = false, roofs = null;
 export const storey = (y) => (y < 3.35 ? 0 : y < 7.5 ? 1 : 2);
 const at = (x, z, l) => 4 * ((l * rows + z) * width + x);
 
@@ -47,6 +50,10 @@ export function buildEveningField(model) {
   const landmarks = new Map();
   // Three storeys of the field, then three of R = this very lamp burns.
   const bytes = new Uint8Array(width * rows * 6 * 4);
+  // Beside the lamps of the lowest storey lies the plan of the open sky: G = the roof
+  // over the spot, B = how much sky gets in under it, A = how much the ground sees.
+  // Closed everywhere until the map brings its own.
+  for (let i = width * rows * 3; i < width * rows * 4; i++) bytes[i * 4 + 1] = 255;
   const anchors = [],
     bulbs = [],
     panels = [],
@@ -201,6 +208,15 @@ export function buildEveningField(model) {
       texture.needsUpdate = true;
     },
     bulbs,
+    skyline(sheet) {
+      const size = width * rows;
+      for (let i = 0; i < size; i++) {
+        bytes[(size * 3 + i) * 4 + 1] = sheet ? sheet[i] : 255;
+        bytes[(size * 3 + i) * 4 + 2] = sheet ? sheet[size + i] : 0;
+        bytes[(size * 3 + i) * 4 + 3] = sheet ? sheet[size * 2 + i] : 0;
+      }
+      texture.needsUpdate = true;
+    },
     sample(point) {
       if (point.x < 0 || point.x >= width / scale || point.z < 0 || point.z >= rows / scale)
         return {pool: 0, room: false};
@@ -228,6 +244,14 @@ export function installEveningField(field) {
   eveningReady.value = 1;
   current = field;
   field.allLamps?.(everyLamp);
+  field.skyline?.(roofs);
+}
+
+// The roofs of a map that lets people out; none for the older ones.
+export function installSkyline(sheet) {
+  roofs = sheet;
+  openAir.value = sheet ? 1 : 0;
+  current?.skyline?.(roofs);
 }
 
 export function lightEveryLamp(on) {
@@ -278,6 +302,18 @@ const declarations = `
     vec4 field = texture2D(eveningSheet, vec2(uv.x, (uv.y+level)/6.));
     field.r *= huntLit(p.xz, level);
     return field;
+  }
+  // How much of the evening sky a spot sees: all of it above the roofs, what is
+  // left of it under a canopy, none in a room.
+  vec4 skyPlan(vec3 p) {
+    // Past the edges of the plan there is only the street.
+    if (max(max(-p.x,-p.z), max(p.x-140.,p.z-98.)) > 2.) return vec4(0.,0.,1.,1.);
+    vec2 uv = clamp(p.xz / vec2(140.,98.),vec2(.0015),vec2(.9985));
+    return texture2D(eveningSheet, vec2(uv.x, (uv.y+3.)/6.));
+  }
+  float eveningSky(vec3 p) {
+    vec4 over = skyPlan(p);
+    return max(smoothstep(-.35,.25,p.y-over.g*25.5), over.b*step(p.y,3.35));
   }
 `;
 
@@ -377,6 +413,13 @@ export function eveningReceiver(material) {
           // What bounces off the walls goes with the lamps.
           wash *= .36+.64*huntLit(p.xz, p.y < 3.35 ? 0. : (p.y < 7.50 ? 1. : 2.));
           outgoingLight *= wash * (1.-.74*lampLoss);
+          // Out of doors the last blue of the evening is left, and panes glow from inside.
+          // Asked an arm's length away, past the overhang of the roof.
+          float sky = ${ground ? 'skyPlan(p).a' : 'eveningSky(p + nw*1.1)'};
+          if (sky > 0.) {
+            outgoingLight += material.diffuseColor*mix(vec3(.040,.045,.056),vec3(.105,.130,.178),.5+.5*nw.y)*sky;
+            outgoingLight += totalEmissiveRadiance*(1.-min(wash,vec3(1.)))*sky;
+          }
           // Traces of night sky pick out silhouettes even on dark furniture.
           outgoingLight += material.diffuseColor*vec3(.015,.013,.010)*room*(.35+up);
           // Preserve the task light added by the actual 305 wall switch.

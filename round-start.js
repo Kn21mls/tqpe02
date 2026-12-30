@@ -25,7 +25,7 @@ export function createRoundTransfer(plan) {
     canStartRound:hash => hash === plan.geometry && canUnzip && Boolean(globalThis.crypto?.subtle),
     receiveRound,
     releaseRound() { arriving = undefined; received = 0; },
-    openRound:pack => ({core:pack.get('school').slice().buffer, field:fieldOf(pack.get('field'))}),
+    openRound:pack => ({core:pack.get('school').slice().buffer, field:fieldOf(pack.get('field'), pack.get('skyline'))}),
     readPictures:() => readVerified(pictures),
   };
 }

@@ -83,7 +83,7 @@ test('Soft RC07 lighting lifts exposure without distance fog and preserves lamp 
   lightInterior(renderer,scene);
   assert.equal(scene.fog,null);
   assert.equal(renderer.toneMappingExposure,1.14);
-  assert.equal(scene.children.length,1);
+  assert.deepEqual(scene.children.map(({isLight, name}) => isLight ? 'light' : name).sort(), ['evening sky', 'light']);
   const filament = new MeshStandardMaterial({name:'V77 · Тёплая нить 2900 K'});
   const led = new MeshStandardMaterial({name:'led_panel'});
   prepare(filament,led);

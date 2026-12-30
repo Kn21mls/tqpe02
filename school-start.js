@@ -85,19 +85,19 @@ export function packLook(pack) {
       albedo:name => texture('albedo-' + name + '.webp'),
       metadata:async url => JSON.parse(new TextDecoder().decode(pack.get(url.split('/').pop()))),
     },
-    field:() => fieldOf(pack.get('field')),
+    field:() => fieldOf(pack.get('field'), pack.get('skyline')),
   };
 }
 
 // Undo halveField() of the pack builder.
-export function fieldOf(coded) {
+export function fieldOf(coded, skyline = null) {
   const size = coded.length / 4, raw = new Uint8Array(coded.length);
   let value = 0;
   for (let i = 0; i < coded.length; i++) {
     value = value + coded[i] & 255;
     raw[(i % size) * 4 + Math.floor(i / size)] = value;
   }
-  return [raw, 128, 96, 24];
+  return [raw, 128, 96, 24, skyline];
 }
 
 // Material textures of the pictures that arrive last, by image index. The loader

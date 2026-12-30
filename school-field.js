@@ -1,6 +1,6 @@
 import {Data3DTexture, LinearFilter, RGBAFormat} from 'three';
 import {corridorShade} from './corridor-lights.js';
-import {addEveningLookup} from './after-hours-field.js';
+import {addEveningLookup, installSkyline, skySheet} from './after-hours-field.js';
 import {addClassroomEvening} from './classroom-evening.js';
 
 export const rc07Lighting = typeof NIS_RC07 !== 'undefined' && NIS_RC07;
@@ -18,12 +18,15 @@ export async function loadSchoolField(hash, request = fetch, {soloMap = false} =
     if (!response.ok) return null;
     const stream = response.body.pipeThrough(new DecompressionStream('deflate'));
     const raw = new Uint8Array(await new Response(stream).arrayBuffer());
-    if (raw.length !== 256*192*24*4) return null;
-    return installSchoolField(raw,256,192,24);
+    const size = 256*192*24*4, sky = skySheet.width*skySheet.rows*skySheet.layers;
+    if (raw.length !== size && raw.length !== size + sky) return null;
+    return raw.length > size ? installSchoolField(raw.slice(0,size),256,192,24,raw.slice(size)) : installSchoolField(raw,256,192,24);
   } catch { return null; }
 }
 // Every lit material shares this slot, so a sharper field can replace a small one in play.
-export function installSchoolField(raw, width, height, depth) {
+// `skyline`: the roofs of a school that lets people out into the evening.
+export function installSchoolField(raw, width, height, depth, skyline = null) {
+  installSkyline(skyline);
   const texture = new Data3DTexture(raw,width,height,depth);
   texture.format = RGBAFormat;
   texture.minFilter = texture.magFilter = LinearFilter;
