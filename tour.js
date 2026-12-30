@@ -24,6 +24,7 @@ import {createFarDetails} from './far-details.js';
 import {linkFirstView} from './first-view.js';
 import {createSchoolViews, readViews, viewsFile} from './school-views.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
+import {createSchoolBatches} from './school-batches.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
 import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
@@ -1107,9 +1108,10 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) parts.push(mesh);
   });
+  const batches = createSchoolBatches(parts, hinges), detach = batches.attach(scene, model);
   if (first) linkView(model);
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
-  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
+  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane, batches, detach};
 }
 
 // The first building of the quick start is a part of the school: only a whole one has a table.
@@ -1189,13 +1191,13 @@ function arrivalLabel() {
 }
 
 // Link every surface a few at a time, for the exact target the game draws to.
-async function warmSchool(model, {share, rest}) {
+async function warmSchool({model, batches}, {share, rest}) {
   const seen = new Set(), queue = [], batch = new T.Group();
   model.traverse(mesh => {
-    const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
+    const drawn = mesh.isMesh && batches.drawnBy(mesh), key = drawn && drawn.material.uuid + Boolean(drawn.isInstancedMesh);
     if (!key || seen.has(key)) return;
     seen.add(key);
-    queue.push(mesh);
+    queue.push(drawn);
   });
   const spread = async task => {
     for (let i = 0; i < queue.length && active; i += 3) {
@@ -1236,10 +1238,11 @@ async function sharpenSchool({start, look, signs, pictures, soloMap}, rest) {
 }
 
 // Geometry and pictures go; the lighting shared with the next school stays.
-function disposeStandIn(model, {bake, finishes, albedo}) {
+function disposeStandIn({model, detach}, {bake, finishes, albedo}) {
   const shared = new Set([bake.light1, bake.light2, bake.light3, bake.panelAtlas, bake.panelPool,
     ...finishes.values(), ...Object.values(albedo).map(tile => tile.map)]);
   scene.remove(model);
+  detach();
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
@@ -1307,7 +1310,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   const received = new Map(), physicsBytes = 1_300_000;
   const sizes = [start.furniture, start.decor, start.whole].map(start.transferBytes);
   const total = sizes.reduce((sum, bytes) => sum + bytes, physicsBytes);
-  const standIns = [raised.model];
+  const standIns = [raised];
   const label = arrivalLabel();
   let settle, begun = false, entered = 0;
   const done = new Promise(resolve => { settle = resolve; });
@@ -1328,10 +1331,10 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   async function complete() {
     const chairs = await furniture;
     const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget});
-    await warmSchool(decorated.model, {share, rest});
+    await warmSchool(decorated, {share, rest});
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
-    standIns.push(decorated.model);
+    standIns.push(decorated);
     clearPlayer();
     dirty = true;
     performance.mark('nis-start:furniture');
@@ -1350,7 +1353,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     look.bake.albedo = {...look.albedo};
     const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget});
     await stream.finish(look.bake, currentSchoolField());
-    await warmSchool(whole.model, {share, rest});
+    await warmSchool(whole, {share, rest});
     for (const mesh of whole.parts) {
       await share();
       splitSchoolProp(mesh);
@@ -1392,7 +1395,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     dirty = true;
     // The small materials keep their compiled shaders alive for the same
     // surfaces of the new school.
-    for (const model of standIns) disposeStandIn(model, look);
+    for (const standIn of standIns) disposeStandIn(standIn, look);
     return equip;
   }
 
@@ -1520,7 +1523,7 @@ function retireFoyer() {
   savedDoors = null;
   meshes.length = 0;
   cachedArenaHit = undefined;
-  disposeStandIn(raised.model, look);
+  disposeStandIn(raised, look);
 }
 
 async function openRound(spawnId, network, soloMap) {
@@ -1701,6 +1704,8 @@ async function load(state, network, {soloMap = false} = {}){
   meshes.push(...collisionMeshes);
   schoolStands(collisionMeshes);
   if (rc07) farDetails = createFarDetails(collisionMeshes);
+  schoolBatches = createSchoolBatches(collisionMeshes, doors);
+  schoolBatches.attach(scene, g.scene);
   scene.add(g.scene);
   if (adapter && !stream) {
     loading('upload');
@@ -2850,7 +2855,7 @@ function showCapture(monitor, shot) {
   dirty = true;
 }
 
-let mapRenderRanges;
+let mapRenderRanges, schoolBatches;
 const lightLabRequest = requestedLightLab(location.hostname, location.search);
 let lightLab, lightLabActor, lightLabCamera;
 const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
@@ -3792,7 +3797,7 @@ export async function firstSoloFrame() {
       const late = roundPictures, turns = takeTurns();
       roundPictures = null;
       // First what the player will meet round the corner, then sharper pictures.
-      warmSchool(late.model, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
+      warmSchool({model:late.model, batches:schoolBatches}, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
         .then(() => { performance.mark('nis-round:whole'); return sharpenSchool(late, turns.rest); }).then(() => performance.mark('nis-round:refined'))
         .catch(error => console.warn('Keeping the small pictures', error));
     }
