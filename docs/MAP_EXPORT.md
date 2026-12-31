@@ -36,57 +36,93 @@ node tools/school_map.js check build/school.glb build/spawns.json
 
 Та же команда `--navigation` экспортирует `maps/interactions-v1-<map-version>.json` для локальной/LAN-авторизации: описания дверей и пороги проверенных укрытий. Проверка сравнивает с полной картой. LAN использует оба sidecar при правильном SHA, а коллизии всё равно загружает из полного GLB. Открытие дверей, перемещение мебели и геометрия укрытий в браузере остаются живыми. При изменении правил нахождения дверей или укрытий обновите формат метаданных и выполните экспорт заново.
 
-### Three.js Free Play on NIS v107
+### Three.js Free Play on NIS v108
 
 Free Play, solo Hunt, Hide and Seek practice and new compatible rooms use
-`dist/room-305/school-v107.json`.
-Its source is `NIS_v107.blend` (SHA-256
-`7247a971099a811e07b1407123719779bda5c1f4d8d56a20968571fc3a0bdf99`).
-New rooms request v107 only after the Worker advertises its exact map version.
+`dist/room-305/school-v108.json`.
+Its source is `NIS_v108.blend` (SHA-256
+`b62fc6ee3fb718bca94902445d81655388ce3a1e2537a559a21f02daf56e3f7d`).
+New rooms request v108 only after the Worker advertises its exact map version.
 Existing invitations keep the version assigned when the room was created.
 
 ```sh
 mkdir -p build
 B="blender -b --factory-startup"
-$B /path/to/NIS_v107.blend --python-exit-code 2 -P tools/export-v107.py -- build/raw.glb build/v107-textures build/light.blend
-npx gltfpack -i build/raw.glb -o build/school-v107.glb -km -vp 18 -vpf -cc -mi
-node tools/build-v107-map.mjs build/school-v107.glb
-# light: floors and lamps in Cycles, then the field in the air
-$B build/light.blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/v107-light 48 --lighting-only --lean --fill-panels
-$B --python-exit-code 2 -P tools/finish_v107_light.py -- build/v107-light dist/room-305/v107
-node tools/bake-school-field.mjs --v107
-# small pictures for the first seconds (ffmpeg, cwebp)
-node tools/make-v107-mips.mjs
+$B /path/to/NIS_v108.blend --python-exit-code 2 -P tools/export-v108.py -- build/raw.glb build/v108-textures build/light.blend
+# what nobody can ever see goes, the rest is sorted by rooms (needs a graphics card)
+export CHROME_PATH=/path/to/chrome        # only if Playwright has no Chromium of its own
+node --max-old-space-size=7000 tools/cull-map.mjs build/raw.glb build/culled.glb build/cull.json 600 3
+node --max-old-space-size=7000 tools/cull-map.mjs build/raw.glb build/culled.glb build/cull.json 600 4
+# what lies on one plane is parted by half a millimetre, then the file is packed to a quarter of one
+node --max-old-space-size=7000 tools/lift-layers.mjs build/culled.glb build/lifted.glb
+npx gltfpack -i build/lifted.glb -o build/packed.glb -km -kn -vp 16 -vpf -vtf -cc
+npx gltfpack -i build/lifted.glb -o build/exact.glb -km -kn -noq -cc
+node --max-old-space-size=6000 tools/fine-positions.mjs build/packed.glb build/exact.glb build/school-v108.glb
+node tools/build-v108-map.mjs build/school-v108.glb build/cull.json
+# light: floors and lamps in Cycles, then the field in the air and the plan of the sky
+$B build/light.blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/v108-light 48 --lighting-only --lean --fill-panels
+$B --python-exit-code 2 -P tools/finish_v108_light.py -- build/v108-light dist/room-305/v108
+node tools/bake-school-field.mjs --v108
+# small pictures for the first seconds (Python with Pillow)
+python tools/make-v108-mips.py
 npm run build                       # prints the stream digest to pin in streaming-plan.js
-node tools/make-v107-start-previews.mjs
-node tools/build-v107-start.mjs --pin
-node tools/build-round-start.mjs --v107 --pin
-node tools/export_arena_collision.js --v107
-node tools/build-hunt-sites.mjs --v107
+python tools/make-v108-start-previews.py
+node tools/build-v108-start.mjs --pin
+node tools/build-round-start.mjs --v108 --pin
+node tools/export_arena_collision.js --v108
+node tools/build-hunt-sites.mjs --v108
 npm run build && npm run check:dist
 ```
 
-`tools/export-v107.py` bakes every material glTF cannot carry: pictures of
+`tools/export-v108.py` bakes every material glTF cannot carry: pictures of
 signs go to atlases by zone, floors and ceilings become repeating tiles, even
-colours move to the vertices. It also puts a role in front of new names
-(`floor_f2 · …`, `wall_107 · …`, `door_107 · …`): lamps, floors, blockers of
-the light and doors are recognised by it. `tools/v101-material-names.json`
-lists the names that already had their look in v101.
+colours move to the vertices. Shading kept in the vertices goes out as strong
+as its material shows it: the tiled ceilings mix it in at 45 %. The export also
+puts a role in front of new names (`floor_f2 · …`, `wall_108 · …`,
+`door_108 · …`): lamps, floors, blockers of the light and doors are recognised
+by it. `tools/v101-material-names.json` lists the names that already had their
+look in v101.
 
-The export excludes packed reference photos and the floor-plan display.
-Ship the manifest, matching parts in `preview-assets/v107/` and the light in
-`dist/room-305/v107/` together. Keep the matching room collision pin,
+`tools/cull-map.mjs` works in three steps. A flood fill finds the air a player
+can reach on foot or in free flight, the yard included, with every door open.
+The graphics card then looks around from tens of thousands of places in it and
+writes the number of a triangle into every pixel: what never shows up is left
+out. Marks are kept in `build/raw.glb.seen` under the triangles themselves, so
+every run adds to the ones before, and after a new export only what was moved
+or added has to be looked for. Stop when the printed rate of missing pixels no
+longer falls. At last triangles are sorted by the rooms they are seen from,
+corners that move a surface by less than 2.5 mm go, and furniture that repeats
+becomes instances. Doors, lockers and loose furniture always stay whole. Doors drawn on
+a wall or over a drop are listed in the manifest and do not open.
+
+`tools/lift-layers.mjs` looks for surfaces of different paint that lie in one
+plane or closer than half a millimetre: a picture on a locker, a sign on its
+wall, a floor on the wall below. From afar they would show through each other
+in shreds, so the upper one is lifted. `gltfpack` keeps 16 bits of a position,
+which is 4 mm at the far end of the school, whatever `-vp` says; that is why
+`tools/fine-positions.mjs` writes the positions again in steps of a quarter of
+a millimetre.
+
+The export excludes packed reference photos and the floor-plan display. Four
+boards show a print cut out of a photograph: only that cut is written out, and
+the names are listed in `PRINTS`. A surface that has lost its picture stops the
+export.
+Ship the manifest, matching parts in `preview-assets/v108/` and the light in
+`dist/room-305/v108/` together. Keep the matching room collision pin,
 navigation, interactions and Hunt panel sites with the same release.
 
 ### Что видно из каждой точки школы
 
-Игра не рисует предметы, целиком закрытые стенами. Список для каждого
-квадратного метра посчитан заранее и лежит в
-`dist/room-305/maps/views-v1-<16 знаков sha256 геометрии>.bin.gz`,
-отдельно для карты раундов и для свободной игры. Для другой геометрии файл
-не подойдёт: игра нарисует всю школу, как раньше, только медленнее.
+Игра не рисует предметы, целиком закрытые стенами. Список посчитан заранее и
+лежит в `dist/room-305/maps/views-v1-<16 знаков sha256 геометрии>.bin.gz`,
+отдельно для карты раундов и для свободной игры. Мест три вида: каждый
+квадратный метр пола, воздух над головами (клетки 4 м) и улица под открытым
+небом (клетки 12 м, дальше один общий список). У каждого места два списка:
+при закрытых дверях и при открытых. Пока все двери в поле зрения закрыты,
+комнаты за ними не рисуются. Для другой геометрии файл не подойдёт: игра
+нарисует всю школу, как раньше, только медленнее.
 
-После любой правки карты посчитай его заново (около 10 минут на карту) и
+После любой правки карты посчитай его заново (около получаса на карту) и
 удали файл прежней геометрии:
 
 ```sh
@@ -95,5 +131,8 @@ node tools/lan-server.js --rc07 --loopback     # в другом окне тер
 node tools/build-school-views.mjs http://127.0.0.1:4683
 node --test test/school-views.test.js
 ```
+
+В конце команда смотрит по сторонам из 300 случайных точек обычным, медленным
+способом и печатает, сколько пикселей потерял список.
 
 Места щитков Охоты тоже хранятся в файле: `node tools/build-hunt-sites.mjs`.

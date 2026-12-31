@@ -272,11 +272,11 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
     // driver builds its pipelines at the first draw, not when shaders link.
     rehearse(meshes, view, scene) {
       const previous = renderer.getRenderTarget(), children = scene.children;
-      const culled = meshes.map(mesh => mesh.frustumCulled), batch = new T.Group();
+      const before = meshes.map(({frustumCulled, visible}) => ({frustumCulled, visible})), batch = new T.Group();
       batch.children = meshes; // Borrowed for traversal, never reparented.
       const clip = direct ? null : target, test = renderer.getScissorTest(), box = renderer.getScissor(new T.Vector4());
       try {
-        for (const mesh of meshes) mesh.frustumCulled = false;
+        for (const mesh of meshes) Object.assign(mesh, {frustumCulled: false, visible: true});
         scene.children = [...children.filter(child => child.isLight), batch];
         if (clip) { clip.scissor.set(0, 0, 1, 1); clip.scissorTest = true; }
         else { renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); }
@@ -284,7 +284,7 @@ export function createNightOutput(renderer, onPassTiming, rc07 = rc07Lighting) {
         renderer.render(scene, view);
       } finally {
         scene.children = children;
-        meshes.forEach((mesh, i) => { mesh.frustumCulled = culled[i]; });
+        meshes.forEach((mesh, i) => Object.assign(mesh, before[i]));
         if (clip) { clip.scissor.set(0, 0, clip.width, clip.height); clip.scissorTest = false; }
         else { renderer.setScissor(box); renderer.setScissorTest(test); }
         renderer.setRenderTarget(previous);

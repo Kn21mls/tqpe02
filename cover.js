@@ -55,7 +55,7 @@ function faceAndDepth(panel, camera, hit, type) {
   return {outward: directions[side], depth: .44, shell: null};
 }
 
-function coverPanels(meshes) {
+function coverPanels(meshes, narrowest) {
   const candidates = new Map();
   for (const mesh of meshes) {
     if (mesh.isInstancedMesh || !mesh.geometry?.index) continue;
@@ -67,7 +67,7 @@ function coverPanels(meshes) {
     for (const part of parts) {
       const panel = panelBounds(part);
       const {center, size} = panel;
-      if (size.y < .42 || size.y > 2.1 || size.z > .16 || size.x < .26 || size.x > .95) continue;
+      if (size.y < .42 || size.y > 2.1 || size.z > .16 || size.x < narrowest || size.x > .95) continue;
       const id = authoredId ?? (type + ':' + center.toArray().map(axis => Math.round(axis * 50)).join(':'));
       if (!candidates.has(id)) candidates.set(id, {id, part, panel, type, threshold: center});
     }
@@ -145,7 +145,7 @@ export function findCoverSpots(options) {
 export function createCoverCatalogue(options) {
   const desks = (options.props ?? []).filter(entry => entry.family === 'desk')
     .map(table => ({id: 'under:' + table.id, threshold: table.centre, table}));
-  const candidates = [...coverPanels(options.meshes), ...desks];
+  const candidates = [...coverPanels(options.meshes, options.narrowest ?? .26), ...desks];
   const index = createCoverIndex(candidates), resolved = new Map();
   function resolve(candidate) {
     if (!candidate) return null;

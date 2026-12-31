@@ -1,26 +1,31 @@
 // Optional texture detail must yield to the player's frame. There is no
 // repeating timer or idle callback: the live game requests at most one item
-// after a short window of responsive frames, then reevaluates its position.
+// after a short window of responsive frames, then reevaluates its position. A
+// weak computer never has such frames: there the pictures come while the player
+// stands still, or the posters around would stay blurred for good.
 export function streamDetailsAllowed(quality) {
   return quality === 'medium' || quality === 'high';
 }
 
 export function createDetailBudget(load, abort) {
-  let active = false, job, calmSince = null, next = 0, upload = false, abortedJob;
+  let active = false, job, calmSince = null, stoodSince = null, next = 0, upload = false, abortedJob;
   function suspend() {
-    calmSince = null;
+    calmSince = stoodSince = null;
     upload = false;
     if (job && abortedJob !== job) { abortedJob = job; abort(); }
   }
   return {
-    start() { active = true; calmSince = null; upload = false; next = 0; },
+    start() { active = true; calmSince = stoodSince = null; upload = false; next = 0; },
     suspend,
     stop() { active = false; suspend(); },
     mayUpload: () => upload,
     tick(time, point, velocity, frameMs, eligible) {
       if (!active) return;
       if (!eligible) { suspend(); return; }
-      if (frameMs > 42 || velocity.x ** 2 + (velocity.z ?? velocity.y) ** 2 > 3.25 ** 2) {
+      const speed = Math.hypot(velocity.x, velocity.z ?? velocity.y);
+      if (speed > .2) stoodSince = null; else stoodSince ??= time;
+      const resting = stoodSince !== null && time - stoodSince >= 1200;
+      if (speed > 3.25 || frameMs > 42 && !resting) {
         calmSince = null;
         upload = false;
         return;

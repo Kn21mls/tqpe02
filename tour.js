@@ -1,4 +1,4 @@
-import {isV107RoomPage, v107RoomMap} from './room-map-version.js';
+import {isV108RoomPage, v108RoomMap} from './room-map-version.js';
 import {buildEveningField, installEveningField, lightEveryLamp} from './after-hours-field.js';
 import {createEveningScene} from './after-hours-scene.js';
 let eveningScene, acousticHint;
@@ -19,11 +19,12 @@ import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
-import {createLightGlass, useLightGlass} from './light-glass.js';
+import {createLightGlass} from './light-glass.js';
 import {createFarDetails} from './far-details.js';
 import {linkFirstView} from './first-view.js';
 import {createSchoolViews, readViews, viewsFile} from './school-views.js';
 import {createMapRenderRanges, profiledMapGeometry} from './map-render-ranges.js';
+import {createSchoolBatches} from './school-batches.js';
 import {createPerfDiagnostics} from './perf-diagnostics.js';
 import {lanPerfMetaName, perfAccess} from './perf-access.js';
 import {comparePotatoOutput, resolvePotatoOutput} from './perf-output-probe.js';
@@ -43,7 +44,7 @@ import {createLocalAchievements, nextBinPrecisionTarget} from './local-achieveme
 import {corridorFade, corridorFixtureMaterial, createCorridorLightCue} from './corridor-lights.js';
 import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-layout.js';
 import panelSites from './hunt-panel-sites.json' with {type:'json'};
-import panelSitesV107 from './hunt-panel-sites-v107.json' with {type:'json'};
+import panelSitesV108 from './hunt-panel-sites-v108.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
 import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
@@ -737,7 +738,6 @@ export function configure(settings){
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
-  applyGlass();
   nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false, (prefs.brightness ?? 100) / 100);
   dirty = true;
   updateAudio();
@@ -785,16 +785,12 @@ const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
 const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
 const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
-let panes = [], roundGlass = false, farDetails, schoolViews;
-const applyGlass = () => {
-  const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
-  for (const pane of panes) pane.setEnabled(light);
-};
+let farDetails, schoolViews;
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
-const potatoGlassMode = () => (rc07 ? !refractingGlass && useLightGlass(prefs?.quality, roundGlass)
+const potatoGlassMode = () => (rc07 ? !refractingGlass
   : potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer)) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
@@ -877,16 +873,16 @@ let roomStream, streamLoad;
 
 export function usesSoloGeometry() { return Boolean(roomStream?.soloGeometry); }
 
-function usesV107School(mode) {
+function usesV108School(mode) {
   if (!rc07) return false;
-  if (mode === 'multiplayer') return isV107RoomPage();
+  if (mode === 'multiplayer') return isV108RoomPage();
   return (mode === 'solo' || mode === 'hunt') && document.body.dataset.rc07Solo === 'true';
 }
 
 async function coldLoad(spawnId, gameMode) {
   const network = gameMode === 'multiplayer';
   const soloMode = gameMode === 'solo';
-  const soloMap = usesV107School(gameMode);
+  const soloMap = usesV108School(gameMode);
   const mode = soloMap && streamingCapability && streamQuery.get('mapStream') !== '0'
     ? 'automatic' : soloMap ? 'full' : roomStreamMode({rc07, capable:streamingCapability, requested:streamQuery.get('mapStream'),
     quality:prefs?.quality, userAgent:navigator.userAgent});
@@ -974,7 +970,7 @@ export async function prepare(options = {}) {
   if ((options.mode === 'solo' && !quick) || needs.physics) assets.push(loadPhysics());
   if (needs.monitor) assets.push(prepareHallMonitor().then(template => { monitorTemplate = template; }));
   const arenaMode = options.mode === 'multiplayer' && options.networkMode && options.networkMode !== 'free';
-  const soloMap = usesV107School(options.mode);
+  const soloMap = usesV108School(options.mode);
   const zone = arenaMode && options.zoneRevision;
   if (zone && zonedArena?.revision !== zone) {
     // A selected LAN profile is mandatory. Do not join with the classic
@@ -999,7 +995,7 @@ export async function prepare(options = {}) {
     if ((!zone && !huntArena) || !schoolCovers) {
       await afterPaint();
       if (!zone) huntArena ??= prepareArena(rc07 && arenaMode);
-      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, props: scanSchoolProps(meshes).entries});
+      schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, narrowest: narrowestLocker(), props: scanSchoolProps(meshes).entries});
     }
   }
 }
@@ -1024,7 +1020,7 @@ function withClosedArenaDoors(build) {
 
 function prepareArena(currentRoom = false) {
   const build = () => buildSchoolHuntArena(map, createArenaRaycast(meshes)).arena;
-  return withClosedArenaDoors(() => currentRoom && map.version !== v107RoomMap ? withRC07PortalOpen(doors, build) : build());
+  return withClosedArenaDoors(() => currentRoom && map.version !== v108RoomMap ? withRC07PortalOpen(doors, build) : build());
 }
 
 let cachedArenaHit, zonedArena;
@@ -1048,7 +1044,7 @@ function prepareRenderer() {
       qualitySampling = false;
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => { if (prefs) configure(prefs); });
-    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,350);camera.rotation.order='YXZ';
+    scene=new T.Scene();nightOutput=createNightOutput(renderer, perfDiagnostics ? sample => perfDiagnostics.renderPasses(sample) : undefined);camera=new T.PerspectiveCamera(72,1,.1,1400);camera.rotation.order='YXZ';
 
     player = createPlayerLegs();
     emoteCamera = new T.PerspectiveCamera();
@@ -1079,7 +1075,7 @@ function startsFast() {
     .then(([start, school]) => start.canStartFast(school.geometry.sha256)).catch(() => false);
 }
 
-// The passes every part of the v107 school goes through, in the order of load().
+// The passes every part of the v108 school goes through, in the order of load().
 async function raiseSchool(gltf, look, adapter, {complete = true, first = false, rest = () => {}, budget} = {}) {
   const model = gltf.scene, {bake, finishes} = look;
   if (complete) repairStairEntry(model, map.geometry.sha256);
@@ -1095,9 +1091,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
   const light = complete ? adapter.createRoom305Light(model, map) : null;
   const finish = createSurfaceFinish(model, {rc07:true});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  const pane = createLightGlass(model);
-  panes.push(pane);
-  applyGlass();
+  createLightGlass(model).setEnabled(!refractingGlass);
   await rest();
   const hinges = complete ? installDoors(model, {extended:true, room305:true, shut:map.shutDoors}) : new Map();
   model.updateMatrixWorld(true);
@@ -1107,14 +1101,15 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
     mesh.matrixAutoUpdate = false;
     if (mesh.isMesh) parts.push(mesh);
   });
+  const batches = createSchoolBatches(parts, hinges), detach = batches.attach(scene, model);
   if (first) linkView(model);
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
-  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane};
+  return {model, parts, eveningField, light, finish, hinges, filterTextures, batches, detach};
 }
 
 // The first building of the quick start is a part of the school: only a whole one has a table.
 function schoolStands(parts) {
-  schoolViews = createSchoolViews(parts, doors);
+  schoolViews = createSchoolViews(parts, doors, point => !hit(point, up, 120));
   window.nisSchoolStands?.({meshes:parts, doors, map});
   if (active) learnViews();
 }
@@ -1137,8 +1132,7 @@ async function learnViews() {
   }
 }
 
-function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures, pane}) {
-  panes = [pane];
+function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures}) {
   doors = hinges;
   eveningScene?.dispose();
   eveningScene = createEveningScene({field:eveningField, map, scene, doors, cast:nearestMeshHit, random:roomRandom()});
@@ -1189,13 +1183,13 @@ function arrivalLabel() {
 }
 
 // Link every surface a few at a time, for the exact target the game draws to.
-async function warmSchool(model, {share, rest}) {
+async function warmSchool({model, batches}, {share, rest}) {
   const seen = new Set(), queue = [], batch = new T.Group();
   model.traverse(mesh => {
-    const key = mesh.isMesh && mesh.material.uuid + Boolean(mesh.isInstancedMesh);
+    const drawn = mesh.isMesh && batches.drawnBy(mesh), key = drawn && drawn.material.uuid + Boolean(drawn.isInstancedMesh);
     if (!key || seen.has(key)) return;
     seen.add(key);
-    queue.push(mesh);
+    queue.push(drawn);
   });
   const spread = async task => {
     for (let i = 0; i < queue.length && active; i += 3) {
@@ -1236,10 +1230,11 @@ async function sharpenSchool({start, look, signs, pictures, soloMap}, rest) {
 }
 
 // Geometry and pictures go; the lighting shared with the next school stays.
-function disposeStandIn(model, {bake, finishes, albedo}) {
+function disposeStandIn({model, detach}, {bake, finishes, albedo}) {
   const shared = new Set([bake.light1, bake.light2, bake.light3, bake.panelAtlas, bake.panelPool,
     ...finishes.values(), ...Object.values(albedo).map(tile => tile.map)]);
   scene.remove(model);
+  detach();
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
@@ -1307,7 +1302,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   const received = new Map(), physicsBytes = 1_300_000;
   const sizes = [start.furniture, start.decor, start.whole].map(start.transferBytes);
   const total = sizes.reduce((sum, bytes) => sum + bytes, physicsBytes);
-  const standIns = [raised.model];
+  const standIns = [raised];
   const label = arrivalLabel();
   let settle, begun = false, entered = 0;
   const done = new Promise(resolve => { settle = resolve; });
@@ -1328,10 +1323,10 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
   async function complete() {
     const chairs = await furniture;
     const decorated = await raiseSchool(await parse(start.packModel(chairs)), look, adapter, {complete:false, rest, budget});
-    await warmSchool(decorated.model, {share, rest});
+    await warmSchool(decorated, {share, rest});
     meshes.push(...decorated.parts);
     scene.add(decorated.model);
-    standIns.push(decorated.model);
+    standIns.push(decorated);
     clearPlayer();
     dirty = true;
     performance.mark('nis-start:furniture');
@@ -1350,7 +1345,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     look.bake.albedo = {...look.albedo};
     const whole = await raiseSchool(stream.gltf, look, adapter, {rest, budget});
     await stream.finish(look.bake, currentSchoolField());
-    await warmSchool(whole.model, {share, rest});
+    await warmSchool(whole, {share, rest});
     for (const mesh of whole.parts) {
       await share();
       splitSchoolProp(mesh);
@@ -1392,7 +1387,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
     dirty = true;
     // The small materials keep their compiled shaders alive for the same
     // surfaces of the new school.
-    for (const model of standIns) disposeStandIn(model, look);
+    for (const standIn of standIns) disposeStandIn(standIn, look);
     return equip;
   }
 
@@ -1437,7 +1432,7 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 let foyer = null, roundStart, roundPictures = null;
 function roundStartsFast(soloMap) {
   if (!rc07 || streamQuery.get('mapStream') !== null) return Promise.resolve(null);
-  return roundStart ??= Promise.all([soloMap ? import('./round-start-v107.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
+  return roundStart ??= Promise.all([soloMap ? import('./round-start-v108.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
     .then(([round, school, building]) => building && round.canStartRound(school.geometry.sha256) ? round : null)
     .catch(() => { roundStart = undefined; return null; });
 }
@@ -1449,7 +1444,7 @@ export async function openFoyer(options) {
   loadingObserver = options.onLoading;
   if (foyer) return foyer;
   if (pending) return null;
-  const round = await roundStartsFast(usesV107School(options.mode));
+  const round = await roundStartsFast(usesV108School(options.mode));
   if (!round) return null;
   try {
     const start = await import('./school-start.js'), needs = roundNeeds(options);
@@ -1520,7 +1515,7 @@ function retireFoyer() {
   savedDoors = null;
   meshes.length = 0;
   cachedArenaHit = undefined;
-  disposeStandIn(raised.model, look);
+  disposeStandIn(raised, look);
 }
 
 async function openRound(spawnId, network, soloMap) {
@@ -1656,9 +1651,7 @@ async function load(state, network, {soloMap = false} = {}){
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  roundGlass = Boolean(network);
-  panes = [createLightGlass(g.scene)];
-  applyGlass();
+  createLightGlass(g.scene).setEnabled(!refractingGlass);
   const hinges = installDoors(g.scene, {extended: true, room305: rc07, shut: map.shutDoors});
   if (!network && adapter && !soloMap) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07 && !soloMap) {
@@ -1701,11 +1694,13 @@ async function load(state, network, {soloMap = false} = {}){
   meshes.push(...collisionMeshes);
   schoolStands(collisionMeshes);
   if (rc07) farDetails = createFarDetails(collisionMeshes);
+  schoolBatches = createSchoolBatches(collisionMeshes, doors);
+  schoolBatches.attach(scene, g.scene);
   scene.add(g.scene);
   if (adapter && !stream) {
     loading('upload');
     await afterPaint();
-    // The v107 export has more room textures. Let Three upload them as
+    // The v108 export has more room textures. Let Three upload them as
     // their meshes enter the view instead of uploading the entire school.
     await adapter.upload(renderer, soloMap ? null : g.scene, bake, field, afterPaint);
     // Shader compilation runs on the first real frame. Polling the whole
@@ -2104,7 +2099,10 @@ export function useDoor(touchInteraction = false, itemPress = null) {
   }
 }
 function hit(p,d,far){return nearestMeshHit(p,d,far);}
-const standingEye = 1.62;
+// Rooms, covers and arenas are measured for an eye at 1.62 m. Alone in Free Play
+// a student stands taller: doors and lockers have their real size here.
+const ruleEye = 1.62, freeEye = 1.68;
+let standingEye = ruleEye;
 const crouchingEye = 0.92;
 let eye = standingEye;
 const feetNow = new T.Vector3();
@@ -2416,8 +2414,11 @@ function coverAhead() {
   return aimedCover(coverIndex.near(camera.position, 2.25).filter(spot => !spot.prop || sandbox?.coverAvailable(spot.prop)), camera.position, doorDirection, hit);
 }
 
+// The measured school has lockers 30 cm wide with a leaf of 24.
+function narrowestLocker() { return map.version === v108RoomMap ? .22 : undefined; }
+
 function prepareSchoolCovers(reviewedGreyLockers = false) {
-  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, reviewedGreyLockers, props: scanSchoolProps(meshes).entries});
+  schoolCovers ??= createCoverCatalogue({meshes, camera, hit, scene, reviewedGreyLockers, narrowest: narrowestLocker(), props: scanSchoolProps(meshes).entries});
   coverIndex = schoolCovers;
   physicsDoors ??= new Map(doors);
 }
@@ -2583,7 +2584,7 @@ function advanceCover(dt, now) {
   const near = enclosed ? .035 : .1;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); setCoverAudio(enclosed && cover.type !== 'desk'); }
   if (progress === 1) {
-    if (motion.leaving) clearCover();
+    if (motion.leaving) { clearCover(); eye = Math.min(eye, ruleEye); }   // the way out ends at that height; straighten up from there
     else { yaw = cover.yaw; pitch = reviewedGreyLockerPeekPitch(cover) ?? -.06; playDoor(false,0,undefined,cover.type); }
     coverMotion = null;
     vy = 0;
@@ -2850,7 +2851,7 @@ function showCapture(monitor, shot) {
   dirty = true;
 }
 
-let mapRenderRanges;
+let mapRenderRanges, schoolBatches;
 const lightLabRequest = requestedLightLab(location.hostname, location.search);
 let lightLab, lightLabActor, lightLabCamera;
 const inLightLab = () => canUseLightLab(lightLabRequest,map?.geometry.sha256,potatoGlassSoloFree,multiplayer,prefs?.quality);
@@ -2860,7 +2861,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   const views = renderer.shadowMap.enabled ? null : schoolViews;
   try {
-    views?.begin(view);
+    views?.begin(view, flying || view !== camera);
     ranges?.begin(view);
     glass?.begin();
     farDetails?.begin(view, prefs?.quality, renderer.domElement.clientHeight || 650);
@@ -3491,6 +3492,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
   language = options.language || prefs?.language || 'ru';
   selected = map.spawns.find(spawn => spawn.id === spawnId);
   if (!selected) throw new Error('Unknown spawn ID: ' + spawnId);
+  standingEye = rc07 && options.mode === 'solo' ? freeEye : ruleEye;
   resize();
   if (options.mode === 'solo' || options.mode === 'hunt' || options.lan) closeRoundDoors();
   if (options.mode === 'solo' || options.networkMode === 'free' || options.schoolLobby) {
@@ -3716,7 +3718,7 @@ export function enter(spawnId = map.defaultSpawnId, options = {}) {
       huntStationSeed = huntStationSeed === null ? Math.floor(Math.random() * 100) : (huntStationSeed + 1) % 100;
       const night = huntNights[options.night] ?? huntNights[0];
       if (!schoolPanelSites.has(night)) schoolPanelSites.set(night,
-        openPanelSites(map.version === v107RoomMap ? panelSitesV107 : panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
+        openPanelSites(map.version === v108RoomMap ? panelSitesV108 : panelSites, map, huntArena, night.grid) ?? findSchoolPanelSites(huntArena, createArenaRaycast(meshes), makeFlightMeshSweep(meshes, bodyRadius), night.grid));
       const layout = pickSchoolPanels(schoolPanelSites.get(night), huntStationSeed, night.panels);
       const monitor = createHallMonitor(monitorTemplate);
       hunt = createHuntSession({
@@ -3792,7 +3794,7 @@ export async function firstSoloFrame() {
       const late = roundPictures, turns = takeTurns();
       roundPictures = null;
       // First what the player will meet round the corner, then sharper pictures.
-      warmSchool(late.model, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
+      warmSchool({model:late.model, batches:schoolBatches}, turns).then(() => finishBoundsTrees(meshes, turns.share, () => active))
         .then(() => { performance.mark('nis-round:whole'); return sharpenSchool(late, turns.rest); }).then(() => performance.mark('nis-round:refined'))
         .catch(error => console.warn('Keeping the small pictures', error));
     }

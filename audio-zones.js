@@ -13,8 +13,8 @@ const getMaterial = contact => {
 function acousticFloor(first, next) {
   // The court markings share a material with raised fixtures. Only accept
   // paint within 1 cm of a known playing surface on this same downward ray.
-  // The gym of v107 has a new painted cover over the whole old surface.
-  const cover = getMaterial(first).startsWith('краска 107 · ');
+  // The gym of v108 has a new painted cover over the whole old surface.
+  const cover = getMaterial(first).startsWith('краска 108 · ');
   if (getMaterial(first) !== 'court_white' && !cover || !next) return first;
   const gap = next.distance - first.distance;
   const base = getMaterial(next);

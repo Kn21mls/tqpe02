@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {currentRoomMap, roomUsesCurrentMap, selectRoomMap, v107RoomMap} from '../room-map-version.js';
+import {currentRoomMap, roomUsesCurrentMap, selectRoomMap, v108RoomMap} from '../room-map-version.js';
 import {roomSocketURL} from '../room-service.js';
 
 const listingURL = 'https://rooms.example.test/rooms';
@@ -18,12 +18,12 @@ test('negotiated version is pinned to the currently published RC07 manifest', as
   assert.equal(currentRoomMap,map.version);
 });
 
-test('new rooms prefer v107 and active invitations retain their original map', async () => {
-  const map = JSON.parse(await readFile(new URL('../dist/room-305/school-v107.json', import.meta.url)));
-  const versions = {mapVersions:[legacy, currentRoomMap, v107RoomMap]};
-  assert.equal(v107RoomMap, map.version);
-  assert.equal(await selectRoomMap(service, null, request(versions)), 'v107');
-  for (const [roomMapVersion, expected] of [[legacy, 'legacy'], [currentRoomMap, 'rc07'], [v107RoomMap, 'v107']]) {
+test('new rooms prefer v108 and active invitations retain their original map', async () => {
+  const map = JSON.parse(await readFile(new URL('../dist/room-305/school-v108.json', import.meta.url)));
+  const versions = {mapVersions:[legacy, currentRoomMap, v108RoomMap]};
+  assert.equal(v108RoomMap, map.version);
+  assert.equal(await selectRoomMap(service, null, request(versions)), 'v108');
+  for (const [roomMapVersion, expected] of [[legacy, 'legacy'], [currentRoomMap, 'rc07'], [v108RoomMap, 'v108']]) {
     assert.equal(await selectRoomMap(service, code, request({...versions, roomMapVersion})), expected);
   }
 });

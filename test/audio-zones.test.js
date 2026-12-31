@@ -58,7 +58,7 @@ test('white paint needs immediate court support and never changes the collision 
   const marking = floor('court_white');
   const court = 'V15 • спортивное покрытие';
   const line = 'V15 • синяя разметка';
-  const cover = floor('краска 107 · 22 · 1-0-3');
+  const cover = floor('краска 108 · 22 · 1-0-3');
   for (const [under, expected, first = marking] of [
     [[floor(court, .009)], 'gym'],
     [[floor(line, .00055)], 'gym'],
@@ -66,7 +66,7 @@ test('white paint needs immediate court support and never changes the collision 
     [[floor(court, .011)], 'open'],
     [[floor('V15 • графит', .004)], 'open'],
     [[floor('room_floor', .003), floor(court, .009)], 'open'],
-    // The painted cover over the gym of v107, and the same paint elsewhere.
+    // The painted cover over the gym of v108, and the same paint elsewhere.
     [[floor(court, .02)], 'gym', cover],
     [[floor(court, .05)], 'open', cover],
     [[floor('room_floor', .01)], 'open', cover],

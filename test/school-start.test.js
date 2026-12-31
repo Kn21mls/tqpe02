@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
 import {readFile, access} from 'node:fs/promises';
 import test from 'node:test';
-import {halveField, writePack} from '../tools/build-v107-start.mjs';
+import {halveField, writePack} from '../tools/build-v108-start.mjs';
 import {authoredTextures, canStartFast, joinSchool, openPack, packLook, packModel, readPack, sharpen} from '../school-start.js';
 import {Texture} from 'three';
 import plan from '../school-start.json' with {type:'json'};

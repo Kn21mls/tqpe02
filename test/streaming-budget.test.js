@@ -31,6 +31,21 @@ test('moves first, waits through slow frames, and rates out background detail on
   assert.equal(budget.mayUpload(),false);
 });
 
+test('on a weak computer detail comes while the player stands still',async()=>{
+  const calls=[], budget=createDetailBudget((...args)=>calls.push(args),()=>{});
+  const tick=(time,v=standing)=>budget.tick(time,position,v,95,true);
+  budget.start();
+  for(let t=0;t<=3000;t+=100) tick(t,walking);
+  assert.equal(calls.length,0);
+  for(let t=3100;t<=4300;t+=100) tick(t);
+  assert.equal(calls.length,0);
+  await tick(4500);
+  assert.equal(calls.length,1);
+  assert.equal(budget.mayUpload(),true);
+  tick(4600,walking);
+  assert.equal(budget.mayUpload(),false);
+});
+
 test('visibility/pause suspension immediately aborts only one job and no next launch waits off screen',async()=>{
   let finish, aborts=0, launches=0;
   const budget=createDetailBudget(()=>{

@@ -1,5 +1,5 @@
 // A light, complete building to walk in while the rest of the school arrives.
-// tools/build-v107-start.mjs authors the packs; school-start.json pins them.
+// tools/build-v108-start.mjs authors the packs; school-start.json pins them.
 import {Source, Texture} from 'three';
 import plan from './school-start.json' with {type:'json'};
 import {canUnzip, download, unzip} from './rc07-transfer.js';
@@ -85,19 +85,19 @@ export function packLook(pack) {
       albedo:name => texture('albedo-' + name + '.webp'),
       metadata:async url => JSON.parse(new TextDecoder().decode(pack.get(url.split('/').pop()))),
     },
-    field:() => fieldOf(pack.get('field')),
+    field:() => fieldOf(pack.get('field'), pack.get('skyline')),
   };
 }
 
 // Undo halveField() of the pack builder.
-export function fieldOf(coded) {
+export function fieldOf(coded, skyline = null) {
   const size = coded.length / 4, raw = new Uint8Array(coded.length);
   let value = 0;
   for (let i = 0; i < coded.length; i++) {
     value = value + coded[i] & 255;
     raw[(i % size) * 4 + Math.floor(i / size)] = value;
   }
-  return [raw, 128, 96, 24];
+  return [raw, 128, 96, 24, skyline];
 }
 
 // Material textures of the pictures that arrive last, by image index. The loader

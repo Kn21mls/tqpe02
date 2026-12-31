@@ -1,4 +1,4 @@
-import {isV107RoomPage} from './room-map-version.js';
+import {isV108RoomPage} from './room-map-version.js';
 import {validateOperatorsReview} from './school-review.js';
 
 export const requiredSpawnIds = ['atrium', 'glass-gallery', 'information-centre'];
@@ -40,10 +40,10 @@ export function validateSchoolMap(map) {
 }
 
 const pending = new Map();
-// v107 has its own signed lighting assets.
-export const soloLight = 'v107/';
-export function loadSchoolMap({soloMap = isV107RoomPage()} = {}) {
-  const url = soloMap ? 'school-v107.json' : 'school-map.json';
+// v108 has its own signed lighting assets.
+export const soloLight = 'v108/';
+export function loadSchoolMap({soloMap = isV108RoomPage()} = {}) {
+  const url = soloMap ? 'school-v108.json' : 'school-map.json';
   if (!pending.has(url)) {
     pending.set(url, fetch(url, {cache: 'no-cache'}).then(response => {
       if (!response.ok) throw new Error('School map request failed: ' + response.status);

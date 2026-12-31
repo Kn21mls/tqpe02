@@ -17,7 +17,7 @@ const say = text => console.log(((Date.now() - started) / 1000).toFixed(0).padSt
 
 await mkdir(pictures, {recursive: true});
 const browser = await chromium.launch({channel: 'chromium',
-  args: software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--use-angle=metal', '--enable-gpu']});
+  args: software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [process.platform === 'win32' ? '--use-angle=d3d11' : '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']});
 const problems = [];
 async function open() {
   const context = await browser.newContext({viewport: {width: 1366, height: 650}, locale: 'ru-RU'});

@@ -1,12 +1,9 @@
 // Refracting glass makes Three draw the whole opaque school a second time for
-// every frame. A light pane is blended over the finished picture instead: one
-// pass, the same tint and reflections. The change is made on the shared
-// materials themselves, so doors, instances and split props all follow it.
-
-// In a round with other people everyone looks through the same glass.
-export function useLightGlass(quality, shared = false) {
-  return shared || quality !== 'high';
-}
+// every frame, and the evening light laid on the pane then falls on what stands
+// behind it once more: a room seen through a door was black. A light pane is
+// blended over the finished picture instead: one pass, the same tint and
+// reflections. The change is made on the shared materials themselves, so doors,
+// instances and split props all follow it.
 
 // How much of its own surface a pane shows. Clear glass is nearly nothing; a
 // milky or ribbed sheet, coloured water and dark glazing hide more.
