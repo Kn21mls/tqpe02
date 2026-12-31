@@ -12,9 +12,10 @@ the same current map as Free Play.
   MSAA resolve for edges, with no optional screen-space effects.
 - On the digest-verified RC07 map, five existing transmissive meshes use simple
   tinted transparency below High in Free Play. The complete material set must
-  match or the replacement is not used. Authored optics remain in High and in
-  the other modes. `?potatoGlass=original` isolates the cost of the fallback
-  without changing map geometry or controls.
+  match or the replacement is not used. Since 31 December 2026 High looks through
+  the same panes: refraction cost a second drawing of the school, and the evening
+  light darkened what was behind the glass twice. `?potatoGlass=original`
+  isolates the cost without changing map geometry or controls.
 - Existing progressive texture loading continues on supported devices. This
   release targets per-frame work separately; loading time is not FPS.
 

@@ -19,7 +19,7 @@ import {createBallActivityRecords} from './ball-activity-records.js';
 import {createHoopChallenge, hoopChallengeSeconds, hoopChallengeTarget} from './hoop-challenge.js';
 import {furnitureGripWalkSpeed} from './furniture-grip.js';
 import {createPotatoGlass, potatoGlassRequested, usePotatoGlass} from './potato-glass.js';
-import {createLightGlass, useLightGlass} from './light-glass.js';
+import {createLightGlass} from './light-glass.js';
 import {createFarDetails} from './far-details.js';
 import {linkFirstView} from './first-view.js';
 import {createSchoolViews, readViews, viewsFile} from './school-views.js';
@@ -738,7 +738,6 @@ export function configure(settings){
   if (!prefs['stride-camera'] || motionReduced()) strideCamera.reset();
   if (prefs['player-nameplates'] !== true) multiplayer?.nameplates?.hide();
   surfaceFinish?.setEnabled(surfaceFinishAllowed(prefs.quality));
-  applyGlass();
   nightOutput?.configure(prefs.quality, potatoOutput(), prefs.film !== false, (prefs.brightness ?? 100) / 100);
   dirty = true;
   updateAudio();
@@ -786,16 +785,12 @@ const potatoOutputProbe = comparePotatoOutput(location.hostname, location.search
 const potatoOutput = () => prefs?.quality === 'potato' ? resolvePotatoOutput(prefs['potato-output'], potatoOutputProbe) : null;
 const potatoGlassOptIn = !rc07 && potatoGlassRequested(location.search);
 const refractingGlass = !rc07 || new URLSearchParams(location.search).get('potatoGlass') === 'original';
-let panes = [], roundGlass = false, farDetails, schoolViews;
-const applyGlass = () => {
-  const light = !refractingGlass && useLightGlass(prefs?.quality, roundGlass);
-  for (const pane of panes) pane.setEnabled(light);
-};
+let farDetails, schoolViews;
 const potatoGeometryProbe = Boolean(perfDiagnostics) && new URLSearchParams(location.search).get('potatoGeometry') === '1';
 const potatoGeometryActive = () => Boolean(potatoGeometryProbe && mapRenderRanges &&
   prefs?.quality === 'potato' && !renderer?.shadowMap.enabled);
 let potatoGlass, potatoGlassSoloFree = false;
-const potatoGlassMode = () => (rc07 ? !refractingGlass && useLightGlass(prefs?.quality, roundGlass)
+const potatoGlassMode = () => (rc07 ? !refractingGlass
   : potatoGlass && usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer)) ? 'light' : 'original';
 perfDiagnostics?.setDetails(() => ({
   quality: prefs?.quality, effects: prefs?.effects, potatoOutput: potatoOutput(), potatoGlass: potatoGlassMode(),
@@ -1096,9 +1091,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
   const light = complete ? adapter.createRoom305Light(model, map) : null;
   const finish = createSurfaceFinish(model, {rc07:true});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  const pane = createLightGlass(model);
-  panes.push(pane);
-  applyGlass();
+  createLightGlass(model).setEnabled(!refractingGlass);
   await rest();
   const hinges = complete ? installDoors(model, {extended:true, room305:true, shut:map.shutDoors}) : new Map();
   model.updateMatrixWorld(true);
@@ -1111,7 +1104,7 @@ async function raiseSchool(gltf, look, adapter, {complete = true, first = false,
   const batches = createSchoolBatches(parts, hinges), detach = batches.attach(scene, model);
   if (first) linkView(model);
   await buildMapBoundsTrees(parts, computeBoundsTree, budget ? {budget:budget()} : {budget:24});
-  return {model, parts, eveningField, light, finish, hinges, filterTextures, pane, batches, detach};
+  return {model, parts, eveningField, light, finish, hinges, filterTextures, batches, detach};
 }
 
 // The first building of the quick start is a part of the school: only a whole one has a table.
@@ -1139,8 +1132,7 @@ async function learnViews() {
   }
 }
 
-function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures, pane}) {
-  panes = [pane];
+function publishSchool({model, parts, eveningField, light, finish, hinges, filterTextures}) {
   doors = hinges;
   eveningScene?.dispose();
   eveningScene = createEveningScene({field:eveningField, map, scene, doors, cast:nearestMeshHit, random:roomRandom()});
@@ -1659,9 +1651,7 @@ async function load(state, network, {soloMap = false} = {}){
   const light = adapter?.createRoom305Light(g.scene, map);
   const finish = createSurfaceFinish(g.scene, {rc07: Boolean(adapter)});
   finish.setEnabled(surfaceFinishAllowed(prefs.quality));
-  roundGlass = Boolean(network);
-  panes = [createLightGlass(g.scene)];
-  applyGlass();
+  createLightGlass(g.scene).setEnabled(!refractingGlass);
   const hinges = installDoors(g.scene, {extended: true, room305: rc07, shut: map.shutDoors});
   if (!network && adapter && !soloMap) registerLibraryDoors(hinges, fitLibraryEntrance(g.scene));
   if (rc07 && !soloMap) {
@@ -2871,7 +2861,7 @@ function renderSchoolView(view, exposure = 1, labCapture) {
   const glass = usePotatoGlass(prefs?.quality, potatoGlassSoloFree, multiplayer) ? potatoGlass : null;
   const views = renderer.shadowMap.enabled ? null : schoolViews;
   try {
-    views?.begin(view);
+    views?.begin(view, flying || view !== camera);
     ranges?.begin(view);
     glass?.begin();
     farDetails?.begin(view, prefs?.quality, renderer.domElement.clientHeight || 650);

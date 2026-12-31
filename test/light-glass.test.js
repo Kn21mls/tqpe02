@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BoxGeometry, DoubleSide, Group, InstancedMesh, Mesh, MeshPhysicalMaterial, MeshStandardMaterial} from 'three';
-import {createLightGlass, paneOpacity, useLightGlass} from '../light-glass.js';
+import {createLightGlass, paneOpacity} from '../light-glass.js';
 
 const glass = (name, options) => new MeshPhysicalMaterial({name, side: DoubleSide, roughness: .15, transmission: 1, ...options});
-
-test('only High in a solo game keeps refracting glass; a shared round looks the same for everyone', () => {
-  for (const quality of ['potato', 'low', 'adaptive', 'medium']) assert.equal(useLightGlass(quality), true);
-  assert.equal(useLightGlass('high'), false);
-  assert.equal(useLightGlass('high', true), true);
-});
 
 test('milky, coloured and dark panes hide more than clear ones', () => {
   const clear = paneOpacity(glass('clear')), ribbed = paneOpacity(glass('ribbed', {transmission: .66}));
