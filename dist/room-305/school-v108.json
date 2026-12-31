@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "coordinateSystem": "gltf-y-up-metres",
   "geometry": {
-    "url": "maps/school-7f8918a72530df0f.glb",
-    "sha256": "7f8918a72530df0f324b4455e313e8a3d33d96e1ab73d96650dffbcc7232e264",
-    "bytes": 28387840
+    "url": "maps/school-2825535e0eabd351.glb",
+    "sha256": "2825535e0eabd351b0e4d6b3afd009dee7f015656e39586afcf4ea94caa28dc4",
+    "bytes": 29922888
   },
   "defaultSpawnId": "atrium",
   "spawns": [
@@ -271,5 +271,5 @@
       28.63
     ]
   ],
-  "version": "f7664e729835e8529f33b0116fa78d669b079011f05a184419979deeffd68898"
+  "version": "e7d149bb3aa64a003630a5af9e1f48b136b0728b61f4a5de8c5a79cd654626bb"
 }

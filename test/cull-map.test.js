@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 import {BoxGeometry, Vector3} from 'three';
 import {drawnLeaves, readSchool} from '../tools/cull-map.mjs';
 import {cells, rooms, treeOf} from '../tools/cull-grid.mjs';
 import {choosePlaces} from '../tools/cull-look.mjs';
 import {writeSchool} from '../tools/cull-write.mjs';
+import {finePositions} from '../tools/fine-positions.mjs';
+import {liftLayers} from '../tools/lift-layers.mjs';
 import {readAccessor, readGlb, writeGlb} from '../tools/raw-glb.mjs';
 
 // A raw school of boxes: {name, size, at: [[x, y, z], …], cuts}
@@ -39,7 +45,7 @@ function write(raw, sees) {
     seen[t] = sees(middle, entry.name);
   }
   const {bytes, stats} = writeSchool({...raw, asked, seen, kinds, air: {piece}});
-  return {stats, ...readGlb(Buffer.from(bytes))};
+  return {bytes, stats, ...readGlb(Buffer.from(bytes))};
 }
 const triangles = ({gltf}, name) => gltf.nodes.reduce((sum, node) => sum + gltf.meshes[node.mesh].primitives.filter(({material}) => gltf.materials[material].name === name)
   .reduce((own, {indices}) => own + gltf.accessors[indices].count / 3, 0) * (node.extensions ? gltf.accessors[node.extensions.EXT_mesh_gpu_instancing.attributes.TRANSLATION].count : 1), 0);
@@ -125,4 +131,38 @@ test('a second set of colours stands in for a blank first one', () => {
   };
   assert.deepEqual(first([white, green]), green);
   assert.deepEqual(first([green, white]), green);
+});
+
+// Where the paint `name` ends along an axis after its layers were parted.
+function edge(things, name, axis, end) {
+  const out = write(school(things), () => 1), {gltf} = readGlb(liftLayers(Uint8Array.from(out.bytes)).bytes);
+  const boxes = gltf.meshes.flatMap(mesh => mesh.primitives).filter(({material}) => gltf.materials[material].name === name).map(({attributes}) => gltf.accessors[attributes.POSITION]);
+  return Math[end](...boxes.map(box => box[end][axis]));
+}
+
+test('a print closer than half a millimetre to its wall is lifted, a deeper one is not', () => {
+  const wall = {name: 'wall_int', size: [.2, 3, 9], at: [[10, 1.5, 5]]}, print = gap => ({name: 'листы 108 · 1', size: [.01, 1, 1], at: [[10.095 + gap, 1.5, 5]]});
+  assert.ok(Math.abs(edge([wall, print(.0002)], 'листы 108 · 1', 0, 'max') - 10.1005) < 2e-5);
+  assert.ok(Math.abs(edge([wall, print(0)], 'листы 108 · 1', 0, 'max') - 10.1005) < 2e-5, 'in one plane the print comes out on top');
+  assert.ok(Math.abs(edge([wall, print(.004)], 'листы 108 · 1', 0, 'max') - 10.104) < 2e-5);
+  assert.ok(Math.abs(edge([wall, print(.0002)], 'wall_int', 0, 'max') - 10.1) < 2e-5, 'the wall stays');
+});
+
+test('a floor stays in its place, the wall below ends lower', () => {
+  const things = [{name: 'floor_f2', size: [6, .1, 6], at: [[5, 1.95, 5]]}, {name: 'wall_int', size: [.2, 1, 6], at: [[5, 1.5, 5]]}];
+  assert.ok(Math.abs(edge(things, 'floor_f2', 1, 'max') - 2) < 2e-5);
+  assert.ok(Math.abs(edge(things, 'wall_int', 1, 'max') - 1.9995) < 2e-5);
+});
+
+test('positions come out of the packing within an eighth of a millimetre', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'fine-')), file = name => join(folder, name);
+  try {
+    writeFileSync(file('in.glb'), write(school([{name: 'wall_int', size: [130, 3, 90], at: [[65.0003, 1.5, 45]]}, {name: 'листы 108 · 1', size: [.01, 1.0007, 1], at: [[130.0008, 1.5, 45]]}]), () => 1).bytes);
+    const pack = (out, ...args) => { execFileSync(process.execPath, ['node_modules/gltfpack/cli.js', '-i', file('in.glb'), '-o', file(out), '-km', '-kn', '-cc', ...args]); return readFileSync(file(out)); };
+    const end = ({gltf}, name, axis) => Math.max(...gltf.meshes.flatMap(mesh => mesh.primitives).filter(({material}) => gltf.materials[material].name === name).map(({attributes}) => gltf.accessors[attributes.POSITION].max[axis]));
+    const rounded = pack('packed.glb', '-vp', '16', '-vpf', '-vtf'), {bytes, worst} = finePositions(rounded, pack('exact.glb', '-noq'));
+    assert.ok(worst > .0002, 'the packing had moved something');
+    for (const [name, axis, value] of [['wall_int', 0, 130.0003], ['листы 108 · 1', 0, 130.0058], ['листы 108 · 1', 1, 2.00035]])
+      assert.ok(Math.abs(end(readGlb(bytes), name, axis) - value) < .000125, `${name} ends at ${end(readGlb(bytes), name, axis)}`);
+  } finally { rmSync(folder, {recursive: true}); }
 });

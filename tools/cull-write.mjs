@@ -239,6 +239,9 @@ function simplify({positions, normals, uvs, colours}, from, to, met) {
 }
 
 export function writeSchool({file, gltf, matrices, entries, seen, kinds, asked, air}, bound = {}) {
+  // A colour picture is no relief: two of the oldest materials name theirs twice, and it would be loaded twice.
+  const pictureOf = slot => slot && (gltf.textures[slot.index].extensions?.EXT_texture_webp?.source ?? gltf.textures[slot.index].source);
+  for (const material of gltf.materials) if (material.normalTexture && pictureOf(material.normalTexture) === pictureOf(material.pbrMetallicRoughness?.baseColorTexture)) delete material.normalTexture;
   const surface = sameSurface(gltf.materials, bound);
   for (const entry of entries) entry.material = surface[entry.primitive.material];
   const roomOf = roomFinder(air), surfaces = new Map(), kept = [], unseen = {fixed: 0, all: 0};

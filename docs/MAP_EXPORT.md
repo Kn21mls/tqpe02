@@ -53,7 +53,11 @@ $B /path/to/NIS_v108.blend --python-exit-code 2 -P tools/export-v108.py -- build
 export CHROME_PATH=/path/to/chrome        # only if Playwright has no Chromium of its own
 node --max-old-space-size=7000 tools/cull-map.mjs build/raw.glb build/culled.glb build/cull.json 600 3
 node --max-old-space-size=7000 tools/cull-map.mjs build/raw.glb build/culled.glb build/cull.json 600 4
-npx gltfpack -i build/culled.glb -o build/school-v108.glb -km -kn -vp 18 -vpf -vtf -cc
+# what lies on one plane is parted by half a millimetre, then the file is packed to a quarter of one
+node --max-old-space-size=7000 tools/lift-layers.mjs build/culled.glb build/lifted.glb
+npx gltfpack -i build/lifted.glb -o build/packed.glb -km -kn -vp 16 -vpf -vtf -cc
+npx gltfpack -i build/lifted.glb -o build/exact.glb -km -kn -noq -cc
+node --max-old-space-size=6000 tools/fine-positions.mjs build/packed.glb build/exact.glb build/school-v108.glb
 node tools/build-v108-map.mjs build/school-v108.glb build/cull.json
 # light: floors and lamps in Cycles, then the field in the air and the plan of the sky
 $B build/light.blend --python-exit-code 2 -P tools/bake_floor_cycles.py -- build/v108-light 48 --lighting-only --lean --fill-panels
@@ -72,10 +76,12 @@ npm run build && npm run check:dist
 
 `tools/export-v108.py` bakes every material glTF cannot carry: pictures of
 signs go to atlases by zone, floors and ceilings become repeating tiles, even
-colours move to the vertices. It also puts a role in front of new names
-(`floor_f2 · …`, `wall_108 · …`, `door_108 · …`): lamps, floors, blockers of
-the light and doors are recognised by it. `tools/v101-material-names.json`
-lists the names that already had their look in v101.
+colours move to the vertices. Shading kept in the vertices goes out as strong
+as its material shows it: the tiled ceilings mix it in at 45 %. The export also
+puts a role in front of new names (`floor_f2 · …`, `wall_108 · …`,
+`door_108 · …`): lamps, floors, blockers of the light and doors are recognised
+by it. `tools/v101-material-names.json` lists the names that already had their
+look in v101.
 
 `tools/cull-map.mjs` works in three steps. A flood fill finds the air a player
 can reach on foot or in free flight, the yard included, with every door open.
@@ -89,7 +95,18 @@ corners that move a surface by less than 2.5 mm go, and furniture that repeats
 becomes instances. Doors, lockers and loose furniture always stay whole. Doors drawn on
 a wall or over a drop are listed in the manifest and do not open.
 
-The export excludes packed reference photos and the floor-plan display.
+`tools/lift-layers.mjs` looks for surfaces of different paint that lie in one
+plane or closer than half a millimetre: a picture on a locker, a sign on its
+wall, a floor on the wall below. From afar they would show through each other
+in shreds, so the upper one is lifted. `gltfpack` keeps 16 bits of a position,
+which is 4 mm at the far end of the school, whatever `-vp` says; that is why
+`tools/fine-positions.mjs` writes the positions again in steps of a quarter of
+a millimetre.
+
+The export excludes packed reference photos and the floor-plan display. Four
+boards show a print cut out of a photograph: only that cut is written out, and
+the names are listed in `PRINTS`. A surface that has lost its picture stops the
+export.
 Ship the manifest, matching parts in `preview-assets/v108/` and the light in
 `dist/room-305/v108/` together. Keep the matching room collision pin,
 navigation, interactions and Hunt panel sites with the same release.
@@ -105,7 +122,7 @@ navigation, interactions and Hunt panel sites with the same release.
 комнаты за ними не рисуются. Для другой геометрии файл не подойдёт: игра
 нарисует всю школу, как раньше, только медленнее.
 
-После любой правки карты посчитай его заново (около 20 минут на карту) и
+После любой правки карты посчитай его заново (около получаса на карту) и
 удали файл прежней геометрии:
 
 ```sh

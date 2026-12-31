@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 
 const origin = process.env.NIS_TEST_ORIGIN || 'http://127.0.0.1:8080';
-const soloDigest = '7f8918a72530df0f';
+const soloDigest = '2825535e0eabd351';
 
 function mapResponse(page, file) {
   return page.waitForResponse(response => new URL(response.url()).pathname === '/room-305/' + file);

@@ -33,7 +33,8 @@ test('a pack lists its files, and the pinned start stays small enough for school
   assert.deepEqual(JSON.parse(pack.toString('utf8', 4, 4 + size)), [['a', 3], ['b', 5]]);
   assert.equal(pack.toString('utf8', 4 + size), 'onethree');
   assert.equal(start.files.length, 5);
-  // v108 has more school in it than v101 (1.4 MB, 8.3 MB in all): the entrance and the yard too.
-  assert.ok(start.files[0].transfer < 2_100_000);
-  assert.ok(start.files.reduce((sum, file) => sum + file.transfer, 0) < 11_000_000);
+  // v108 has more school in it than v101 (1.4 MB, 8.3 MB in all): the entrance and the yard too,
+  // and its positions are kept to a quarter of a millimetre so that signs do not flicker.
+  assert.ok(start.files[0].transfer < 2_200_000);
+  assert.ok(start.files.reduce((sum, file) => sum + file.transfer, 0) < 11_500_000);
 });

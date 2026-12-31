@@ -1,6 +1,6 @@
 export const currentRoomMap = '93dc77f6a176cd26f91ac7544fde2fa4b365791fca557e3a5283ac6f12d108d6';
 
-export const v108RoomMap = 'f7664e729835e8529f33b0116fa78d669b079011f05a184419979deeffd68898';
+export const v108RoomMap = 'e7d149bb3aa64a003630a5af9e1f48b136b0728b61f4a5de8c5a79cd654626bb';
 
 export function isV108RoomPage() {
   return globalThis.document?.body?.dataset.roomMap === 'current'

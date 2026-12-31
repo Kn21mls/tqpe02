@@ -29,15 +29,20 @@ textures.mkdir(parents=True, exist_ok=True)
 known = set(json.loads((here / "v101-material-names.json").read_text(encoding="utf-8")))
 bound = set(json.loads((here.parent / "rc07-materials.json").read_text(encoding="utf-8")))
 
-scene = bpy.data.scenes["NIS Files • ARG + Ardan F2"]
+scene = next(found for found in bpy.data.scenes if found.name.endswith("Ardan F2"))
 bpy.context.window.scene = scene
 
 # ---------- what never leaves the .blend: photographs and the floor-plan display
 for ob in scene.objects:
     if any(col.name.startswith("101  |  07   Схема") for col in ob.users_collection):
         ob.hide_render = True
-bpy.data.batch_remove([image for image in bpy.data.images if image.name.upper().startswith("IMG_")
-                       or image.name.startswith("Ardan ") or image.name == "V104 • f1_lift.png"])
+# Four boards show a print cut out of a photograph; only the cut leaves, see bake().
+PRINTS = {"IMG_4711_fix.jpg", "Ardan 16 · Книжная полка", "Ardan 27 · IT Jobs", "Ardan 31 · System Development Life Cycle"}
+bpy.data.batch_remove([image for image in bpy.data.images if image.name not in PRINTS
+                       and (image.name.upper().startswith("IMG_") or image.name.startswith("Ardan "))])
+plan = bpy.data.images["V104 • f1_lift.png"]                 # the plan by the lift stays a blank sheet
+plan.scale(8, 8)
+plan.pixels.foreach_set(np.tile(np.array((.80, .79, .74, 1.), np.float32), 64))
 
 # ---------- the wet-floor sign in the hall of 231 stands on its tips like a V: turn both boards round
 sign = bpy.data.objects["102 • UNESCO • знак"].data
@@ -239,6 +244,42 @@ def part_off(ob, faces, name):
         collection.objects.link(fresh)
     ob.data = pieces[1]
 
+
+def left_behind(ob, reach=.1):
+    """Loose pieces of a mesh that have nothing else of the school within reach: one flag per face."""
+    own, low, high = loose_parts(ob)
+    turn, spots = ob.matrix_world, [set() for _ in low]
+    for face, part in zip(ob.data.polygons, own):
+        spots[part].update(face.vertices)
+    around = [other for other in visible() if other != ob]
+    boxes = np.array([[other.matrix_world @ Vector(c) for c in other.bound_box] for other in around])
+    least, most = boxes.min(1) - reach, boxes.max(1) + reach
+    back = [other.matrix_world.inverted() for other in around]
+    far = [reach / max(1e-6, min(map(abs, other.matrix_world.to_scale()))) for other in around]
+    alone = np.ones(len(low), bool)
+    for part, vertices in enumerate(spots):
+        places = [turn @ ob.data.vertices[v].co for v in sorted(vertices)]
+        near = np.flatnonzero((least <= high[part]).all(1) & (most >= low[part]).all(1))
+        alone[part] = not any(around[i].closest_point_on_mesh(back[i] @ place, distance=far[i])[0] for i in near for place in places)
+    # A piece may also hang on another piece of the same mesh that is held.
+    while True:
+        held = [part for part in np.flatnonzero(alone) if (~alone & (low <= high[part] + .02).all(1) & (high >= low[part] - .02).all(1)).any()]
+        if not held:
+            break
+        alone[held] = False
+    return alone[own], [tuple(round(float(v), 2) for v in middle) for middle in (low[alone] + high[alone]) / 2]
+
+
+# The other house was moved four metres in the scene; the brackets of its windows still hang where it stood.
+brackets = bpy.data.objects["102 • Исправления • кронштейны"]
+hanging, spots = left_behind(brackets)
+shape = bmesh.new()
+shape.from_mesh(brackets.data)
+shape.faces.ensure_lookup_table()
+bmesh.ops.delete(shape, geom=[f for f, lost in zip(shape.faces, hanging) if lost], context="FACES")
+shape.to_mesh(brackets.data)
+shape.free()
+print(f"brackets that hold nothing: {len(spots)} pieces left out, for example {spots[:6]}", flush=True)
 
 PORCH = ("106 • Вход рамы", "106 • Вход стёкла", "106 • Вход приборы", "106 • Вход листы", "106 • Вход знак на двери")
 porch = {name: loose_parts(bpy.data.objects[name]) for name in PORCH}
@@ -632,6 +673,22 @@ def mean(value, fallback):
 
 
 bpy.context.window.scene = bench
+def shading_share(material):
+    """The tiled ceilings let less than half of their vertex shading through, and glTF knows only all of it."""
+    for node in material.node_tree.nodes if material.node_tree else ():
+        if node.bl_idname != "ShaderNodeVertexColor":
+            continue
+        for dark in [link.to_node for link in node.outputs["Color"].links]:
+            if dark.bl_idname != "ShaderNodeMix" or dark.blend_type != "MULTIPLY":
+                continue
+            for last in [link.to_node for link in dark.outputs[2].links]:
+                if (last.bl_idname == "ShaderNodeMix" and last.blend_type == "MIX" and not last.inputs[0].is_linked
+                        and last.inputs[7].is_linked and last.inputs[7].links[0].from_node == dark):
+                    return last.inputs[0].default_value
+    return 1.
+
+
+SHARES = {material.name: shading_share(material) for material in bpy.data.materials}   # before they are made plain
 GRID = {"NIS • Потолок плитка": 2.4, "NIS • Потолок плитка диагональ": .6 * 2 ** .5 * 4, "NIS • Плитка холла": 2.4}
 for name, use in sorted(uses.items()):
     material = bpy.data.materials[name]
@@ -749,6 +806,8 @@ for name, use in sorted(uses.items()):
         alpha = 1 - alpha
     emit = take("emit") if glows else None
     colour = mean(base, np.full(3, .8))
+    if min(colour[0], colour[2]) > .9 and colour[1] < .06:   # what Blender paints when there is no picture
+        raise SystemExit(f"{name} has lost its picture")
     if not decal:
         contrast = 0.
         if isinstance(base, np.ndarray):
@@ -902,6 +961,11 @@ for ob in visible():
         shading = me.color_attributes[me.color_attributes.render_color_index]
         if shading.domain == "CORNER":
             colours = read(shading.data, "color", 4).copy()
+        for i, name in enumerate(names):
+            share = SHARES.get(name, 1.)
+            if share < 1 and (colours[owner == i, :3] < 1).any():
+                colours[owner == i, :3] = 1 - share * (1 - colours[owner == i, :3])
+                painted = True
     for i, name in enumerate(names):
         if name in BARE and (colours[owner == i, :3] > .97).all():
             colours[owner == i, :3] = BARE[name]
