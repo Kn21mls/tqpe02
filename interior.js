@@ -44,7 +44,10 @@ export function lightInterior(renderer, scene) {
 function shadeFloor(material, bake, gain) {
   const albedo = bake.albedo[material.name];
   const grout = !albedo && /^(floor_f1|granite)$/.test(material.name);
-  material.customProgramCacheKey = () => 'floor-bake-' + material.name;
+  const physics = rc07Lighting && material.name === 'room_lab';
+  // The key names what changes the text below, not whose floor it is: two dozen
+  // floors share one program instead of making the driver build it for each.
+  material.customProgramCacheKey = () => 'floor-bake' + (albedo ? '-picture' : '') + (grout ? '-grout' : '') + (physics ? '-physics' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.floorLight1 = {value: bake.light1};
     shader.uniforms.floorLight2 = {value: bake.light2};
@@ -84,13 +87,13 @@ function shadeFloor(material, bake, gain) {
         vec3 radiance = bakedFloor.rgb * bakedFloor.rgb * irradianceMax;
         // Lift the toe of the bake while compressing isolated hotspots near fixtures.
         radiance = radiance / (1. + radiance * ${look.floorRolloff.toFixed(2)});
-        ${rc07Lighting && material.name === 'room_lab' ? 'radiance *= 1. - .24 * eveningPhysicsRoom(surfaceWorld);' : ''}
+        ${physics ? 'radiance *= 1. - .24 * eveningPhysicsRoom(surfaceWorld);' : ''}
         vec3 nightFloor = diffuseColor.rgb * (vec3(.036, .034, .031) + radiance * bakeGain);
         float coverage = smoothstep(.25, .88, bakedFloor.a);
         reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, nightFloor, coverage);
       }`);
     corridorShade(shader, 'surfaceWorld');
-    if (rc07Lighting && material.name === 'room_lab') addClassroomEvening(shader);
+    if (physics) addClassroomEvening(shader);
   };
 }
 
@@ -271,7 +274,8 @@ function stoneGrain(material, stone, position) {
 // Ceiling tiles (60 cm grid) drawn in the shader: the scene builds them procedurally,
 // which glTF cannot export, so the material arrives as a flat colour.
 function gridCeiling(material) {
-  material.customProgramCacheKey = () => 'ceiling-grid-' + material.name;
+  const diagonal = material.name === 'ceiling_diag';
+  material.customProgramCacheKey = () => 'ceiling-grid' + (diagonal ? '-diagonal' : '');
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'varying vec3 surfaceWorld;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
@@ -280,7 +284,7 @@ function gridCeiling(material) {
     shader.fragmentShader = 'varying vec3 surfaceWorld;\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
-      vec2 grid = ${material.name === 'ceiling_diag' ? 'mat2(.707107,.707107,-.707107,.707107) *' : ''} surfaceWorld.xz / 0.60;
+      vec2 grid = ${diagonal ? 'mat2(.707107,.707107,-.707107,.707107) *' : ''} surfaceWorld.xz / 0.60;
       vec2 grad = max(fwidth(grid), vec2(0.0001));
       vec2 edge = 0.5 - abs(fract(grid) - 0.5);
       vec2 line = 1.0 - smoothstep(vec2(0.), grad + 0.012, edge);
