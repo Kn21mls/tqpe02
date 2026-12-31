@@ -68,7 +68,6 @@ python tools/make-v108-mips.py
 npm run build                       # prints the stream digest to pin in streaming-plan.js
 python tools/make-v108-start-previews.py
 node tools/build-v108-start.mjs --pin
-node tools/build-round-start.mjs --v108 --pin
 node tools/export_arena_collision.js --v108
 node tools/build-hunt-sites.mjs --v108
 npm run build && npm run check:dist

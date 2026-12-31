@@ -7,7 +7,7 @@ import {mkdir, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {readStreamGlb, writeGlb} from './build-map-stream.mjs';
-import {halveField, splitField, writePack} from './build-v108-start.mjs';
+import {buildV108Start, halveField, splitField, writePack} from './build-v108-start.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const align = n => (n + 3) & ~3;
@@ -63,17 +63,19 @@ export function sameGeometry(core, file) {
 }
 
 export async function buildRoundStart(root, {check = false, v108 = false} = {}) {
+  // Older export commands may still pass --v108. It now shares the Free Play packs.
+  if (v108) return buildV108Start(root, {check});
   const at = path => resolve(root, path), base = 'dist/room-305/';
-  const manifest = JSON.parse(await readFile(at(base + (v108 ? 'school-v108.json' : 'school-map.json'))));
+  const manifest = JSON.parse(await readFile(at(base + 'school-map.json')));
   const pin = manifest.geometry.sha256.slice(0, 16), folder = 'maps/round-' + pin + '/';
   const stream = JSON.parse(await readFile(at(base + 'maps/stream-v1-' + pin + '.json')));
   const core = await readFile(at(base + stream.core.url));
   if (sha(core) !== stream.core.sha256) throw Error('The round pack needs the verified school core');
   const previews = new Map();
-  if (!v108) for (const name of await readdir(at('preview-assets/round-start'))) {
+  for (const name of await readdir(at('preview-assets/round-start'))) {
     if (name.startsWith('image-')) previews.set(name.slice(6, 30), await readFile(at('preview-assets/round-start/' + name)));
   }
-  const {file, authored, gltf} = v108 ? {file:core, authored:[]} : withPictures(core, data => {
+  const {file, authored, gltf} = withPictures(core, data => {
     const small = previews.get(sha(data).slice(0, 24));
     if (!small) throw Error('Missing round preview; run tools/make-round-start-previews.mjs');
     return small;
@@ -92,7 +94,7 @@ export async function buildRoundStart(root, {check = false, v108 = false} = {}) 
     return {url:folder + name + '-' + digest.slice(0, 24) + '.bin', sha256:digest, bytes:data.length, transfer:packed.length, packed};
   });
   const plan = {geometry:manifest.geometry.sha256, core:stream.core.sha256, authored:late, files:files.map(({packed, ...item}) => item)};
-  const pinned = at(v108 ? 'round-start-v108.json' : 'round-start.json'), current = await readFile(pinned, 'utf8').then(JSON.parse, () => null);
+  const pinned = at('round-start.json'), current = await readFile(pinned, 'utf8').then(JSON.parse, () => null);
   const identity = value => JSON.stringify({...value, files:value?.files?.map(({transfer, ...item}) => item)});
   if (identity(current) !== identity(plan)) {
     if (check || !process.argv.includes('--pin')) throw Error('The round pack differs from round-start.json; run tools/build-round-start.mjs --pin');

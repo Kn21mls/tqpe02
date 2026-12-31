@@ -1248,20 +1248,23 @@ async function openBuilding() {
   performance.mark('nis-start:building');
 }
 
-// The first pack and the lighting made from it. `share` is its part of the meter.
-async function readBuilding(share = 1) {
+// The first pack and the lighting made from it.
+async function readBuilding(report) {
   prepareRenderer();
   const controller = new AbortController(), {signal} = controller;
   streamLoad = controller;
   try {
     const [adapter, start] = await Promise.all([import('./rc07.js'), import('./school-start.js')]);
-    loading('geometry', 0);
+    if (!report) loading('geometry', 0);
     const size = start.transferBytes(start.building);
     let last = -1;
     const [pack] = await Promise.all([
       start.readPack(start.building, {signal, priority:'high', report:received => {
         const percent = Math.floor(100 * received / size);
-        if (percent !== last) loading('geometry', share * (last = percent) / 100);
+        if (percent === last) return;
+        last = percent;
+        if (report) report(received);
+        else loading('geometry', percent / 100);
       }}),
       prepareStudentModel().then(gltf => { studentModel = gltf; }).catch(() => {}),
     ]);
@@ -1429,12 +1432,12 @@ function completeInPlay({start, adapter, look, parse, building, raised}) {
 // ---- Fast start of a round. Hunt and rooms play on the complete network map, so
 // nobody meets furniture the server knows and they do not see. Until its light
 // copy arrives the player walks in the same bare building as Free Play.
-let foyer = null, roundStart, roundPictures = null;
+let foyer = null, roundPictures = null;
 function roundStartsFast(soloMap) {
   if (!rc07 || streamQuery.get('mapStream') !== null) return Promise.resolve(null);
-  return roundStart ??= Promise.all([soloMap ? import('./round-start-v108.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
+  return Promise.all([soloMap ? import('./round-start-v108.js') : import('./round-start.js'), loadSchoolMap({soloMap}), startsFast()])
     .then(([round, school, building]) => building && round.canStartRound(school.geometry.sha256) ? round : null)
-    .catch(() => { roundStart = undefined; return null; });
+    .catch(() => null);
 }
 
 // Resolves to null when the ordinary entry should simply go on. `walking` tells
@@ -1446,34 +1449,40 @@ export async function openFoyer(options) {
   if (pending) return null;
   const round = await roundStartsFast(usesV108School(options.mode));
   if (!round) return null;
+  const next = {round, walking:false, pack:null};
   try {
     const start = await import('./school-start.js'), needs = roundNeeds(options);
     const physicsBytes = needs.physics && !schoolPhysics ? 1_300_000 : 0, monitorBytes = needs.monitor && !monitorTemplate ? 620_000 : 0;
     const first = start.transferBytes(start.building), total = first + round.roundBytes + physicsBytes + monitorBytes;
-    const stage = await readBuilding(first / total);
-    const next = {...stage, round, walking:false, pack:null, label:arrivalLabel()}, received = new Map([['building', first]]);
+    const received = new Map();
     let share = 0;
     const report = (key, bytes) => {
+      if (next.retired) return;
       received.set(key, bytes);
       share = [...received.values()].reduce((sum, value) => sum + value, 0) / total;
       const percent = Math.min(99, Math.floor(100 * share));
       if (!active) loading('geometry', percent / 100);
-      next.label.textContent = (options.networkMode === 'free' ? say('Загружаем комнату', 'Loading the room') : say('Загружаем раунд', 'Loading the round')) + ' · ' + percent + '%';
+      if (next.label) next.label.textContent = (options.networkMode === 'free' ? say('Загружаем комнату', 'Loading the room') : say('Загружаем раунд', 'Loading the round')) + ' · ' + percent + '%';
     };
     const since = performance.now();
+    const building = readBuilding(bytes => report('building', bytes));
     next.received = (async () => {
       // Side by side: on a slow line every request that waits for another is a silence.
       const [pack] = await Promise.all([
-        persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes)))).then(pack => { report('map', round.roundBytes); return pack; }),
-        needs.physics && persist(loadPhysics).then(() => report('physics', physicsBytes)),
-        needs.monitor && persist(prepareHallMonitor).then(() => report('monitor', monitorBytes)),
-        persist(() => import('./room-stream.js')),
+        persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes))), 2).then(pack => { report('map', round.roundBytes); return pack; }),
+        needs.physics && persist(loadPhysics, 2).then(() => report('physics', physicsBytes)),
+        needs.monitor && persist(prepareHallMonitor, 2).then(() => report('monitor', monitorBytes)),
+        persist(() => import('./room-stream.js'), 2),
       ]);
       next.pack = pack;
       performance.mark('nis-round:received');
     })();
     let arrived = false;
     next.received.then(() => { arrived = true; }, () => {}); // A failure is reported by whoever waits for it.
+    const stage = await building;
+    Object.assign(next, stage);
+    next.label = arrivalLabel();
+    report('building', first);
     // A quick line brings the round before a walk would be worth it.
     await Promise.race([next.received.catch(() => {}), new Promise(resolve => setTimeout(resolve, 700))]);
     const left = arrived ? 0 : round.secondsLeft({total, had:first, has:share * total,
@@ -1484,6 +1493,9 @@ export async function openFoyer(options) {
     }
     return foyer = next;
   } catch (error) {
+    next.retired = true;
+    next.label?.remove();
+    round.releaseRound();
     if (error?.name === 'AbortError' || renderer?.getContext().isContextLost()) throw error;
     console.warn('Opening the round without a walk', error);
     performance.mark('nis-round:fallback');
@@ -1506,6 +1518,8 @@ export function closeFoyer() {
 
 function retireFoyer() {
   if (!foyer) return;
+  foyer.retired = true;
+  foyer.round.releaseRound();
   const {label, raised, look} = foyer;
   foyer = null;
   label.remove();
@@ -1522,12 +1536,15 @@ async function openRound(spawnId, network, soloMap) {
   const {round, start, look, pack} = foyer, controller = new AbortController();
   streamLoad = controller;
   look.bake.albedo = {...look.albedo};
-  const arrived = {...round.openRound(pack), look, async signs(gltf) { arrived.pictures = await start.authoredTextures(gltf, round.authored); }};
-  const state = {signal:controller.signal, spawnId, arrived};
+  const state = {signal:controller.signal, spawnId};
   try {
+    const arrived = await round.openRound(pack, foyer);
+    controller.signal.throwIfAborted();
+    arrived.look = look;
+    arrived.signs = async gltf => { arrived.pictures = await start.authoredTextures(gltf, round.authored); };
+    state.arrived = arrived;
     const model = await load(state, network, {soloMap});
     roundPictures = {model, start, look, signs:arrived.pictures, pictures:round.readPictures, soloMap};
-    round.releaseRound();
     performance.mark('nis-round:raised');
   } catch (error) {
     state.stream?.session.dispose();

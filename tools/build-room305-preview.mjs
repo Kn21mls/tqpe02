@@ -133,10 +133,9 @@ await buildSchoolStream(fileURLToPath(root), {...v108, check, previewRoot:'previ
 // The same core by importance: the building first, then furniture and decor.
 const {buildV108Start} = await import('./build-v108-start.mjs');
 await buildV108Start(fileURLToPath(root), {check});
-// Hunt and rooms keep the pinned network map; its light copy opens a round sooner.
+// Current rounds reuse the verified building packs. Keep the separate RC07 pack for old invitations.
 const {buildRoundStart} = await import('./build-round-start.mjs');
 await buildRoundStart(fileURLToPath(root), {check});
-const round = await buildRoundStart(fileURLToPath(root), {check, v108:true});
 
 // What a first visit to Free Play needs before control, in order. The welcome
 // page asks for it quietly while the visitor is still reading.
@@ -164,6 +163,5 @@ await emit(at(mapDir + 'early-hunt.json'), Buffer.from(JSON.stringify([
   ...[...early].map(path => '/' + path.replace('dist/', '')),
   ...['characters/student-v3.glb.gz', start.files[0].url,
     ...Array.from({length:Math.ceil(wasm.length / partBytes)}, (_, i) => wasmUrl + '.part' + i + '.gz'),
-    // The largest last: a player who leaves the menu halfway loses only that one.
-    'characters/hall-monitor-v1.glb.gz', round.files[0].url].map(url => '/' + mapDir.replace('dist/', '') + url),
+    'characters/hall-monitor-v1.glb.gz', ...start.files.slice(1, 4).map(file => file.url)].map(url => '/' + mapDir.replace('dist/', '') + url),
 ])));
