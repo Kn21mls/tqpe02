@@ -1,6 +1,6 @@
 // Works out what can be seen from every place of the school, so that the game
 // does not draw what stands behind walls (school-views.js). Needs a graphics
-// card, a browser and a running server; takes about twenty minutes a map, so run
+// card, a browser and a running server; takes about half an hour a map, so run
 // it only after the school itself has changed:
 //   node tools/lan-server.js --rc07 --loopback
 //   node tools/build-school-views.mjs http://127.0.0.1:4680 [solo|hunt] [try]
@@ -60,7 +60,7 @@ async function make(mode) {
   const page = await open('/room-305/index.html#' + mode);
   await stands(page);
   await page.waitForFunction(mode => performance.getEntriesByName(mode === 'solo' ? 'nis-start:complete' : 'solo:ready').length, mode, {timeout: 90_000});
-  // Twenty minutes of work live in this page: nothing may take it elsewhere.
+  // Half an hour of work lives in this page: nothing may take it elsewhere.
   await page.route('**/*', route => route.request().isNavigationRequest() ? route.abort('aborted') : route.continue());
   const own = await page.evaluate(() => schoolViews.keys().length);
   const info = await page.evaluate(common => schoolViews.prepare({common}), common);

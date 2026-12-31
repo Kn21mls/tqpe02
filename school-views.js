@@ -44,56 +44,83 @@ export function viewKey(mesh, hinge) {
 export const squares = [1, 4, 12], beyond = 9999;
 const square = (kind, x, z) => (kind ? kind + ':' : '') + Math.floor(x / squares[kind]) + ',' + Math.floor(z / squares[kind]);
 
-// File: magic, things, places, their keys, the places (x, z, lowest and highest
-// eye in 5 cm steps, sorted by x and z), then one row of bits per place, each
-// row as its difference from the row before. "NVS2" also says how many of the
-// last places are of the second and of the third kind, and adds another set of
-// rows: what is seen while every door is shut, as the difference from the first.
-const magic = 0x3153564e, magicDoors = 0x3253564e; // "NVS1", "NVS2"
+// File: magic, things, places, how many of the last places are of the second and
+// of the third kind, the keys, the places (x, z, lowest and highest eye in 5 cm
+// steps, sorted by kind), and for each place how far back in the list stands the
+// one most like it. Then two rows of bits per place: what is seen, and what
+// shut doors take away, both as the difference from that other place. The older
+// "NVS1" knows neither doors nor kinds, and its other place is the one before.
+const oldMagic = 0x3153564e, magic = 0x3253564e; // "NVS1", "NVS2"
 export const eyeStep = .05;
 export const viewsFile = geometry => 'maps/views-v1-' + geometry.slice(0, 16) + '.bin.gz';
 
+const ones = new Uint8Array(256);
+for (let i = 1; i < 256; i++) ones[i] = ones[i >> 1] + (i & 1);
+
 export function packViews(keys, places) {
-  const doors = places.some(({shut, kind}) => shut || kind), start = doors ? 20 : 12;
-  const row = Math.ceil(keys.length / 8), head = start + keys.length * 4 + places.length * 8;
-  const bytes = new Uint8Array(head + row * places.length * (doors ? 2 : 1)), data = new DataView(bytes.buffer);
+  const row = Math.ceil(keys.length / 8), back = 20 + keys.length * 4 + places.length * 8, head = back + places.length * 2;
+  const bytes = new Uint8Array(head + row * places.length * 2), data = new DataView(bytes.buffer);
   if (places.some(({kind = 0}, i) => i && kind < (places[i - 1].kind ?? 0))) throw Error('Places must be sorted by kind');
-  data.setUint32(0, doors ? magicDoors : magic, true);
-  data.setUint32(4, keys.length, true);
-  data.setUint32(8, places.length, true);
-  if (doors) for (const kind of [1, 2]) data.setUint32(8 + kind * 4, places.filter(place => place.kind === kind).length, true);
-  keys.forEach((key, i) => data.setUint32(start + i * 4, key, true));
-  let last = new Uint8Array(row);
-  places.forEach(({x, z, low, high, seen}, i) => {
-    const at = start + keys.length * 4 + i * 8;
-    [x, z, Math.floor(low / eyeStep), Math.ceil(high / eyeStep)].forEach((value, n) => data.setInt16(at + n * 2, value, true));
-    for (let n = 0; n < row; n++) bytes[head + i * row + n] = seen[n] ^ last[n];
-    last = seen;
+  [magic, keys.length, places.length, ...[1, 2].map(kind => places.filter(place => place.kind === kind).length), ...keys]
+    .forEach((value, i) => data.setUint32(i * 4, value, true));
+  const rows = places.map(({seen, shut = seen}) => {
+    const both = new Uint8Array(row * 2);
+    for (let n = 0; n < row; n++) { both[n] = seen[n]; both[row + n] = seen[n] ^ shut[n]; }
+    return both;
   });
-  if (doors) places.forEach(({seen, shut = seen}, i) => {
-    for (let n = 0; n < row; n++) bytes[head + (places.length + i) * row + n] = shut[n] ^ seen[n];
+  const nothing = new Uint8Array(row * 2), around = new Map(), name = (kind, x, z) => kind + ':' + x + ',' + z;
+  const unlike = (a, b, most) => {
+    let sum = 0;
+    for (let n = 0; n < a.length && sum < most; n++) sum += ones[a[n] ^ b[n]];
+    return sum;
+  };
+  places.forEach(({x, z, low, high, kind = 0}, i) => {
+    [x, z, Math.floor(low / eyeStep), Math.ceil(high / eyeStep)]
+      .forEach((value, n) => data.setInt16(back + (i - places.length) * 8 + n * 2, value, true));
+    const others = i ? [i - 1] : [];
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) others.push(...around.get(name(kind, x + dx, z + dz)) ?? []);
+    let least = unlike(rows[i], nothing, Infinity), like = i;
+    for (const other of others) {
+      const bits = i - other < 65536 ? unlike(rows[i], rows[other], least) : least;
+      if (bits < least) { least = bits; like = other; }
+    }
+    data.setUint16(back + i * 2, i - like, true);
+    const from = like === i ? nothing : rows[like];
+    for (let n = 0; n < row; n++) {
+      bytes[head + i * row + n] = rows[i][n] ^ from[n];
+      bytes[head + (places.length + i) * row + n] = rows[i][row + n] ^ from[row + n];
+    }
+    const here = name(kind, x, z);
+    around.set(here, [...around.get(here) ?? [], i]);
   });
   return bytes;
 }
 
 export function readViews(buffer) {
   const bytes = new Uint8Array(buffer), data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const kind = bytes.length < 20 ? 0 : data.getUint32(0, true), doors = kind === magicDoors, start = doors ? 20 : 12;
-  if (kind !== magic && !doors) throw Error('Unknown visibility table');
+  const kind = bytes.length < 20 ? 0 : data.getUint32(0, true), old = kind === oldMagic, start = old ? 12 : 20;
+  if (kind !== magic && !old) throw Error('Unknown visibility table');
   const things = data.getUint32(4, true), count = data.getUint32(8, true), row = Math.ceil(things / 8);
-  const [upper, open] = doors ? [data.getUint32(12, true), data.getUint32(16, true)] : [0, 0];
-  const head = start + things * 4 + count * 8, first = row * count;
-  if (bytes.length !== head + first * (doors ? 2 : 1)) throw Error('Incomplete visibility table');
-  const order = new Map(), places = new Map(), rows = bytes.slice(head);
+  const [upper, open] = old ? [0, 0] : [data.getUint32(12, true), data.getUint32(16, true)];
+  const list = start + things * 4, back = list + count * 8, head = back + (old ? 0 : count * 2), first = row * count;
+  if (bytes.length !== head + first * (old ? 1 : 2)) throw Error('Incomplete visibility table');
+  const order = new Map(), places = new Map(), seen = bytes.slice(head, head + first), shut = old ? seen : bytes.slice(head + first);
   for (let i = 0; i < things; i++) order.set(data.getUint32(start + i * 4, true), i);
-  for (let i = row; i < first; i++) rows[i] ^= rows[i - row];
-  for (let i = first; i < rows.length; i++) rows[i] ^= rows[i - first];
   for (let i = 0; i < count; i++) {
-    const [x, z, low, high] = [0, 2, 4, 6].map(n => data.getInt16(start + things * 4 + i * 8 + n, true));
+    const far = old ? Math.min(i, 1) : data.getUint16(back + i * 2, true), here = i * row, there = here - far * row;
+    if (there < 0) throw Error('Damaged visibility table');
+    if (far) for (let n = 0; n < row; n++) {
+      seen[here + n] ^= seen[there + n];
+      if (!old) shut[here + n] ^= shut[there + n];
+    }
+  }
+  if (!old) for (let i = 0; i < first; i++) shut[i] ^= seen[i];
+  for (let i = 0; i < count; i++) {
+    const [x, z, low, high] = [0, 2, 4, 6].map(n => data.getInt16(list + i * 8 + n, true));
     const kind = i < count - upper - open ? 0 : i < count - open ? 1 : 2, name = (kind ? kind + ':' : '') + x + ',' + z;
     if (!places.has(name)) places.set(name, []);
-    const seen = rows.subarray(i * row, (i + 1) * row);
-    places.get(name).push({low: low * eyeStep, high: high * eyeStep, seen, shut: doors ? rows.subarray(first + i * row, first + (i + 1) * row) : seen});
+    const [from, to] = [i * row, (i + 1) * row];
+    places.get(name).push({low: low * eyeStep, high: high * eyeStep, seen: seen.subarray(from, to), shut: shut.subarray(from, to)});
   }
   return {order, places};
 }
@@ -113,19 +140,20 @@ export function createSchoolViews(meshes, doors, openSky = () => false) {
   const ajar = hinge => Math.abs(hinge.rotation.y) > 1e-4;
   const nothing = [];
   const at = (kind, {x, y, z}) => (places.get(square(kind, x, z)) ?? nothing).filter(({low, high}) => y >= low && y <= high);
-  function placesOf(eye) {
+  function placesOf(eye, inAir) {
     const floor = at(0, eye);
-    if (floor.length) return floor;
+    if (floor.length && !inAir) return floor;
     const now = Math.floor(eye.x) + ',' + Math.floor(eye.y) + ',' + Math.floor(eye.z);
     if (now !== metre) { metre = now; outside = openSky(eye); }
+    // Beside a landing hangs one who flies, and sees the stairs below it as well.
     const air = at(outside ? 2 : 1, eye);
-    return air.length || !outside ? air : places.get('2:' + beyond + ',' + beyond) ?? nothing;
+    return floor.length || air.length || !outside ? floor.concat(air) : places.get('2:' + beyond + ',' + beyond) ?? nothing;
   }
   // Everything that no place under this eye can see. Off the map: nothing.
   // Shut doors hide what is behind them. A door that cannot be seen itself
   // from here changes nothing, however far it stands open.
-  function lookUp(eye) {
-    const here = placesOf(eye), place = here.map(({id}) => id).join();
+  function lookUp(eye, inAir) {
+    const here = placesOf(eye, inAir), place = here.map(({id}) => id).join();
     if (place) {
       if (!inSight.has(place)) inSight.set(place, [...new Set(known.filter(({hinge, byte, bit}) => hinge && here.some(({shut}) => shut[byte] & bit)).map(({hinge}) => hinge))]);
       leaves = inSight.get(place);
@@ -156,8 +184,9 @@ export function createSchoolViews(meshes, doors, openSky = () => false) {
       last = '';
       away = [];
     },
-    begin(camera) {
-      for (const mesh of lookUp(camera.position)) if (mesh.visible && !mesh.children.length) { mesh.visible = false; hidden.push(mesh); }
+    // `inAir`: the eye need not stand above the floor of its place.
+    begin(camera, inAir = false) {
+      for (const mesh of lookUp(camera.position, inAir)) if (mesh.visible && !mesh.children.length) { mesh.visible = false; hidden.push(mesh); }
       return hidden.length;
     },
     end() {

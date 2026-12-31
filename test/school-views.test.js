@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {gunzipSync} from 'node:zlib';
-import {BoxGeometry, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera} from 'three';
+import {Box3, BoxGeometry, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera} from 'three';
 import {beyond, createSchoolViews, packViews, readViews, viewKey, viewsFile} from '../school-views.js';
+import {readV108MapSource} from '../tools/build-v108-map.mjs';
+import {loadMapScene} from '../tools/check_map_geometry.js';
 
 function school() {
   const model = new Group(), doors = new Map();
@@ -133,6 +135,18 @@ test('who flies is looked up above the heads, or in the street under the open sk
   look(views, 300, 1.6, 2.5); assert.equal(drawn(s), 'wall,poster'); views.end();
 });
 
+test('who flies beside a landing sees the stairs below it too', () => {
+  const s = school(), {parts} = s, views = createSchoolViews(s.meshes, s.doors), camera = new PerspectiveCamera();
+  views.learn(table(s, [
+    {x: 5, z: 2, low: 3.9, high: 6.4, sees: [parts.wall, parts.poster]},
+    {kind: 1, x: 1, z: 0, low: 2.8, high: 9, sees: [parts.lamp, parts.poster]},
+  ]));
+  camera.position.set(5.5, 5.4, 2.5);
+  views.begin(camera); assert.equal(drawn(s), 'wall,poster', 'on foot the list of the floor is enough'); views.end();
+  views.begin(camera, true); assert.equal(drawn(s), 'wall,poster,lamp'); views.end();
+  views.begin(camera); assert.equal(drawn(s), 'wall,poster'); views.end();
+});
+
 test('a mesh that carries other meshes is never taken away with them', () => {
   const s = school(), views = createSchoolViews(s.meshes, s.doors);
   views.learn(table(s, [{x: 5, z: 2, low: .3, high: 2.8, sees: []}]));
@@ -140,11 +154,31 @@ test('a mesh that carries other meshes is never taken away with them', () => {
   look(views, 5.5, 1.6, 2.5); assert.equal(drawn(s), 'wall'); views.end();
 });
 
+test('keeps a place as its difference from the one nearby that is most like it', () => {
+  // Two rooms side by side: next in the list always stands a place of the other one.
+  const row = 40, bits = seed => Uint8Array.from({length: row}, (_, n) => (n * 37 + seed * 101) % 255 + 1);
+  const rooms = [bits(1), bits(2)], shut = rooms.map(seen => seen.map(byte => byte & 0xf0)), places = [];
+  for (let z = 0; z < 30; z++) for (const x of [0, 1]) places.push({x, z, low: 0, high: 2, seen: rooms[x], shut: shut[x]});
+  places.push({kind: 1, x: 0, z: 0, low: 3, high: 6, seen: rooms[1]}, {kind: 2, x: 0, z: 0, low: 0, high: 9, seen: rooms[0], shut: shut[0]});
+  const keys = Array.from({length: row * 8}, (_, i) => i + 1), packed = packViews(keys, places);
+  const table = readViews(packed), rows = packed.subarray(20 + keys.length * 4 + places.length * 10);
+  for (const {x, z, seen, shut = seen, kind} of places) {
+    const [place] = table.places.get((kind ? kind + ':' : '') + x + ',' + z);
+    assert.deepEqual(place.seen, seen);
+    assert.deepEqual(place.shut, shut);
+  }
+  assert.equal(table.places.size, places.length);
+  const written = [...Array(rows.length / row).keys()].filter(i => rows.subarray(i * row, (i + 1) * row).some(Boolean));
+  assert.deepEqual(written.map(i => i % places.length).filter(i => i > 1 && i < 60), [], 'each room is written down once');
+});
+
 test('refuses a damaged table', () => {
   const s = school(), good = packViews([1, 2, 3], [{x: 0, z: 0, low: 0, high: 2, seen: new Uint8Array([5])}]);
   assert.deepEqual([...readViews(good).places.get('0,0')[0].seen], [5]);
   assert.throws(() => readViews(good.slice(0, -1)), /Incomplete/);
   assert.throws(() => readViews(new Uint8Array(40)), /Unknown/);
+  const lost = good.slice(); new DataView(lost.buffer).setUint16(20 + 3 * 4 + 8, 1, true);
+  assert.throws(() => readViews(lost), /Damaged/, 'a place cannot be like one before the first');
   assert.match(viewsFile('e882bb31e690fcdcffff'), /^maps\/views-v1-e882bb31e690fcdc\.bin\.gz$/);
 });
 
@@ -153,7 +187,7 @@ for (const [name, manifest, solo] of [['the round', 'school-map.json', false], [
     const data = new URL('../dist/room-305/', import.meta.url);
     const map = JSON.parse(await readFile(new URL(manifest, data)));
     const file = await readFile(new URL(viewsFile(map.geometry.sha256), data));
-    assert.ok(file.length < 500_000, 'it stays a small download: ' + file.length);
+    assert.ok(file.length < 700_000, 'it stays a small download: ' + file.length);
     const {order, places} = readViews(gunzipSync(file));
     assert.ok(order.size > (solo ? 1000 : 1100) && places.size > 5000, order.size + ' things, ' + places.size + ' places');
     let sum = 0, rows = 0;
@@ -166,3 +200,19 @@ for (const [name, manifest, solo] of [['the round', 'school-map.json', false], [
       assert.ok(places.get(Math.floor(x) + ',' + Math.floor(z))?.some(({low, high}) => y >= low && y <= high), `a player may appear at ${x} ${y} ${z}`);
   });
 }
+
+// The tool once looked no further than 220 metres, and its own check neither.
+test('the street of Free Play goes on to the houses far behind the school', async () => {
+  const data = new URL('../dist/room-305/', import.meta.url);
+  const {geometry} = JSON.parse(await readFile(new URL('school-v108.json', data)));
+  const {order, places} = readViews(gunzipSync(await readFile(new URL(viewsFile(geometry.sha256), data))));
+  const [{seen}] = places.get('2:' + beyond + ',' + beyond), scene = await loadMapScene(await readV108MapSource(geometry));
+  const box = new Box3(), far = [];
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const {min, max} = box.setFromObject(mesh), away = Math.hypot(Math.max(min.x - 70, 0, 70 - max.x), Math.max(min.z - 49, 0, 49 - max.z));
+    if (max.y > 3 && away > 250) far.push([mesh.material.name, order.get(viewKey(mesh))]);
+  });
+  assert.ok(far.length > 15, far.length + ' things stand far away');
+  assert.deepEqual(far.filter(([, i]) => i === undefined || !(seen[i >> 3] & 1 << (i & 7))), []);
+});

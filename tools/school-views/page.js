@@ -109,7 +109,10 @@ function buildGeometry(things) {
       }
     }
   });
-  return {ids, positions: new Float32Array(positions), owners: new Uint32Array(owners), faces, parts};
+  // The eye reaches across the whole map: houses beyond the street are in the picture too.
+  const all = new Box3();
+  for (const list of Object.values(parts)) for (const {bounds} of list) all.union(bounds);
+  return {ids, positions: new Float32Array(positions), owners: new Uint32Array(owners), faces, parts, reach: all.getSize(point).length() + 1};
 }
 
 function createEye(geometry, size) {
@@ -197,7 +200,7 @@ function createEye(geometry, size) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, 1024, 4, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, known);
   const pixels = new Uint8Array(64 * 64 * 4);
   // Six square views, a quarter turn each: projection × rotation, written out.
-  const near = .04, far = 220, a = (far + near) / (near - far), b = 2 * far * near / (near - far);
+  const near = .04, far = geometry.reach, a = (far + near) / (near - far), b = 2 * far * near / (near - far);
   const sides = [[0,0,-1, 0,1,0], [0,0,1, 0,1,0], [1,0,0, 0,1,0], [-1,0,0, 0,1,0], [0,1,0, 0,0,1], [0,-1,0, 0,0,-1]].map(([x,y,z, ux,uy,uz]) => ({
     f: [x, y, z], u: [ux, uy, uz], r: [y * uz - z * uy, z * ux - x * uz, x * uy - y * ux]}));
   const matrices = sides.map(() => new Float32Array(16));
@@ -449,7 +452,7 @@ function createSearch(geometry, size) {
   const bind = (unit, made) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, made); };
   const paintView = paint.at('view'), hangView = hang.at('view'), hangEye = hang.at('eye'), hanging = reduce.at('hanging');
 
-  const near = .04, far = 220, a = (far + near) / (near - far), b = 2 * far * near / (near - far), dot = (v, x, y, z) => v[0] * x + v[1] * y + v[2] * z;
+  const near = .04, far = geometry.reach, a = (far + near) / (near - far), b = 2 * far * near / (near - far), dot = (v, x, y, z) => v[0] * x + v[1] * y + v[2] * z;
   const sides = [[0,0,-1, 0,1,0], [0,0,1, 0,1,0], [1,0,0, 0,1,0], [-1,0,0, 0,1,0], [0,1,0, 0,0,1], [0,-1,0, 0,0,-1]].map(([x,y,z, ux,uy,uz]) => ({f: [x, y, z], u: [ux, uy, uz], r: [y * uz - z * uy, z * ux - x * uz, x * uy - y * ux], m: new Float32Array(16)}));
   const inView = (box, {f, u, r}, x, y, z) => {
     const cx = (box[0] + box[3]) / 2 - x, cy = (box[1] + box[4]) / 2 - y, cz = (box[2] + box[5]) / 2 - z, hx = (box[3] - box[0]) / 2 + .02, hy = (box[4] - box[1]) / 2 + .02, hz = (box[5] - box[2]) / 2 + .02;
