@@ -156,9 +156,9 @@ function layout() {
   legible = clamp(.86 / S, 1, 1.75);
   rows = wide < 1180 || S < .7;
   plans.classList.toggle('plans--rows', rows);
-  const columns = wide / legible > 860 ? 3 : 1;
+  const columns = wide / legible > 710 ? 2 : 1;
   plans.style.setProperty('--columns', columns);
-  plans.style.width = rows ? Math.min(columns === 3 ? 1000 : 420, (wide - 40) / legible) + 'px' : '';
+  plans.style.width = rows ? Math.min(columns === 2 ? 820 : 420, (wide - 40) / legible) + 'px' : '';
   const ul = plans.querySelector('ul');
   plansBox = [ul.scrollWidth, plans.offsetHeight];
   zoneHeight = zone.offsetHeight;
@@ -427,7 +427,7 @@ $('stage').addEventListener('click', event => {
   onward();
 });
 
-// Enter plays the chosen mode, 1-3 choose one. Arrows move along the menu, and
+// Enter plays the chosen mode, 1-4 choose one. Arrows move along the menu, and
 // once it is behind, between the beats.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || sheet.open) return;
@@ -436,7 +436,7 @@ document.addEventListener('keydown', event => {
     if (!onPage || event.shiftKey || event.repeat) return;
     event.preventDefault();
     $('enter-game').click();
-  } else if (/^[1-3]$/.test(event.key) && !event.repeat) {
+  } else if (/^[1-9]$/.test(event.key) && modes[event.key - 1] && !event.repeat) {
     chooseMode(modes[event.key - 1]);
     output?.click(1);
     fly(beats.modes);

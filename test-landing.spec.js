@@ -45,7 +45,7 @@ test('scrolling plays the film and brings each part of the menu within reach', a
   await expect.poll(async () => apart(await picture(page), corridor)).toBeGreaterThan(8);
   await flyTo(page, 6.98);
   await expect(page.locator('#zone')).toBeHidden();
-  for (const mode of ['free', 'hunt', 'seek']) await inView(page, page.locator(`#plans [data-mode=${mode}]`));
+  for (const mode of ['free', 'hunt', 'seek', 'operators']) await inView(page, page.locator(`#plans [data-mode=${mode}]`));
   await flyTo(page, 9.8);
   await expect(page.locator('#plans [data-mode=hunt]')).toBeHidden();
   await inView(page, page.locator('#slide-2 [data-rooms=create]'));
@@ -84,7 +84,7 @@ test('pressing the picture walks from scene to scene, and only the picture does'
   const code = await page.locator('#open-rooms').boundingBox(), named = await hint.boundingBox();
   expect(code.x + code.width <= named.x || code.y + code.height <= named.y).toBe(true);
   for (const stop of [5.3, 6.98, 8.5, 9.8]) {
-    if (height < 300 && stop === 8.5) await page.locator('#next').tap();
+    if (isMobile && stop === 8.5) await page.locator('#next').tap();
     else await press(...bare);
     await expect.poll(at, {timeout: 8000}).toBeGreaterThan(stop - .05);
     await page.waitForTimeout(700);
@@ -134,20 +134,20 @@ test('left alone, the corridor loses its far lamps, and walking on brings them b
 
 test('a number key picks a mode and Enter plays it', async ({page}) => {
   await page.goto(home);
-  await page.keyboard.press('2');
-  await expect(page.locator('#plans .is-chosen')).toHaveAttribute('data-mode', 'hunt');
-  await expect(page.locator('#enter-game')).toHaveAttribute('href', '/index.html?play-mode=hunt#play');
-  await expect(page.locator('#open-rooms')).toHaveAttribute('href', '/index.html?entry=create&play-mode=hunt');
+  await page.keyboard.press('4');
+  await expect(page.locator('#plans .is-chosen')).toHaveAttribute('data-mode', 'operators');
+  await expect(page.locator('#enter-game')).toHaveAttribute('href', '/index.html?play-mode=operators#play');
+  await expect(page.locator('#open-rooms')).toHaveAttribute('href', '/index.html?entry=create&play-mode=operators');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/index\.html\?play-mode=hunt#play$/);
-  await expect(page.locator('#mode-hunt')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/index\.html\?play-mode=operators#play$/);
+  await expect(page.locator('#mode-operators')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a card in the fan opens its mode', async ({page}) => {
   await page.goto(home);
   await flyTo(page, 6.98);
   await page.locator('#plans [data-mode=hunt]').click();
-  await expect(page).toHaveURL(/\/index\.html\?play-mode=hunt#play$/);
+  await expect(page).toHaveURL(/\/room-305\/index\.html#hunt$/);
 });
 
 test('settings stay after a reload and the game speaks the chosen language', async ({page}) => {

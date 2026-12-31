@@ -28,6 +28,7 @@ export function createOperatorsRoomRules({visible, cameraPose, school, operators
   };
 
   return {
+    operatorsAssignment,
     capacity: operatorsRules.maxPlayers, cameraPitch: !!school, privateOnly: true,
     create: () => ({phase: 'wait', round: 0, members: []}),
     ...(school && {acceptPose: school.acceptPose, poseAccepted: school.poseAccepted}),

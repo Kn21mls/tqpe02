@@ -8,6 +8,8 @@ const roomCodePattern = /^[A-F0-9]{10}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
 const randomHex = length => Array.from(crypto.getRandomValues(new Uint8Array(length)),
   byte => byte.toString(16).padStart(2, '0')).join('');
+const supportsAssignment = options => options.operatorsAssignment === true &&
+  options.commandAcks === true && options.ownerEpoch === true;
 const roundNumber = number => Math.round(number * 1000) / 1000;
 
 function safePose(value) {
@@ -81,7 +83,11 @@ export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit 
     player.bodyCarry = player.bodyShove && options.bodyCarry === true;
     player.chaosDelivery = options.chaosDelivery === true;
     if (playtestCircuit && room.mode === 'chaos') player.chaosCircuit = true;
-    if (playtestAssignment && room.mode === 'operators') player.operatorsAssignment = true;
+    // Only an opted-in school can issue a shot list. Re-evaluate every
+    // attachment, including a player switching devices in the waiting room.
+    if (room.mode === 'operators' && (playtestAssignment || room.rules.operatorsAssignment)) {
+      player.operatorsAssignment = supportsAssignment(options);
+    }
     player.seekTools = options.seekTools === true;
     if (room.mode === 'seek') player.seekSearch = player.seekTools && options.seekSearch === true &&
       options.commandAcks === true && options.ownerEpoch === true;
@@ -175,8 +181,10 @@ export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit 
       const mode = hasCode ? rooms.get(message.code)?.mode : message.mode;
       if (playtestCircuit && mode === 'chaos' && !(message.chaosCircuit === true && message.chaosDelivery === true &&
           message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
-      if (playtestAssignment && mode === 'operators' && !(message.operatorsAssignment === true &&
-          message.commandAcks === true && message.ownerEpoch === true)) return fail(socket, 'room-playtest-version');
+      if (mode === 'operators' && !supportsAssignment(message)) {
+        if (playtestAssignment) return fail(socket, 'room-playtest-version');
+        if (hasCode && rooms.get(message.code)?.game.operatorsWave4) return fail(socket, 'room-version');
+      }
       const room = hasCode ? rooms.get(message.code) : newRoom(mode, message);
       if (!room) return fail(socket, 'room-unavailable');
       if (hasCode && message.ticket) {

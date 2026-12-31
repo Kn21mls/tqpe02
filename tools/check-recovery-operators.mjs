@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 import WebSocket from 'ws';
+import {v108RoomMap} from '../room-map-version.js';
 import {poseAirborne} from '../room-snapshots.js';
 
 const base=new URL(process.argv[2] ?? 'http://127.0.0.1:4710');
@@ -16,8 +17,9 @@ const fetchJSON=async path=>{
   return response.json();
 };
 const config=await fetchJSON('/room-service.json');
-assert.equal(config.operatorsAssignment,true);
 const {mapVersion:version}=await fetchJSON('/api/lan/rooms?capabilities=1');
+const premiere=version===v108RoomMap;
+if(!premiere) assert.equal(config.operatorsAssignment,true);
 const clients=[];
 async function until(read, what, limit=8000) {
   const start=Date.now();
@@ -67,7 +69,7 @@ function adopt(p) {
 }
 let pulse;
 try {
-  assert.equal((await connect(undefined,undefined,false)).error,'room-playtest-version');
+  if (!premiere) assert.equal((await connect(undefined,undefined,false)).error,'room-playtest-version');
   const a=await connect();
   let b=await connect(a.welcome.code);
   await until(()=>a.game?.lobbySpawn && b.game?.lobbySpawn,'actual Operators room spawns');
@@ -125,7 +127,7 @@ try {
   const former=b.welcome, priorSeq=b.seq;
   b.socket.terminate();
   const old=await connect(former.code,former.ticket,false);
-  assert.equal(old.error,'room-playtest-version');
+  assert.equal(old.error,premiere?'room-version':'room-playtest-version');
   b=await connect(former.code,former.ticket);
   b.seq=priorSeq;
   assert.equal(b.welcome.id,former.id);

@@ -82,7 +82,7 @@ const rules = {
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
 const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, playtestAssignment, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment}),
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment || v108}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);

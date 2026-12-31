@@ -5,6 +5,7 @@ import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import legacyPin from './assets/pin.json';
 import rc07Pin from './assets/pin-rc07.json';
 import v108Pin from './assets/pin-v108.json';
+import v108School from '../dist/room-305/school-v108.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
@@ -195,13 +196,17 @@ export class GameAuthority extends DurableObject {
     // immutable and can be shared by rooms within an isolate.
     this.#collision = await loadSchoolCollision(this.env.ARENA_ASSETS, version);
     const {arena, hit, interactions} = this.#collision;
+    // The seats and screen must belong to this exact authority, including on restore.
+    const screening = version === v108Pin.version && version === v108School.version &&
+      v108Pin.geometrySha256 === v108School.geometry.sha256 && Boolean(v108School.operatorsReview);
     const hub = createRoomHub({
       now: Date.now,
       mapVersion: version,
       fixedRoomCode: code,
       modes: {
         ...Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
-        operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+        operators: createSchoolOperatorsRoomRules({arena, hit, interactions,
+          map:screening ? v108School : undefined, operatorsAssignment:screening}),
       },
     });
     hub.restore(await this.ctx.storage.get('checkpoint'));
