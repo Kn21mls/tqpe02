@@ -4,27 +4,38 @@ import plan from './round-start.json' with {type:'json'};
 import {canUnzip} from './rc07-transfer.js';
 import {fieldOf, readVerified} from './school-start.js';
 
-export function createRoundTransfer(plan) {
-  const [round, pictures] = plan.files;
-  let arriving, received = 0;
-  const watchers = new Set();
-
-  function receiveRound(report = () => {}) {
+// One request per verified file, shared between the lobby and the game.
+// A retry only forgets the failed file, even in a multi-part round.
+export function sharedPack(file) {
+  let current;
+  function receive(report = () => {}) {
+    const request = current ??= {received:0, watchers:new Set()};
+    const {watchers} = request;
     watchers.add(report);
-    report(received);
-    arriving ??= readVerified(round, {priority:'high', report(bytes) {
-      received = bytes;
+    report(request.received);
+    request.arriving ??= readVerified(file, {priority:'high', report(bytes) {
+      request.received = bytes;
       for (const watch of watchers) watch(bytes);
-    }}).catch(error => { arriving = undefined; received = 0; throw error; });
-    return arriving.finally(() => watchers.delete(report));
+    }}).catch(error => {
+      if (current === request) current = null;
+      throw error;
+    });
+    return request.arriving.finally(() => watchers.delete(report));
   }
 
+  function release() { current = null; }
+  return {receive, release};
+}
+
+export function createRoundTransfer(plan) {
+  const [round, pictures] = plan.files;
+  const transfer = sharedPack(round);
   return {
     authored:plan.authored,
     roundBytes:round.transfer,
     canStartRound:hash => hash === plan.geometry && canUnzip && Boolean(globalThis.crypto?.subtle),
-    receiveRound,
-    releaseRound() { arriving = undefined; received = 0; },
+    receiveRound:transfer.receive,
+    releaseRound:transfer.release,
     openRound:pack => ({core:pack.get('school').slice().buffer, field:fieldOf(pack.get('field'), pack.get('skyline'))}),
     readPictures:() => readVerified(pictures),
   };
