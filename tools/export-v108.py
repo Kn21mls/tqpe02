@@ -965,7 +965,7 @@ for ob in visible():
             share = SHARES.get(name, 1.)
             if share < 1 and (colours[owner == i, :3] < 1).any():
                 colours[owner == i, :3] = 1 - share * (1 - colours[owner == i, :3])
-                painted = True
+                shading.data.foreach_set("color", colours.ravel())   # in place: the other materials here read it too
     for i, name in enumerate(names):
         if name in BARE and (colours[owner == i, :3] > .97).all():
             colours[owner == i, :3] = BARE[name]
