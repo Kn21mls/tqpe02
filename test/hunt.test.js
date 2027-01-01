@@ -244,6 +244,22 @@ test('after losing a student, the solo Warden searches the last seen corridor be
   hunt.dispose();
 });
 
+test('a crouched Solo opening keeps the same panel interaction but only carries to a nearby Warden', () => {
+  const panel = {position: new Vector3(5, 0, 0)};
+  for (const [distance, quiet, hears] of [[5, false, true], [5, true, false], [2, true, true]]) {
+    const start = {position: new Vector3(5 - distance, 0, 0)};
+    const arena = {first:start, hunterStart:start, taskNodes:[panel], nearestNode:() => panel,
+      route: (from, to) => from === to ? [] : [to]};
+    const hunt = createHuntSession({scene:new Scene(), arena, headStart:0, hit:() => null,
+      monitor:{root:new Group(), walk(){}, dispose(){}}});
+    const player = new Vector3(5, quiet ? .92 : 1.62, .5);
+    assert.equal(hunt.taskAt(player), 0);
+    assert.equal(hunt.panelLidNoise(player, 0, quiet), hears);
+    assert.equal(hunt.mode, hears ? 'check' : 'patrol');
+    hunt.dispose();
+  }
+});
+
 test('solo Warden abandons a stuck sound check but accepts a real panel clue and makes progress on an open route', () => {
   const start = {position: new Vector3(0, 0, 0)};
   const length = 9;

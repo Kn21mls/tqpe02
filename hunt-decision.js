@@ -1,4 +1,13 @@
 import {huntObjective} from './hunt-objectives.js';
+import {huntRules} from './hunt-rules.js';
+
+// Solo only. Pick the grip on first contact, so changing stance cannot
+// turn a nearly complete slow hold into a fast, silent one.
+const normalLid = Object.freeze({seconds: huntRules.lidSeconds, radius: huntRules.lidNoise});
+const gentleLid = Object.freeze({seconds: 3.2, radius: 3});
+export function soloLid(quiet) {
+  return quiet ? gentleLid : normalLid;
+}
 
 // The cost of stepping away in Solo is reopening the noisy lid, not a new
 // puzzle. Keep the existing sequence rules; do not carry input across attempts.
