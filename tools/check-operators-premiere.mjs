@@ -75,7 +75,7 @@ try {
   await a.locator('#create-room').click();
   await a.waitForSelector('#tour.live-view',{timeout:90000});
   const code = (await a.locator('#school-room-code').textContent()).trim();
-  assert.match(code,/^[A-F0-9]{10}$/);
+  assert.match(code,/^[A-HJ-NP-Z2-9]{5}$/);
   console.log('host in school',a.url().split('#')[0]);
   await b.goto(base.origin+'/index.html?entry=join');
   await b.locator('#room-code').fill(code);
@@ -89,6 +89,10 @@ try {
   assert.ok(Math.hypot(first[0]-second[0],first[2]-second[2]) >= 2,'jump fits the first framing');
   console.log('filming');
   await angle(b,a,1.2);
+  for (const page of pages) {
+    assert.equal(await page.locator('#school-room-code').isVisible(),false);
+    assert.equal(await page.locator('#school-room-code').textContent(),'');
+  }
   await shot(b,'guest');
   await take(a,b,true);
   await a.keyboard.press('KeyH');

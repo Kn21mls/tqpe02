@@ -15,7 +15,7 @@ try {
   for (const page of [a,b]) page.on('pageerror', error => errors.push(error.message));
   await Promise.all([a.goto(url), b.goto(url)]);
   await a.locator('#create').click();
-  await a.waitForFunction(() => /^[A-F0-9]{10}$/.test(document.querySelector('#invite').textContent));
+  await a.waitForFunction(() => /^[A-HJ-NP-Z2-9]{5}$/.test(document.querySelector('#invite').textContent));
   await b.locator('#code').fill(await a.locator('#invite').textContent());
   await b.locator('#join').tap();
   await a.locator('#start').click();

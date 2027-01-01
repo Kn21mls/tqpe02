@@ -133,7 +133,7 @@
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
         <div class="code-row">
-          <input id="room-code" maxlength="11" pattern="[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
+          <input id="room-code" maxlength="11" pattern="[a-zA-Z0-9]{5}|[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="·····">
           <button class="go" id="join-room-submit">Подключиться</button>
         </div>
       </form>

@@ -60,7 +60,7 @@ try {
   await a.locator('#mode-operators').click();
   await a.locator('#start-room').click();
   await a.locator('#create-room').click();
-  await a.waitForFunction(() => /^[0-9A-F]{10}$/.test(document.querySelector('#room-invite-code').textContent.trim()));
+  await a.waitForFunction(() => /^[A-HJ-NP-Z2-9]{5}$/.test(document.querySelector('#room-invite-code').textContent.trim()));
   const code = (await a.locator('#room-invite-code').textContent()).trim();
   await a.waitForSelector('#tour.live-view', {timeout:120000});
   await b.goto(entry);

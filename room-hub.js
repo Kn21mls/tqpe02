@@ -1,10 +1,10 @@
+import {createRoomCode, roomCodePattern} from './room-code.js';
 import {compactSnapshots, createSnapshotWriter, readPoseFlags} from './room-snapshots.js';
 
 export const roomCapacity = 12;
 export const snapshotInterval = 50;
 export const reconnectGrace = 20000;
 const snapshotBackpressure = 4096;
-const roomCodePattern = /^[A-F0-9]{10}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
 const randomHex = length => Array.from(crypto.getRandomValues(new Uint8Array(length)),
   byte => byte.toString(16).padStart(2, '0')).join('');
@@ -104,7 +104,7 @@ export function createRoomHub({mapVersion, modes, zoneRevision, playtestCircuit 
   function newRoom(mode, options, restored) {
     let code = restored?.code ?? fixedRoomCode;
     if (!code) {
-      do code = randomHex(5).toUpperCase(); while (rooms.has(code));
+      do code = createRoomCode(); while (rooms.has(code));
     }
     const rules = modes[mode];
     const requested = options.capacity === 8 ? Math.min(8, capacity) : capacity;

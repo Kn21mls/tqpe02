@@ -44,7 +44,7 @@ async function room() {
   const start = page.locator('#enter-lan');
   await start.waitFor({timeout: 60_000});
   assert.ok(await inView(page, start), 'the start button of a room is on the first screen');
-  assert.match((await page.locator('#room-invite-code').textContent()).trim(), /^[A-F\d]{10}$/);
+  assert.match((await page.locator('#room-invite-code').textContent()).trim(), /^[A-HJ-NP-Z2-9]{5}$/);
   await page.screenshot({path: pictures + '/room.png'});
   await page.context().close();
   say('a room opens with its start button in view');

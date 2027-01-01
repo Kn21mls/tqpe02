@@ -1,3 +1,4 @@
+import {createRoomCode, roomCodePattern} from '../room-code.js';
 import {createHash, randomBytes} from 'node:crypto';
 
 const digest = token => createHash('sha256').update(token).digest('hex');
@@ -19,7 +20,7 @@ export function createRoomApi(query, fail) {
     const version = body?.version;
     const sdp = body?.sdp;
     if (!['create', 'join', 'signal', 'answer', 'leave'].includes(action)) fail(404, 'room-route');
-    if (action !== 'create' && (typeof code !== 'string' || !/^[A-F0-9]{10}$/.test(code))) fail(400, 'room-code');
+    if (action !== 'create' && (typeof code !== 'string' || !roomCodePattern.test(code))) fail(400, 'room-code');
     if (['create', 'join'].includes(action) && (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version))) {
       fail(400, 'room-version');
     }
@@ -33,7 +34,7 @@ export function createRoomApi(query, fail) {
     if (action === 'create') {
       await query('DELETE FROM game_rooms WHERE expires <= now()');
       const token = randomBytes(24).toString('hex');
-      const newCode = randomBytes(5).toString('hex').toUpperCase();
+      const newCode = createRoomCode();
       const creator = digest(ip || 'unknown');
       const rows = await query(`INSERT INTO game_rooms(code,host,offer,map_version,creator,expires)
         SELECT $1,$2,$3,$4,$5,now() + interval '3 minutes'

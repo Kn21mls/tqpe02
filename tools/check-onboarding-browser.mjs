@@ -76,7 +76,7 @@ try {
   await host.locator('.chip-mode[data-proxy=operators]').click();
   await host.locator('#create-room').click();
   const hostCode = host.locator('#school-room-code');
-  await expect(hostCode).toHaveText(/^[0-9A-F]{10}$/, {timeout: 45_000});
+  await expect(hostCode).toHaveText(/^[A-HJ-NP-Z2-9]{5}$/, {timeout: 45_000});
   const code = (await hostCode.textContent()).trim();
   await hostCode.click();
   assert.equal(await host.evaluate(() => navigator.clipboard.readText()), code);

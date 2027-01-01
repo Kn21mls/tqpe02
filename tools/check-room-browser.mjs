@@ -52,7 +52,7 @@ try {
   await invite.waitFor();
   const href = await invite.getAttribute('href');
   const code = await host.locator('#room-invite-code').textContent();
-  assert.match(code, /^[0-9A-F]{10}$/);
+  assert.match(code, /^[A-HJ-NP-Z2-9]{5}$/);
   assert.equal(new URL(href).searchParams.get('room'), code);
 
   const qr = host.locator('#room-qr[src]');

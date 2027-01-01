@@ -40,7 +40,7 @@ const stands = page => page.waitForFunction(() => schoolViews.stands, null, {tim
 async function roomKeys() {
   const page = await open('/index.html?entry=create');
   await page.locator('#create-room:enabled').click({timeout: 60_000});
-  const invite = page.locator('#room-invite-code', {hasText: /[A-F\d]{10}/});
+  const invite = page.locator('#room-invite-code', {hasText: /[A-HJ-NP-Z2-9]{5}/});
   const code = (await invite.textContent({timeout: 30_000})).trim();
   // A round needs two.
   const guest = await open('/index.html?entry=join');

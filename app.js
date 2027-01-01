@@ -15,6 +15,7 @@ import {cancelSchoolWarmup, loadSchoolMap, warmSchoolGeometry} from './school-ma
 import {createRoom} from './multiplayer.js';
 import {probeOperatorsCapability, readRoomCode} from './room-service.js';
 import {createServerRoom, discoverRoomService} from './lan-room.js';
+import {roomCodePattern} from './room-code.js';
 import {gameModes as modeCards, offeredModes, roomModeAvailable} from './game-modes.js';
 import {gameCopy, lanResultTitle} from './game-copy.js';
 import {localizeControls, panelTitle} from './game-controls.js';
@@ -243,8 +244,9 @@ function renderRoom() {
   $('school-room').hidden = area !== 'multiplayer' || !(roomCode || practising) || !roomService;
   $('school-room').dataset.phase = match?.phase ?? '';
   $('school-room-mode').textContent = copy[modeCards[networkMode]?.title] || copy.roomTitle;
-  $('school-room-code').textContent = roomCode;
-  $('school-room-code').hidden = !roomCode;
+  const showCode = !!roomCode && schoolLobby;
+  $('school-room-code').hidden = !showCode;
+  $('school-room-code').textContent = showCode ? roomCode : '';
   const failure = Date.now() < copyFailedUntil;
   $('school-room-code').setAttribute('aria-label', copy.lanRoomCode);
   const playerCount = roomSnapshot ? `${copy.lanHeads} ${roomSnapshot.players.length}/${roomMax}` : '';
@@ -252,7 +254,7 @@ function renderRoom() {
   $('school-room-start').hidden = !schoolLobby || !owner;
   $('school-room-start').disabled = !canStart || startPending || roomStatus !== 'room-lan-ready';
   $('school-room-start').textContent = copy.lanStart;
-  $('game-invite').hidden = !inviteUrl || area !== 'multiplayer';
+  $('game-invite').hidden = !showCode || !inviteUrl || area !== 'multiplayer';
   const copied = Date.now() < copiedUntil;
   $('copy-game-invite').textContent = failure ? copy.roomCopyManual : copied ? copy.lanCopied : copy.lanCopy;
   $('copy-room').textContent = failure ? copy.roomCopyManual : inviteUrl ? (copied ? copy.lanCopied : copy.lanCopy) : (copied ? copy.roomCopied : copy.roomCopy);
@@ -399,8 +401,8 @@ async function startRoom(code, transferred = false) {
       selectedMode = mode;
       updateModeCard();
     }
-    // Two groups of five are easier to read aloud; the text itself stays whole.
-    $('room-invite-code').replaceChildren(...[invite.slice(0, 5), invite.slice(5)].map(part => {
+    // Preserve the grouping on invitations from older rooms.
+    $('room-invite-code').replaceChildren(...[invite.slice(0, 5), invite.slice(5)].filter(Boolean).map(part => {
       const group = document.createElement('span');
       group.textContent = part;
       return group;
@@ -527,7 +529,7 @@ async function findRooms(quick) {
     if (!response.ok) throw new Error('Room list unavailable');
     const {rooms} = await response.json();
     if (discoveryRequest !== request) return;
-    const found = rooms.filter(item => /^[A-F0-9]{10}$/.test(item.code) && item.mode === selectedMode &&
+    const found = rooms.filter(item => typeof item.code === 'string' && roomCodePattern.test(item.code) && item.mode === selectedMode &&
       Number.isInteger(item.players) && item.players > 0 && [8, 12].includes(item.capacity) &&
       item.players < item.capacity);
     if (quick && found.length) {
