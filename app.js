@@ -114,15 +114,18 @@ let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavai
 // Seek against bots: a room inside this page. It stands in for the service meanwhile.
 let onlineService, practising = false, practiceBegun = false;
 let serviceReady, serviceState = localOnly ? 'missing' : 'checking';
-function refreshOperatorsCapability() {
+function refreshOperatorsCapability(creation = null) {
   const info = roomService;
-  if (info?.kind !== 'online' || !info.listingURL || room || preparingRoom ||
+  // The destination page discovers its service while the creation is already
+  // pending. Only this exact attempt may use the result during that window.
+  const blocked = () => room || (creation === null ? preparingRoom : !preparingRoom || creation !== roomAttempt);
+  if (info?.kind !== 'online' || !info.listingURL || blocked() ||
       operatorsProbe || performance.now() < operatorsRetryAt) return;
   // Retry when the player selects Operators. A previously successful check
   // must not leave the button enabled after a Worker rollback. Never change
   // mode availability underneath an ongoing or opening room.
   operatorsProbe = probeOperatorsCapability(info).then(state => {
-    if (roomService !== info || room || preparingRoom) return;
+    if (roomService !== info || blocked()) return;
     operatorsAvailability = state;
     const supported = state === 'supported';
     if (supported !== info.modes.includes('operators')) {
@@ -137,6 +140,7 @@ function refreshOperatorsCapability() {
   });
   updateModeCard();
   renderRoom();
+  return operatorsProbe;
 }
 function findRoomService(retry = false) {
   if (localOnly) return Promise.resolve(null);
@@ -363,6 +367,10 @@ async function startRoom(code, transferred = false) {
   renderRoom();
   await findRoomService();
   if (!preparingRoom || attempt !== roomAttempt) return;
+  if (transferred && !code && chosenMode === 'operators') {
+    await refreshOperatorsCapability(attempt);
+    if (!preparingRoom || attempt !== roomAttempt) return;
+  }
   if (!code && (roomService ? !roomModeAvailable(chosenMode, roomService.modes) : chosenMode !== 'free')) {
     preparingRoom = false;
     roomStatus = '';
