@@ -109,7 +109,7 @@ function renderRps(snapshot = roomSnapshot, self = roomSelf) {
 }
 const operatorsHud = createOperatorsHud($('school-room'),
   (type, data) => room?.command('operators-' + type, {...data, round:roomSnapshot?.game?.round}),
-  frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound);
+  frame => tour?.setOperatorsReplayFrame(frame), playPhoneSound, () => tour?.faceScreen());
 let operatorsProbe = null, operatorsRetryAt = 0, operatorsAvailability = 'unavailable';
 // Seek against bots: a room inside this page. It stands in for the service meanwhile.
 let onlineService, practising = false, practiceBegun = false;

@@ -18,43 +18,32 @@ function instruments() {
     if(key===previous) return;
     previous=key;
     c.clearRect(0,0,800,400);
-    const white='#fcfcf4', green='#d0fb64', red='#ff443c';
-    const disc=(x,y,r,col)=>{
-      c.beginPath(); c.arc(x,y,r,0,Math.PI*2); c.fillStyle=col; c.fill();
-    };
-    const box=(x,y,w,h,r=9,color='rgba(5,7,9,.71)')=>{
-      c.fillStyle=color; c.beginPath(); c.roundRect(x,y,w,h,r); c.fill();
-    };
     const num=n=>String(n).padStart(2,'0');
+    const white='#fffde9', red='#ff5446', gold='#ffdd85';
+    c.font='bold 30px monospace';
+    c.shadowColor='#070909';
+    c.shadowBlur=5;
+    c.shadowOffsetY=2;
+    c.fillStyle=rec ? red : white;
+    c.fillText(rec ? '● REC' : 'STBY',34,51);
+    c.fillStyle=white;
+    c.fillText('0:00:'+num(elapsed),636,51);
     c.font='bold 24px monospace';
-    box(29,20,185,42);
-    disc(50,41,8,rec ? red : white);
-    c.fillStyle=white; c.fillText((rec?'REC':'STB')+' 00:'+num(elapsed),69,49);
-    box(623,20,146,42);
-    c.fillStyle=white; c.fillText(num(state.takeCount)+'/'+num(phone.maxClips),636,49);
-    // Charge represents remaining recording capacity, not the host device.
-    c.strokeStyle=white; c.lineWidth=2; c.strokeRect(721,32,33,17);
-    c.fillRect(756,37,3,7);
-    const charge=1-(state.takeCount+elapsed*1000/phone.clipMs)/phone.maxClips;
-    c.fillStyle=charge>.2 ? green : red;
-    c.fillRect(724,35,27*Math.max(0,charge),11);
-    c.lineWidth=4; c.strokeStyle=white;
-    c.beginPath(); c.arc(706,200,35,0,Math.PI*2); c.stroke();
-    if(rec) box(690,184,32,32,5,red); else disc(706,200,28,red);
+    c.fillText('SP   VHS-C',34,371);
+    c.fillText('TAPE  '+num(Math.min(phone.maxClips,state.takeCount+1)),640,371);
+    // Analog safe-area marks. No second shutter painted over the live image.
     c.lineWidth=3;
-    c.strokeStyle=state.locked ? green : state.framed ? '#ffd37a' : '#ffffffad';
-    const d=state.locked ? 47 : 61;
+    c.strokeStyle=state.framed ? gold : white;
+    const d=state.framed ? 44 : 65;
     for(const x of [-1,1]) for(const y of [-1,1]){
-      c.beginPath(); c.moveTo(400+x*(d-17),200+y*d);
-      c.lineTo(400+x*d,200+y*d); c.lineTo(400+x*d,200+y*(d-17)); c.stroke();
+      c.beginPath(); c.moveTo(400+x*(d-18),200+y*d*.65);
+      c.lineTo(400+x*d,200+y*d*.65); c.lineTo(400+x*d,200+y*(d*.65-15)); c.stroke();
     }
-    box(30,336,118,40); c.fillStyle=white;
-    c.fillText('−00:'+num(Math.max(0,phone.clipMs/1000-elapsed)),44,364);
-    box(362,335,76,40,20); c.fillStyle=white; c.fillText('1.0×',372,363);
-    if(rec) {
-      box(645,336,123,40);
-      c.fillStyle=state.locked ? green : white;
-      c.fillText(state.locked ? 'AF LOCK' : state.framed ? 'AF ...' : 'AF SEEK',655,364);
+    if (state.locked) c.fillText('AF',385,263);
+    if (rec) {
+      c.fillStyle=elapsed>phone.clipMs/1000-5 ? red : white;
+      const span=210;
+      c.fillRect(295,362,span*Math.max(0,1-elapsed*1000/phone.clipMs),4);
     }
     texture.needsUpdate=true;
   }};
@@ -92,7 +81,9 @@ export function createFinder() {
         float light=dot(meter,vec3(.071,.238,.024));
         float exposure=clamp(1.50-.75*light,.94,1.42)*gain;
         vec2 delta=st-.5;
-        rgb*=exposure*(1.-.38*dot(delta,delta));
+        float line=.974+.026*cos(st.y*960.);
+        rgb=mix(rgb,vec3(dot(rgb,vec3(.30,.59,.11))),.13);
+        rgb*=exposure*line*(1.-.43*dot(delta,delta));
         vec4 marks=texture2D(hud,st);
         gl_FragColor=vec4(mix(rgb+.004+max(0.,st.y-.58)*.016,pow(marks.rgb,vec3(2.2)),marks.a),1.);
         #include <colorspace_fragment>

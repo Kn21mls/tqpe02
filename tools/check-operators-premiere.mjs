@@ -24,6 +24,7 @@ async function angle(from,to,height) {
 }
 async function take(camera,actor,emote) {
   await angle(camera,actor,emote ? 1.2 : 1.45);
+  await shot(camera,emote?'held':'relay');
   const record = camera.locator('#operators-record-button');
   const toggle = () => camera === pages[0] ? camera.keyboard.press('KeyV') : record.tap();
   await camera.waitForTimeout(360);
@@ -32,7 +33,8 @@ async function take(camera,actor,emote) {
     const state = window.nisSchoolRoom().operators;
     return state.framed && state.recording?.elapsed > 900;
   },null,{timeout:9000});
-  console.log('framed',(await op(camera)).lensPitch,await actor.evaluate(()=>window.nisNetworkPose()));
+  await shot(camera,emote?'record':'reverse');
+  console.log('framed', (await op(camera)).lensPitch);
   if (emote) await actor.locator('#touch-emote').tap();
   else await actor.keyboard.press('Space');
   if (!emote) {
@@ -87,12 +89,12 @@ try {
   for (const page of pages) assert.equal((await op(page)).target.amount,400);
   const [first,second] = await Promise.all(pages.map(p=>p.evaluate(()=>window.nisNetworkPose())));
   assert.ok(Math.hypot(first[0]-second[0],first[2]-second[2]) >= 2,'jump fits the first framing');
-  console.log('filming');
-  await angle(b,a,1.2);
   for (const page of pages) {
     assert.equal(await page.locator('#school-room-code').isVisible(),false);
     assert.equal(await page.locator('#school-room-code').textContent(),'');
   }
+  console.log('filming');
+  await angle(b,a,1.2);
   await shot(b,'guest');
   await take(a,b,true);
   await a.keyboard.press('KeyH');
@@ -103,11 +105,30 @@ try {
   await both(()=>window.nisSchoolRoom().operators.result?.targetReached);
   const seats = await Promise.all(pages.map(page=>page.evaluate(()=>window.nisSchoolRoom().screeningSeat)));
   assert.deepEqual(seats,['seat.305.01','seat.305.02']);
+  await shot(a,'selection');
   await a.locator('#operators-clip-2').click();
   await both(()=>window.nisSchoolRoom().operators.view?.clip===2);
   assert.deepEqual((await op(a)).view,(await op(b)).view);
   await a.waitForTimeout(1650);
   await Promise.all([shot(a,'screen'),shot(b,'screen-guest')]);
+  await a.mouse.move(480,305);
+  await a.mouse.down();
+  await a.mouse.move(720,315,{steps:8});
+  await a.mouse.up();
+  await a.waitForTimeout(150);
+  await shot(a,'turned');
+  await a.locator('#operators-face-screen').click();
+  await a.waitForTimeout(180);
+  await shot(a,'centred');
+  const swipe = await b.context().newCDPSession(b);
+  for (const [type,x] of [['touchStart',450],['touchMove',380],['touchMove',310],['touchEnd',0]]) {
+    await swipe.send('Input.dispatchTouchEvent',{type,touchPoints:x ? [{x,y:195}] : []});
+  }
+  await b.waitForTimeout(180);
+  await shot(b,'turned-touch');
+  await b.locator('#operators-face-screen').tap();
+  await b.waitForTimeout(180);
+  await shot(b,'return-touch');
   await a.locator('#operators-rematch-button').click();
   await both(()=>window.nisSchoolRoom().round===2 && window.nisSchoolRoom().operators?.takeCount===0);
   assert.deepEqual(errors,[]);

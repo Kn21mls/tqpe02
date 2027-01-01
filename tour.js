@@ -227,6 +227,11 @@ export function remoteSnapshot(snapshot, self) {
   const old = multiplayer.game;
   multiplayer.game = game;
   if (game.phase === 'final' && old?.phase !== 'final') {
+    if (game.screeningSeat && multiplayer.mode === 'operators') {
+      multiplayer.operatorsReplay ??= createOperatorsWorldReplay(scene, studentModel);
+      drag = null;
+      dirty = true;
+    }
     // The shared review AND ordinary scorecards need a free pointer. This
     // transition is not the player pressing Escape; don't cover it with pause.
     wheel.close();
@@ -2940,16 +2945,25 @@ export function setOperatorsReplayFrame(frame) {
   dirty = true;
 }
 
+function reviewingInClass() {
+  return multiplayer?.game?.screeningSeat && multiplayer.game.phase === 'final' && multiplayer.operatorsReplay;
+}
+export function faceScreen() {
+  if (!reviewingInClass()) return;
+  multiplayer.operatorsReplay.faceScreen();
+  dirty = true;
+}
+
 function renderFrame() {
   const replay = multiplayer?.operatorsReplay?.view(camera);
-  if (replay) {
+  if (replay || reviewingInClass()) {
     const wasVisible = player.root.visible;
     player.root.visible = false;
     try {
       const tape = multiplayer.operatorsReplay;
-      if (!tape.project(renderer, replay, multiplayer.doorKeys, map, multiplayer.game.screeningSeat,
+      if (!tape.project(renderer, replay ?? camera, multiplayer.doorKeys, map, multiplayer.game.screeningSeat,
         touch || prefs.quality === 'potato' || prefs.quality === 'low', renderSchoolView)) {
-        tape.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay));
+        tape.withDoors(multiplayer.doorKeys, () => renderSchoolView(replay ?? camera));
       }
       multiplayer.operatorsPlaybackFrames = (multiplayer.operatorsPlaybackFrames ?? 0) + 1;
     } finally { player.root.visible = wasVisible; }
@@ -3935,7 +3949,7 @@ export function captureMouse() {
   if (canCaptureMouse()) lock();
 }
 function lock() {
-  if (!canCaptureMouse() || !renderer || document.pointerLockElement || mouseRequestPending) return;
+  if (reviewingInClass() || !canCaptureMouse() || !renderer || document.pointerLockElement || mouseRequestPending) return;
   const el = renderer.domElement;
   mouseRequestPending = true;
   if (typeof el.requestPointerLock !== 'function') {
@@ -3982,6 +3996,11 @@ document.addEventListener('pointerlockchange', () => {
   pause();
 });
 function rotate(x,y,scale=1){
+  if (reviewingInClass()) {
+    multiplayer.operatorsReplay.turn(x*.0023*scale,y*.0023*scale);
+    dirty = true;
+    return;
+  }
   if (ragdollActive() || hunt?.capturing) return;
   if (coverMotion) return;
   const priorYaw = yaw, priorPitch = pitch;
@@ -4000,7 +4019,7 @@ function rotate(x,y,scale=1){
 $('viewport').onpointerdown = event => {
   if (!active || paused || hunt?.finished || hunt?.capturing || wheel.open) return;
   unlockAudioFromPlay(event);
-  if (event.pointerType !== 'touch' && sandbox) {
+  if (event.pointerType !== 'touch' && sandbox && !reviewingInClass()) {
     if (event.button === 0 && startItemAction(event)) {
       if (!mouseDenied) lock();
       return;
@@ -4020,7 +4039,7 @@ $('viewport').onpointerdown = event => {
   if (event.pointerType !== 'touch' && !mouseDenied) lock();
 };
 $('viewport').onpointermove = event => {
-  if (mouseDenied && event.pointerType === 'mouse' && !document.pointerLockElement && canCaptureMouse()) {
+  if (!reviewingInClass() && mouseDenied && event.pointerType === 'mouse' && !document.pointerLockElement && canCaptureMouse()) {
     const previous = hoverLook;
     hoverLook = {x: event.clientX, y: event.clientY};
     if (previous && !wheel.open) {

@@ -56,3 +56,33 @@ test('review: all four manifest seats face the undistorted phone feed, cap redra
     assert.equal(scene.children.length,0);
   }
 });
+
+test('each audience member can turn between takes without steering the tape or leaving their seat', () => {
+  const scene = new Scene(), first = createOperatorsWorldReplay(scene), guest = createOperatorsWorldReplay(scene);
+  const lens = new PerspectiveCamera(60, 2), seat = map.operatorsReview.seats[0];
+  const axis = new Vector3().fromArray(map.operatorsReview.screen.position);
+  function look(tape) {
+    let direction;
+    assert.ok(tape.project({},lens,undefined,map,seat.id,true,viewer=>{
+      direction = axis.clone().project(viewer);
+      assert.equal(viewer.position.x,seat.position[0]);
+      assert.equal(viewer.position.y,seat.position[1]+.75);
+      assert.equal(viewer.position.z,seat.position[2]);
+    }));
+    return direction;
+  }
+  const straight = look(first);
+  first.turn(.23,-.12);
+  const turned = look(first);
+  assert.ok(Math.abs(turned.x) > .1 && Math.abs(turned.y) > .1);
+  assert.deepEqual(look(guest),straight);
+  first.setFrame(null);
+  assert.deepEqual(look(first),turned);
+  first.faceScreen();
+  assert.deepEqual(look(first),straight);
+  assert.equal(first.projectedFrames,0);
+  assert.deepEqual(lens.rotation.toArray(),[0,0,0,'XYZ']);
+  first.dispose();
+  guest.dispose();
+  assert.equal(scene.children.length,0);
+});

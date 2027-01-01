@@ -9,6 +9,7 @@ import {createStudentModels, emoteDuration} from './student.js';
 // live player pose, collision, door state, media permissions or map assets.
 export function createOperatorsWorldReplay(scene, studentModel) {
   const camera = new PerspectiveCamera();
+  const gaze = {yaw:0, pitch:0};
   const markers = new Group();
   const geometry = new SphereGeometry(.10, 8, 6);
   const actorMaterial = new MeshBasicMaterial({color:0x9fbac4, depthTest:true});
@@ -32,6 +33,11 @@ export function createOperatorsWorldReplay(scene, studentModel) {
   }
 
   return {
+    turn(dx,dy) {
+      gaze.yaw = Math.max(-1.95, Math.min(1.95, gaze.yaw - dx));
+      gaze.pitch = Math.max(-.94, Math.min(.94, gaze.pitch - dy));
+    },
+    faceScreen() { gaze.yaw = gaze.pitch = 0; },
     setFrame(frame) {
       pose = frame?.camera;
       projectionFrame = frame;
@@ -100,7 +106,8 @@ export function createOperatorsWorldReplay(scene, studentModel) {
     },
     get projectedFrames() { return projection?.frames ?? 0; },
     project(renderer, lens, keys, map, seat, economy, draw) {
-      if (!seat || !projectionFrame?.manifest || projectionFrame.manifest !== map?.version) return false;
+      if (!seat || !map?.operatorsReview ||
+          (projectionFrame && (!projectionFrame.manifest || projectionFrame.manifest !== map.version))) return false;
       projection ??= createOperatorsProjection(scene, map.operatorsReview, seat, economy);
       if (!projection) return false;
       projection.project(renderer, lens, projectionFrame,
@@ -109,7 +116,7 @@ export function createOperatorsWorldReplay(scene, studentModel) {
           markers.visible = false;
           try { draw(viewer); }
           finally { markers.visible = visible; }
-        });
+        }, gaze);
       return true;
     },
     withDoors(keys, draw) {
