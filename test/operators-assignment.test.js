@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createRoomHub} from '../room-hub.js';
+import {v108RoomMap} from '../room-map-version.js';
 import {Vector3} from 'three';
 import {readFile} from 'node:fs/promises';
 import {createOperatorsRound, sampleOperatorsClip} from '../operators-round.js';
@@ -144,4 +146,50 @@ test('room: opt-in round, real pose arcs, private seats, host control, restore a
   assert.equal(snap(a,3000).operators.takeCount,0);
   assert.notEqual(snap(a,3000).operators.assignment.featured,state.operators.assignment.featured);
   assert.equal(cmd(a,'operators-review',3100,{round:1}),false);
+});
+
+const current = JSON.parse(await readFile(new URL('../dist/room-305/school-v108.json', import.meta.url)));
+const offer = {operatorsAssignment:true, ownerEpoch:true, commandAcks:true};
+function openPremiere(guestOptions) {
+  assert.equal(current.version, v108RoomMap);
+  const arena = {nodes:[0,1,2,3].map(i=>({position:new Vector3(0,0,-i)})),contains:()=>true};
+  const rules = createSchoolOperatorsRoomRules({arena,hit:()=>null,interactions:{doors:[]},map:current,operatorsAssignment:true});
+  const hub = createRoomHub({mapVersion:current.version,modes:{operators:rules},now:()=>1000});
+  function enter(options) {
+    const frames = [];
+    const socket = {readyState:1,bufferedAmount:0,send:data=>frames.push(JSON.parse(data)),close() {this.readyState=3;}};
+    hub.receive(socket,{type:'enter',version:current.version,...options});
+    return {socket,first:frames[0],frames};
+  }
+  const host = enter({mode:'operators',...offer,public:true});
+  const {code,ownerEpoch} = host.first;
+  const guest = enter({code,...guestOptions});
+  const start = () => hub.receive(host.socket,{type:'start',seq:1,round:0,ownerEpoch});
+  return {hub,host,guest,code,enter,start,room:hub.rooms.get(code)};
+}
+
+test('v108 negotiates filming and screening with both peers, including a returning guest', () => {
+  const {hub,host,guest,code,enter,start,room} = openPremiere(offer);
+  assert.equal(room.public,false);
+  start();
+  assert.equal(host.frames.at(-1).accepted,true);
+  assert.equal(room.game.operatorsWave4,true);
+  const {ticket,id} = guest.first;
+  hub.drop(guest.socket);
+  assert.equal(enter({code,ticket,...offer,commandAcks:false}).first.error,'room-version');
+  assert.equal(enter({code,ticket,...offer}).first.id,id);
+  const saved = hub.checkpoint(code);
+  assert.equal(saved.game.operatorsArchive.assignment.manifest,current.version);
+});
+
+test('an older guest can play a full classic match, including after switching devices in the lobby', () => {
+  for (const missing of Object.keys(offer)) {
+    const {guest,code,enter,start,room,hub} = openPremiere(offer);
+    hub.drop(guest.socket);
+    const old = enter({code,ticket:guest.first.ticket,...offer,[missing]:false});
+    assert.equal(old.first.id,guest.first.id);
+    start();
+    assert.equal(room.game.phase,'filming');
+    assert.equal(room.game.operatorsWave4,undefined);
+  }
 });

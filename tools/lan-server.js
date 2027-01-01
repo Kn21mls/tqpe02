@@ -82,7 +82,7 @@ const rules = {
 const modes = Object.fromEntries(Object.entries(rules).filter(([id]) => gameModes[id]?.multiplayer));
 const modeIds = [...Object.keys(modes), 'operators'];
 const hub = createRoomHub({mapVersion: map.version, zoneRevision, playtestCircuit, playtestAssignment, modes: {
-  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment}),
+  ...modes, operators: createSchoolOperatorsRoomRules({arena, hit, interactions, map, operatorsAssignment:playtestAssignment || v108}),
 }});
 
 const httpPort = Number(process.env.NIS_LAN_PORT || 4682);
@@ -169,7 +169,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
     return res.end(JSON.stringify({protocol: 1, base: joinURL(url).origin, modes: modeIds}));
   }
-  const invite = /^\/api\/lan\/invite\/([0-9A-F]{10})\.svg$/.exec(url.pathname);
+  const invite = /^\/api\/lan\/invite\/([A-Z0-9]{5}|[0-9A-F]{10})\.svg$/.exec(url.pathname);
   if (invite && hub.rooms.has(invite[1])) {
     const link = joinURL(url);
     link.searchParams.set('room', invite[1]);

@@ -47,7 +47,8 @@ try {
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   await page.evaluate(() => startStrip());
   const record = page.locator('#operators-record-button');
-  assert.equal(await record.textContent(), 'Stop (T)');
+  assert.equal(await record.getAttribute('aria-label'), 'Stop (T)');
+  assert.equal(await record.getAttribute('data-key'), 'T');
   assert.equal(await page.locator('#operators-review-button').textContent(), 'Review');
   await record.focus();
   const original = await record.elementHandle();
@@ -82,7 +83,7 @@ try {
   assert.equal(await page.evaluate(() => commands.at(-1)[0]), 'accept');
   assert.ok(await receipt.isHidden());
   await page.evaluate(() => refresh({recording:null,takeCount:1,now:3550}));
-  assert.match(await receipt.textContent(), /You have the phone/);
+  assert.match(await receipt.textContent(), /You have the camera/);
   await page.evaluate(() => refresh({recording:null,takeCount:1,now:7500}));
   assert.ok(await receipt.isHidden());
   await page.evaluate(() => refresh({takeCount:1,now:7600}));

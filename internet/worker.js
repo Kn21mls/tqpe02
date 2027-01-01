@@ -1,10 +1,12 @@
+import {createRoomCode, roomCodePattern} from '../room-code.js';
 import {DurableObject} from 'cloudflare:workers';
-import {createHash, randomBytes} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {readArenaCollisionStream} from '../arena-collision.js';
 import {createSchoolOperatorsRoomRules} from '../room-operators-school.js';
 import legacyPin from './assets/pin.json';
 import rc07Pin from './assets/pin-rc07.json';
 import v108Pin from './assets/pin-v108.json';
+import v108School from '../dist/room-305/school-v108.json';
 import {createArenaRoomRules} from '../room-arena.js';
 import {createRoomHub, roomCapacity, snapshotInterval} from '../room-hub.js';
 import {createRoomMessageHandler} from '../room-socket.js';
@@ -81,7 +83,7 @@ export class RoomDirectory extends DurableObject {
       this.sql.exec('DELETE FROM creations WHERE minute <> ?', minute);
       if (this.sql.exec('SELECT COUNT(*) AS total FROM rooms').one().total >= maxRooms ||
           this.sql.exec('SELECT COALESCE(SUM(total), 0) AS total FROM creations').one().total >= maxCreationsPerMinute) return null;
-      const code = randomBytes(5).toString('hex').toUpperCase();
+      const code = createRoomCode();
       if (!this.sql.exec('INSERT OR IGNORE INTO rooms(code, expires) VALUES (?, ?)', code, now + leaseMs).rowsWritten) return null;
       if (published) this.sql.exec('INSERT INTO public_rooms(code) VALUES (?)', code);
       if (version !== legacyPin.version) this.sql.exec('INSERT INTO room_maps(code, version) VALUES (?, ?)', code, version);
@@ -123,7 +125,7 @@ export default {
         const details = {operators:1, mapVersion:legacyPin.version, mapVersions:roomMaps(env)};
         if (url.searchParams.has('room')) {
           const code = url.searchParams.get('room');
-          details.roomMapVersion = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
+          details.roomMapVersion = roomCodePattern.test(code) ? await directory(env).version(code) : null;
         }
         return Response.json(details, {headers});
       }
@@ -152,7 +154,7 @@ export default {
       code = await directory(env).reserve(url.searchParams.get('visibility') === 'public', version);
       if (!code) return roomError('room-capacity');
     } else {
-      version = /^[A-F0-9]{10}$/.test(code) ? await directory(env).version(code) : null;
+      version = roomCodePattern.test(code) ? await directory(env).version(code) : null;
       if (!version) return roomError('room-unavailable');
       if (requested !== null && requested !== version) return roomError('room-version');
     }
@@ -195,13 +197,17 @@ export class GameAuthority extends DurableObject {
     // immutable and can be shared by rooms within an isolate.
     this.#collision = await loadSchoolCollision(this.env.ARENA_ASSETS, version);
     const {arena, hit, interactions} = this.#collision;
+    // The seats and screen must belong to this exact authority, including on restore.
+    const screening = version === v108Pin.version && version === v108School.version &&
+      v108Pin.geometrySha256 === v108School.geometry.sha256 && Boolean(v108School.operatorsReview);
     const hub = createRoomHub({
       now: Date.now,
       mapVersion: version,
       fixedRoomCode: code,
       modes: {
         ...Object.fromEntries(['hunt', 'chaos', 'seek'].map(id => [id, createArenaRoomRules(id, arena, hit, interactions)])),
-        operators: createSchoolOperatorsRoomRules({arena, hit, interactions}),
+        operators: createSchoolOperatorsRoomRules({arena, hit, interactions,
+          map:screening ? v108School : undefined, operatorsAssignment:screening}),
       },
     });
     hub.restore(await this.ctx.storage.get('checkpoint'));

@@ -20,7 +20,7 @@ try{
   await page.locator('#mode-operators').click();
   await page.locator('#start-room').click();
   await page.locator('#create-room').click();
- await page.waitForFunction(()=>/^[A-F0-9]{10}$/.test(document.getElementById('room-invite-code').textContent),null,{timeout:30000});
+ await page.waitForFunction(()=>/^[A-HJ-NP-Z2-9]{5}$/.test(document.getElementById('room-invite-code').textContent),null,{timeout:30000});
  const code=await page.locator('#room-invite-code').textContent();
  peer=new WebSocket(origin.replace('http:', 'ws:') + '/api/lan/socket',{origin});
  await once(peer,'open');

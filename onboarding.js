@@ -65,8 +65,8 @@ function texts(id, touch, lang, stick) {
       : [`Удерживай ${items}, чтобы выбрать предмет.`, `Hold ${items} to choose an item.`],
     activities: touch ? ['В паузе → «Испытания»: теннис, баскетбол и флип.', 'Open Pause → Challenges for tennis, basketball and Bottle Flip.']
       : ['Esc → «Испытания»: теннис, баскетбол и флип.', 'Esc → Challenges: tennis, basketball and Bottle Flip.'],
-    camera: touch ? ['Наведи телефон на действие и нажми «Запись».', 'Aim the phone at the action and tap Record.']
-      : [`Наведи телефон на действие. ${phone} — начать запись.`, `Aim the phone at the action. ${phone} starts recording.`],
+    camera: touch ? ['Наведи камеру на действие и нажми «Запись».', 'Aim the camera at the action and tap Record.']
+      : [`Наведи камеру на действие. ${phone} — начать запись.`, `Aim the camera at the action. ${phone} starts recording.`],
   };
   return lines[id]?.[Number(en)] ?? '';
 }

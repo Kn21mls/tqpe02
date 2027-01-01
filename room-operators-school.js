@@ -14,6 +14,23 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, operat
   const groundProbe = new Vector3(), down = new Vector3(0, -1, 0);
   const origin = new Vector3(), target = new Vector3();
   const starts = [];
+  // Frame a standing teammate and the peak of a jump at the same time.
+  // Reuse walkable nodes within handoff range, never invent a point on a wall.
+  const anchor = arena.nodes[0]?.position;
+  if (screening && anchor) {
+    const partner = arena.nodes.find(({position:p}) => {
+      const distance = anchor.distanceTo(p);
+      if (Math.abs(p.y-anchor.y) > .12 || distance < 2 || distance > operatorsRules.handoffMetres - .05) return false;
+      for (const height of [standing, .9]) {
+        origin.copy(anchor).y += height;
+        target.copy(p).y += height;
+        if (!school.visible({}, origin, target)) return false;
+      }
+      return true;
+    });
+    if (partner) starts.push(anchor, partner.position);
+  }
+  const facing = starts.length === 2;
   for (const {position} of arena.nodes) {
     if (starts.every(p => p.distanceToSquared(position) >= .85 ** 2)) starts.push(position);
     if (starts.length === 4) break;
@@ -29,7 +46,9 @@ export function createSchoolOperatorsRoomRules({arena, hit, interactions, operat
       player.operatorsSlot = starts.findIndex((_, index) => !used.has(index));
       const point = starts[player.operatorsSlot];
       if (!point) return null;
-      player.operatorsSpawn = [point.x, point.y, point.z, -Math.PI / 2];
+      const other = facing && starts[1 - player.operatorsSlot];
+      const yaw = other ? Math.atan2(point.x - other.x, point.z - other.z) : -Math.PI / 2;
+      player.operatorsSpawn = [point.x, point.y, point.z, yaw];
     }
     return player.operatorsSpawn;
   }

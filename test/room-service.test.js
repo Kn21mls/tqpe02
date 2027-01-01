@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createRoomCode,roomSeed} from '../room-code.js';
 import test from 'node:test';
 import {probeOperatorsCapability, readRoomCode, readRoomService, roomSocketURL, supportsOperators} from '../room-service.js';
 
@@ -76,10 +77,25 @@ test('the Operators explanation distinguishes explicit legacy responses from con
 
 test('invite paste extracts only a code and never changes the configured server', () => {
   assert.equal(readRoomCode('  aabbccddee  '), code);
+  assert.equal(readRoomCode(' qs7kz '), 'QS7KZ');
+  assert.equal(readRoomCode('https://play.example/?room=X8P9Y'), 'X8P9Y');
+  assert.equal(readRoomCode('ABCDEZ'), '');
+  assert.equal(readRoomCode('ABCDE!'), '');
   assert.equal(readRoomCode('https://play.example/?room=aabbccddee#play'), code);
   assert.equal(readRoomCode('http://192.168.1.100:4691/?room=AABBCCDDEE'), code);
   for (const invalid of ['AABBCCDDE', 'AABBCCDDEZ', 'https://play.example/?room=AABBCCDDEE0',
     'javascript:alert(1)', 'https://play.example/', 'not a link', null]) {
     assert.equal(readRoomCode(invalid), '');
   }
+});
+
+test('five-character invites round-trip and every character contributes to Hunt variation', () => {
+  for (let i=0;i<30;i++) {
+    const invite = createRoomCode();
+    assert.match(invite,/^[A-HJ-NP-Z2-9]{5}$/);
+    assert.equal(readRoomCode(invite.toLowerCase()),invite);
+  }
+  assert.equal(roomSeed('Z7WQX'), parseInt('Z7WQX',36));
+  assert.notEqual(roomSeed('F7WQX'),roomSeed('F7WQZ'));
+  assert.equal(roomSeed('AABBCCDDEE'),0xbbccddee);
 });

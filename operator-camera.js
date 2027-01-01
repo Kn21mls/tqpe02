@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {createPhoneModel} from './operator-phone-model.js';
+import {createCamcorderModel} from './operator-camcorder.js';
 import {createFinder} from './operator-finder.js';
 
-export const deviceWrist = Object.freeze([.121, -.067, .042]);
+export const deviceWrist = Object.freeze([.153, -.067, .042]);
 const progress = (dt, gentle) => gentle ? 1 : 1 - Math.exp(-Math.max(0, dt) * 15);
 
 export function createOperatorCamera(scene, playSound) {
@@ -39,7 +39,7 @@ export function createOperatorCamera(scene, playSound) {
       const visible = mode !== 'stowed';
       const raised = mode === 'raised';
       const recording = Boolean(state.recording);
-      // Keep the handset with the current owner until the authoritative accept.
+      // Keep the camcorder with the current owner until the authoritative accept.
       // Lower/extend it on offer; refusal or timeout eases back to the same framing.
       const presenting = Boolean(state.passing) && !recording;
       const amount = progress(dt, reduced);
@@ -65,7 +65,7 @@ export function createOperatorCamera(scene, playSound) {
       if (step > .015 && own) {
         if (!local) {
           finder = createFinder();
-          local = createPhoneModel(finder.panel);
+          local = createCamcorderModel(finder.panel);
           overlay.add(local.root);
         }
         close = raised && !presenting || lift > .5;
@@ -73,8 +73,10 @@ export function createOperatorCamera(scene, playSound) {
         // Position follows the player, but not camera-roll comfort effects.
         // Keep the centre clear at rest; raise a physical screen, not a camera cut.
         const bob = reduced ? 0 : Math.min(1, moving || 0) * .004 * Math.sin(time / 123);
-        local.root.position.set(.024 * (1 - lift), -.014 - .112*(1 - lift) - (1 - step)*.12 + bob, -.245 - .054*(1 - lift) - .036*offer);
-        local.root.rotation.set(-.035 - .26*(1 - lift), -.17*(1 - lift), -.055*(1 - lift) + .08*offer);
+        // The glass is 39 mm to the left of the tape mechanism.
+        local.root.position.set(.039 + .107*(1-lift), -.001 - .051*(1-lift) - (1-step)*.18 + bob,
+          -.148 - .196*(1-lift) - .048*offer);
+        local.root.rotation.set(-.012 - .31*(1-lift), -.19*(1-lift), -.048*(1-lift) + .08*offer);
         local.pose(tap, recording);
       } else if (local?.root.visible) {
         local.root.visible = false;
@@ -83,7 +85,7 @@ export function createOperatorCamera(scene, playSound) {
       const peer = holder != null && !isLocal && actor?.root.visible && !actor.down ? actor : null;
       if (peer && (visible || remoteStep > .025)) {
         if (!remote) {
-          remote = createPhoneModel();
+          remote = createCamcorderModel();
           scene.add(remote.root);
         }
         const body = peer.root;
@@ -117,7 +119,7 @@ export function createOperatorCamera(scene, playSound) {
       finder.refresh(renderer, scene, worldView, sceneColor, {...settings, close, time, state});
       view.aspect = worldView.aspect;
       view.updateProjectionMatrix();
-      const distance = Math.max(1, 1.02 / view.aspect);
+      const distance = Math.max(1, 1.82 / view.aspect);
       const {x, y, z} = local.root.position;
       local.root.position.set(x, y * distance, z * distance);
       const autoClear = renderer.autoClear;

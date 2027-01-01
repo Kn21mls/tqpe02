@@ -18,14 +18,14 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600..800&family=Sofia+Sans:wght@400..700&display=swap" media="print" onload="this.media='all'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css?v=lamp-1">
-<link rel="stylesheet" href="hud.css?v=lamp-1">
+<link rel="stylesheet" href="hud.css?v=vhs-2">
 <link rel="stylesheet" href="menu.css?v=lamp-1">
 <link rel="stylesheet" href="settings.css?v=lamp-1">
 <link rel="stylesheet" href="immersive.css?v=lamp-1">
 <link rel="stylesheet" href="onboarding.css?v=lamp-1">
-<link rel="stylesheet" href="interaction.css?v=lamp-1">
+<link rel="stylesheet" href="interaction.css?v=vhs-2">
 <link rel="stylesheet" href="play-accessibility.css?v=lamp-1">
-<link rel="stylesheet" href="mobile-landscape.css?v=lamp-1">
+<link rel="stylesheet" href="mobile-landscape.css?v=vhs-2">
 <link rel="stylesheet" href="/turn-phone.css">
 <style>
 #menu-create,#menu-join,#start-room{display:none!important}
@@ -168,7 +168,7 @@
       <form id="join-room" class="code-lock">
         <label for="room-code" id="room-code-label">Код комнаты</label>
         <div class="code-row">
-          <input id="room-code" maxlength="11" pattern="[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="··········">
+          <input id="room-code" maxlength="11" pattern="[a-zA-Z0-9]{5}|[a-fA-F0-9]{5}[ \-]?[a-fA-F0-9]{5}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="·····">
           <button class="go" id="join-room-submit">Подключиться</button>
         </div>
       </form>

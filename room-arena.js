@@ -1,3 +1,4 @@
+import {roomSeed} from './room-code.js';
 import {Vector3} from 'three';
 import {createSchoolInteractions} from './room-school.js';
 import {chaosBag, deliveryCrates, deliveryTeam, insideDeliveryZone} from './chaos-delivery.js';
@@ -449,7 +450,7 @@ export function createArenaRoomRules(mode, arena, hit, layout, {playtestMimic = 
       huntOpenLids: isHunt ? new Set() : null,
       // Local LAN opt-in. Mixed or deployed rooms retain the existing v1 contract.
       huntSteps: isHunt && playtestStations && peers.every(peer => peer.id === hunter || peer.huntSteps)
-        ? {seed: (parseInt(room.code, 16) + game.round + 1) >>> 0, states: {},
+        ? {seed: (roomSeed(room.code) + game.round + 1) >>> 0, states: {},
           ...(peers.every(peer => peer.id === hunter || peer.huntSync) ? {sync:true} : {})} : null,
       huntTaskSet: isHunt && peers.every(peer => peer.id === hunter || peer.huntTasks) ? 1 : 0,
       chaosRelay: trial?.kind === 'relay' && panels >= 2,

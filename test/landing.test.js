@@ -31,6 +31,7 @@ test('every mode link goes where the game expects it', () => {
   assert.equal(plain.play('free'), '/room-305/index.html#solo');
   assert.equal(plain.play('hunt'), '/room-305/index.html#hunt', 'a solo Hunt starts at once');
   assert.equal(plain.play('seek'), '/index.html?play-mode=seek#play');
+  assert.equal(plain.play('operators'), '/index.html?play-mode=operators#play');
   assert.equal(plain.room('join'), '/index.html?entry=join');
   assert.equal(links('chaos').room('create'), '/index.html?entry=create&play-mode=chaos');
   const streamed = links('free', '?mapStream=1&other=omitted');
@@ -150,9 +151,9 @@ test('frames are handed over as they arrive, whatever the network chunks', async
 
 test('every picture the page names is in dist', async () => {
   const names = new Set([...(page + source).matchAll(/\/landing\/([\w-]+\.webp)/g)].map(m => m[1]));
-  assert.equal(names.size, 4);
+  assert.equal(names.size, offeredModes.length + 1);
   for (const [, losses] of source.matchAll(/const losses = \[(.*)\];/g)) for (const [, name] of losses.matchAll(/'([\w-]+)'/g)) names.add(name + '.webp');
-  assert.equal(names.size, 10);
+  assert.equal(names.size, offeredModes.length + 7);
   for (const name of names) {
     const picture = await readFile(new URL('landing/' + name, dist));
     assert.ok(picture.length > 2000 && picture.length < 220000, name + ' ' + picture.length);

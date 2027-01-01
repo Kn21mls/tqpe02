@@ -11,7 +11,7 @@ test('play screen exposes exactly the implemented modes without retired placehol
   assert.deepEqual([...screen.matchAll(/<button class="cam[^"]*"[^>]+data-mode="([^"]+)"/g)].map(match => match[1]),
     ['free', 'hunt', 'chaos', 'seek', 'operators']);
   assert.deepEqual(Object.keys(gameModes), ['free', 'hunt', 'chaos', 'seek', 'operators']);
-  assert.deepEqual([...offeredModes], ['free', 'hunt', 'seek']);
+  assert.deepEqual([...offeredModes], ['free', 'hunt', 'seek', 'operators']);
   assert.doesNotMatch(html, /data-dev=|id="dev-note"|Выживание|Побег из школы/i);
   for (const copy of [menuCopy.en, menuCopy.ru]) {
     for (const key of ['survival', 'escape', 'modeSurvival', 'modeEscape']) assert.equal(Object.hasOwn(copy, key), false);

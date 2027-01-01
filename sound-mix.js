@@ -4,7 +4,7 @@ export const soundMixControls = Object.freeze({
   master: {label: ['Общая громкость', 'Master volume'], fallback: 100},
   ambience: {label: ['Звуки здания', 'Building ambience'], fallback: 100},
   effects: {label: ['Шаги и взаимодействия', 'Footsteps and interactions'], fallback: 100},
-  interface: {label: ['Телефон и интерфейс', 'Phone and interface'], fallback: 100},
+  interface: {label: ['Камера и интерфейс', 'Camera and interface'], fallback: 100},
   threat: {label: ['Напряжение и погоня', 'Tension and pursuit'], fallback: 76},
   intensity: {label: ['Интенсивность сигналов угрозы', 'Threat cue intensity'], fallback: 65},
 });

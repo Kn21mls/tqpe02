@@ -1,5 +1,6 @@
 import {compactSnapshots, createSnapshotReader, poseAirborne, poseCrouched, poseDown} from './room-snapshots.js';
 
+import {v108RoomMap} from './room-map-version.js';
 import {readRoomService, roomSocketURL} from './room-service.js';
 
 export async function discoverRoomService() {
@@ -56,7 +57,8 @@ export function createServerRoom(config, {onCode, onStatus, onSnapshot, onEvent}
       const seekSearch = config.kind === 'lan' && config.seekSearch && (entryOptions.mode === 'seek' || code);
       const huntSteps = config.kind === 'lan' && config.huntSteps && (entryOptions.mode === 'hunt' || code);
       const chaosCircuit = config.kind === 'lan' && config.chaosCircuit === true && (entryOptions.mode === 'chaos' || code);
-      const operatorsAssignment = config.kind === 'lan' && config.operatorsAssignment === true && (entryOptions.mode === 'operators' || code);
+      const operatorsAssignment = (entryOptions.mode === 'operators' || code) &&
+        (version === v108RoomMap || (config.kind === 'lan' && config.operatorsAssignment === true));
       send({type: 'enter', version, code, ticket, ...entryOptions, ...(chaosCircuit ? {chaosCircuit:true} : {}),
         ...(operatorsAssignment ? {operatorsAssignment:true} : {}), ...(seekSearch ? {seekSearch:true} : {}), ...(huntSteps ? {huntSteps:true, huntSync:true} : {}), format: compactSnapshots, ownerEpoch: true, panelRepair: true, huntLid: true, huntTasks: true, commandAcks: true, shove: true, bodyCarry: true, chaosDelivery: true, seekTools: true, grip2: true});
     };

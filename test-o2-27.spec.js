@@ -16,7 +16,7 @@ test('the 3D Chaos lobby renders the independent LAN peer name and persists opt-
   await page.locator('#create-room').click();
   await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
   const code = await page.locator('#school-room-code').textContent();
-  expect(code).toMatch(/^[A-F0-9]{10}$/);
+  expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/);
   const [service, map] = await Promise.all(['/room-service.json', '/school-map.json'].map(async path => {
     const response = await page.request.get(new URL(path, origin).href);
     expect(response.ok()).toBe(true);

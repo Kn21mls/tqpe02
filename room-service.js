@@ -1,3 +1,5 @@
+import {roomCodePattern} from './room-code.js';
+
 const loopback = name => ['localhost', '127.0.0.1', '[::1]'].includes(name);
 
 export function readRoomService(data, pageOrigin) {
@@ -78,7 +80,9 @@ export function readRoomCode(value) {
     try { code = new URL(input).searchParams.get('room') ?? ''; }
     catch { return ''; }
   }
-  return /^[a-f\d]{10}$/i.test(code) ? code.toUpperCase() : '';
+  if (!/^[a-z0-9]+$/i.test(code)) return '';
+  const normalized = code.toUpperCase();
+  return roomCodePattern.test(normalized) ? normalized : '';
 }
 
 export function roomSocketURL(service, code, options) {

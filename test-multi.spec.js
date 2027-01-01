@@ -40,7 +40,7 @@ test('two School Chaos players see each other crouch and jump', async ({browser}
     await expect(a.locator('#school-room-mode')).toHaveText('Школьный хаос');
     await expect(a.locator('#school-room .hud-phase')).toBeHidden();
     const code = await a.locator('#school-room-code').textContent();
-    expect(code).toMatch(/^[A-F0-9]{10}$/);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/);
     await openMenu(b, 'menu-join');
     await b.locator('#room-code').fill(code);
     await b.locator('#join-room-submit').click();
@@ -107,7 +107,7 @@ test('one Hide and Seek host waits inside the school and copies the room code', 
     await expect(page.locator('#tour')).toHaveClass(/live-view/, {timeout: 60000});
     expect(await page.evaluate(() => [...new Set(window.roomEntryStages)])).toEqual(['geometry', 'scene', 'arena', 'spawn']);
     const code = await page.locator('#school-room-code').textContent();
-    expect(code).toMatch(/^[A-F0-9]{10}$/);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}$/);
     await page.locator('#school-room-code').click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
     await expect(page.locator('#school-room-status')).toContainText('Ожидание игроков');
