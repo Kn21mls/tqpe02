@@ -22,7 +22,7 @@ import {localizeControls, panelTitle} from './game-controls.js';
 import {localizeSettings, qualityDescription} from './settings-copy.js';
 import {mountHudPreferences, readHudPreferences} from './hud-preferences.js';
 import {watchPhoneUpright} from './gameplay-orientation.js';
-import {keyHint, loadBindings} from './key-bindings.js';
+import {bindingLabel, keyHint, loadBindings} from './key-bindings.js';
 import {mountBindings} from './bindings-ui.js';
 import {createRpsHud} from './rps-hud.js';
 import {createOperatorsHud} from './operators-hud.js';
@@ -798,7 +798,16 @@ const taskName = (copy, index) => copy.huntTask.replace('{n}', index + 1);
 function lidPrompt(copy) {
   const action = tour?.huntAction();
   if (action?.kind === 'lid-pending') return {key: '', action: gameLanguage === 'en' ? 'Waiting for the panel…' : 'Ждём подтверждения…'};
-  return action?.kind === 'lid' ? {key: keyHint('E', gameLanguage), action: copy.huntLid + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds} : null;
+  if (action?.kind !== 'lid') return null;
+  const title = action.quiet ? copy.huntLidQuiet : copy.huntLid;
+  return {key: keyHint('E', gameLanguage), action: title + ' · ' + action.left.toFixed(1) + ' ' + copy.huntSeconds};
+}
+
+function soloLidPrompt(copy) {
+  const touch = matchMedia('(pointer:coarse)').matches;
+  const hint = touch ? copy.crouch : bindingLabel('crouch', gameLanguage);
+  const action = tour?.quietLidReady() ? copy.huntGentle : copy.huntGrip.replace('{crouch}', hint);
+  return {key: touch ? '' : keyHint('E', gameLanguage), action};
 }
 
 // One prompt line per role: students get the panel, the Hall Monitor its two abilities, caught players the cameras.
@@ -842,7 +851,7 @@ function showHuntStatus(state) {
   huntHud.setTasks(state.stations.map(({index, distance, arrow, done}) => ({
     done, label: done ? taskName(copy, index) : taskName(copy, index) + ' · ' + (arrow ? arrow + ' ' : '') + distance + ' ' + copy.unit
   })), state.quota);
-  huntHud.setPrompt(lidPrompt(copy) ?? (state.nearTask >= 0 ? {key: keyHint('E', gameLanguage), action: copy.huntUse} : null));
+  huntHud.setPrompt(lidPrompt(copy) ?? (state.nearTask >= 0 ? soloLidPrompt(copy) : null));
   if (state.chasing && !huntChasing) huntHud.toast(copy.huntSpotted);
   huntChasing = state.chasing;
   if (state.result) {

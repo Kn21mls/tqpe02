@@ -2,6 +2,7 @@ import {Group, Vector3} from 'three';
 import {createHuntPanels} from './hunt-panels.js';
 import {createHuntRound} from './hunt-round.js';
 import {bypassHuntObstruction, createHuntPath, freshHuntBranch} from './hunt-search.js';
+import {soloLid} from './hunt-decision.js';
 import {huntRules, huntSoundAudible, panelCount} from './hunt-rules.js';
 
 // Hall Monitor AI for the solo round, after the design doc «Режим — Охота Дежурного»:
@@ -537,10 +538,10 @@ export function createHuntSession({scene, arena, layout, hit, night = {}, onStat
       return round.state.phase === 'round' ? nearbyStation(position, round.state) : -1;
     },
     noise, doorSound, thrownImpact,
-    panelLidNoise(position, task) {
+    panelLidNoise(position, task, quiet = false) {
       const state = round.state;
       if (!stations[task] || state.phase !== 'round' || task !== nearbyStation(position, state)) return false;
-      return noise(stations[task].box.position, huntRules.lidNoise, false, 'lid');
+      return noise(stations[task].box.position, soloLid(quiet).radius, false, 'lid');
     },
     // A wrong switch order: the panel sparks, the monitor hears it from far away.
     spark(task) {

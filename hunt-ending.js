@@ -4,8 +4,8 @@ import {huntNights, huntRank} from './hunt-nights.js';
 const advice = {
   run: {ru: 'Он услышал твой бег. Рядом с ним иди шагом: бег слышно за 12 метров, шаги нет.',
     en: 'He heard you running. Walk when he is near: running carries 12 metres, walking does not.'},
-  lid: {ru: 'Он пришёл на звук щитка: крышку слышно за 8 метров. Открывай её, когда он ушёл в другой коридор.',
-    en: 'He came to the sound of the panel: a lid carries 8 metres. Open it when he is in another corridor.'},
+  lid: {ru: 'Он услышал крышку щитка. Присядь перед открытием — так её слышно только вблизи.',
+    en: 'He heard the panel lid. Crouch before opening it to keep the sound close.'},
   spark: {ru: 'Щиток заискрил от неверного переключателя, а это слышно за 20 метров. После искры сразу уходи и вернись позже.',
     en: 'A wrong switch made the panel spark, and that carries 20 metres. After a spark leave at once and come back later.'},
   door: {ru: 'Он услышал дверь: её слышно за 10 метров. Не хлопай дверями, пока он рядом.',

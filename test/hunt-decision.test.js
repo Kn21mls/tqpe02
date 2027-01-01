@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {soloPanelObjective, leaveRepairOnMovement, repairExitText} from '../hunt-decision.js';
+import {soloLid, soloPanelObjective, leaveRepairOnMovement, repairExitText} from '../hunt-decision.js';
 import {resolve, setBinding, resetBindings} from '../key-bindings.js';
 import {panelContactPCM} from '../panel-contact-foley.js';
+
+test('a gentle grip takes longer in exchange for a shorter hearing range', () => {
+  assert.deepEqual(soloLid(false), {seconds: 2, radius: 8});
+  assert.deepEqual(soloLid(true), {seconds: 3.2, radius: 3});
+});
 
 test('leaving the Solo panel preserves just this station’s sequence for this match', () => {
   const session = {}, station = soloPanelObjective(session, 0, () => 0);

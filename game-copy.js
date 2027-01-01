@@ -59,6 +59,7 @@ export const gameCopy = {
     'room-lan-ready': 'Комната открыта', 'room-reconnecting': 'Связь прервалась. Восстанавливаем соединение, не закрывай игру…',
 
     huntIntro: 'Верни свет за 3 минуты. У щитка удерживай кнопку действия. Реши задачу клавишами 1–3 или касанием. Вдвоём крышка откроется быстрее. Дежурный слышит искры и бег. Брось предмет в сторону, чтобы отвлечь его.',
+    huntGrip: 'Держи, чтобы открыть · {crouch} — тише', huntGentle: 'Держи, чтобы открыть тихо', huntLidQuiet: 'Тихо открываю',
     huntDuration: '3 минуты', huntUse: 'Держи: крышка щитка шумит', huntUseShort: 'Щиток',
     chaosUse: 'Активировать щиток', huntTask: 'Щиток {n}', huntLid: 'Открываю крышку', huntSpark: 'Щиток заискрил. Это слышно издалека.',
     huntSpotted: 'Дежурный тебя заметил', huntTaskScore: 'Починено щитков',
@@ -176,6 +177,7 @@ export const gameCopy = {
     'room-lan-ready': 'Room open', 'room-reconnecting': 'Connection interrupted. Reconnecting; keep the game open…',
 
     huntIntro: 'Restore power in 3 minutes. Hold the interact button at a panel. Solve the puzzle with keys 1–3 or tap. Two students open the lid faster. The Monitor hears sparks and running. Throw an object away from you to draw attention.',
+    huntGrip: 'Hold to open · {crouch} for quiet', huntGentle: 'Hold to open quietly', huntLidQuiet: 'Opening quietly',
     huntDuration: '3 minutes', huntUse: 'Hold to open · noisy lid', huntUseShort: 'Panel',
     chaosUse: 'Activate panel', huntTask: 'Panel {n}', huntLid: 'Opening the cover', huntSpark: 'Sparks! That carries a long way.',
     huntSpotted: 'The Hall Monitor spotted you', huntTaskScore: 'Panels repaired',

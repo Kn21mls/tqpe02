@@ -364,7 +364,7 @@ export function playTennisCatch() {
 
 const panelContacts = new Map();
 let lastPanelContact = -Infinity;
-export function playPanelContact(kind) {
+export function playPanelContact(kind, quiet = false) {
   if (!schoolAudioRunning() || soundMix.effects === 0 || (kind !== 'lid' && kind !== 'switch')) return;
   const now = context.currentTime;
   if (now - lastPanelContact < .065) return;
@@ -375,7 +375,8 @@ export function playPanelContact(kind) {
     sample.getChannelData(0).set(pcm);
     panelContacts.set(kind, sample);
   }
-  playBuffered(panelContacts.get(kind), kind === 'lid' ? .16 : .090, 1, .04, 2550, 'lowpass',
+  const gain = kind === 'lid' ? (quiet ? .052 : .16) : .090;
+  playBuffered(panelContacts.get(kind), gain, quiet ? .82 : 1, .04, quiet ? 1360 : 2550, 'lowpass',
     false, undefined, undefined, true);
 }
 

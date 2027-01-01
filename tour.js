@@ -46,7 +46,7 @@ import {findSchoolPanelSites, openPanelSites, pickSchoolPanels} from './hunt-lay
 import panelSites from './hunt-panel-sites.json' with {type:'json'};
 import panelSitesV108 from './hunt-panel-sites-v108.json' with {type:'json'};
 import {buildSchoolHuntArena, createArenaRaycast} from './hunt-arena.js';
-import {repairExitText, leaveRepairOnMovement, huntLidResult} from './hunt-decision.js';
+import {repairExitText, leaveRepairOnMovement, huntLidResult, soloLid} from './hunt-decision.js';
 import {huntObjective} from './hunt-objectives.js';
 import {huntNights} from './hunt-nights.js';
 import {stationTask, stationStep, openStation} from './hunt-station.js';
@@ -1796,18 +1796,28 @@ function sendLid(type, attempt) {
   if (!sent) attempt.rejected = true;
 }
 
-// First step of a repair: hold E for two seconds (one with a classmate); the lid is heard nearby.
+function crouchHeld() {
+  return touchCrouch || movementHeld('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
+}
+
+export function quietLidReady() {
+  return !!hunt && !flying && crouchHeld();
+}
+
+// Room timing and hearing remain authoritative, with a bonus for a classmate.
 function startLid(task, round = null) {
   if (lid?.task === task || opening?.task === task) return;
-  lid = {task, round, elapsed: 0, noise: .5, needed: round === null ? huntRules.lidSeconds : lidSecondsFor(togetherAt(task))};
+  const quiet = round === null && quietLidReady();
+  const needed = round === null ? soloLid(quiet).seconds : lidSecondsFor(togetherAt(task));
+  lid = {task, round, quiet, elapsed: 0, noise: .5, needed};
   if (round !== null) {
     // Like doors and cover, submit the approaching student's feet first.
     updateMultiplayer(performance.now(), 0, true);
     if (Array.isArray(multiplayer.game.openLids)) sendLid('lid', lid);
     else multiplayer.command('lid', {index: task, round}); // pre-shared-lid rooms
   } else {
-    hunt?.panelLidNoise(camera.position, task);
-    playPanelContact('lid');
+    hunt?.panelLidNoise(camera.position, task, quiet);
+    playPanelContact('lid', quiet);
   }
 }
 
@@ -1834,7 +1844,7 @@ function updateHuntActions(dt, clockDelta) {
       lid.noise -= clockDelta;
       if (lid.round === null && lid.noise <= 0) {
         lid.noise = .5;
-        hunt?.panelLidNoise(camera.position, lid.task);
+        hunt?.panelLidNoise(camera.position, lid.task, lid.quiet);
       }
       if (lid.elapsed >= lid.needed) {
         const attempt = lid;
@@ -1859,7 +1869,7 @@ function updateHuntActions(dt, clockDelta) {
 // What E is doing right now, for the HUD prompt.
 export function huntAction() {
   if (opening) return {kind: 'lid-pending'};
-  if (lid) return {kind: 'lid', left: Math.max(0, lid.needed - lid.elapsed)};
+  if (lid) return {kind: 'lid', quiet: lid.quiet, left: Math.max(0, lid.needed - lid.elapsed)};
   if (listenHold > 0) return {kind: 'listen', left: Math.max(0, huntRules.listenHold - listenHold)};
   return null;
 }
@@ -4544,7 +4554,7 @@ function updateMovement(dt, {forward, strafe}, gripping) {
   }
   const sprintHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || (usesStamina() && stick.lengthSq() > .91);
   const moving = Boolean(forward || strafe);
-  const wantsCrouch = !flying && usesStamina() && !monitorView && (touchCrouch || movementHeld('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'));
+  const wantsCrouch = !flying && usesStamina() && !monitorView && crouchHeld();
   if (usesStamina()) {
     const targetEye = monitorView ? monitorEye : wantsCrouch ? crouchingEye : standingEye;
     const nextEye = T.MathUtils.damp(eye, targetEye, 14, dt);
