@@ -11,9 +11,15 @@ export function createLoadProgress(show) {
     stage(name, fraction) {
       const [from, end] = stages[name] ?? [value, value];
       set(Number.isFinite(fraction) ? from + (end - from) * Math.min(1, Math.max(0, fraction)) : from);
-      to = end;
       show(Math.min(.99, value));
-      timer ||= setInterval(() => set(value + (to - value) * .045), 220);
+      if (Number.isFinite(fraction)) {
+        // Never invent download progress during a network stall.
+        clearInterval(timer);
+        timer = 0;
+      } else {
+        to = end;
+        timer ||= setInterval(() => set(value + (to - value) * .045), 220);
+      }
     },
     stop() { clearInterval(timer); timer = 0; },
   };

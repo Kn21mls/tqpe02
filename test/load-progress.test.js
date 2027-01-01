@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createLoadProgress} from '../load-progress.js';
 
+test('measured download progress waits for bytes even after an unmeasured stage', t => {
+  t.mock.timers.enable({apis: ['setInterval']});
+  const seen = [], progress = createLoadProgress(value => seen.push(value));
+  progress.stage('geometry');
+  progress.stage('geometry', .25);
+  const quarter = seen.at(-1);
+  t.mock.timers.tick(30_000);
+  assert.equal(seen.at(-1), quarter);
+  progress.stage('geometry', .5);
+  assert.ok(seen.at(-1) > quarter);
+  progress.stop();
+});
+
 test('the loading number only grows and leaves the end to the first frame', t => {
   t.mock.timers.enable({apis: ['setInterval']});
   const seen = [], progress = createLoadProgress(value => seen.push(value));

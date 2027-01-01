@@ -1467,7 +1467,17 @@ export async function openFoyer(options) {
       share = [...received.values()].reduce((sum, value) => sum + value, 0) / total;
       const percent = Math.min(99, Math.floor(100 * share));
       if (!active) loading('geometry', percent / 100);
-      if (next.label) next.label.textContent = (options.networkMode === 'free' ? say('Загружаем комнату', 'Loading the room') : say('Загружаем раунд', 'Loading the round')) + ' · ' + percent + '%';
+      if (next.label) {
+        // This caption outlives the combined progress meter. Show only
+        // measured map bytes here, excluding estimated model/physics sizes.
+        const mapSize = first + round.roundBytes;
+        const loaded = Math.min(mapSize, (received.get('building') ?? 0) + (received.get('map') ?? 0));
+        const mb = bytes => (bytes / 1e6).toFixed(1).replace('.', say(',', '.'));
+        const label = loaded < mapSize
+          ? say('Карта', 'Map') + ' · ' + mb(loaded) + ' / ' + mb(mapSize) + say(' МБ', ' MB')
+          : say('Подготовка игры', 'Preparing game');
+        if (next.label.textContent !== label) next.label.textContent = label;
+      }
     };
     const since = performance.now();
     const building = readBuilding(bytes => report('building', bytes));
@@ -1486,17 +1496,28 @@ export async function openFoyer(options) {
       next.pack = pack;
       performance.mark('nis-round:received');
     })();
-    let arrived = false;
-    next.received.then(() => { arrived = true; }, () => {}); // A failure is reported by whoever waits for it.
+    // Observe rejection immediately while building loads. The original
+    // promise still reports any error to the normal recovery path.
+    const settled = next.received.then(() => true, () => true);
     const stage = await building;
     Object.assign(next, stage);
     next.label = arrivalLabel();
     report('building', first);
-    // A quick line brings the round before a walk would be worth it.
-    await Promise.race([next.received.catch(() => {}), new Promise(resolve => setTimeout(resolve, 700))]);
-    const left = arrived ? 0 : round.secondsLeft({total, had:first, has:share * total,
-      elapsed:(performance.now() - since) / 1000, speed:round.lineSpeed(start.packUrl(start.building))});
-    if (left > 4) {
+    // An initial burst (e.g. cached physics) is not proof that the rest
+    // will arrive. If the prediction misses, let the player walk anyway.
+    // A finished round wins either race immediately.
+    const pendingAfter = async ms => {
+      let timeout;
+      try {
+        return !await Promise.race([settled, new Promise(resolve => {
+          timeout = setTimeout(() => resolve(false), ms);
+        })]);
+      } finally { clearTimeout(timeout); }
+    };
+    const pendingRound = await pendingAfter(700);
+    const left = pendingRound ? round.secondsLeft({total, had:first, has:share * total,
+      elapsed:(performance.now() - since) / 1000, speed:round.lineSpeed(start.packUrl(start.building))}) : 0;
+    if (pendingRound && (left > 4 || await pendingAfter(2400))) {
       next.raised = await raiseBuilding(stage);
       next.walking = true;
     }
