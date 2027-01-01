@@ -1472,9 +1472,13 @@ export async function openFoyer(options) {
     const since = performance.now();
     const building = readBuilding(bytes => report('building', bytes));
     next.received = (async () => {
-      // Side by side: on a slow line every request that waits for another is a silence.
+      // Let the playable shell share the line with scripts, physics and
+      // the Monitor, not the much larger detail packs. Rooms keep their
+      // original schedule because the server may already be waiting.
+      const receiveMap = () => persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes))), 2)
+        .then(pack => { report('map', round.roundBytes); return pack; });
       const [pack] = await Promise.all([
-        persist(() => round.receiveRound(bytes => report('map', Math.min(bytes, round.roundBytes))), 2).then(pack => { report('map', round.roundBytes); return pack; }),
+        options.mode === 'hunt' ? building.then(receiveMap) : receiveMap(),
         needs.physics && persist(loadPhysics, 2).then(() => report('physics', physicsBytes)),
         needs.monitor && persist(prepareHallMonitor, 2).then(() => report('monitor', monitorBytes)),
         persist(() => import('./room-stream.js'), 2),
